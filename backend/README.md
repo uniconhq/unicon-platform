@@ -1,50 +1,103 @@
 # Unicon backend
 
-The API behind Unicon. It holds nine tables of its own and reads everything
-else live from Forgejo: accounts, organisations, repositories, tags and issues
-are Forgejo objects, grading runs are Woodpecker pipelines, and large files
-sit in Garage. This repo produces one container image and the `openapi.json`
-at its root, which the frontend generates its client from.
+The HTTP shell over the `forge` package: the routes, the cookies, the Origin
+check, the request log and the OpenAPI document, started by `unicon api`. It
+imports the package's public surface and nothing else. It has no table, no
+migration and no forge client of its own, and it picks the implementation
+behind the forge port with `UNICON_FORGE`. This repo produces one container
+image and the `openapi.json` at its root, which the frontend generates its
+client from.
 
 ## Running it
 
-You need Docker and [uv](https://docs.astral.sh/uv/). Everything below is run
-from the repository root.
+You need [uv](https://docs.astral.sh/uv/) and a Postgres. Everything below
+is run from the repository root.
 
 ```sh
 uv sync                       # create .venv from uv.lock
-docker run -d --name unicon-dev-db -e POSTGRES_PASSWORD=dev -p 5440:5432 postgres:16-alpine
-cp .env.example .env          # then fill it in, or take deploy/.env (see below)
+cp .env.example .env          # then fill it in, or take deploy/.env
 set -a; . ./.env; set +a
-uv run unicon migrate         # bring the database up to date
+uv run unicon migrate         # apply the forge package's migrations
 uv run unicon api             # http://localhost:8000
 ```
 
-`GET /healthz` says the process is up. `GET /readyz` says Postgres answered.
-`GET /api/v1/time` is the server clock, which is the only clock the UI trusts.
+`GET /healthz` says the process is up. `GET /readyz` says the database
+answered. `GET /api/v1/time` is the server clock, the only clock the frontend
+trusts. With `UNICON_FORGE=fake` the whole shell runs against the in-memory
+forge, with no git host at all.
 
 The real configuration comes from the compose stack in `deploy`, whose
-bootstrap script writes a `.env` with every `UNICON_*` variable the settings
-class reads. Missing or malformed values stop the process at startup with the
-variable named.
+bootstrap writes a `.env` with every `UNICON_*` variable the settings read.
+`ShellSettings` in `unicon/settings.py` extends the package's settings with
+the two values only this shell uses, `UNICON_SESSION_SIGNING_KEY` and
+`UNICON_COOKIE_SECURE`. A missing or malformed variable stops the process at
+start with the variable named. Two hostnames in that file are the stack's:
+`postgres` in `UNICON_DATABASE_URL` and `forgejo` in
+`UNICON_FORGE_INTERNAL_URL`; from a laptop shell substitute the published
+addresses.
 
-That file is written for containers, so two of its hostnames mean nothing from
-a laptop shell: `postgres` in `UNICON_DATABASE_URL` is the stack's Postgres,
-reachable at whatever host and port the dev override publishes, and
-`UNICON_FORGE_INTERNAL_URL=http://forgejo:3000` is Forgejo, which the browser
-and a local process both reach at `http://localhost:3300`. Substitute those two
-and the rest of the file works as it stands.
+## Sign-in and sessions
 
-`UNICON_LOG_LEVEL` (default `INFO`) sets the level for `unicon api`. Nothing
-logs a token, an authorization code or a PKCE verifier at any level; a failed
-login logs its outcome code and the first eight characters of the state. The
-per-request access log is off for the same reason: uvicorn writes the whole
-request line, and `/api/v1/auth/callback?code=...` is a request line with a
-credential in it. The proxy in front keeps the traffic record.
+Sign-in is the forge's OpenID Connect. `GET /api/v1/auth/login` asks the
+package for the redirect, keeps what checks the answer in the signed
+short-lived `unicon_sign_in` cookie, and sends the browser to the forge.
+`/callback` hands the code and the cookie's contents back to the package,
+receives a session, sets the `unicon_session` cookie and lands on the
+validated `next` path. A callback with no sign-in cookie, or a state that does
+not match, lands on `/login` with the error's code in the query.
+
+The session cookie carries a random session id and nothing else, signed under
+`UNICON_SESSION_SIGNING_KEY` so a forged id is refused without a database
+read. Both cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when
+`UNICON_COOKIE_SECURE` is on. The app and the API share one origin, so the
+cookie is first-party.
+
+`OriginCheck` refuses any state-changing request carrying the session cookie
+whose `Origin`, or the origin of its `Referer`, is not the public URL. That
+and `SameSite=Lax` are the whole CSRF story.
+
+`GET /api/v1/me` returns the caller's identity and their roles at every scope.
+The session list, revoke, sign-out-everywhere, deactivate and delete routes
+each call the matching package operation and return its refusal unchanged.
+
+Each request is one unit of work. The `Ctx` dependency opens a database
+session, hands the route the package's `Context` over it, commits when the
+route returns and rolls back when it raises. A route calls services and
+never touches the session itself.
+
+## Errors
+
+Every error is an RFC 9457 problem document with a stable `code`. The
+package's typed errors are mapped to a status in `unicon/api/errors.py` and
+nowhere else:
+
+| Code | Status |
+|---|---|
+| `not_found` | 404 |
+| `forbidden`, `fresh_sign_in_required`, `origin_mismatch` | 403 |
+| `conflict`, `sole_admin`, `shared_workflow_owner` | 409 |
+| `rejected`, `invalid_name`, `validation_error` | 422 |
+| `unauthenticated`, `session_expired` | 401, and the session cookie is cleared |
+| `sign_in_invalid`, `sign_in_denied` | 400 |
+| `forge_misconfigured` | 502 |
+| `forge_unavailable` | 503 |
+
+`sole_admin` carries `scopes` and `shared_workflow_owner` carries
+`workflows`, so the browser can show what stands in the way. A typed error
+the table does not know is a fault in the table: it is answered as a 500
+with its code and logged as `errors.unmapped`.
+
+## Logging
+
+Every line `unicon api` writes is one JSON record through the package's
+logger. Every request produces one `http.request` record with `method`,
+`path`, `status` and `duration_ms`, and nothing from the request itself: not
+the query string, not the cookie, not the body. `UNICON_LOG_LEVEL` sets the
+level.
 
 ## Checks
 
-What CI runs, in the same order, so a red build can be reproduced here:
+What CI runs, in the same order:
 
 ```sh
 uv sync --frozen
@@ -52,119 +105,38 @@ uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
-uv run pytest tests/unit
-UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:dev@localhost:5440/postgres uv run pytest tests/integration
-UNICON_DATABASE_URL=postgresql+psycopg://postgres:dev@localhost:5440/unicon uv run unicon migrate
-UNICON_DATABASE_URL=postgresql+psycopg://postgres:dev@localhost:5440/unicon uv run alembic check
+UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/postgres uv run pytest
+UNICON_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/unicon uv run unicon migrate
 uv run unicon openapi && git diff --exit-code openapi.json
 docker build .
 ```
 
-`alembic check` is the step that fails when a model changed and nobody wrote a
-migration. The openapi diff is the step that fails when a response model
-changed and nobody regenerated the document; run `uv run unicon openapi` and
-commit the result.
+`lint-imports` holds the two contracts that keep this a shell: nothing here
+imports the package's `db` or anything under its `forges`. The tests load the
+package's pytest plugin, `forge.testing`, and run the app over the same
+migrated Postgres, in-memory forge and runtime the package tests itself with;
+they create and drop a database of their own on the server the URL names and
+are skipped without it. The openapi diff fails when a response changed and nobody
+regenerated the document.
 
-Integration tests need a real Postgres; they create and drop a database of
-their own on the server that URL points at, so it must be one you do not mind
-them writing to. Port 5440 in the examples above is the throwaway container
-from the previous section: the compose stack in `deploy` already holds 5432.
-Without the variable those tests are skipped, which is why unit and
-integration tests are two commands.
-
-## Login and sessions
-
-People sign in with their Forgejo account. Clicking Sign in is a full-page
-navigation to `/api/v1/auth/login`, which sends the browser to Forgejo with a
-random state and a PKCE challenge. Forgejo asks for the password, any second
-factor, and consent the first time. It sends the browser back to
-`/api/v1/auth/callback`, where the backend checks the state, exchanges the code
-for a token pair, reads the person from Forgejo's userinfo endpoint, writes a
-`sessions` row and sets the session cookie. Logging out revokes the row; the
-Forgejo login itself stays, and a person who wants to leave that too signs out
-in Forgejo.
-
-Signing in while a session already exists ends the old one first, so one
-browser holds one session and one Forgejo token. A session that ends, however
-it ends, has its two token columns emptied in the same statement that marks it
-revoked; the row stays for the account page to show. Nothing deletes old rows
-yet: that is a background job, and how background jobs run at all is open
-question 7.
-
-The id token is not validated and no key cache is kept: the identity is read
-from userinfo over the same back channel the backend already trusts for
-everything else it asks Forgejo.
-
-Two cookies. `unicon_session` is the session: HttpOnly, SameSite=Lax, Path=/,
-Secure when `UNICON_COOKIE_SECURE` is on. Its value is 32 random bytes; what
-the database holds is their sha256, so a copy of the table is not a pile of
-working cookies. `unicon_login` is short-lived and signed, and carries the
-state, the PKCE verifier and where to land, so a login that is abandoned
-leaves nothing behind.
-
-The session row also holds that person's Forgejo tokens, encrypted with
-`UNICON_TOKEN_ENCRYPTION_KEY`. A Forgejo OAuth token has no scopes, so whoever
-holds one can do anything that person can do, including push: it is decrypted
-only inside the service about to call Forgejo for them, is never returned by
-an endpoint and is never logged. Any path that needs it refreshes first if the
-access token dies within five minutes. The refresh happens with nothing locked
-in the database: the row is read, the connection goes back to the pool, Forgejo
-is called, and the new pair is written only if the stored one has not changed
-meanwhile. Two tabs in one process queue behind a lock and produce one refresh;
-two processes race and the loser takes the winner's pair.
-
-Forgejo refusing a refresh is read carefully, because two different answers
-arrive as `400`. `unauthorized_client` or `invalid_grant` means this person's
-grant is over: the session is revoked and the answer is `401 forge_reauth`,
-which the frontend turns into the session-expired modal. Anything else,
-`invalid_client` above all, means Unicon's own OAuth registration is wrong; the
-session is left alone and the answer is `502 forge_misconfigured`, because
-signing everybody out one at a time would not fix a rotated client secret.
-
-State-changing requests that carry the session cookie must have an `Origin`
-(or a `Referer`) of this site, or they are refused with `origin_mismatch`.
-With the frontend on the same origin as the API and SameSite=Lax on the
-cookie, that is the whole CSRF story: no tokens, no hidden fields.
-
-Deactivating and deleting an account are Forgejo operations, since there is no
-users table: one flips Forgejo's `active` flag, the other deletes the account,
-and both revoke every Unicon session first so a failed call leaves the person
-signed out rather than half-deleted. Both need a login from the last few
-minutes (`UNICON_REAUTH_WINDOW`), because a fresh trip through Forgejo is the
-only proof of identity Unicon can ask for. Both refuse with `last_admin` while
-the person is the only member of an admin team, and pass Forgejo's own message
-through as `forge_rejected` when Forgejo is the one saying no, which is a
-different answer from `forge_unreachable`.
-
-## Three rules that are cheap now and expensive later
-
-- **`api/` never imports `models/`, and services return schemas, not ORM
-  objects.** A handler validates input, calls one service function and shapes
-  a response. `domain/` imports nothing else in the package. `lint-imports`
-  enforces all three; the contracts are at the bottom of `pyproject.toml`.
-- **Within `/api/v1`, fields are added, never renamed or removed.** The
-  frontend builds against a pinned copy of `openapi.json`, so a lagging pin
-  stays correct exactly as long as this holds. A breaking change is `/api/v2`.
-- **A person is a Forgejo numeric id, never a username.** Forgejo sends no
-  event when someone renames, so a username is a cache, never a key. The same
-  goes for organisations and repositories.
+The `forge` package comes from one release, named in `[tool.uv.sources]`
+and locked to the wheel's hash in `uv.lock`, so a change in that repository
+reaches this one only when someone moves the pin. Moving it is one edit
+followed by `uv lock`, and it carries both the code and the migrations
+`unicon migrate` applies.
 
 ## Layout
 
 ```
 unicon/
-  main.py      the app factory        cli.py       api | migrate | openapi
-  settings.py  every knob, read once at startup
-  api/         routers: validate, call one service, shape the response
-  auth/        cookies, PKCE and the encryption of the forge tokens
-  schemas/     what the API returns, including the RFC 9457 problem document
-  services/    use cases; the only place that writes to the database
-  models/      the nine tables         db/          engine, session, migrations
-  domain/      pure logic, imports nothing else
-  forge/       the Forgejo clients: OIDC, admin, and a fake (Task 3 grows it)
-  storage/     Garage (Task 6)
+  main.py      the app factory; the runtime starts and stops with the app
+  settings.py  the package's settings plus the cookie key and flag
+  cli.py       api | migrate | openapi
+  api/         routes, dependencies, cookies, the error mapping and the middleware
+  schemas/     what the API answers with, including the problem document
 tests/
-  unit/        no database              integration/ a real Postgres
+  unit/        no database
+  integration/ a real Postgres and the in-memory forge, through the browser's hops
 ```
 
 ## Licence

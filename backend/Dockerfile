@@ -1,11 +1,11 @@
-# The API image. The stack runs the same image once with `migrate` first.
+# The API image. The `forge` package is installed from the release the
+# lockfile pins, so this repository is the whole build context.
 FROM python:3.14-slim-trixie AS build
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 
-WORKDIR /app
-# Dependencies first, so a source change does not rebuild the environment.
+WORKDIR /opt/unicon/backend
 COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY unicon ./unicon
@@ -15,9 +15,9 @@ RUN uv sync --frozen --no-dev
 FROM python:3.14-slim-trixie
 
 RUN useradd --create-home --uid 10001 unicon
-WORKDIR /app
-COPY --from=build --chown=unicon:unicon /app /app
-ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+COPY --from=build --chown=unicon:unicon /opt/unicon /opt/unicon
+WORKDIR /opt/unicon/backend
+ENV PATH="/opt/unicon/backend/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 USER unicon
 EXPOSE 8000
 
