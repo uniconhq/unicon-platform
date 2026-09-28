@@ -16,7 +16,12 @@ LAYERS = [
     "forge.forges",
     "forge.forges.forgejo",
     "forge.forges.fake",
+    "forge.runtime",
     "forge.log",
+    "forge.settings",
+    "forge.api",
+    "forge.cli",
+    "forge.testing",
 ]
 
 

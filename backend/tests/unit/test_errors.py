@@ -1,15 +1,19 @@
 """Each of the package's typed errors comes out with its own status and code,
-in one place, and one the table does not know is answered as a fault.
+in one place, and one the table does not know is answered as a fault. That
+an unauthenticated answer clears the cookie is in the integration tests,
+since the cookie's flags are forge's.
 """
 
 import pytest
-from forge.domain import errors
-from forge.domain.errors import UniconError
+from fastapi import FastAPI
+from forge.api import errors
+from forge.api.errors import UniconError
 from httpx import ASGITransport, AsyncClient
 
 from unicon.api.errors import status_of
 from unicon.main import create_app
-from unicon.settings import ShellSettings
+
+FORGE_DETAIL = "/api/v1/repos/acme/spring.contest/contents/x answered 500"
 
 CASES = [
     (errors.NotFound, 404),
@@ -42,8 +46,8 @@ def test_an_unmapped_error_is_a_fault() -> None:
     assert status_of(Surprise("no")) == 500
 
 
-async def test_a_typed_error_becomes_a_problem_document(settings: ShellSettings) -> None:
-    app = create_app(settings)
+async def test_a_typed_error_becomes_a_problem_document() -> None:
+    app = create_app()
 
     @app.get("/boom")
     async def boom() -> None:
@@ -59,18 +63,61 @@ async def test_a_typed_error_becomes_a_problem_document(settings: ShellSettings)
     assert response.json()["scopes"] == [{"kind": "org", "name": "acme"}]
 
 
-async def test_an_unauthenticated_answer_clears_the_cookie(settings: ShellSettings) -> None:
-    app = create_app(settings)
-
-    @app.get("/who")
-    async def who() -> None:
-        raise errors.Unauthenticated("No session.")
-
+async def _answer(app: FastAPI, path: str) -> dict[str, object]:
     transport = ASGITransport(app=app)
-    cookies = {"unicon_session": "x"}
-    async with AsyncClient(transport=transport, base_url="http://test", cookies=cookies) as client:
-        response = await client.get("/who")
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(path)
+    body: dict[str, object] = response.json()
+    body["_status"] = response.status_code
+    return body
 
-    assert response.status_code == 401
-    assert "unicon_session=" in response.headers["set-cookie"]
-    assert "max-age=0" in response.headers["set-cookie"].lower()
+
+async def test_a_forge_that_is_down_is_answered_without_its_detail() -> None:
+    app = create_app()
+
+    @app.get("/down")
+    async def down() -> None:
+        raise errors.Unavailable(FORGE_DETAIL)
+
+    @app.get("/wrong")
+    async def wrong() -> None:
+        raise errors.Misconfigured("invalid_client from /login/oauth/access_token", error="x")
+
+    down_body = await _answer(app, "/down")
+    wrong_body = await _answer(app, "/wrong")
+
+    assert down_body["_status"] == 503
+    assert down_body["code"] == "forge_unavailable"
+    assert wrong_body["_status"] == 502
+    assert wrong_body["code"] == "forge_misconfigured"
+    for body in (down_body, wrong_body):
+        assert "/api/v1" not in str(body)
+        assert "/login/oauth" not in str(body)
+        assert "error" not in body
+
+
+async def test_an_unmapped_error_is_answered_without_its_detail() -> None:
+    app = create_app()
+
+    @app.get("/odd")
+    async def odd() -> None:
+        raise Surprise("internal detail about table foo")
+
+    body = await _answer(app, "/odd")
+
+    assert body["_status"] == 500
+    assert body["code"] == "surprise"
+    assert "table foo" not in str(body)
+
+
+async def test_a_refusal_keeps_its_reason() -> None:
+    app = create_app()
+
+    @app.get("/refused")
+    async def refused() -> None:
+        raise errors.Rejected("The name is taken at the forge.")
+
+    body = await _answer(app, "/refused")
+
+    assert body["_status"] == 422
+    assert body["detail"] == "The name is taken at the forge."

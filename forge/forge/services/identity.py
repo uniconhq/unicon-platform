@@ -6,12 +6,13 @@ never stored.
 import uuid
 from dataclasses import dataclass
 
-from forge.context import Context
 from forge.domain.errors import Forbidden, SessionExpired, Unavailable
-from forge.domain.identity import User
+from forge.domain.identity import AsUser, User
 from forge.domain.roles import RoleGrant
 from forge.domain.sessions import Session
 from forge.log import get_logger
+from forge.runtime.actions import action
+from forge.runtime.context import Context
 from forge.services import sessions
 
 log = get_logger(__name__)
@@ -29,23 +30,25 @@ class Me:
     degraded: bool
 
 
+@action
 async def whoami(ctx: Context, session: Session) -> Me:
     try:
         credential = await sessions.credential_for(ctx, session.id)
         user = await ctx.forge.identity.user_of(credential)
     except Forbidden as exc:
         log.warning("identity.credential_refused", user_id=session.user_id)
-        await sessions.revoke(ctx, session.id)
+        await sessions.revoke_now(ctx, session.id)
         raise SessionExpired("Sign in again.") from exc
     except Unavailable:
         return Me(user=User(id=session.user_id, username=session.username), roles=(), degraded=True)
     try:
-        roles = await ctx.forge.orgs.roles_of(user.id)
+        roles = await ctx.forge.orgs.roles_of(AsUser(user.id, credential))
     except Unavailable:
         return Me(user=user, roles=(), degraded=True)
     return Me(user=user, roles=roles, degraded=False)
 
 
+@action
 async def current(ctx: Context, session_id: uuid.UUID) -> Session:
     """The session behind an id, checked for its lifetimes."""
     return await sessions.authenticate(ctx, session_id)

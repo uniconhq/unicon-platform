@@ -1,46 +1,74 @@
 """What a test needs to run the package: a Postgres of its own, migrated, the
-in-memory forge with two users, a clock a test can move, and a runtime and
+in-memory forge with two users, a clock a test can move, and a setup and a
 context over them. Load it as a pytest plugin, with `-p forge.testing` in the
 pytest configuration or `pytest_plugins = ["forge.testing"]` in a conftest.
 `UNICON_TEST_DATABASE_URL` names a server the tests may create databases on;
 without it every test that needs one is skipped.
+
+A test calls an action with `ctx` to run it inside the test's unit of work,
+or with `setup` to have it open and commit one of its own. A dependant that
+calls actions with neither, as the backend does, asks for `held_setup`, which
+makes `setup` the one forge holds for the test and lets go of it afterwards.
+
+A dependant imports `forge.api` and this module and nothing else of the
+package, so this module also re-exports what a dependant's test needs to
+arrange the fake: `FakeForge`, and the domain types a test builds, `OrgName`,
+`AsUser` and `Visibility`. `logged` reads back the records a test caused, in
+the shape they are written.
 """
 
+import json
 import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import psycopg
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from forge.context import Context
-from forge.db.engine import SessionFactory
+from forge.db.migrations import upgrade_to_head
+from forge.domain.clock import FakeClock
+from forge.domain.identity import AsUser
+from forge.domain.ids import OrgName
+from forge.domain.workflows import Visibility
 from forge.forges.fake import FakeForge
-from forge.runtime import Runtime, migrate
+from forge.log import JsonFormatter
+from forge.runtime.context import Context
+from forge.runtime.held import hold, release
+from forge.runtime.setup import Setup
 from forge.settings import Settings
+
+__all__ = [
+    "APP_URL",
+    "CALLBACK",
+    "CALLBACK_PATH",
+    "FORGE_URL",
+    "AsUser",
+    "FakeClock",
+    "FakeForge",
+    "OrgName",
+    "Visibility",
+    "logged",
+]
 
 SERVER_URL_VARIABLE = "UNICON_TEST_DATABASE_URL"
 APP_URL = "http://app.test"
 FORGE_URL = "http://forge.test"
-CALLBACK = f"{APP_URL}/api/v1/auth/callback"
+CALLBACK_PATH = "/api/v1/auth/callback"
+CALLBACK = f"{APP_URL}{CALLBACK_PATH}"
+
+_FORMATTER = JsonFormatter()
 
 
-class FakeClock:
-    """A clock a test moves by hand."""
-
-    def __init__(self, start: datetime | None = None) -> None:
-        self._now = start or datetime(2026, 9, 26, 12, 0, tzinfo=UTC)
-
-    def now(self) -> datetime:
-        return self._now
-
-    def advance(self, by: timedelta) -> None:
-        self._now += by
-
-    def set(self, moment: datetime) -> None:
-        self._now = moment
+def logged(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]:
+    """Every record named `event` that `caplog` holds, as the JSON object the
+    package writes it as.
+    """
+    return [
+        json.loads(_FORMATTER.format(record))
+        for record in caplog.records
+        if record.getMessage() == event
+    ]
 
 
 def _server_url() -> str:
@@ -70,7 +98,7 @@ def database_url() -> Iterator[str]:
 
 @pytest.fixture
 def migrated_database_url(database_url: str) -> str:
-    migrate(database_url)
+    upgrade_to_head(database_url)
     return database_url
 
 
@@ -97,8 +125,8 @@ def fake(clock: FakeClock) -> FakeForge:
 
 
 @pytest.fixture
-async def runtime(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncIterator[Runtime]:
-    built = Runtime.build(settings, sign_in_redirect_uri=CALLBACK, forge=fake, clock=clock)
+async def setup(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncIterator[Setup]:
+    built = Setup.build(settings, callback_path=CALLBACK_PATH, forge=fake, clock=clock)
     try:
         yield built
     finally:
@@ -106,18 +134,19 @@ async def runtime(settings: Settings, fake: FakeForge, clock: FakeClock) -> Asyn
 
 
 @pytest.fixture
-def factory(runtime: Runtime) -> SessionFactory:
-    return runtime.sessions
+def held_setup(setup: Setup) -> Iterator[Setup]:
+    """`setup`, held as the process's own for the test, so an action called
+    with no setup uses it. Let go when the test ends, passed or failed.
+    """
+    hold(setup)
+    try:
+        yield setup
+    finally:
+        release()
 
 
 @pytest.fixture
-async def db(runtime: Runtime) -> AsyncIterator[AsyncSession]:
+async def ctx(setup: Setup) -> AsyncIterator[Context]:
     """One unit of work, committed when the test ends."""
-    async with runtime.sessions() as session:
-        yield session
-        await session.commit()
-
-
-@pytest.fixture
-def ctx(runtime: Runtime, db: AsyncSession) -> Context:
-    return runtime.context(db)
+    async with setup.unit_of_work() as context:
+        yield context
