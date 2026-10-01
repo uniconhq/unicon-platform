@@ -7,7 +7,9 @@ The forge lets nobody but the platform create a repository: people have no
 personal quota and no team may create under an org. So every repository is
 made by the platform account, under an org it owns or, through the
 administrator's endpoint, under the person who asked for it, who owns it
-from then on. What goes into it is written as the caller.
+from then on. What goes into it is written as the caller. What needs a
+repository admin, the protection, the mark, visibility and collaborators,
+is done as the platform too, since no organiser's team is one.
 """
 
 import base64
@@ -24,8 +26,8 @@ from forge.domain.content import (
     FileSet,
     TreeEntry,
 )
-from forge.domain.errors import Conflict, NotFound, Unavailable
-from forge.domain.identity import PLATFORM, Identity
+from forge.domain.errors import Conflict, Forbidden, NotFound, Unavailable
+from forge.domain.identity import PLATFORM, Identity, Platform
 from forge.domain.ids import VersionId
 from forge.forges.forgejo.http import Http, json_of, list_of
 
@@ -107,38 +109,54 @@ class Repos:
         """
         if not files:
             return None
+        return await self._write_repeatedly(as_, owner, name, files, message, replace=False)
+
+    async def replace_files(
+        self, as_: Identity, owner: str, name: str, files: Files, *, message: str
+    ) -> VersionId:
+        """Write the files in one commit as `as_` and remove every other file
+        on the default branch in the same commit, so the commit holds exactly
+        these files; repeated like `write_files` when the tree moves under it.
+        """
+        return await self._write_repeatedly(as_, owner, name, files, message, replace=True)
+
+    async def _write_repeatedly(
+        self, as_: Identity, owner: str, name: str, files: Files, message: str, *, replace: bool
+    ) -> VersionId:
         for attempt in range(WRITE_ATTEMPTS):
             try:
-                return await self._write_files_once(as_, owner, name, files, message)
+                return await self._write_files_once(as_, owner, name, files, message, replace)
             except Conflict:
                 if attempt == WRITE_ATTEMPTS - 1:
                     raise
         raise Conflict(f"{owner}/{name} kept changing while it was written")
 
     async def _write_files_once(
-        self, as_: Identity, owner: str, name: str, files: Files, message: str
+        self, as_: Identity, owner: str, name: str, files: Files, message: str, replace: bool
     ) -> VersionId:
         existing = await self._existing(as_, owner, name)
         first = {"new_branch": DEFAULT_BRANCH} if existing is None else {}
         present = existing or {}
+        operations: list[dict[str, str]] = [
+            {
+                "operation": "update" if path in present else "create",
+                "path": path,
+                "content": _encoded(content),
+                **({"sha": present[path]} if path in present else {}),
+            }
+            for path, content in sorted(files.items())
+        ]
+        if replace:
+            operations.extend(
+                {"operation": "delete", "path": path, "sha": blob}
+                for path, blob in sorted(present.items())
+                if path not in files
+            )
         written = await self._http.call(
             as_,
             "POST",
             f"/api/v1/repos/{owner}/{name}/contents",
-            json={
-                "branch": DEFAULT_BRANCH,
-                **first,
-                "message": message,
-                "files": [
-                    {
-                        "operation": "update" if path in present else "create",
-                        "path": path,
-                        "content": _encoded(content),
-                        **({"sha": present[path]} if path in present else {}),
-                    }
-                    for path, content in sorted(files.items())
-                ],
-            },
+            json={"branch": DEFAULT_BRANCH, **first, "message": message, "files": operations},
         )
         return VersionId(str(json_of(written)["commit"]["sha"]))
 
@@ -213,6 +231,16 @@ class Repos:
             content=base64.b64decode(entry.get("content") or ""),
             token=ConflictToken(str(entry["sha"])),
         )
+
+    async def read_raw(self, as_: Identity, owner: str, name: str, path: str, *, at: str) -> bytes:
+        """One file's bytes at a version, big files included, through the
+        media endpoint, which has no cap on size and resolves a file kept in
+        the large-file store.
+        """
+        found = await self._http.call(
+            as_, "GET", f"/api/v1/repos/{owner}/{name}/media/{path}", params={"ref": at}
+        )
+        return found.content
 
     async def write_file(
         self,
@@ -326,21 +354,31 @@ class Repos:
         )
         return True
 
+    async def require_write(self, as_: Identity, owner: str, name: str) -> None:
+        """Refuse as `Forbidden` unless the forge says, to `as_`'s own
+        credential, that they may write the repository, for a change the
+        platform then makes in their name because it needs a repository
+        admin. The platform itself may.
+        """
+        if isinstance(as_, Platform):
+            return
+        record = json_of(await self._http.call(as_, "GET", f"/api/v1/repos/{owner}/{name}"))
+        if not (record.get("permissions") or {}).get("push"):
+            raise Forbidden(f"the caller may not change {owner}/{name}")
+
     async def add_collaborator(
-        self, as_: Identity, owner: str, name: str, username: str, *, permission: str
+        self, owner: str, name: str, username: str, *, permission: str
     ) -> None:
         await self._http.call(
-            as_,
+            PLATFORM,
             "PUT",
             f"/api/v1/repos/{owner}/{name}/collaborators/{username}",
             json={"permission": permission},
         )
 
-    async def remove_collaborator(
-        self, as_: Identity, owner: str, name: str, username: str
-    ) -> None:
+    async def remove_collaborator(self, owner: str, name: str, username: str) -> None:
         await self._http.call(
-            as_, "DELETE", f"/api/v1/repos/{owner}/{name}/collaborators/{username}"
+            PLATFORM, "DELETE", f"/api/v1/repos/{owner}/{name}/collaborators/{username}"
         )
 
     async def collaborators(self, owner: str, name: str) -> list[dict[str, Any]]:
@@ -348,13 +386,13 @@ class Repos:
             await self._http.call(PLATFORM, "GET", f"/api/v1/repos/{owner}/{name}/collaborators")
         )
 
-    async def set_private(self, as_: Identity, owner: str, name: str, private: bool) -> None:
+    async def set_private(self, owner: str, name: str, private: bool) -> None:
         await self._http.call(
-            as_, "PATCH", f"/api/v1/repos/{owner}/{name}", json={"private": private}
+            PLATFORM, "PATCH", f"/api/v1/repos/{owner}/{name}", json={"private": private}
         )
 
-    async def mark(self, as_: Identity, owner: str, name: str, topic: str) -> None:
-        await self._http.call(as_, "PUT", f"/api/v1/repos/{owner}/{name}/topics/{topic}")
+    async def mark(self, owner: str, name: str, topic: str) -> None:
+        await self._http.call(PLATFORM, "PUT", f"/api/v1/repos/{owner}/{name}/topics/{topic}")
 
     async def star(self, as_: Identity, owner: str, name: str) -> None:
         await self._http.call(as_, "PUT", f"/api/v1/user/starred/{owner}/{name}")

@@ -6,8 +6,9 @@ from forge.domain.content import File, Files
 from forge.domain.errors import NotFound
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import PrimitiveId, WorkflowId
+from forge.domain.roles import Scope
 from forge.domain.workflows import Primitive, Visibility, Workflow
-from forge.forges.fake.state import Repo, State
+from forge.forges.fake.state import Repo, State, token_of
 from forge.forges.ids import (
     PLATFORM_ORG,
     PRIMITIVE,
@@ -27,13 +28,19 @@ class FakeWorkflows:
     async def create_workflow(
         self, as_: Identity, owner: str, name: str, files: Files, visibility: Visibility
     ) -> WorkflowId:
+        """Made as the platform in the owner's name, as Forgejo does: a
+        person's own they own, and an org's the org's roles reach. The files
+        are then written as `as_`, who must be able to write there.
+        """
         self._state.record("create_workflow", as_, owner=owner, name=name, visibility=visibility)
         ref = WorkflowRef(owner, name)
-        repo = self._state.create_repo(owner, ref.repo, files, marked=WORKFLOW)
+        scope = Scope(owner) if owner in self._state.orgs else None
+        repo = self._state.create_repo(PLATFORM, owner, ref.repo, {}, scope=scope, marked=WORKFLOW)
         repo.private = visibility is not Visibility.PUBLIC
-        author = self._state.author(as_)
-        if author is not None:
-            repo.writers.add(author)
+        repo.rewrites_refused = True
+        if files:
+            self._state.require_write(as_, repo)
+            self._state.commit(repo, files, "Create", self._state.author(as_))
         return ref.id
 
     async def set_workflow_visibility(
@@ -70,9 +77,10 @@ class FakeWorkflows:
         self._state.record("read_workflow_file", as_, workflow=workflow, version=version, path=path)
         repo = self._repo(workflow)
         self._state.require_read(as_, repo)
-        if version not in repo.versions or path not in repo.files:
+        files = self._state.version_files(repo, version) if version in repo.versions else {}
+        if path not in files:
             raise NotFound(f"{path} at {version} is not in {workflow}")
-        return File(path=path, content=repo.files[path], token=repo.tokens[path])
+        return File(path=path, content=files[path], token=token_of(files[path]))
 
     async def search_public_workflows(self, query: str) -> tuple[Workflow, ...]:
         self._state.record("search_public_workflows", PLATFORM, query=query)
@@ -125,7 +133,7 @@ class FakePrimitives:
         version.
         """
         repo = self._state.create_repo(
-            PLATFORM_ORG, primitive_repo(PrimitiveId(name)), {}, marked=PRIMITIVE
+            PLATFORM, PLATFORM_ORG, primitive_repo(PrimitiveId(name)), {}, marked=PRIMITIVE
         )
         repo.private = False
         for version, declaration in versions.items():
@@ -144,12 +152,15 @@ class FakePrimitives:
             if repo.marked == PRIMITIVE
         )
 
-    async def read_declaration(self, primitive: PrimitiveId, version: str) -> bytes:
-        self._state.record("read_declaration", PLATFORM, primitive=primitive, version=version)
+    async def read_declaration(self, as_: Identity, primitive: PrimitiveId, version: str) -> bytes:
+        self._state.record("read_declaration", as_, primitive=primitive, version=version)
+        self._state.check_up()
         repo = self._state.repo(PLATFORM_ORG, primitive_repo(primitive))
-        if version not in repo.versions or DECLARATION not in repo.files:
+        self._state.require_read(as_, repo)
+        files = self._state.version_files(repo, version) if version in repo.versions else {}
+        if DECLARATION not in files:
             raise NotFound(f"{primitive} has no declaration at {version}")
-        return repo.files[DECLARATION]
+        return files[DECLARATION]
 
 
 def _workflow(repo: Repo) -> Workflow:

@@ -232,8 +232,9 @@ class ContestFull(RegistrationRefused):
 
 
 class WrongStatus(ServiceError):
-    """A decision the registration's status does not allow, such as approving
-    one already rejected. `current` is the status it has.
+    """A decision the thing's status does not allow, such as approving a
+    registration already rejected or cancelling a grading that is done.
+    `current` is the status it has.
     """
 
     code = "wrong_status"
@@ -251,3 +252,153 @@ class InvalidExtension(ServiceError):
     """A time extension below nothing or above the most one may be."""
 
     code = "invalid_extension"
+
+
+class SubmitRefused(ServiceError):
+    """An upload or a submit the task's rules turn away before anything is
+    written. Each rule has an error of its own below, and its `code` says
+    which, so a page can say what happened and, where one applies, the limit.
+    """
+
+
+class TaskClosed(SubmitRefused):
+    """The task takes no submissions from this contestant now: the contest's
+    end plus their own extension has passed, or its organisers closed
+    submissions. `reason` says which, `ended` or `submissions_closed`.
+    """
+
+    code = "task_closed"
+
+
+class Archived(SubmitRefused):
+    """The contest is archived: its tasks are kept for reading and take no
+    submissions.
+    """
+
+    code = "archived"
+
+
+class NotApproved(SubmitRefused):
+    """The person is not an approved contestant of the task's contest."""
+
+    code = "not_approved"
+
+
+class WorkspaceNotReady(SubmitRefused):
+    """The contestant's place to submit the task is still being made."""
+
+    code = "workspace_not_ready"
+
+
+class SubmissionLimit(SubmitRefused):
+    """The contestant has made every submission the task allows. `limit` is
+    how many that is.
+    """
+
+    code = "submission_limit"
+
+
+class RateLimited(SubmitRefused):
+    """The contestant submitted as often as the task's rate allows within its
+    window. `rate` is the rate, such as `1 per 30s`, and `retry_at` the first
+    instant another submission is taken, in ISO 8601.
+    """
+
+    code = "rate_limited"
+
+
+class TooLarge(SubmitRefused):
+    """A file, or the submission as a whole, is larger than the task allows.
+    `limit` is the most allowed in bytes, and `input` the input whose limit it
+    is, or none for the task's limit on a whole submission.
+    """
+
+    code = "too_large"
+
+
+class UploadNotYours(SubmitRefused):
+    """An upload named is not one this person made for this task. One that
+    does not exist is answered the same way, so the answer says nothing
+    about anyone else's. `uploads` lists each id refused.
+    """
+
+    code = "upload_not_yours"
+
+
+class UploadNotReady(SubmitRefused):
+    """An upload named is not a complete, checked file that no submission has
+    used yet: its bytes have not all arrived, what arrived is not what was
+    declared, or it was submitted already. `uploads` lists each id refused.
+    """
+
+    code = "upload_not_ready"
+
+
+class UploadLimit(SubmitRefused):
+    """The person holds as many uploads for the task as one person may before
+    a submit uses them: `limit` of them, or `bytes` declared by them
+    together. An upload stops counting once a submit uses it, and goes two
+    days after it was asked for.
+    """
+
+    code = "upload_limit"
+
+
+class InvalidInputs(SubmitRefused):
+    """What was given does not fit the task's contestant inputs. `errors`
+    lists each problem as `{"input", "message"}`, `input` being the id of
+    the input it is about.
+    """
+
+    code = "invalid_inputs"
+
+
+class LogTooLarge(ServiceError):
+    """A run log is larger than the platform reads back for a contestant,
+    which no harness writes. `limit` is the most shown, in bytes.
+    """
+
+    code = "log_too_large"
+
+
+class InvalidIdempotencyKey(ServiceError):
+    """A submit's idempotency key is missing or not the short random text a
+    browser makes once per submit.
+    """
+
+    code = "invalid_idempotency_key"
+
+
+class CiRequestRefused(ServiceError):
+    """A request the CI made about a run that the platform will not answer:
+    its signature does not verify, it names no grading, or the grading it
+    names is not one to start now. The detail says no more than that; the
+    reason goes to the log.
+    """
+
+    code = "ci_request_refused"
+
+
+class InvalidToken(ServiceError):
+    """A grading run's report carries no token, or not the token of the
+    grading it is for. A token of another grading is refused the same way.
+    """
+
+    code = "invalid_token"
+
+
+class GradingClosed(ServiceError):
+    """The grading takes no more from its run: it is not the run's to report
+    on now, because it finished, was cancelled or requeued, or its deadline
+    passed.
+    """
+
+    code = "grading_closed"
+
+
+class InvalidCallback(ServiceError):
+    """A grading run's report is not one: not a JSON object, an event this
+    platform does not take, or a progress report without its counts.
+    """
+
+    code = "invalid_callback"
