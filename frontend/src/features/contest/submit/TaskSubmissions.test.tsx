@@ -13,7 +13,7 @@ import {
   submission,
   TASK_API,
   taskPage,
-  UPLOADS_URL,
+  DOOR_URL,
   uploadStore,
 } from '@/test/contestant';
 
@@ -54,6 +54,10 @@ function submissions(start: Submission[] = []) {
 }
 
 const python = () => new File(['print(1)\n'], 'main.py', { type: 'text/x-python' });
+
+/** What the panel should have worked the file above's digest out to. */
+const PYTHON_SHA256 =
+  'cc42155088fca5730758db72b2a5bca33112a941dfaa2d43098ec422ce4ea213';
 
 describe('the submit panel', () => {
   it('shows one drop zone per file input and a field for each value', async () => {
@@ -136,12 +140,15 @@ describe('the submit panel', () => {
         input: 'submission',
         filename: 'main.py',
         size: 9,
+        // The browser works the digest out itself, and the forge checks the
+        // bytes against it as they arrive.
+        sha256: PYTHON_SHA256,
         content_type: 'text/x-python',
       },
     ]);
-    const form = store.seen.forms[0];
-    expect([...(form?.keys() ?? [])]).toEqual(['bucket', 'key', 'policy', 'file']);
-    expect((form?.get('file') as Blob | null)?.size).toBe(9);
+    expect(store.seen.sent).toEqual([
+      { id: '00000000-0000-4000-8000-000000000001', bytes: 9 },
+    ]);
     expect(store.seen.completed).toEqual(['00000000-0000-4000-8000-000000000001']);
     expect(made.bodies).toHaveLength(1);
     expect(made.bodies[0]?.idempotency_key).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
@@ -240,7 +247,7 @@ describe('the submit panel', () => {
     server.use(
       signedIn,
       withPage({}),
-      http.post(UPLOADS_URL, () => new HttpResponse('<Error/>', { status: 400 })),
+      http.put(`${DOOR_URL}:upload`, () => new HttpResponse(null, { status: 403 })),
       ...store.handlers,
       ...made.handlers,
     );
@@ -252,7 +259,7 @@ describe('the submit panel', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('The upload did not go through');
-    expect(alert).toHaveTextContent('may be larger than the store takes');
+    expect(alert).toHaveTextContent('may have changed since it was chosen');
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove main.py' })).toBeVisible();
     expect(store.seen.completed).toHaveLength(0);
@@ -278,12 +285,6 @@ describe('the submit panel', () => {
       {},
       'You are not a contestant here yet',
       'Only an approved contestant',
-    ],
-    [
-      'workspace_not_ready',
-      {},
-      'Your workspace is still being made',
-      'Submit again once',
     ],
     [
       'submission_limit',
@@ -392,21 +393,20 @@ describe('the submit panel', () => {
       'Submit again and the files are sent again.',
     ],
     [
-      'a measured size',
+      'an upload the forge does not hold',
       http.post(`${TASK_API}/uploads/:upload/complete`, ({ params }) =>
         HttpResponse.json({
           id: String(params['upload']),
           input: 'submission',
           filename: 'main.py',
           content_type: null,
-          declared_size: 9,
-          size: 8,
-          sha256: 'ab',
-          status: 'rejected',
+          size: 9,
+          sha256: 'a'.repeat(64),
+          status: 'waiting',
         }),
       ),
       'A file did not arrive as it was sent',
-      'What arrived is not the size of the file.',
+      'The forge has not got the file.',
     ],
   ];
 
@@ -471,7 +471,6 @@ describe('the submit panel', () => {
       await screen.findByRole('table', { name: 'Your submissions' }),
     ).toBeVisible();
     expect(screen.queryByRole('form', { name: 'Submit' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument();
   });
 });
 
@@ -578,6 +577,39 @@ describe('a submission opened from the list', () => {
     expect(await within(detail).findByLabelText('Log default')).toHaveTextContent(
       'step compile: ok',
     );
+  });
+
+  it('lists the files it was made with, each a download through the door', async () => {
+    server.use(
+      signedIn,
+      withPage({}),
+      listing([submission(1, [accepted])]),
+      http.get(`${TASK_API}/submissions/:number`, () =>
+        HttpResponse.json(submission(1, [accepted])),
+      ),
+      http.get(`${TASK_API}/submissions/:number/files`, () =>
+        HttpResponse.json({
+          number: 1,
+          inputs: {
+            submission: {
+              files: ['files/submission/my main.py'],
+              language: 'python',
+              value: null,
+            },
+            alpha: { files: [], language: null, value: 0.5 },
+          },
+        }),
+      ),
+    );
+    renderApp(`${PAGE}?submission=1`);
+
+    const detail = await screen.findByRole('region', { name: 'Submission 1' });
+    const files = await within(detail).findByRole('list', { name: 'Files' });
+    expect(within(files).getByRole('link', { name: 'my main.py' })).toHaveAttribute(
+      'href',
+      '/-/downloads/acme/spring/sum/1/files/submission/my%20main.py',
+    );
+    expect(within(files).getAllByRole('link')).toHaveLength(1);
   });
 
   it('says so when the log is too large to show, and keeps the verdict', async () => {
@@ -699,75 +731,6 @@ describe('a submission opened from the list', () => {
   });
 });
 
-describe('restoring an earlier submission', () => {
-  it('fills the panel with its files and submits them as a new one', async () => {
-    const store = uploadStore();
-    const made = submissions([submission(1, [accepted])]);
-    server.use(
-      signedIn,
-      withPage({ inputs: [contestantInput({ language: ['python', 'cpp'] })] }),
-      ...store.handlers,
-      ...made.handlers,
-      http.get(`${TASK_API}/submissions/:number/files`, () =>
-        HttpResponse.json({
-          number: 1,
-          inputs: {
-            submission: {
-              files: ['files/submission/main.cpp'],
-              language: 'cpp',
-              value: null,
-            },
-            gone: { files: [], language: null, value: 3 },
-          },
-        }),
-      ),
-      http.get(`${TASK_API}/submissions/:number/files/:path`, ({ params }) =>
-        decodeURIComponent(String(params['path'])) === 'files/submission/main.cpp'
-          ? new HttpResponse('int main() {}\n', {
-              headers: { 'content-type': 'application/octet-stream' },
-            })
-          : problem(404, 'not_found'),
-      ),
-    );
-    const user = userEvent.setup();
-    renderApp(PAGE);
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Restore the files of submission 1' }),
-    );
-
-    expect(
-      await screen.findByText(/The files of submission #1 are in the panel/),
-    ).toBeVisible();
-    expect(screen.getByLabelText('Your solution: files chosen')).toHaveTextContent(
-      'main.cpp',
-    );
-    expect(
-      screen.getByRole('combobox', { name: 'Language of Your solution' }),
-    ).toHaveValue('cpp');
-
-    await user.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(await screen.findByText('Submitted as #2.')).toBeVisible();
-    expect(store.seen.slots).toEqual([
-      { input: 'submission', filename: 'main.cpp', size: 14, content_type: null },
-    ]);
-    expect(made.bodies[0]?.inputs).toEqual({
-      submission: {
-        uploads: ['00000000-0000-4000-8000-000000000001'],
-        language: 'cpp',
-      },
-    });
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole('table', { name: 'Your submissions' })).getAllByRole(
-          'row',
-        ),
-      ).toHaveLength(3),
-    );
-    expect(made.made[0]).toEqual(submission(1, [accepted]));
-  });
-});
-
 describe('the submit panel with fake timers', () => {
   withFakeTimers();
 
@@ -778,11 +741,11 @@ describe('the submit panel with fake timers', () => {
     server.use(
       signedIn,
       withPage({}),
-      http.post(UPLOADS_URL, async () => {
+      http.put(`${DOOR_URL}:upload`, async () => {
         await new Promise<void>((resolve) => {
           release = resolve;
         });
-        return new HttpResponse(null, { status: 204 });
+        return new HttpResponse(null, { status: 200 });
       }),
       ...store.handlers,
       ...made.handlers,

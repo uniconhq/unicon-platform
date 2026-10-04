@@ -284,12 +284,6 @@ class NotApproved(SubmitRefused):
     code = "not_approved"
 
 
-class WorkspaceNotReady(SubmitRefused):
-    """The contestant's place to submit the task is still being made."""
-
-    code = "workspace_not_ready"
-
-
 class SubmissionLimit(SubmitRefused):
     """The contestant has made every submission the task allows. `limit` is
     how many that is.
@@ -389,8 +383,7 @@ class InvalidToken(ServiceError):
 
 class GradingClosed(ServiceError):
     """The grading takes no more from its run: it is not the run's to report
-    on now, because it finished, was cancelled or requeued, or its deadline
-    passed.
+    on now, because it finished or was cancelled, or its deadline passed.
     """
 
     code = "grading_closed"

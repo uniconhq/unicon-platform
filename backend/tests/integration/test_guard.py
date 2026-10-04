@@ -41,7 +41,6 @@ ROLLBACK = {"version": "nowhere", "token": None}
 NO_GRADING = "0192f4a4-7b7e-7000-8000-000000000001"
 SESSION_ONLY = {
     "createOrg",
-    "getOrgProvisioning",
     "getTaskRelease",
     "registerForContest",
     "getMyRegistration",
@@ -53,7 +52,6 @@ SESSION_ONLY = {
     "listMySubmissions",
     "getMySubmission",
     "listMySubmissionFiles",
-    "readMySubmissionFile",
     "readMySubmissionLog",
 }
 
@@ -64,13 +62,11 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("DELETE", f"{ORG}/roles/20", None, Role.MANAGER, ACME),
     ("GET", f"{ORG}/contests", None, Role.OBSERVER, ACME),
     ("POST", f"{ORG}/contests", {"name": "autumn"}, Role.MANAGER, ACME),
-    ("GET", f"{CONTEST}/provisioning", None, Role.OBSERVER, ACME),
     ("GET", f"{CONTEST}/roles", None, Role.OBSERVER, SPRING),
     ("POST", f"{CONTEST}/roles", CAROL, Role.MANAGER, SPRING),
     ("DELETE", f"{CONTEST}/roles/20", None, Role.MANAGER, SPRING),
     ("GET", f"{CONTEST}/tasks", None, Role.OBSERVER, SPRING),
     ("POST", f"{CONTEST}/tasks", {"name": "product"}, Role.MANAGER, SPRING),
-    ("GET", f"{TASK}/provisioning", None, Role.OBSERVER, SPRING),
     ("GET", f"{CONTEST}/contestants", None, Role.OBSERVER, SPRING),
     ("POST", f"{CONTEST}/contestants/20/approve", None, Role.MANAGER, SPRING),
     ("POST", f"{CONTEST}/contestants/20/reject", {"reason": "No."}, Role.MANAGER, SPRING),
@@ -135,6 +131,7 @@ NO_SESSION = {
     "startLogin",
     "completeLogin",
     "getRegisterUrl",
+    "getForgeUrl",
     "receiveForgeEvent",
     "answerCiConfig",
     "getGradingEnvelope",

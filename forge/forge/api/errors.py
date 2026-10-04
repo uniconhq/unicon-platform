@@ -50,7 +50,6 @@ from forge.domain.errors import (
     UploadLimit,
     UploadNotReady,
     UploadNotYours,
-    WorkspaceNotReady,
     WrongInviteCode,
     WrongStatus,
 )
@@ -107,7 +106,6 @@ __all__ = [
     "UploadLimit",
     "UploadNotReady",
     "UploadNotYours",
-    "WorkspaceNotReady",
     "WrongInviteCode",
     "WrongStatus",
 ]
