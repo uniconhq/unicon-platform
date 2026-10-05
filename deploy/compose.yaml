@@ -48,6 +48,10 @@ x-backend-env: &backend-env
   # Any signed-in person may create an org. A deployment open to strangers
   # turns it off and creates orgs with `unicon create-org`.
   UNICON_ORG_CREATION_OPEN: ${UNICON_ORG_CREATION_OPEN:-true}
+  # Make each approved contestant's place to submit every task ahead of their
+  # first upload, so a contest's start finds them made. Off, each is made at
+  # the first upload, and nobody who never submits costs a repository.
+  UNICON_PLACES_AHEAD: ${UNICON_PLACES_AHEAD:-true}
   # Object storage: Garage inside the network, in the region garage/garage.toml
   # names, the access key bootstrap made for the backend, and the two buckets
   # bootstrap makes. What a browser uploads before a submit goes to the first,
@@ -67,6 +71,16 @@ x-backend-env: &backend-env
   # submission out with, both by digest from the image manifest (images.json).
   UNICON_HARNESS_IMAGE: ${UNICON_HARNESS_IMAGE}
   UNICON_CLONE_IMAGE: ${UNICON_CLONE_IMAGE}
+  # The mail server invite mail goes through: the one Forgejo sends its
+  # confirmations and password resets through (below), from the same .env
+  # keys, so one set of credentials serves both. MAIL_SMTP_ADDR empty sends
+  # no mail, and an invite is then found in Unicon once its person signs in.
+  UNICON_MAIL_SMTP_ADDR: ${MAIL_SMTP_ADDR:-}
+  UNICON_MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+  UNICON_MAIL_PROTOCOL: ${MAIL_PROTOCOL:-smtp+starttls}
+  UNICON_MAIL_SMTP_USER: ${MAIL_SMTP_USER:-}
+  UNICON_MAIL_SMTP_PASSWORD: ${MAIL_SMTP_PASSWORD:-}
+  UNICON_MAIL_FROM: ${MAIL_FROM:-}
 
 services:
   postgres:
@@ -293,16 +307,24 @@ services:
     restart: unless-stopped
     # Deliberately no depends_on: the proxy comes up whether or not the app
     # services are running. See the comment in proxy/nginx.conf.
-    # The file is a template: the image fills in ${FORGE_HOST}, the hostname
-    # Forgejo is served under, and ${APP_URL}, where the forge's sign-out sends
-    # the browser back to, and the filter keeps it from touching any other
-    # dollar sign in the file, which are all nginx's own.
+    # The site file is a template: the image fills in ${FORGE_HOST}, the
+    # hostname Forgejo is served under, ${APP_URL}, where the forge's sign-out
+    # sends the browser back to, and the two caps on live streams, and the
+    # filter keeps it from touching any other dollar sign in the file, which
+    # are all nginx's own. main.conf sizes the connections those caps fit in.
     volumes:
+      - ./proxy/main.conf:/etc/nginx/nginx.conf:ro
       - ./proxy/nginx.conf:/etc/nginx/templates/default.conf.template:ro
     environment:
       FORGE_HOST: ${FORGEJO_DOMAIN:?set by bootstrap}
       APP_URL: ${UNICON_PUBLIC_URL:?set by bootstrap}
-      NGINX_ENVSUBST_FILTER: ^(FORGE_HOST|APP_URL)$$
+      LIVE_STREAMS: ${UNICON_LIVE_STREAMS:-3000}
+      LIVE_STREAMS_PER_ADDRESS: ${UNICON_LIVE_STREAMS_PER_ADDRESS:-1000}
+      NGINX_ENVSUBST_FILTER: ^(FORGE_HOST|APP_URL|LIVE_STREAMS|LIVE_STREAMS_PER_ADDRESS)$$
+    # Above the 16384 descriptors main.conf lets each worker open, whatever
+    # the Docker host's default.
+    ulimits:
+      nofile: 65536
     ports:
       - "8080:80"
     healthcheck:

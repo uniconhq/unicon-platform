@@ -8,7 +8,8 @@ the registration is approved.
 code of its own (`forge.domain.registration` holds the rules):
 
 1. The contest is one the person may see: published, and `public` or
-   `signed-in`. Any other is no such contest.
+   `signed-in`, or `hidden` for someone who has accepted an invite to it.
+   Any other is no such contest.
 2. The registration window is open (`registration_closed`).
 3. The person holds no role at the contest, at one of its tasks or at its org
    (`is_staff`), read under the org's lock on role changes, so a grant and a
@@ -17,8 +18,8 @@ code of its own (`forge.domain.registration` holds the rules):
    (`already_registered`).
 5. The invite, the code and the email address the contest asks for
    (`invite_required`, `wrong_invite_code`, `domain_not_allowed`), where the
-   address is one the forge has confirmed is theirs. Nothing makes invites
-   yet, so an invite-only contest refuses everyone.
+   invite is one they have accepted (`invites`) and the address is one the
+   forge has confirmed is theirs.
 6. A place is free (`contest_full`). The places are counted under an
    advisory lock on the contest, a lock Postgres holds against a name, since
    there is no contest row to lock, so the last place goes once.
@@ -33,8 +34,9 @@ rejection back and leaves the registration pending again, `remove` ends an
 approved one, taking the contestant's access to their workspace away and
 keeping what is in it, and `extend` gives one person more time, which every
 deadline check adds. Anyone observing the contest lists the registrations.
-A contestant's workspace is made a part at a time when it is first needed:
-the place to submit a task at their first submit to it.
+A contestant's workspace is made a part at a time: the place to submit each
+task once they are approved, without the approval waiting for it, or else at
+their first upload to it (`places`).
 """
 
 from dataclasses import dataclass
@@ -55,7 +57,7 @@ from forge.domain.sessions import Session
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import published, roles, workspaces
+from forge.services import invites, places, published, roles, workspaces
 from forge.services.access import Organiser, require
 
 log = get_logger(__name__)
@@ -92,8 +94,9 @@ async def register(
     """
     scope = contest_scope(contest)
     settings = await published.contest(ctx, contest)
+    invited = await invites.accepted_place(ctx, contest, session.user_id)
     if not release.contest_visible_to(
-        settings, has_session=True, is_contestant=False, is_organiser=False
+        settings, has_session=True, is_contestant=invited, is_organiser=False
     ):
         raise NotFound(published.NO_SUCH_CONTEST)
     rules.refuse_closed(settings.registration, ctx.now)
@@ -108,7 +111,7 @@ async def register(
         settings.registration,
         emails=await _confirmed_emails(ctx, user.id, settings),
         invite_code=invite_code,
-        invited=False,
+        invited=invited,
     )
     await _refuse_full(ctx, contest, settings)
     row = Contestant(
@@ -260,6 +263,7 @@ def time_extension(row: Contestant | None) -> timedelta:
 async def _approve(ctx: Context, row: Contestant, *, decided_by: int | None) -> None:
     _decide(ctx, row, Status.APPROVED, decided_by=decided_by, reason=None)
     await ctx.db.flush()
+    places.ahead_for(ctx, row)
     log.info("contestants.approved", contest=row.contest_id, user_id=row.user_id, by=decided_by)
 
 
