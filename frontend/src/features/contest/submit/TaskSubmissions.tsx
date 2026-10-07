@@ -5,8 +5,7 @@ import { $api } from '@/api/query';
 import type { Submission, TaskPage } from '@/api/types';
 import { Card } from '@/ui/Card';
 import { SectionTitle } from '@/ui/SectionTitle';
-import { t } from '@/lib/t';
-import { emptyDraft, isPanelInput, type Draft } from './draft';
+import { emptyDraft, type Draft } from './draft';
 import { newestFirst } from './grading';
 import { SubmissionDetail } from './SubmissionDetail';
 import { SubmissionList } from './SubmissionList';
@@ -38,8 +37,7 @@ export function TaskSubmissions({
   const [search] = useSearchParams();
   const opened = openSubmission(search);
 
-  const inputs = page.inputs.filter(isPanelInput);
-  const notebook = page.inputs.some((input) => input.type === 'jupyter');
+  const inputs = page.inputs;
   const open = page.release.open;
 
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(inputs));
@@ -49,7 +47,6 @@ export function TaskSubmissions({
     contest,
     task,
     inputs,
-    maxSize: page.limits.max_size,
   });
 
   const listKey = $api.queryOptions(
@@ -83,11 +80,9 @@ export function TaskSubmissions({
       {open && (
         <Card>
           <div className={shared.stack}>
-            <SectionTitle>{t('Submit')}</SectionTitle>
+            <SectionTitle>Submit</SectionTitle>
             <SubmitPanel
               inputs={inputs}
-              notebook={notebook}
-              taskMaxSize={page.limits.max_size}
               draft={draft}
               onDraftChange={change}
               onSubmit={() => void submit()}
@@ -112,7 +107,7 @@ export function TaskSubmissions({
       )}
       <Card>
         <div className={shared.stack}>
-          <SectionTitle>{t('Your submissions')}</SectionTitle>
+          <SectionTitle>Your submissions</SectionTitle>
           <SubmissionList org={org} contest={contest} task={task} />
         </div>
       </Card>

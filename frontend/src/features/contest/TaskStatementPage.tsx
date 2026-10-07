@@ -1,5 +1,5 @@
 import { $api, queryView } from '@/api/query';
-import type { Limits, TaskRelease } from '@/api/types';
+import type { TaskPage, TaskRelease } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { Markdown } from '@/ui/Markdown';
@@ -10,8 +10,7 @@ import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
 import { contestHomePath } from '@/lib/contest-paths';
 import { useTaskParams } from '@/lib/route-params';
-import { formatLimit } from '@/lib/size';
-import { t } from '@/lib/t';
+import { formatDateTime } from '@/lib/time';
 import { TaskAnnouncements } from './threads/AnnouncementList';
 import { BySession } from './BySession';
 import { SignInPrompt } from './SignInPrompt';
@@ -24,42 +23,53 @@ const MEANWHILE_MS = 60_000;
 
 /** At most `count` in any window of `seconds`, in words. */
 function rate(count: number, seconds: number): string {
-  const window = seconds === 1 ? t('second') : `${seconds} ${t('seconds')}`;
-  return `${count} ${t('in any')} ${window}`;
+  const window = seconds === 1 ? 'second' : `${seconds} seconds`;
+  return `${count} in any ${window}`;
 }
 
 /** Why a released task takes no submission from this person now. */
 const CLOSED: Record<NonNullable<TaskRelease['closed']>, string> = {
   not_released: 'This task is not released yet.',
   archived: 'The contest is archived.',
-  ended: 'The contest has ended for you.',
-  submissions_closed: 'The organisers have closed submissions.',
+  closed: 'This task has closed for you.',
 };
 
-function LimitList({ limits }: { limits: Limits }) {
+/**
+ * When the task falls due, if it does, and closes for this person, their
+ * extension included, and the caps a submit is counted against.
+ */
+function LimitList({ page }: { page: TaskPage }) {
+  const { submissions } = page;
   return (
-    <dl className={classes.limits} aria-label={t('Limits')}>
-      <dt>{t('Submissions')}</dt>
-      <dd>
-        {limits.submissions} {t('in all')}
-      </dd>
-      <dt>{t('How often')}</dt>
-      <dd>{rate(limits.rate.count, limits.rate.per)}</dd>
-      <dt>{t('Largest submission')}</dt>
-      <dd>{formatLimit(limits.max_size)}</dd>
+    <dl className={classes.limits} aria-label="Limits">
+      {page.due !== null && (
+        <>
+          <dt>Due</dt>
+          <dd>{formatDateTime(new Date(page.due))}</dd>
+        </>
+      )}
+      {page.closes !== null && (
+        <>
+          <dt>Closes</dt>
+          <dd>{formatDateTime(new Date(page.closes))}</dd>
+        </>
+      )}
+      <dt>Submissions</dt>
+      <dd>{submissions.max} in all</dd>
+      <dt>How often</dt>
+      <dd>{rate(submissions.rate.count, submissions.rate.per)}</dd>
     </dl>
   );
 }
 
 function Back({ org, contest }: { org: string; contest: string }) {
-  return (
-    <PageLink to={contestHomePath(org, contest)}>{t('Back to the contest')}</PageLink>
-  );
+  return <PageLink to={contestHomePath(org, contest)}>Back to the contest</PageLink>;
 }
 
 /**
- * A released task as a signed-in person reads it: the statement, the limits,
- * the panel they submit from while the task is open, and their submissions.
+ * A released task as a signed-in person reads it: the statement, its times
+ * and limits, the panel they submit from while the task is open, and their
+ * submissions.
  */
 function SignedInTask({
   org,
@@ -89,7 +99,7 @@ function SignedInTask({
       <Back org={org} contest={contest} />
       <PageTitle>{headingOf(page)}</PageTitle>
       {page.release.closed !== null && (
-        <BodyText tone="secondary">{t(CLOSED[page.release.closed])}</BodyText>
+        <BodyText tone="secondary">{CLOSED[page.release.closed]}</BodyText>
       )}
       <TaskAnnouncements org={org} contest={contest} task={task} />
       <Card>
@@ -97,8 +107,8 @@ function SignedInTask({
       </Card>
       <Card>
         <div className={classes.stack}>
-          <SectionTitle>{t('Limits')}</SectionTitle>
-          <LimitList limits={page.limits} />
+          <SectionTitle>Limits</SectionTitle>
+          <LimitList page={page} />
         </div>
       </Card>
       <TaskSubmissions org={org} contest={contest} task={task} page={page} />
@@ -130,7 +140,7 @@ function PublicTask({
     if (view.error.status === 404) {
       return (
         <SignInPrompt
-          title={t('Sign in to see this task')}
+          title="Sign in to see this task"
           back={<Back org={org} contest={contest} />}
         />
       );
@@ -152,8 +162,8 @@ function PublicTask({
 
 /**
  * A task's page for a contestant or a visitor, at one address for both: the
- * statement, and for a signed-in person the limits a submit is checked
- * against, why they may not submit now, when they may not, and their own
+ * statement, and for a signed-in person when it falls due and closes and the
+ * caps a submit is counted against, why they may not submit now, when they may not, and their own
  * submissions, with the panel to make another while the task is open.
  */
 export function TaskStatementPage() {

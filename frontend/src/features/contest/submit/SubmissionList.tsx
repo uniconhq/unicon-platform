@@ -7,11 +7,10 @@ import { verdictLabel } from '@/ui/verdicts';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
 import { formatDateTime } from '@/lib/time';
-import { t } from '@/lib/t';
 import { useLiveConnected, useLiveRefused } from '@/live';
 import { serverNow } from '@/lib/time';
-import { justFinished, newestFirst, pollEvery, verdictOf } from './grading';
-import { Metrics, Verdicts } from './Results';
+import { justFinished, lateness, newestFirst, pollEvery, verdictOf } from './grading';
+import { Verdict } from './Results';
 import { submissionHref } from './submission-param';
 import classes from './submit.module.css';
 
@@ -39,9 +38,11 @@ function useJustFinished(submissions: Submission[] | undefined): string {
         finished
           .map(
             (found) =>
-              `${t('Submission')} #${found.number}: ${found.gradings
-                .map((grading) => verdictLabel(verdictOf(grading)))
-                .join(', ')}.`,
+              `Submission #${found.number}: ${
+                found.grading === null
+                  ? 'Not graded'
+                  : verdictLabel(verdictOf(found.grading))
+              }.`,
           )
           .join(' '),
       );
@@ -91,21 +92,17 @@ function Listed({ view }: { view: QueryView<Submission[]> }) {
     return <ErrorBlock error={view.error} onRetry={view.retry} />;
   if (view.data.length === 0) {
     return (
-      <BodyText tone="secondary">
-        {t('You have not submitted to this task yet.')}
-      </BodyText>
+      <BodyText tone="secondary">You have not submitted to this task yet.</BodyText>
     );
   }
 
-  const named = (submission: Submission) => submission.gradings.length > 1;
   return (
-    <table className={classes.table} aria-label={t('Your submissions')}>
+    <table className={classes.table} aria-label="Your submissions">
       <thead>
         <tr>
-          <th scope="col">{t('Submission')}</th>
-          <th scope="col">{t('Submitted')}</th>
-          <th scope="col">{t('Result')}</th>
-          <th scope="col">{t('Metrics')}</th>
+          <th scope="col">Submission</th>
+          <th scope="col">Submitted</th>
+          <th scope="col">Result</th>
         </tr>
       </thead>
       <tbody>
@@ -116,18 +113,14 @@ function Listed({ view }: { view: QueryView<Submission[]> }) {
                 #{submission.number}
               </PageLink>
             </th>
-            <td>{formatDateTime(new Date(submission.submitted_at))}</td>
             <td>
-              <Verdicts gradings={submission.gradings} />
+              {formatDateTime(new Date(submission.submitted_at))}
+              {submission.late_days > 0 && (
+                <BodyText tone="secondary">{lateness(submission.late_days)}</BodyText>
+              )}
             </td>
             <td>
-              {submission.gradings.map((grading) => (
-                <Metrics
-                  key={grading.id}
-                  metrics={grading.metrics}
-                  stage={named(submission) ? grading.stage : undefined}
-                />
-              ))}
+              <Verdict grading={submission.grading} />
             </td>
           </tr>
         ))}

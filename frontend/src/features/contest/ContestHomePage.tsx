@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import type { ContestHome, MyRegistration, PublicTask } from '@/api/types';
+import type { ContestHome, MyRegistration, PublicTask, TaskEntry } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { PageLink } from '@/ui/PageLink';
@@ -12,7 +12,6 @@ import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
 import { taskPagePath } from '@/lib/contest-paths';
 import { useContestParams } from '@/lib/route-params';
 import { formatDateTime } from '@/lib/time';
-import { t } from '@/lib/t';
 import { ContestAnnouncements } from './threads/AnnouncementList';
 import { QuestionsSection } from './threads/QuestionsSection';
 import { TeamSection } from './teams/TeamSection';
@@ -26,8 +25,8 @@ import classes from './contest.module.css';
 /**
  * How often the home is read again: soon while the caller waits on an
  * organiser, and now and then otherwise, so an extension or a task released
- * by its own time reaches the page. Crossing the start or the deadline reads
- * it again at once.
+ * by its own time reaches the page. Crossing the start or the end reads it
+ * again at once.
  */
 const WAITING_ON_ORGANISER_MS = 10_000;
 const MEANWHILE_MS = 60_000;
@@ -36,7 +35,10 @@ function pollEvery(registration: MyRegistration | null | undefined): number {
   return registration?.status === 'pending' ? WAITING_ON_ORGANISER_MS : MEANWHILE_MS;
 }
 
-/** A contest's released tasks, each a link to its page. */
+/**
+ * A contest's released tasks, each a link to its page, and for a signed-in
+ * person when each falls due, if it does, and closes for them.
+ */
 function TaskList({
   org,
   contest,
@@ -44,19 +46,27 @@ function TaskList({
 }: {
   org: string;
   contest: string;
-  tasks: PublicTask[];
+  tasks: (PublicTask | TaskEntry)[];
 }) {
   if (tasks.length === 0) {
-    return <BodyText tone="secondary">{t('No task is released yet.')}</BodyText>;
+    return <BodyText tone="secondary">No task is released yet.</BodyText>;
   }
   return (
-    <ul className={classes.tasks} aria-label={t('Tasks')}>
+    <ul className={classes.tasks} aria-label="Tasks">
       {tasks.map((task) => {
         const label = labelOf(task);
         return (
           <li key={task.name} className={classes.task}>
             {label !== null && <span className={classes.label}>{label}</span>}
             <PageLink to={taskPagePath(org, contest, task.name)}>{task.title}</PageLink>
+            {'due' in task && task.due !== null && (
+              <BodyText tone="meta">Due {formatDateTime(new Date(task.due))}</BodyText>
+            )}
+            {'closes' in task && task.closes !== null && (
+              <BodyText tone="meta">
+                Closes {formatDateTime(new Date(task.closes))}
+              </BodyText>
+            )}
           </li>
         );
       })}
@@ -67,12 +77,8 @@ function TaskList({
 function Dates({ start, end }: { start: string; end: string }) {
   return (
     <div className={classes.dates}>
-      <BodyText tone="secondary">
-        {t('Starts')} {formatDateTime(new Date(start))}
-      </BodyText>
-      <BodyText tone="secondary">
-        {t('Ends')} {formatDateTime(new Date(end))}
-      </BodyText>
+      <BodyText tone="secondary">Starts {formatDateTime(new Date(start))}</BodyText>
+      <BodyText tone="secondary">Ends {formatDateTime(new Date(end))}</BodyText>
     </div>
   );
 }
@@ -113,30 +119,19 @@ function Home({
   home: ContestHome;
   onBoundary: () => void;
 }) {
-  const extended = Date.parse(home.deadline) !== Date.parse(home.end);
   return (
     <div className={classes.page}>
       <PageTitle>{home.name}</PageTitle>
       {home.state === 'draft' && (
         <BodyText tone="secondary">
-          {t('This contest is a draft, so only its organisers see it.')}
+          This contest is a draft, so only its organisers see it.
         </BodyText>
       )}
       {home.description !== '' && <BodyText size="md">{home.description}</BodyText>}
       <Card>
         <div className={classes.stack}>
           <Dates start={home.start} end={home.end} />
-          <Countdown
-            start={home.start}
-            deadline={home.deadline}
-            onBoundary={onBoundary}
-          />
-          {extended && (
-            <BodyText tone="secondary">
-              {t('Your time runs until')} {formatDateTime(new Date(home.deadline))}
-              {t(', with the extra time the organisers gave you.')}
-            </BodyText>
-          )}
+          <Countdown start={home.start} end={home.end} onBoundary={onBoundary} />
           <RegistrationPanel org={org} contest={contest} home={home} />
         </div>
       </Card>
@@ -145,7 +140,7 @@ function Home({
       )}
       <Card>
         <div className={classes.stack}>
-          <SectionTitle>{t('Tasks')}</SectionTitle>
+          <SectionTitle>Tasks</SectionTitle>
           <TaskList org={org} contest={contest} tasks={home.tasks} />
         </div>
       </Card>
@@ -180,7 +175,7 @@ function PublicHome({ org, contest }: { org: string; contest: string }) {
   if (view.state === 'loading') return <PageSkeleton rows={4} />;
   if (view.state === 'error') {
     if (view.error.status === 404) {
-      return <SignInPrompt title={t('Sign in to see this contest')} />;
+      return <SignInPrompt title="Sign in to see this contest" />;
     }
     return <ErrorBlock error={view.error} onRetry={view.retry} />;
   }
@@ -193,13 +188,13 @@ function PublicHome({ org, contest }: { org: string; contest: string }) {
       <Card>
         <div className={classes.stack}>
           <Dates start={found.start} end={found.end} />
-          <BodyText>{t('Sign in to register for this contest.')}</BodyText>
+          <BodyText>Sign in to register for this contest.</BodyText>
           <SignInButtons />
         </div>
       </Card>
       <Card>
         <div className={classes.stack}>
-          <SectionTitle>{t('Tasks')}</SectionTitle>
+          <SectionTitle>Tasks</SectionTitle>
           <TaskList org={org} contest={contest} tasks={found.tasks} />
         </div>
       </Card>

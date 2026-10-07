@@ -1,7 +1,6 @@
 import { useId, useState, type DragEvent } from 'react';
 import { Button } from './Button';
 import { Progress } from './Progress';
-import { t } from '@/lib/t';
 import classes from './FileDrop.module.css';
 
 /**
@@ -13,15 +12,20 @@ import classes from './FileDrop.module.css';
  * picker shows: a dropped file is not held to it here.
  *
  * A single-file zone replaces its file; a `multiple` one adds to its files,
- * one of the same name replacing the one there. The files chosen are listed
- * below the zone, each with a way to take it out and, while `progressOf`
- * gives one, how much of it has been sent.
+ * one at the same path replacing the one there. A `folder` zone takes
+ * several files too, and offers a second picker under it that chooses a
+ * whole folder, its own file input, labelled `<label>: a folder`. Each file
+ * is known by `pathOf`, its name unless told otherwise. The files chosen are
+ * listed below the zone by that path, each with a way to take it out and,
+ * while `progressOf` gives one, how much of it has been sent.
  */
 export function FileDrop({
   label,
   description,
   accept,
   multiple = false,
+  folder = false,
+  pathOf = (file) => file.name,
   files,
   onChange,
   progressOf,
@@ -31,6 +35,8 @@ export function FileDrop({
   description?: string;
   accept?: string;
   multiple?: boolean;
+  folder?: boolean;
+  pathOf?: (file: File) => string;
   files: File[];
   onChange: (files: File[]) => void;
   progressOf?: (file: File) => number | null;
@@ -38,15 +44,16 @@ export function FileDrop({
 }) {
   const [dragging, setDragging] = useState(false);
   const hint = useId();
+  const several = multiple || folder;
 
   const take = (chosen: File[]) => {
     if (disabled || chosen.length === 0) return;
-    if (!multiple) {
+    if (!several) {
       onChange(chosen.slice(0, 1));
       return;
     }
-    const names = new Set(chosen.map((file) => file.name));
-    onChange([...files.filter((file) => !names.has(file.name)), ...chosen]);
+    const paths = new Set(chosen.map(pathOf));
+    onChange([...files.filter((file) => !paths.has(pathOf(file))), ...chosen]);
   };
 
   const over = (event: DragEvent) => {
@@ -72,9 +79,9 @@ export function FileDrop({
       >
         <span className={classes.label}>{label}</span>
         <span id={hint} className={classes.hint}>
-          {multiple
-            ? t('Drop files here or choose them.')
-            : t('Drop a file here or choose one.')}
+          {several
+            ? 'Drop files here or choose them.'
+            : 'Drop a file here or choose one.'}
           {description !== undefined && ` ${description}`}
         </span>
         <input
@@ -83,7 +90,7 @@ export function FileDrop({
           aria-label={label}
           aria-describedby={hint}
           accept={accept}
-          multiple={multiple}
+          multiple={several}
           disabled={disabled}
           onChange={(event) => {
             take(Array.from(event.currentTarget.files ?? []));
@@ -91,26 +98,46 @@ export function FileDrop({
           }}
         />
       </label>
+      {folder && (
+        <label className={classes.folder} data-disabled={disabled || undefined}>
+          Or choose a folder
+          <input
+            type="file"
+            className={classes.input}
+            aria-label={`${label}: a folder`}
+            ref={(node) => {
+              if (node !== null) node.webkitdirectory = true;
+            }}
+            multiple
+            disabled={disabled}
+            onChange={(event) => {
+              take(Array.from(event.currentTarget.files ?? []));
+              event.currentTarget.value = '';
+            }}
+          />
+        </label>
+      )}
       {files.length > 0 && (
-        <ul className={classes.files} aria-label={`${label}: ${t('files chosen')}`}>
+        <ul className={classes.files} aria-label={`${label}: files chosen`}>
           {files.map((file) => {
             const progress = progressOf?.(file) ?? null;
+            const path = pathOf(file);
             return (
-              <li key={file.name} className={classes.file}>
-                <span className={classes.name}>{file.name}</span>
+              <li key={path} className={classes.file}>
+                <span className={classes.name}>{path}</span>
                 {progress !== null ? (
                   <div className={classes.progress}>
-                    <Progress value={progress} label={`${file.name} ${t('sent')}`} />
+                    <Progress value={progress} label={`${path} sent`} />
                   </div>
                 ) : (
                   <Button
                     size="xs"
                     variant="secondary"
-                    label={`${t('Remove')} ${file.name}`}
+                    label={`Remove ${path}`}
                     disabled={disabled}
                     onClick={() => onChange(files.filter((kept) => kept !== file))}
                   >
-                    {t('Remove')}
+                    Remove
                   </Button>
                 )}
               </li>
