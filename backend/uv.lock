@@ -1325,7 +1325,7 @@ wheels = [
 
 [[package]]
 name = "unicon-backend"
-version = "0.4.0"
+version = "0.5.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -1349,7 +1349,7 @@ dev = [
 requires-dist = [
     { name = "fastapi", specifier = ">=0.141.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "unicon-forge", url = "https://github.com/uniconhq/forge/releases/download/v0.16.0/unicon_forge-0.16.0-py3-none-any.whl" },
+    { name = "unicon-forge", url = "https://github.com/uniconhq/forge/releases/download/v0.17.1/unicon_forge-0.17.1-py3-none-any.whl" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
 ]
 
@@ -1366,8 +1366,8 @@ dev = [
 
 [[package]]
 name = "unicon-forge"
-version = "0.16.0"
-source = { url = "https://github.com/uniconhq/forge/releases/download/v0.16.0/unicon_forge-0.16.0-py3-none-any.whl" }
+version = "0.17.1"
+source = { url = "https://github.com/uniconhq/forge/releases/download/v0.17.1/unicon_forge-0.17.1-py3-none-any.whl" }
 dependencies = [
     { name = "alembic" },
     { name = "boto3" },
@@ -1383,7 +1383,7 @@ dependencies = [
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 wheels = [
-    { url = "https://github.com/uniconhq/forge/releases/download/v0.16.0/unicon_forge-0.16.0-py3-none-any.whl", hash = "sha256:49f712821617b2a83241e083c7ba6cc2bb91e2cabdc7354499b513fd5b5a3b6c" },
+    { url = "https://github.com/uniconhq/forge/releases/download/v0.17.1/unicon_forge-0.17.1-py3-none-any.whl", hash = "sha256:4e7f91b7db8d2f9aa8c25051f63d3783aebf4f174cf69f26aa65d621f830e0ac" },
 ]
 
 [package.metadata]
