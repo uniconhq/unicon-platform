@@ -1,24 +1,26 @@
 """What the submission routes take and answer with. A submit names, for each
 of the task's contestant inputs, the uploads of its files, or the value of a
 text, number, true-or-false or enum input, as the forge's own
-`SubmittedInput`. A submission comes back with the latest attempt of its
-grading, carrying only what the task's test groups let its contestant see
-now: each group by its `show`, `always` with its outcome and its tests,
-`verdict` with its outcome and its tests once the task reveals, and
-`after_close` with its name and when it is shown. What is not shown is
-null. On a task that gives points, a result carries its points, each group
-shown its points and most points, and each test row its credit, every one an
-exact decimal string.
+`SubmittedInput`: a number as the text of its plain decimal digits, `2.5`,
+the form every number is served in, never a JSON number. A submission
+comes back with the latest attempt of its grading, carrying only what the
+task's test groups let its contestant see now: each group by its `show`,
+`always` with its outcome and its tests, `verdict` with its outcome and its
+tests once the task reveals, and `after_close` with its name and when it is
+shown. What is not shown is null. On a task that gives points, a result
+carries its points, each group shown its points and most points, and each
+test row its credit, every one an exact decimal string.
 """
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Literal
 
-from forge.api.submissions import GradingStatus, Show, SubmittedInput
-from pydantic import BaseModel, model_validator
+from forge.api.submissions import GradingStatus, Show, SubmissionState, SubmittedInput
+from pydantic import BaseModel, field_validator, model_validator
 
-from unicon.schemas.exact import Exact, Reported
+from unicon.schemas.exact import Exact, Reported, exactly
 
 Outcome = Literal[
     "accepted",
@@ -34,8 +36,10 @@ Outcome = Literal[
 """The runner's list of outcomes, which each test and what stopped a run
 take one of. Forge keeps a result only once it matches the runner's schema,
 so every outcome read back is on it."""
-Value = str | int | float | bool
-"""A value a contestant gives: text, a number, or true or false."""
+Value = str | bool
+"""A value a contestant gives: text, a number as its exact decimal digits, or
+true or false. A number travels as its digits both ways, so one of 30
+significant digits is never read into a float."""
 
 
 class SubmitRequest(BaseModel):
@@ -48,6 +52,22 @@ class SubmitRequest(BaseModel):
 
     idempotency_key: str
     inputs: dict[str, SubmittedInput]
+
+    @field_validator("inputs", mode="before")
+    @classmethod
+    def _no_json_numbers(cls, given: Any) -> Any:
+        """A value is text, true or false: a JSON number would otherwise be
+        read as true or false (`1`, `0`, `1.0`), and a number is sent as the
+        text of its digits (#427).
+        """
+        if isinstance(given, dict):
+            for name, entry in given.items():
+                value = entry.get("value") if isinstance(entry, dict) else None
+                if isinstance(value, int | float) and not isinstance(value, bool):
+                    raise ValueError(
+                        f'{name}: a number is sent as the text of its digits, such as "2.5".'
+                    )
+        return given
 
 
 class GradedTest(BaseModel):
@@ -94,24 +114,13 @@ class Points(BaseModel):
     pending_until: datetime | None
 
 
-class Result(BaseModel):
-    """The latest attempt of a submission's grading, as its contestant sees
-    it: its id, attempt and status, and once it is done, what stopped the
-    run, the outcome over the groups shown, each test group as its `show`
-    allows, the values reported once, and `folded`, each per-test value
-    with a fold, folded over the tests shown, a test without it counting as
-    its worst bound. A run that failed on the platform's side is `running`
-    to its contestant, with nothing else, until staff end it: then it is
-    `cancelled`, with `reason`, the sentence they gave, which is null on
-    every other status. Once done on a task that gives points, it carries
-    its `points` and the late `factor` they include; both are null
-    otherwise. While a sealed step's stop is held to the reveal, nothing of
-    the run is shown: every group reads as hidden.
+class Scored(BaseModel):
+    """What a result holds beside where it stands, as `Result` and
+    `OrganisedResult` say.
     """
 
     id: uuid.UUID
     attempt: int
-    status: GradingStatus
     stopped: Outcome | None
     outcome: Outcome | None
     groups: list[GroupShown]
@@ -122,23 +131,74 @@ class Result(BaseModel):
     factor: Exact | None
 
 
-class Submission(BaseModel):
-    """One of the caller's submissions of the task: its number among them,
-    when it was taken, how many started days after their due it was, and
-    its grading.
+class Result(Scored):
+    """The latest attempt of a submission's grading, as its contestant sees
+    it: its id, attempt and status, and once it is done, what stopped the
+    run, the outcome over the groups shown, each test group as its `show`
+    allows, the values reported once, and `folded`, each per-test value
+    with a fold, folded over the tests shown, a test without it counting as
+    its worst bound. `status` is in the contestant's words: `queued` until
+    its run is started, `grading` while it is graded, `graded` once it has
+    a result, `cancelled` once staff end it; organisers read the grading's
+    own status in the gradings routes. A run that failed on the platform's
+    side is `grading` to its contestant, with nothing else, until staff end
+    it: then it is `cancelled`, with `reason`, the sentence they gave, which
+    is null on every other status. Once done on a task that gives points, it carries
+    its `points` and the late `factor` they include; both are null
+    otherwise. While a sealed step's stop is held to the reveal, nothing of
+    the run is shown: every group reads as hidden.
+    """
+
+    status: SubmissionState
+
+
+class OrganisedResult(Scored):
+    """A submission's grading as organisers read it beside the grading
+    itself: the payload its contestant reads, with everything filled in as
+    once the task has revealed, so every group's outcome, tests and points
+    and every value a sealed step reported are there, its points all shown
+    and none pending. Each group's `shown_at` is kept as a note of when its
+    contestant is shown it, null once they see its tests. `status` is the
+    grading's own, as in the gradings routes.
+    """
+
+    status: GradingStatus
+
+
+class Numbered(BaseModel):
+    """A submission's number among its row's, when it was taken, and how
+    many started days after the row's due it was.
     """
 
     number: int
     submitted_at: datetime
     late_days: int
+
+
+class Submission(Numbered):
+    """One of the caller's submissions of the task: its number among them,
+    when it was taken, how many started days after their due it was, and
+    its grading.
+    """
+
     grading: Result | None
+
+
+class OrganisedSubmission(Numbered):
+    """One submission of a contestant or a team, as organisers read it:
+    its number among the row's, when it was taken, how many started days
+    late, and its grading with everything filled in.
+    """
+
+    grading: OrganisedResult | None
 
 
 class SubmittedFileInput(BaseModel):
     """What one input of a submission was: the paths of its files in the
     submission, each a download through the download door, or the value
-    given. It is read leniently from the submission's `submission.json`: a
-    member of the wrong type is left out rather than failing the answer.
+    given, a number as its exact decimal digits. It is read leniently from
+    the submission's `submission.json`: a member of the wrong type is left
+    out rather than failing the answer.
     """
 
     files: list[str]
@@ -154,7 +214,7 @@ class SubmittedFileInput(BaseModel):
             "files": [path for path in files if isinstance(path, str)]
             if isinstance(files, list)
             else [],
-            "value": value if isinstance(value, Value) else None,
+            "value": value if isinstance(value, Value) else _digits(value),
         }
 
 
@@ -163,3 +223,13 @@ class SubmittedFiles(BaseModel):
 
     number: int
     inputs: dict[str, SubmittedFileInput]
+
+
+def _digits(value: object) -> str | None:
+    """A number read from `submission.json` as its exact decimal digits, or
+    none for anything that is not one.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
+        return None
+    digits = exactly(value)
+    return digits if isinstance(digits, str) else None

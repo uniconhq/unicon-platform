@@ -1,9 +1,9 @@
 {
   "images": {
-    "harness": "ghcr.io/uniconhq/harness@sha256:9296f7cf066382927284d2eea27e31712ae5607371b49ae771a8ede753124044",
-    "clone": "ghcr.io/uniconhq/clone@sha256:1b03bcd3c6e6864b98f471eeca08dfc5107d217f29aad5d2081465eb028e6fd8",
-    "socket-filter": "ghcr.io/uniconhq/socket-filter@sha256:c1770aeda6271fdc75181706fa8ed222e4ae473a448b0dd104166cc9d31d2334",
-    "worker": "ghcr.io/uniconhq/worker@sha256:c541889485d2a28155c9165fd07a744b3ce1e44b128c13480cccd289e5d7d0a6"
+    "harness": "ghcr.io/uniconhq/harness@sha256:93863bd64759c5f7e39e91946dddc0827346cdc5cf457ea72ead71f04d61d0d6",
+    "clone": "ghcr.io/uniconhq/clone@sha256:ed7658cf9c9262ced18ee1904adf6172f26c92f83d97af31497eea89d2179fa6",
+    "socket-filter": "ghcr.io/uniconhq/socket-filter@sha256:79db4bb4a4e8a46f1eae99ce7be8815cfc55e1eb35f343591de12f41aa15a4ad",
+    "worker": "ghcr.io/uniconhq/worker@sha256:5df06c67654bff1346e6fdbfc2306f4116af9e1a12d389d11073220baee9b159"
   },
   "primitives": {
     "compile": {
@@ -31,10 +31,10 @@
         }
       },
       "v2": {
-        "image": "ghcr.io/uniconhq/primitive-sandbox-run@sha256:9aa99d4b52bff18642b88659e4c35ecd39412bde64f49bd1e0cd5b360a03a57d",
+        "image": "ghcr.io/uniconhq/primitive-sandbox-run@sha256:6a7882a824364be27443b78b49402ec70f74ff150cd0d9a7ac331656e7d9693b",
         "source": {
           "github": "uniconhq/primitive-sandbox-run",
-          "tag": "v2.0.0"
+          "tag": "v2.0.1"
         }
       }
     },

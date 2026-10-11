@@ -37,12 +37,22 @@ shown (TASK-FORMAT.md section 1.7).
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from enum import StrEnum
 from fractions import Fraction
 from typing import Any
 
 from forge.domain.definitions import Group, Relative, Show
 from forge.domain.grading import GradingStatus
-from forge.domain.scoring import Measure, Points, Scored, Seen, TestScore, points_seen
+from forge.domain.scoring import (
+    Measure,
+    Points,
+    Scored,
+    Seen,
+    TestScore,
+    first_failed,
+    group_of,
+    points_seen,
+)
 
 ACCEPTED = "accepted"
 
@@ -140,17 +150,36 @@ class Shown:
     folded: Mapping[str, Fraction] = field(default_factory=dict)
 
 
-def told(status: GradingStatus) -> GradingStatus:
-    """Where a grading stands as its own row is told: as it reads, but for a
-    run in `system_error`, which is still being graded to its row until
-    staff end it, a fault of the platform's or of setter code and never of
-    the contestant's.
+class SubmissionState(StrEnum):
+    """Where a submission stands as its contestant is told, in TASK-FORMAT.md
+    section 1.7's words, which say nothing of the CI's stages: `queued`
+    until its run is started, `grading` while the CI holds it or runs it,
+    `graded` once it has a result, and `cancelled` once staff ended it.
     """
-    return GradingStatus.RUNNING if status is GradingStatus.SYSTEM_ERROR else status
+
+    QUEUED = "queued"
+    GRADING = "grading"
+    GRADED = "graded"
+    CANCELLED = "cancelled"
 
 
-def group_of(test: str) -> str:
-    return test.split("/", 1)[0]
+_TOLD = {
+    GradingStatus.QUEUED: SubmissionState.QUEUED,
+    GradingStatus.DISPATCHED: SubmissionState.GRADING,
+    GradingStatus.RUNNING: SubmissionState.GRADING,
+    GradingStatus.SYSTEM_ERROR: SubmissionState.GRADING,
+    GradingStatus.DONE: SubmissionState.GRADED,
+    GradingStatus.CANCELLED: SubmissionState.CANCELLED,
+}
+
+
+def told(status: GradingStatus) -> SubmissionState:
+    """Where a grading stands as its own row is told. A run in
+    `system_error` is still `grading` to its row until staff end it, a
+    fault of the platform's or of setter code and never of the
+    contestant's; organisers read the grading's own status.
+    """
+    return _TOLD[status]
 
 
 def shown(
@@ -227,6 +256,19 @@ def shown(
     )
 
 
+def filled_in(row: Shown, revealed: Shown) -> Shown:
+    """A result as organisers read it: `revealed`, the result shown as after
+    the task's reveal, with nothing held back, and each group's `shown_at`
+    kept from `row`, what its contestant is shown now, as the note of when
+    they see it.
+    """
+    when = {group.group: group.shown_at for group in row.groups}
+    return replace(
+        revealed,
+        groups=tuple(replace(group, shown_at=when.get(group.group)) for group in revealed.groups),
+    )
+
+
 def seen_of(result: Mapping[str, Any], sealed: Sealed, *, revealed: bool) -> Seen:
     """What a contestant is shown of `result` now: held, nothing, while the
     step that stopped it is sealed and the task has not revealed.
@@ -249,13 +291,10 @@ def _row(
 
 
 def _outcome(tests: Sequence[Mapping[str, Any]]) -> str:
-    return next((str(row["outcome"]) for row in tests if row["outcome"] != ACCEPTED), ACCEPTED)
+    return first_failed(str(row["outcome"]) for row in tests) or ACCEPTED
 
 
 def _viewed(stopped: str | None, groups: Sequence[GroupShown]) -> str | None:
     if stopped is not None:
         return stopped
-    outcomes = [group.outcome for group in groups if group.outcome is not None]
-    if not outcomes:
-        return None
-    return next((outcome for outcome in outcomes if outcome != ACCEPTED), ACCEPTED)
+    return first_failed(group.outcome for group in groups)

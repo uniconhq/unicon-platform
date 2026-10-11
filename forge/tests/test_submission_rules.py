@@ -10,10 +10,12 @@ import ast
 import json
 import re
 import uuid
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
+from forge.domain import exact_json
 from forge.domain.contracts import violation
 from forge.domain.definitions import DEFAULT_MAX_SIZE
 from forge.domain.errors import InvalidInputs
@@ -56,6 +58,11 @@ from tests.conftest import sibling
         (" main.py", False),
         ("x" * 256, False),
         (".gitattributes", False),
+        (".GIT", False),
+        (".git.", False),
+        (".git..", False),
+        ("GIT~1", False),
+        (".github", True),
     ],
 )
 def test_a_file_name_is_one_plain_name(name: str, fine: bool) -> None:
@@ -216,6 +223,47 @@ def test_a_left_out_input_takes_its_default() -> None:
     assert json.loads(layout.document)["inputs"]["language"] == {"value": "python"}
 
 
+def test_a_left_out_number_takes_its_decimal_default_to_the_digit() -> None:
+    ratio = Field(
+        id="ratio",
+        type=Type.NUMBER,
+        label="ratio",
+        default=Decimal("0.123456789012345678901234567891"),
+    )
+
+    layout = lay_out((ratio,), TESTS, {}, {})
+
+    assert exact_json.loads(layout.document)["inputs"]["ratio"] == {
+        "value": Decimal("0.123456789012345678901234567891")
+    }
+    assert b'"value": 0.123456789012345678901234567891' in layout.document
+
+
+THIRTY = "0.123456789012345678901234567891"
+"""A bound and a value of 30 significant digits, past what a float holds."""
+
+
+def test_a_number_given_as_its_digits_reaches_submission_json_to_the_digit() -> None:
+    ratio = Field(id="ratio", type=Type.NUMBER, label="ratio", max=Decimal(THIRTY))
+
+    layout = lay_out((ratio,), TESTS, {"ratio": SubmittedInput(value=THIRTY)}, {})
+
+    assert exact_json.loads(layout.document)["inputs"]["ratio"] == {"value": Decimal(THIRTY)}
+    assert f'"value": {THIRTY}'.encode() in layout.document
+
+
+def test_a_number_one_past_a_bound_of_thirty_digits_is_refused() -> None:
+    ratio = Field(id="ratio", type=Type.NUMBER, label="ratio", max=Decimal(THIRTY))
+    past = THIRTY[:-1] + "2"
+
+    with pytest.raises(InvalidInputs) as refused:
+        lay_out((ratio,), TESTS, {"ratio": SubmittedInput(value=past)}, {})
+
+    assert refused.value.extra["errors"] == [
+        {"input": "ratio", "message": f"Must be at most {THIRTY}."}
+    ]
+
+
 def test_a_per_test_input_may_answer_some_tests_only() -> None:
     layout = lay_out(FIELDS, TESTS, {**COMPLETE, "answers": SubmittedInput(uploads=(A2,))}, UPLOADS)
 
@@ -228,8 +276,10 @@ def refusal(given: dict[str, SubmittedInput], uploads: dict[uuid.UUID, UploadedF
     return refused.value.extra["errors"]
 
 
-EXTRA, BIG, TWIN, NOT_A_TEST, SECOND_1 = (uuid.uuid4() for _ in range(5))
+EXTRA, BIG, TWIN, NOT_A_TEST, SECOND_1, INSIDE, GIT = (uuid.uuid4() for _ in range(7))
 MORE = {
+    INSIDE: UploadedFile(INSIDE, "weights", "a.bin/b.bin", 1),
+    GIT: UploadedFile(GIT, "weights", ".git/config", 1),
     EXTRA: UploadedFile(EXTRA, "submission", "other.py", 10),
     BIG: UploadedFile(BIG, "submission", "big.py", 1025),
     TWIN: UploadedFile(TWIN, "weights", "a.bin", 1),
@@ -243,13 +293,41 @@ MORE = {
     [
         ({"language": SubmittedInput(value="rust")}, "language", "Choose one of python, cpp."),
         ({"language": SubmittedInput(value="java")}, "language", "Choose one of python, cpp."),
-        ({"alpha": SubmittedInput(value=2)}, "alpha", "Must be at most 1."),
-        ({"alpha": SubmittedInput(value=-0.5)}, "alpha", "Must be at least 0."),
-        ({"alpha": SubmittedInput(value=True)}, "alpha", "Must be a number."),
-        ({"alpha": SubmittedInput(value=float("nan"))}, "alpha", "Must be a number."),
+        ({"alpha": SubmittedInput(value="2")}, "alpha", "Must be at most 1."),
+        ({"alpha": SubmittedInput(value="-0.5")}, "alpha", "Must be at least 0."),
+        (
+            {"alpha": SubmittedInput(value=True)},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
+        (
+            {"alpha": SubmittedInput(value="NaN")},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
+        (
+            {"alpha": SubmittedInput(value="1e3")},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
+        (
+            {"alpha": SubmittedInput(value="0x10")},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
+        (
+            {"alpha": SubmittedInput(value="")},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
+        (
+            {"alpha": SubmittedInput(value=" 0.5")},
+            "alpha",
+            "Must be a number written as plain decimal digits, such as 2.5.",
+        ),
         ({"fast": SubmittedInput(value="yes")}, "fast", "Must be true or false."),
         ({"note": SubmittedInput()}, "note", "This input is required."),
-        ({"note": SubmittedInput(value=7)}, "note", "Must be text."),
+        ({"note": SubmittedInput(value=True)}, "note", "Must be text."),
         ({"note": SubmittedInput(uploads=(W1,))}, "note", "Give this input a value, not files."),
         ({"submission": SubmittedInput(value="print(1)")}, "submission", "needs a file"),
         (
@@ -282,7 +360,17 @@ MORE = {
             "answers",
             "Two files answer the same test.",
         ),
-        ({"ghost": SubmittedInput(value=1)}, "ghost", "The task has no such input."),
+        ({"ghost": SubmittedInput(value="1")}, "ghost", "The task has no such input."),
+        (
+            {"weights": SubmittedInput(uploads=(W2, INSIDE))},
+            "weights",
+            "a.bin is a file and a folder at once.",
+        ),
+        (
+            {"weights": SubmittedInput(uploads=(GIT,))},
+            "weights",
+            ".git/config: A file name cannot be .git: git keeps its own data there.",
+        ),
     ],
     ids=[
         "enum-outside-the-tasks-options",
@@ -291,6 +379,10 @@ MORE = {
         "below-min",
         "boolean-for-number",
         "nan-for-number",
+        "exponent-for-number",
+        "hex-for-number",
+        "empty-for-number",
+        "spaced-number",
         "text-for-boolean",
         "required-text",
         "number-for-text",
@@ -306,6 +398,8 @@ MORE = {
         "not-a-plan-test",
         "one-test-twice",
         "unknown-input",
+        "file-and-folder-at-once",
+        "git-folder",
     ],
 )
 def test_a_submission_that_does_not_fit_the_inputs_is_refused_naming_the_input(
@@ -396,7 +490,7 @@ def test_a_folders_files_together_are_within_its_size() -> None:
 
 def test_every_input_that_does_not_fit_is_named_together() -> None:
     errors = refusal(
-        {"alpha": SubmittedInput(value=5), "note": SubmittedInput(), "ghost": SubmittedInput()},
+        {"alpha": SubmittedInput(value="5"), "note": SubmittedInput(), "ghost": SubmittedInput()},
         {},
     )
 

@@ -17,6 +17,7 @@ many days late each was, and nobody else's.
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
@@ -44,13 +45,13 @@ from forge.domain.errors import (
     UploadNotReady,
     UploadNotYours,
 )
-from forge.domain.grading import GradingStatus, callback_token, token_hash
+from forge.domain.grading import callback_token, token_hash
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.names import UserOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.scoring import Points
-from forge.domain.showing import GroupShown
+from forge.domain.showing import GroupShown, SubmissionState
 from forge.domain.submissions import SubmittedInput
 from forge.domain.uploads import pointer_text
 from forge.domain.workflows import Visibility
@@ -170,7 +171,7 @@ async def test_a_submit_commits_as_the_contestant_names_it_and_queues_one_gradin
     )
     assert submission.late_days == 0
     assert submission.grading is not None
-    assert (submission.grading.attempt, submission.grading.status) == (1, GradingStatus.QUEUED)
+    assert (submission.grading.attempt, submission.grading.status) == (1, SubmissionState.QUEUED)
     repo = acme.fake.state.repos[("acme", "spring.sum.u8.sub")]
     head = repo.history[-1]
     assert head.author_id == 8
@@ -562,8 +563,8 @@ async def test_a_file_over_the_size_its_input_takes_now_is_refused_naming_the_in
     [
         ({"language": SubmittedInput(value="rust")}, "language", "Choose one of python."),
         ({"language": SubmittedInput()}, "language", "This input is required."),
-        ({"time_limit": SubmittedInput(value=5)}, "time_limit", "The task has no such input."),
-        ({"language": SubmittedInput(value=2)}, "language", "Choose one of python."),
+        ({"time_limit": SubmittedInput(value="5")}, "time_limit", "The task has no such input."),
+        ({"language": SubmittedInput(value="2")}, "language", "Choose one of python."),
     ],
 )
 async def test_what_does_not_fit_the_inputs_is_refused_and_nothing_is_written(
@@ -856,7 +857,7 @@ async def test_a_contestant_reads_their_own_submissions_and_their_files(
     door = await submissions.download(
         setup, entered.session, entered.task, 2, "files/submission/main.py"
     )
-    assert door.path.endswith("/media/files/submission/main.py?ref=submission%2F2")
+    assert re.search(r"/media/files/submission/main\.py\?ref=[0-9a-f]{40}$", door.path), door.path
     assert await acme.fake.workspaces.fetch(door) == b"print(2)\n"
     with pytest.raises(NotFound):
         await submissions.download(setup, entered.session, entered.task, 2, "submission.json")
@@ -928,7 +929,7 @@ async def test_each_group_is_shown_as_its_show_allows_until_the_task_reveals(
     [before] = await submissions.mine(setup, entered.session, entered.task)
 
     assert before.grading is not None
-    assert (before.grading.status, before.grading.stopped) == (GradingStatus.DONE, None)
+    assert (before.grading.status, before.grading.stopped) == (SubmissionState.GRADED, None)
     # The groups whose verdict is shown passed; large's verdict waits.
     assert before.grading.outcome == "accepted"
     assert before.grading.values == {"log": "compiled"}
@@ -1109,7 +1110,7 @@ async def test_a_system_error_is_read_by_its_contestant_as_still_running(
     [submission] = await submissions.mine(setup, entered.session, entered.task)
 
     assert submission.grading is not None
-    assert submission.grading.status == GradingStatus.RUNNING
+    assert submission.grading.status == SubmissionState.GRADING
     assert (
         submission.grading.stopped,
         submission.grading.outcome,

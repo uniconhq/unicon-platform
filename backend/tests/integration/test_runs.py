@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 from forge.api import tasks
-from forge.api.runs import CI_CONFIG_PATH, CiRequest
+from forge.api.runs import CI_CONFIG_PATH, InboundRequest
 from forge.testing import FakeClock, FakeForge, Setup
 
 from tests.integration.conftest import ORIGIN, SUM, TASK, edit_task, sign_in_as, upload
@@ -66,7 +66,7 @@ async def _submitted(client: httpx.AsyncClient, forge: FakeForge) -> str:
 
 async def _started(client: httpx.AsyncClient, forge: FakeForge, setup: Setup) -> Started:
     grading = await _submitted(client, forge)
-    [run] = forge.state.runs.values()
+    [run] = forge.ci.runs.values()
     assert run.variables["UNICON_GRADING_ID"] == grading
     return Started(grading, run.variables)
 
@@ -77,22 +77,23 @@ async def _asked(
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
     **options: Any,
-) -> tuple[CiRequest, httpx.Response]:
+) -> tuple[InboundRequest, httpx.Response]:
     """carol's first submission, whose start the fake CI answers by asking
     the platform what the run is, as the real CI does while the start is
     under way; the question it asked and the answer it was given.
     """
-    asked: list[tuple[CiRequest, httpx.Response]] = []
+    asked: list[tuple[InboundRequest, httpx.Response]] = []
     start = forge.grading.start_run
 
-    async def asking(as_: Any, run: Any) -> Any:
-        variables = dict(forge.grading.run_variables(run))
+    async def asking(as_: Any, run: Any, spec: Any) -> Any:
+        made = await start(as_, run, spec)
+        variables = forge.ci.runs[made].variables
         request = forge.grading.config_request(
             tasks.task_id_of(SUM), variables, now=clock.now(), **options
         )
         answer = await client.post(request.target, content=request.body, headers=request.headers)
         asked.append((request, answer))
-        return await start(as_, run)
+        return made
 
     monkeypatch.setattr(forge.grading, "start_run", asking)
     await _submitted(client, forge)
@@ -202,7 +203,7 @@ async def test_the_envelope_is_served_for_its_key_and_not_without_it(
     for refused in (wrong, keyless):
         assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
     submission = await client.get(f"{TASK}/submissions/1")
-    assert submission.json()["grading"]["status"] == "running"
+    assert submission.json()["grading"]["status"] == "grading"
 
 
 async def test_a_finished_report_leaves_the_result_the_contestant_reads(
@@ -226,7 +227,7 @@ async def test_a_finished_report_leaves_the_result_the_contestant_reads(
     assert finished.json() == again.json() == {"status": "done"}
     grading = detail.json()["grading"]
     assert (grading["status"], grading["stopped"], grading["outcome"]) == (
-        "done",
+        "graded",
         None,
         "accepted",
     )
@@ -350,7 +351,7 @@ async def test_a_group_that_shows_less_answers_with_less_until_the_reveal(
     listed = await client.get(f"{TASK}/submissions")
 
     grading = detail.json()["grading"]
-    assert (grading["status"], grading["outcome"]) == ("done", outcome)
+    assert (grading["status"], grading["outcome"]) == ("graded", outcome)
     assert grading["groups"] == [
         {
             "group": "main",
@@ -393,7 +394,7 @@ async def test_a_run_that_failed_on_the_platforms_side_is_still_being_graded_to_
     row = entry["grading"]
 
     assert finished.json() == {"status": "system_error"}
-    assert detail.json()["grading"]["status"] == "running"
+    assert detail.json()["grading"]["status"] == "grading"
     assert (detail.json()["grading"]["stopped"], detail.json()["grading"]["groups"]) == (None, [])
     assert (row["status"], row["error"]) == ("system_error", failed["error"])
     assert row["result"]["stopped"] == "system_error"

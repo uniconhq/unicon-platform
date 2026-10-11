@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent from '@/test/user-event';
 import { http, HttpResponse, type HttpResponseResolver } from 'msw';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
@@ -186,6 +186,7 @@ describe('saving a task file', () => {
             : problem(409, 'confirmation_required', {
                 detail: 'The contest is running and this changes how the task grades.',
                 changes: ['plans/default.json changed', 'limits.time changed'],
+                regrades: 12,
               }),
         ),
     );
@@ -197,7 +198,7 @@ describe('saving a task file', () => {
       'The contest is running and this changes how the task grades.',
     );
     expect(alert).toHaveTextContent(
-      'every submission to the task is graded again against the new publication.',
+      '12 submissions to the task are graded again against the new publication.',
     );
     const changes = within(alert).getByRole('list', { name: 'What would change' });
     expect(

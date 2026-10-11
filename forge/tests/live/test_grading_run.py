@@ -25,7 +25,6 @@ images the stack's `.env` names in `UNICON_LIVE_HARNESS_IMAGE` and
 
 import asyncio
 import base64
-import dataclasses
 import json
 import os
 import threading
@@ -39,16 +38,15 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from forge.adapters.objects.s3 import S3Objects, StorageConfig
 from forge.db.tables import Grading
 from forge.domain.contracts import violation
 from forge.domain.errors import UniconError
-from forge.domain.grading import CiRequest, GradingStatus
+from forge.domain.grading import GradingStatus, InboundRequest
 from forge.domain.ids import ContestId, OrgId, TaskId
 from forge.domain.keys import key_from_name
 from forge.domain.names import UserOwner
 from forge.domain.roles import Role, Scope
-from forge.forges.forgejo import ForgejoForge
-from forge.forges.forgejo.objects import StorageConfig
 from forge.runtime.setup import Setup
 from forge.services import (
     access,
@@ -72,6 +70,7 @@ from tests.live.conftest import (
     delete_org,
     delete_user,
     forge_config,
+    live_forge,
     make_user,
     needs_ci,
 )
@@ -161,7 +160,9 @@ class Platform:
             return 200, b"", "text/plain"
         try:
             if method == "POST" and path == gradings.CI_CONFIG_PATH:
-                answer = self._run(runs.config(setup, CiRequest(method, target, headers, body)))
+                answer = self._run(
+                    runs.config(setup, InboundRequest(method, target, headers, body))
+                )
                 self.answers.append(answer.body)
                 return 200, answer.body, answer.content_type
             grading = uuid.UUID(parts[3])
@@ -217,7 +218,7 @@ async def grading_setup(
     built = Setup.build(
         settings,
         callback_path=CALLBACK_PATH,
-        forge=ForgejoForge(dataclasses.replace(config, storage=storage)),
+        forge=live_forge(config, S3Objects(storage)),
         keys=key_from_name,
     )
     platform.setup = built

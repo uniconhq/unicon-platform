@@ -52,6 +52,14 @@ class Rejected(PortError):
     code = "rejected"
 
 
+class VariablesDiffer(Rejected):
+    """The CI asked about a run started with variables other than those the
+    platform starts it with, so it is answered with nothing.
+    """
+
+    code = "variables_differ"
+
+
 class Misconfigured(Rejected):
     """The host refused the platform itself rather than the user: a wrong
     client registration or redirect.
@@ -170,7 +178,8 @@ class AdminOnly(ServiceError):
 
 class ConfirmationRequired(ServiceError):
     """A save during a running contest would change how the task grades.
-    `changes` lists what would change, in words a person reads; the same save
+    `changes` lists what would change, in words a person reads, and
+    `regrades` how many submissions the save would grade again; the same save
     sent again with the confirmation publishes it.
     """
 

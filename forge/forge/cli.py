@@ -2,14 +2,17 @@
 the host's image:
 
 - `migrate` brings the database `UNICON_DATABASE_URL` names up to the
-  package's latest migration, then exits. Migrating is the package's job and
+  package's latest migration, then exits. Revision `0017` also needs
+  `UNICON_TOKEN_ENCRYPTION_KEY` when the database holds an org's CI
+  credentials to move. Migrating is the package's job and
   not the hosting process's, so the command is the package's own; a
   deployment runs it once, before the host starts.
-- `reconcile` gives every submission at the forge that has no grading its
-  gradings, over every contest of every org the platform made, and starts
-  their runs, which is what a restore runs once the database is back. It
-  reads every `UNICON_*` setting, as the host does, and writes what it did
-  as the log record `reconcile.done`.
+- `reconcile` activates every published task at the CI and gives every
+  submission at the forge that has no grading its gradings, over every
+  contest of every org the platform made, and starts their runs, which is
+  what a restore runs once the databases are back, whatever moment each
+  dump was taken at. It reads every `UNICON_*` setting, as the host does,
+  and writes what it did as the log record `reconcile.done`.
 """
 
 import argparse
@@ -31,7 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="bring the database up to the latest migration")
     commands.add_parser(
-        "reconcile", help="give every submission at the forge without gradings its gradings"
+        "reconcile",
+        help="activate every published task at the CI and give every submission at the "
+        "forge without gradings its gradings",
     )
     arguments = parser.parse_args(argv)
     if arguments.command == "reconcile":

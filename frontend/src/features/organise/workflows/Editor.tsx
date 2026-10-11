@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useReducer, useState, type KeyboardEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '@/api/client';
 import { $api } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
 import type { DefinitionProblem, WorkflowPage } from '@/api/types';
@@ -25,6 +24,7 @@ import {
   wire,
   workflowOf,
 } from './edit';
+import { checkQuery } from './check';
 import { sourceAt, targetAt, type Notice, type Target } from './ends';
 import { Graph } from './Graph';
 import { layoutWorkflow, type Box } from './layout';
@@ -36,6 +36,7 @@ import { byRef, declared, type PrimitiveInfo } from './primitives';
 import { reportable, reportRefusal, wireRefusal } from './rules';
 import { SharePanel } from './SharePanel';
 import classes from './workflows.module.css';
+import { nextVersion } from './versions';
 
 /**
  * The page a workflow is built on, and the only place one is edited (#377).
@@ -91,18 +92,7 @@ function useSettled<T>(value: T, delay: number): T {
 
 /** What a version would be refused for, checked a moment after each change. */
 function useCheck(text: string) {
-  const settled = useSettled(text, 400);
-  return useQuery({
-    queryKey: ['workflow-check', settled],
-    queryFn: async () => {
-      const { data } = await apiClient.POST('/api/v1/workflows/check', {
-        body: { content: settled },
-      });
-      return data?.problems ?? [];
-    },
-    staleTime: Infinity,
-    retry: false,
-  });
+  return useQuery(checkQuery(useSettled(text, 400)));
 }
 
 /** The box a selection stands on now, found again after the layout moved. */
@@ -173,12 +163,13 @@ export function Editor({
   const [dragging, setDragging] = useState<Ref | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [conflict, setConflict] = useState<{
+    base: string;
     mine: string;
     current: string;
     token: string | null;
   } | null>(null);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
-  const [version, setVersion] = useState(`v${String(page.versions.length + 1)}`);
+  const [version, setVersion] = useState(nextVersion(page.versions));
   const [versioned, setVersioned] = useState<
     | { kind: 'made'; version: string }
     | { kind: 'refused'; error: ApiError; problems: DefinitionProblem[] }
@@ -238,12 +229,17 @@ export function Editor({
     '/api/v1/workflows/{owner}/{name}/versions',
   );
 
-  const write = async (content: string, token: string | null) => {
+  /** Write `content` over `over`, the file as last read: on a conflict the
+   * merge view compares with what was written over. */
+  const write = async (
+    content: string,
+    over: { text: string; token: string | null },
+  ) => {
     setSaveError(null);
     try {
       const written = await save.mutateAsync({
         params: { path: { owner, name } },
-        body: { content, token },
+        body: { content, token: over.token },
       });
       setSaved({ text: written.content, token: written.token });
       setConflict(null);
@@ -260,6 +256,7 @@ export function Editor({
         const current = fresh.draft;
         if (current !== null) {
           setConflict({
+            base: over.text,
             mine: content,
             current: current.content,
             token: current.token,
@@ -280,7 +277,7 @@ export function Editor({
         body: { version: version.trim(), token: saved.token },
       });
       setVersioned({ kind: 'made', version: made.version });
-      setVersion(`v${String(page.versions.length + 2)}`);
+      setVersion(nextVersion([...page.versions, made.version]));
       await queryClient.invalidateQueries({ queryKey: pageKey });
     } catch (caught) {
       const error = toApiError(caught);
@@ -503,15 +500,6 @@ export function Editor({
         <CodeEditor label="workflow.yaml" value={text} readOnly language="yaml" />
       </Card>
     );
-  if (workflow.legacy)
-    return (
-      <Card>
-        <BodyText>
-          This draft is in the format before 2026-10-07, which the page draws but does
-          not edit. Copy a version of a current workflow, or start a new one.
-        </BodyText>
-      </Card>
-    );
 
   const panel =
     selected === null ? (
@@ -575,7 +563,7 @@ export function Editor({
           size="xs"
           disabled={!dirty}
           loading={save.isPending}
-          onClick={() => void write(text, saved.token)}
+          onClick={() => void write(text, saved)}
         >
           Save
         </Button>
@@ -626,16 +614,19 @@ export function Editor({
       {saveError !== null && <ErrorBlock error={saveError} />}
       {conflict !== null && (
         <MergeView
+          key={conflict.token}
           file="workflow.yaml"
           admin
-          baseText={saved.text}
+          baseText={conflict.base}
           mineText={conflict.mine}
           currentText={conflict.current}
           busy={save.isPending}
           onSave={(merged) => {
-            void write(merged, conflict.token).then((done) => {
-              if (done) dispatch({ kind: 'change', text: merged });
-            });
+            void write(merged, { text: conflict.current, token: conflict.token }).then(
+              (done) => {
+                if (done) dispatch({ kind: 'change', text: merged });
+              },
+            );
           }}
           onDrop={() => {
             setSaved({ text: conflict.current, token: conflict.token });

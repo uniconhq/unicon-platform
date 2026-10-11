@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { parse } from 'yaml';
 import type { FileContent } from '@/api/types';
@@ -32,12 +32,14 @@ const FILE = `${CONTEST_API}/files/:path`;
  * The spring contest with `contest.yaml` holding `current`. Each write is
  * taken and the file becomes it, except that with `conflictWith` the first
  * write is refused as a conflict and the file becomes that text instead, as
- * if someone else had saved it. `sent` holds each write's body.
+ * if someone else had saved it. Each write taken answers `notes`, what the
+ * boards report. `sent` holds each write's body.
  */
 function contestBackend({
   current = CONTEST,
   conflictWith,
-}: { current?: string; conflictWith?: string } = {}) {
+  notes = [],
+}: { current?: string; conflictWith?: string; notes?: string[] } = {}) {
   let file: FileContent = {
     path: 'contest.yaml',
     encoding: 'utf-8',
@@ -63,7 +65,7 @@ function contestBackend({
       }
       const token = `token-${String(sent.length + 2)}`;
       file = { ...file, content: body.content, token };
-      return HttpResponse.json({ version: `version-${token}` });
+      return HttpResponse.json({ version: `version-${token}`, notes });
     }),
     ...repoFiles,
   );
@@ -156,6 +158,31 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
     expect(write?.content).toContain('leaderboards:\n  - name: Standings\n');
   });
 
+  it('shows the notes the boards report once the save is written', async () => {
+    contestBackend({ notes: ['Standings counts nothing from sort.'] });
+    const form = await openForm();
+
+    fill(within(form).getByLabelText('Name'), 'Spring 2026');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save settings' }));
+
+    expect(await screen.findByText(/Saved as version/)).toBeVisible();
+    const notes = screen.getByRole('list', { name: 'Notes' });
+    expect(
+      within(notes).getByText('Standings counts nothing from sort.'),
+    ).toBeVisible();
+  });
+
+  it('shows no notes after a save the boards report nothing of', async () => {
+    contestBackend();
+    const form = await openForm();
+
+    fill(within(form).getByLabelText('Name'), 'Spring 2026');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save settings' }));
+
+    expect(await screen.findByText(/Saved as version/)).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Notes' })).toBeNull();
+  });
+
   it("shows a manager the admin's keys read-only and saves the manager's own", async () => {
     const { sent } = contestBackend();
     server.use(
@@ -239,6 +266,40 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
       ...(parse(theirs) as object),
       team_size: 2,
     });
+  });
+
+  it('keeps the merge open with the choices made when the merged version is refused', async () => {
+    const theirs = CONTEST.replace('name: Spring', 'name: Their spring');
+    contestBackend({ conflictWith: theirs });
+    const form = await openForm();
+    const field = (name: string) => within(form).getByLabelText(name);
+    await userEvent.clear(field('Name'));
+    await userEvent.type(field('Name'), 'My spring');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save settings' }));
+    const merge = await screen.findByRole('list', { name: 'Fields that differ' });
+    const name = within(merge).getByRole('radiogroup', {
+      name: 'name (both changed it)',
+    });
+    await userEvent.click(
+      within(name).getByRole('radio', { name: 'Now: Their spring' }),
+    );
+    server.use(
+      http.put(FILE, () =>
+        problem(422, 'invalid_definition', {
+          errors: [{ path: 'name', message: 'The name is refused.' }],
+        }),
+      ),
+    );
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save the merged version' }),
+    );
+
+    expect(await screen.findByText(/The name is refused./)).toBeVisible();
+    const kept = screen.getByRole('list', { name: 'Fields that differ' });
+    expect(
+      within(kept).getByRole('radio', { name: 'Now: Their spring' }),
+    ).toBeChecked();
   });
 
   it("holds a manager's admin-only fields to the current version in the merge", async () => {

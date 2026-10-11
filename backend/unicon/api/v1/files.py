@@ -3,10 +3,14 @@ folder's entries, one file at a version, the history, a write and a
 rollback. The same five routes are served under the contest and the task
 prefixes, made by `router_at`, so each kind gets its own operation names.
 Reading needs the observer role at the place and writing the manager role.
+The history names each change's `author` by username beside `author_id`,
+whether or not they still hold a role there, so a page names every author
+without a route that names users.
 
 A write carries the token the file was read with, and one that has moved
 since is answered `conflict` with nothing written. A write to a contest's
-file answers with the version it made. A write to a task's file is a save
+file answers with the version it made and, for `contest.yaml`, the notes its
+boards report, as a task's save answers its own. A write to a task's file is a save
 of the task and answers as the save does, with a publication or a draft,
 and may name, in place of content, a file the organiser uploaded for that
 path, whose pointer it writes. A rollback writes the file as it was at an
@@ -156,7 +160,7 @@ def _place(organiser: Organiser) -> ContestId | TaskId:
     return contests.contest_id_of(scope)
 
 
-def _answered(result: VersionId | Published | Draft) -> Written | Published | Draft:
+def _answered(result: files.Written | Published | Draft) -> Written | Published | Draft:
     if isinstance(result, Published | Draft):
         return result
-    return Written(version=result)
+    return Written(version=result.version, notes=list(result.notes))

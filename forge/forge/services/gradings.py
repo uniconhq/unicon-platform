@@ -8,7 +8,8 @@ each a new row with a new id and so new secrets, and the old rows stay as
 they were, so what was graded when stays readable. Each row is inserted
 `queued` with the SHA-256 of its run's callback token, and its run is
 started as soon as the unit of work that made it commits (`start`), since
-the CI asks the platform about the grading while the start is under way. A
+a CI that asks may ask the platform about the grading while the start is
+under way. A
 start the CI refuses, or does not answer, ends the grading in
 `system_error` saying why: whoever reads it sees that at once and tries
 again, a contestant by submitting, an organiser with `retry`.
@@ -81,6 +82,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+from pydantic import ValidationError
 from sqlalchemy import ColumnElement, and_, func, not_, or_, select, tuple_
 
 from forge.db.tables import Grading, Team
@@ -109,6 +111,7 @@ from forge.domain.grading import (
     Fallback,
     GradingRun,
     GradingStatus,
+    RunSpec,
     RunState,
     callback_token,
     cancel_reason,
@@ -118,7 +121,7 @@ from forge.domain.grading import (
     token_hash,
     worth_asking,
 )
-from forge.domain.identity import AsOrgAccount
+from forge.domain.identity import PLATFORM, AsOrgAccount
 from forge.domain.ids import (
     ContestId,
     OrgId,
@@ -132,6 +135,7 @@ from forge.domain.ids import (
 )
 from forge.domain.live import Nudge, NudgeKind
 from forge.domain.names import TeamOwner, UserOwner, is_username
+from forge.domain.plans import PLAN_PATH, Plan
 from forge.domain.publications import Publication
 from forge.domain.roles import (
     Role,
@@ -146,7 +150,7 @@ from forge.domain.submissions import Submitted
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import names, org_accounts, published, teams
+from forge.services import names, org_accounts, published, teams, timelines
 from forge.services.access import Organiser, require
 from forge.services.credentials import CannotDecrypt
 
@@ -169,8 +173,8 @@ NO_ANSWER = "The CI did not answer."
 PUBLICATION_GONE = "The publication it grades against is gone."
 
 CI_CONFIG_PATH = "/api/v1/ci/config"
-"""Where the CI asks what a run is, the configuration extension, under the
-platform's internal URL."""
+"""Where a CI that asks what a run is asks it, under the platform's internal
+URL."""
 ENVELOPE_PATH = "/api/v1/gradings/{grading}/envelope"
 """Where a run fetches its envelope, under the machine URL, with the envelope
 key as `?key=`."""
@@ -332,9 +336,9 @@ async def start(ctx: Context, grading: uuid.UUID) -> None:
     machine. A start that fails ends the grading in `system_error`, saying
     why in the platform's words; what the CI said goes to the log.
 
-    The call to the CI holds neither a connection nor a lock, since the CI
-    asks the platform about the grading while the start is under way, and a
-    rush of starts must leave it a connection to answer on. So what the
+    The call to the CI holds neither a connection nor a lock, since a CI
+    that asks may ask the platform about the grading while the start is
+    under way, and a rush of starts must leave it a connection to answer on. So what the
     start needs is read and that much committed, the run is started, and
     only then is the row taken and the run recorded, or the run cancelled
     when the grading moved on meanwhile. The work after a commit owns its
@@ -367,9 +371,21 @@ async def start(ctx: Context, grading: uuid.UUID) -> None:
     except PortError as exc:
         await _not_started(ctx, grading, exc, NO_ANSWER)
         return
+    try:
+        spec = spec_of(ctx, await plan_of(ctx, run))
+    except (NotFound, Forbidden, ValidationError) as exc:
+        # Refused as the CI refused a run whose plan its question could not
+        # be answered from, before the plan was read at the start.
+        await _not_started(ctx, grading, exc, NO_RUN)
+        return
+    except PortError as exc:
+        # Likewise a plan the forge could not hand over, which the CI
+        # answered with no run.
+        await _not_started(ctx, grading, exc, NO_RUN)
+        return
     await ctx.db.commit()
     try:
-        found = await _start_run(ctx, account, run)
+        found = await _start_run(ctx, account, run, spec)
     except (PortError, CannotDecrypt) as exc:
         reason = _start_failure(exc) if isinstance(exc, PortError) else ACCOUNT_NOT_READY
         await _not_started(ctx, grading, exc, reason)
@@ -399,17 +415,17 @@ async def _superseded(ctx: Context, row: Grading) -> bool:
     return later is not None
 
 
-async def _start_run(ctx: Context, account: AsOrgAccount, run: GradingRun) -> RunId:
+async def _start_run(ctx: Context, account: AsOrgAccount, run: GradingRun, spec: RunSpec) -> RunId:
     """Start the run, and when the CI refuses the org's account, sign it in
     again and try once more, so a login the CI lost heals at the next start.
     Nothing is held while the CI is called.
     """
     try:
-        return await ctx.forge.grading.start_run(account, run)
+        return await ctx.forge.grading.start_run(account, run, spec)
     except Forbidden:
         account = await org_accounts.renew(ctx, account)
         await ctx.db.commit()
-        return await ctx.forge.grading.start_run(account, run)
+        return await ctx.forge.grading.start_run(account, run, spec)
 
 
 async def _not_started(ctx: Context, grading: uuid.UUID, exc: Exception, reason: str) -> None:
@@ -517,6 +533,24 @@ async def run_of(ctx: Context, row: Grading) -> GradingRun:
     )
 
 
+async def plan_of(ctx: Context, run: GradingRun) -> Plan:
+    """The plan of the publication `run` grades against, as it froze it.
+    `NotFound` or `Forbidden` when the file cannot be read, and pydantic's
+    `ValidationError` when it is not a plan.
+    """
+    found = await ctx.forge.content.read_file(
+        PLATFORM, run.task, PLAN_PATH, at=run.publication_version
+    )
+    return Plan.from_bytes(found.content)
+
+
+def spec_of(ctx: Context, plan: Plan) -> RunSpec:
+    """What a run of `plan` runs: the harness image it names and the
+    platform's clone image.
+    """
+    return RunSpec(harness_image=plan.harness_image, clone_image=ctx.settings.clone_image)
+
+
 def org_of(row: Grading) -> OrgId:
     return OrgId(task_scope(TaskId(row.task_id)).org)
 
@@ -529,15 +563,20 @@ def finish(ctx: Context, row: Grading, status: GradingStatus, *, error: str | No
     changed(ctx, row)
 
 
-def changed(ctx: Context, row: Grading) -> None:
+def changed(ctx: Context, row: Grading, *, organisers_only: bool = False) -> None:
     """Nudge whoever may hear of the grading that it moved, once the unit of
     work commits: the contestant whose workspace it grades, and the
     organisers who observe its task. Every write of a grading's status or
     progress calls this, which is what moves a contestant's submissions
     while they watch; a grading is the platform's own and no push from the
-    forge will ever name one.
+    forge will ever name one. Progress goes to the organisers alone
+    (`organisers_only`): a per-test step reports it once a test, hidden ones
+    too, so a nudge to the row on each would count and time a hidden
+    group's tests (TASK-FORMAT.md section 3.5).
     """
-    owner = ctx.forge.workspaces.owner_of(WorkspaceId(row.workspace_id))
+    owner = (
+        None if organisers_only else ctx.forge.workspaces.owner_of(WorkspaceId(row.workspace_id))
+    )
     ctx.nudge(
         Nudge(
             NudgeKind.GRADING,
@@ -771,9 +810,11 @@ async def retry(ctx: Context, organiser: Organiser, grading: uuid.UUID) -> Gradi
     is. `WrongStatus` for one that is not finished and for a submission
     staff cancelled, which that ends, and `Conflict` for one with a later
     attempt, which is the one to retry, or while another attempt of it is
-    graded.
+    graded. The task is held alone, as by a save and a rejudge, so no
+    regrade numbers an attempt from rows read before this one landed.
     """
     found = await _managed(ctx, organiser, grading, lock=False)
+    await timelines.hold_task(ctx, TaskId(found.task_id))
     gone = await lost(ctx, [found])
     attempts = await _attempts(ctx, [found.submission_id])
     row = next(attempt for attempt in attempts if attempt.id == grading)
@@ -906,8 +947,11 @@ def _cancel_after_commit(ctx: Context, run: RunId) -> None:
 async def rejudge(ctx: Context, organiser: Organiser, task: TaskId) -> Rejudged:
     """A new attempt of every submission's latest attempt, against the
     task's current publication. `NotFound` for a task with no publication.
+    The task is held alone, as a save holds it, so a save's regrade and
+    this one each start from every attempt the other made.
     """
     require(organiser, task_scope(task), Role.MANAGER)
+    await timelines.hold_task(ctx, task)
     current = await published.task(ctx, task)
     if current is None:
         raise NotFound("The task has no publication to grade against.")
@@ -1340,6 +1384,37 @@ def _stop_quietly(ctx: Context, row: Grading) -> None:
     finish(ctx, row, GradingStatus.CANCELLED)
 
 
+def _regraded(rows: Sequence[Grading]) -> dict[str, Grading]:
+    """The latest attempt of each submission `regrade` gives a new one, from
+    every attempt to the task in submission and attempt order: all of them
+    but one staff cancelled.
+    """
+    latest: dict[str, Grading] = {}
+    for row in rows:
+        latest[row.submission_id] = row
+    return {submission: row for submission, row in latest.items() if not staff_cancelled(row)}
+
+
+async def to_regrade(ctx: Context, task: TaskId) -> int:
+    """How many submissions `regrade` would grade again against a publication
+    not made yet, chosen as it chooses them: each submission's latest
+    attempt, but one staff cancelled. What a save's confirmation says it
+    will cost.
+    """
+    rows = (
+        (
+            await ctx.db.execute(
+                select(Grading)
+                .where(Grading.task_id == task)
+                .order_by(Grading.submission_id, Grading.attempt)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return len(_regraded(rows))
+
+
 async def regrade(ctx: Context, task: TaskId, publication: PublicationId) -> Rejudged:
     """A new attempt of every submission's latest attempt to the task,
     against `publication`, for a rejudge and for a save that publishes a
@@ -1350,8 +1425,8 @@ async def regrade(ctx: Context, task: TaskId, publication: PublicationId) -> Rej
     the CI once this has committed. A submission staff cancelled, its latest
     attempt `cancelled` with a sentence, is left as it is.
     """
-    # Which runs the CI has lost is asked before any row is held, since
-    # asking takes the CI's time.
+    # Which runs the CI has lost is asked before any row is locked, since
+    # asking takes the CI's time; the task itself is held by the caller.
     gone = await lost(
         ctx,
         (await ctx.db.execute(select(Grading).where(Grading.task_id == task))).scalars().all(),
@@ -1369,15 +1444,11 @@ async def regrade(ctx: Context, task: TaskId, publication: PublicationId) -> Rej
         .scalars()
         .all()
     )
-    latest: dict[str, Grading] = {}
     attempts: dict[str, builtins.list[Grading]] = {}
     for row in rows:
-        latest[row.submission_id] = row
         attempts.setdefault(row.submission_id, []).append(row)
     queued = cancelled = left_running = 0
-    for submission, row in latest.items():
-        if staff_cancelled(row):
-            continue
+    for submission, row in _regraded(rows).items():
         status = status_of(ctx, row, gone)
         if status in UNFINISHED:
             if row.publication_id == publication:

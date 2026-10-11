@@ -41,16 +41,16 @@ that takes a batch is one step with an item per test, and over any other
 one entry per test.
 """
 
-import json
 import math
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import Field, PlainValidator, model_validator
 
+from forge.domain import exact_json
 from forge.domain.contracts import violation
 from forge.domain.definitions import (
     PUBLIC_FOLDER,
@@ -60,7 +60,7 @@ from forge.domain.definitions import (
     TaskDefinition,
     form_problems,
 )
-from forge.domain.grading import BASE_WALL, STEP_OVERHEAD, WALL_CEILING, Machine
+from forge.domain.grading import WALL_CEILING, Machine, wall_seconds
 from forge.domain.primitives import BATCH_SCALED, IMAGE, LIMIT_NAMES, Port, PrimitiveDeclaration
 from forge.domain.scoring import Better, Measure, exact
 from forge.domain.showing import NOTHING_SEALED, Sealed
@@ -77,7 +77,9 @@ from forge.domain.workflow_definition import (
 from forge.domain.yaml_models import (
     InvalidDefinition,
     Model,
+    Number,
     Problem,
+    exact_number,
     is_number,
     load_mapping,
     path_text,
@@ -197,8 +199,8 @@ class ContestantInput(Model):
 class ReportEntry(Model):
     step: Annotated[str, Field(pattern=STEP_ID)]
     output: Annotated[str, Field(min_length=1)]
-    at_least: int | float | None = None
-    at_most: int | float | None = None
+    at_least: Number | None = None
+    at_most: Number | None = None
 
 
 class Plan(Model):
@@ -222,12 +224,20 @@ class Plan(Model):
         """The plan as the file it is committed as: JSON with sorted keys, two
         spaces of indent and a final newline, the same bytes every time.
         """
-        document = self.model_dump(mode="json", exclude_none=True)
-        return (json.dumps(document, sort_keys=True, indent=2, ensure_ascii=False) + "\n").encode()
+        document = self.model_dump(exclude_none=True)
+        return (exact_json.dumps(document, sort_keys=True, indent=2) + "\n").encode()
 
     @classmethod
     def from_bytes(cls, data: bytes) -> Plan:
-        return cls.model_validate_json(data)
+        """The plan in a `plans/plan.json`, its numbers read exactly. Bytes
+        that are not JSON are pydantic's `ValidationError`, as any other
+        plan that does not validate.
+        """
+        try:
+            document = exact_json.loads(data)
+        except ValueError:
+            return cls.model_validate_json(data)
+        return cls.model_validate(document)
 
     def task_paths(self) -> tuple[str, ...]:
         """Every file or folder of the publication a value names, sorted; a
@@ -266,12 +276,14 @@ def spelled(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        number = Decimal(repr(value))
-        if number == number.to_integral_value():
-            return str(int(number))
-        return format(number.normalize(), "f")
+        return str(Decimal(value))
+    if isinstance(value, float | Decimal):
+        # Every digit, never rounded to a context's precision, and never
+        # through an int's text, which Python refuses past 4300 digits.
+        text = format(Decimal(exact_number(value)), "f")
+        if "." in text:
+            text = text.rstrip("0").rstrip(".")
+        return "0" if text in ("-0", "") else text
     return str(value)
 
 
@@ -911,6 +923,10 @@ class _Compiler:
         or that the sealed step it reads ran it over."""
         self.reads_sealed: dict[str, str] = {}
         """Each step sealed by reading a sealed step's output, with that step."""
+        self.after_sealed: dict[str, str] = {}
+        """Each step sealed by coming after a sealed step, with the first
+        sealed step: whether it runs at all depends on whether that one
+        stopped the run (#432)."""
         self.raised: list[_Raised] = []
         """Every limit raised above its primitive's, run by run."""
         self.served = self._served()
@@ -1046,6 +1062,7 @@ class _Compiler:
             declaration = self.primitives[str(step.use)]
             made = self._step(index, step.id, step.use, step.per_test, step.with_, declaration)
             steps.extend(made)
+        self._seal_what_follows()
         report = self._report()
         contestant = {
             name: ContestantInput(
@@ -1065,6 +1082,21 @@ class _Compiler:
             steps=tuple(steps),
             report=report,
         )
+
+    def _seal_what_follows(self) -> None:
+        """Seal every step after the first sealed step in the workflow's
+        order (#432): it runs only when that step did not stop the run, so
+        its values being there, or its own stop, would tell the contestant
+        whether it stopped.
+        """
+        order = [step.id for step in self.workflow.steps]
+        first = next((at for at, step in enumerate(order) if step in self.sealed), None)
+        if first is None:
+            return
+        for step in order[first + 1 :]:
+            if step not in self.sealed:
+                self.sealed[step] = self.sealed[order[first]]
+                self.after_sealed[step] = order[first]
 
     def _step(
         self,
@@ -1148,7 +1180,10 @@ class _Compiler:
         assert isinstance(raw, str)
         whole = whole_reference(raw)
         if whole is None:
-            return self._written(raw, test), _Taint()
+            written = self._written(raw, test)
+            # A contestant's value written into text is theirs as much as one
+            # given whole (TASK-FORMAT.md section 3.5): it is a template part.
+            return written, _Taint(contestant="parts" in written)
         return self._reference(whole, port, test)
 
     def _reference(
@@ -1233,9 +1268,7 @@ class _Compiler:
                 if value is None or set(value) != {"value"} or not is_number(value["value"]):
                     continue
                 number = value["value"]
-                wanted = Decimal(repr(number)) * Decimal(repr(source.scale)) + Decimal(
-                    repr(source.add)
-                )
+                wanted = exact_number(number) * source.scale + source.add
                 ceiling = math.ceil(wanted)
                 if ceiling > limits[name]:
                     limits[name] = ceiling
@@ -1323,7 +1356,7 @@ def compile_plan(
     problems = [*_fit(compiler, plan), *_credit(task, values), *_sealed(task, compiler)]
     if problems:
         raise InvalidDefinition("task.yaml", problems)
-    broken = violation(plan.model_dump(mode="json", exclude_none=True), "plan")
+    broken = violation(exact_json.loads(plan.to_bytes()), "plan")
     if broken is not None:
         raise InvalidDefinition(
             "task.yaml",
@@ -1357,8 +1390,7 @@ def _fit(compiler: _Compiler, plan: Plan) -> list[Problem]:
     number that pushed it over came from.
     """
     problems: list[Problem] = []
-    seconds = sum(step.limits.time_ms for step in plan.steps) / 1000
-    total = seconds + BASE_WALL.total_seconds() + STEP_OVERHEAD.total_seconds() * len(plan.steps)
+    total = wall_seconds(plan)
     ceiling = WALL_CEILING.total_seconds()
     if total > ceiling:
         said = f"the run {math.ceil(total / 60)} minutes; a run may take {int(ceiling // 60)}."
@@ -1636,7 +1668,11 @@ def _sealed(task: TaskDefinition, compiler: _Compiler) -> list[Problem]:
 
 def _sealed_notes(compiler: _Compiler) -> list[str]:
     return [
-        f"Step {step} is sealed: it reads what the sealed step "
+        f"Step {step} is sealed: it runs after the sealed step "
+        f"{compiler.after_sealed[step]}, so whether it ran, and what it reports, is shown "
+        "at the reveal."
+        if step in compiler.after_sealed
+        else f"Step {step} is sealed: it reads what the sealed step "
         f"{compiler.reads_sealed[step]} wrote, so what it reports is shown at the reveal."
         if step in compiler.reads_sealed
         else f"Step {step} is sealed: it runs the contestant's code over {data}, which the "
@@ -1666,24 +1702,83 @@ class Snapshot:
     data: Mapping[str, str]
 
 
-def _differences(before: Mapping[str, object], after: Mapping[str, object]) -> list[str]:
+def _differences(
+    before: Mapping[str, object],
+    after: Mapping[str, object],
+    why: Callable[[object, object], list[str]] | None = None,
+) -> list[str]:
     changes: list[str] = []
     for key in sorted(before.keys() | after.keys()):
         if key not in before:
             changes.append(f"{key} added")
         elif key not in after:
             changes.append(f"{key} removed")
-        elif before[key] != after[key]:
+        elif not _same(before[key], after[key]):
             changes.append(f"{key} changed")
+            if why is not None:
+                changes += why(before[key], after[key])
     return changes
+
+
+def _moved_images(before: object, after: object) -> list[str]:
+    """Each primitive version two plans both run whose image differs between
+    them: a release moved that version's image in place, so a save picks it
+    up though nothing the organiser wrote changed it.
+    """
+    old, new = _images(before), _images(after)
+    return [
+        f"{ref.partition('/')[2]}'s image moved with a release"
+        for ref in sorted(old.keys() & new.keys())
+        if old[ref] != new[ref]
+    ]
+
+
+def _images(plan: object) -> dict[str, str]:
+    """The image each primitive version a plan's steps run is pinned to, or
+    nothing for a plan that does not read.
+    """
+    if not isinstance(plan, bytes):
+        return {}
+    try:
+        document = exact_json.loads(plan)
+    except ValueError:
+        return {}
+    steps = document.get("steps") if isinstance(document, dict) else None
+    return {
+        step["primitive"]: step["image"]
+        for step in (steps if isinstance(steps, list) else [])
+        if isinstance(step, dict)
+        and isinstance(step.get("primitive"), str)
+        and isinstance(step.get("image"), str)
+    }
+
+
+def _same(before: object, after: object) -> bool:
+    """Whether two plans, or two digests, are the same: a plan by what it
+    says, so a number written `2.50` in one and `2.5` in the other is no
+    change, and anything that does not read as JSON by its bytes.
+    """
+    if before == after:
+        return True
+    if not isinstance(before, bytes) or not isinstance(after, bytes):
+        return False
+    try:
+        return bool(exact_json.loads(before) == exact_json.loads(after))
+    except ValueError:
+        return False
 
 
 def grading_changes(before: Snapshot | None, after: Snapshot) -> tuple[str, ...]:
     """What changed how the task grades between the previous publication and
     this one, in words a person reads: `plans/plan.json changed`,
-    `tests/main/1/input added`. Empty when nothing did, and for a first
-    publication, which has nothing before it.
+    `tests/main/1/input added`, and after a changed plan each primitive
+    version whose image a release moved, `sandbox-run@v2's image moved with
+    a release`. Empty when nothing did, and for a first publication, which
+    has nothing before it.
     """
     if before is None:
         return ()
-    return (*_differences(before.plans, after.plans), *_differences(before.data, after.data))
+    return (
+        *_differences(before.plans, after.plans, _moved_images),
+        *_differences(before.data, after.data),
+    )

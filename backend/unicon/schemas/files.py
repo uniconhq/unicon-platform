@@ -11,7 +11,7 @@ upload's carrying the same `upload`, and `Change`.
 import base64
 import binascii
 import uuid
-from typing import Literal, Self
+from typing import Any, Literal, Self
 
 from forge.api.files import File as FileRecord
 from forge.api.files import UploadInfo
@@ -114,6 +114,15 @@ class WriteFile(Encoded):
     confirm: bool = False
     keep_as_draft: bool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def _no_upload(cls, given: Any) -> Any:
+        # A contest's file takes typed content alone; an upload named beside
+        # it is refused rather than dropped.
+        if isinstance(given, dict) and "upload" in given:
+            raise ValueError("a contest's file takes no upload")
+        return given
+
 
 class WriteTaskFile(EncodedOrUploaded):
     """One file of a task written, as a save: typed content or an upload
@@ -141,6 +150,11 @@ class RollbackFile(BaseModel):
 
 
 class Written(BaseModel):
-    """A contest's file written: the version the change made."""
+    """A contest's file written: the version the change made, and, for
+    `contest.yaml`, each board's `notes` on the tasks it covers, such as one
+    that counts nothing from a task, the notes the organisers' reading of
+    the boards carries beside each.
+    """
 
     version: str
+    notes: list[str]

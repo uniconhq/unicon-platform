@@ -20,24 +20,31 @@ the version at the forge that is the major of the version in its
 pyproject.toml, `v2` for 2.0.0, with its source the sibling checkout; every
 other version of it is copied from images.json as released, the image by its
 digest at ghcr.io and the source its tag on GitHub. So a stack built this way
-seeds v1 of each primitive from its release and v2 from the checkout. The
-harness built here reads only a task's plans/plan.json, which a save on
-unicon/classic@v2 writes, so a task saved on v1 grades only once it is saved
-again on v2. images.local.json is git-ignored, and bootstrap reads it instead
+seeds v1 of each primitive from its release and v2 from the checkout.
+images.local.json is git-ignored, and bootstrap reads it instead
 of images.json whenever it is there. Run it from the deploy directory:
 
     uv run scripts/build-images.py
     uv run bootstrap
 
+The CI builds through a buildx builder of its own, `--builder NAME
+--gha-cache`, which reads each image's layers from the GitHub Actions cache
+and writes them back, under a scope per image, so a layer whose inputs did
+not change since an earlier run is not built again. The image is loaded into
+Docker and pushed from there, as a laptop's build is, so its digest is read
+the same way and Docker holds the image, which bootstrap then finds without
+a pull.
+
 A checkout is built as it is on disk, committed or not, so a change in a
 sibling is one build and one bootstrap away from a grading. An image whose
 build did not change keeps its digest, and bootstrap then changes nothing at
-the forge. One that did change gets a new digest, and bootstrap stops before
-it seeds anything, naming the version at the forge that differs, since a
-version is never edited; `uv run bootstrap --rewrite` rewrites it in place on
-a development stack. That is why the build attaches no provenance or SBOM
-attestation: each carries the time of the build, so every build would be a
-new digest even when nothing changed.
+the forge. One that did change gets a new digest, and bootstrap moves the
+version at the forge to it when its declaration is otherwise the same, as
+for a patch release; a changed declaration stops bootstrap before it seeds
+anything, naming the version that differs, and `uv run bootstrap --rewrite`
+rewrites it in place on a development stack. That is why the build attaches
+no provenance or SBOM attestation: each carries the time of the build, so
+every build would be a new digest even when nothing changed.
 """
 
 from __future__ import annotations
@@ -50,6 +57,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -85,15 +93,30 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="where the runner and primitive checkouts are. Default: beside deploy",
     )
+    parser.add_argument(
+        "--builder",
+        default=None,
+        help="the buildx builder to build with, the image loaded into Docker "
+        "from it before the push. Default: Docker's own",
+    )
+    parser.add_argument(
+        "--gha-cache",
+        action="store_true",
+        help="read and write each image's layers in the GitHub Actions cache; "
+        "needs --builder and the Actions runtime's variables",
+    )
     options = parser.parse_args(argv)
+    if options.gha_cache and options.builder is None:
+        parser.error("--gha-cache needs --builder: Docker's own cannot write to it")
     directory = options.directory.resolve()
     siblings = (options.siblings or directory.parent).resolve()
+    build = Build(builder=options.builder, gha_cache=options.gha_cache)
 
     try:
         released = _released_primitives(directory)
         _ensure_registry()
         built = {
-            name: _build(
+            name: build.image(
                 name,
                 context=siblings / "runner",
                 dockerfile=siblings / "runner" / "images" / name / "Dockerfile",
@@ -106,7 +129,7 @@ def main(argv: list[str] | None = None) -> int:
             version = _version_of(checkout)
             versions = dict(released.get(name, {}))
             versions[version] = {
-                "image": _build(
+                "image": build.image(
                     f"primitive-{name}",
                     context=checkout,
                     dockerfile=checkout / "Dockerfile",
@@ -209,24 +232,63 @@ def _ensure_registry() -> None:
     raise BuildFailed(f"the registry on {REGISTRY} did not answer within 60s")
 
 
-def _build(name: str, *, context: Path, dockerfile: Path) -> str:
-    """Build, push and return the image as a reference by digest."""
-    if not dockerfile.is_file():
-        raise BuildFailed(f"{dockerfile} is missing; is the checkout beside deploy?")
-    repository = f"{REGISTRY}/{NAMESPACE}/{name}"
-    print(f"building {repository}")
-    _docker(
-        f"build {name}",
-        "build",
-        "--provenance=false",
-        "--sbom=false",
-        "--file",
-        str(dockerfile),
-        "--tag",
-        f"{repository}:{TAG}",
-        str(context),
-        quiet=True,
-    )
+@dataclass(frozen=True)
+class Build:
+    """How an image is built: by Docker's own builder, or by a buildx builder
+    of `builder`'s name, loading the image into Docker, and with
+    `gha_cache` reading and writing its layers in the GitHub Actions cache.
+    """
+
+    builder: str | None = None
+    gha_cache: bool = False
+
+    def image(self, name: str, *, context: Path, dockerfile: Path) -> str:
+        """Build, push and return the image as a reference by digest."""
+        if not dockerfile.is_file():
+            raise BuildFailed(
+                f"{dockerfile} is missing; is the checkout beside deploy?"
+            )
+        repository = f"{REGISTRY}/{NAMESPACE}/{name}"
+        print(f"building {repository}")
+        _docker(
+            f"build {name}",
+            *self.command(name),
+            "--provenance=false",
+            "--sbom=false",
+            "--file",
+            str(dockerfile),
+            "--tag",
+            f"{repository}:{TAG}",
+            str(context),
+            quiet=True,
+        )
+        return _push(name, repository)
+
+    def command(self, name: str) -> list[str]:
+        """The docker command and the options that choose the builder and
+        the cache, ahead of the ones every build has.
+        """
+        if self.builder is None:
+            return ["build"]
+        command = ["buildx", "build", "--builder", self.builder, "--load"]
+        if self.gha_cache:
+            # A scope per image, since a scope holds one build's cache and
+            # each write replaces the last. A failed write costs the next
+            # run its reuse and nothing else, so it does not fail the build.
+            scope = f"scope=build-images-{name}"
+            command += [
+                "--cache-from",
+                f"type=gha,{scope}",
+                "--cache-to",
+                f"type=gha,{scope},mode=max,ignore-error=true",
+            ]
+        return command
+
+
+def _push(name: str, repository: str) -> str:
+    """Push the image built as `repository`'s dev tag and return it as a
+    reference by the digest the registry gave it.
+    """
     pushed = _docker(f"push {name}", "push", f"{repository}:{TAG}", quiet=True)
     digest = _PUSHED_DIGEST.search(pushed)
     if digest is None:

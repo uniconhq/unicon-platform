@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
@@ -128,7 +128,7 @@ describe('saving a contest file', () => {
       ...repoFiles,
       http.put(CONTEST_FILE, async ({ request }) => {
         sent = await request.json();
-        return HttpResponse.json({ version: '9f8e7d6c5b4a39281706' });
+        return HttpResponse.json({ version: '9f8e7d6c5b4a39281706', notes: [] });
       }),
     );
     renderApp(`${CONTEST}?file=contest.yaml`);
@@ -168,7 +168,7 @@ describe('saving a contest file', () => {
       }),
       ...repoFiles,
       http.put(CONTEST_FILE, () =>
-        HttpResponse.json({ version: '9f8e7d6c5b4a39281706' }),
+        HttpResponse.json({ version: '9f8e7d6c5b4a39281706', notes: [] }),
       ),
     );
     renderApp(`${CONTEST}?file=contest.yaml`);

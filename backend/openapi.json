@@ -475,12 +475,23 @@
         "type": "object"
       },
       "Change": {
-        "description": "One entry of a place's history: the version it made, who made it, what\nthey said about it and when.",
+        "description": "One entry of a place's history: the version it made, who made it, what\nthey said about it and when. `author` is the username of `author_id`,\nwhich the history names whether or not they still hold a role there, and\nnone when the forge knows no such account or the change has no author.",
         "properties": {
           "at": {
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
           },
           "author_id": {
             "anyOf": [
@@ -506,7 +517,8 @@
           "version",
           "author_id",
           "message",
-          "at"
+          "at",
+          "author"
         ],
         "title": "Change",
         "type": "object"
@@ -997,7 +1009,7 @@
         "type": "object"
       },
       "CreateVersion": {
-        "description": "A name to freeze the saved draft under, such as `v1`, and the token\nthe caller saved it with, so the version is of that save; with none, of\nwhatever is saved now.",
+        "description": "A name to freeze the saved draft under, `v` and a whole number from\n1 with no leading zero, such as `v1` or `v10`, and the token\nthe caller saved it with, so the version is of that save; with none, of\nwhatever is saved now.",
         "properties": {
           "token": {
             "anyOf": [
@@ -1895,18 +1907,12 @@
         "type": "object"
       },
       "InputField": {
-        "description": "One input the contestant gives, with what its form shows: its\n`type`, its `label`, the `options` of an enum, whether it takes one file\nper test, `per_test`, named for the test as `<group>/<test>`, the\n`default` a value takes when it is left out, `min` and `max` of a\nnumber, and `max_size`, the most its files may total in bytes. The\nsubmit panel shows one field or drop zone per input.",
+        "description": "One input the contestant gives, with what its form shows: its\n`type`, its `label`, the `options` of an enum, whether it takes one file\nper test, `per_test`, named for the test as `<group>/<test>`, the\n`default` a value takes when it is left out, `min` and `max` of a\nnumber, exactly, and `max_size`, the most its files may total in bytes. A\nnumber input's default is served as its exact digits, as its bounds are.\nThe submit panel shows one field or drop zone per input.",
         "properties": {
           "default": {
             "anyOf": [
               {
                 "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
               },
               {
                 "type": "boolean"
@@ -1928,10 +1934,11 @@
           "max": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
+                "examples": [
+                  "82.5"
+                ],
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -1946,10 +1953,11 @@
           "min": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
+                "examples": [
+                  "82.5"
+                ],
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -2184,19 +2192,27 @@
         "type": "object"
       },
       "LimitSource": {
-        "description": "A container limit raised to `input * scale + add` when that is more.",
+        "description": "A container limit raised to `input * scale + add` when that is more,\n`scale` and `add` exactly as the declaration writes them.",
         "properties": {
           "add": {
+            "examples": [
+              "82.5"
+            ],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
             "title": "Add",
-            "type": "number"
+            "type": "string"
           },
           "input": {
             "title": "Input",
             "type": "string"
           },
           "scale": {
+            "examples": [
+              "82.5"
+            ],
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
             "title": "Scale",
-            "type": "number"
+            "type": "string"
           }
         },
         "required": [
@@ -2649,6 +2665,175 @@
           "notes"
         ],
         "title": "OrganisedBoard",
+        "type": "object"
+      },
+      "OrganisedResult": {
+        "description": "A submission's grading as organisers read it beside the grading\nitself: the payload its contestant reads, with everything filled in as\nonce the task has revealed, so every group's outcome, tests and points\nand every value a sealed step reported are there, its points all shown\nand none pending. Each group's `shown_at` is kept as a note of when its\ncontestant is shown it, null once they see its tests. `status` is the\ngrading's own, as in the gradings routes.",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "examples": [
+                  "82.5"
+                ],
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "folded": {
+            "additionalProperties": {
+              "examples": [
+                "82.5"
+              ],
+              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+              "type": "string"
+            },
+            "title": "Folded",
+            "type": "object"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupShown"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "wrong_answer",
+                  "time_limit",
+                  "memory_limit",
+                  "output_limit",
+                  "runtime_error",
+                  "compile_error",
+                  "skipped",
+                  "system_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Points"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GradingStatus"
+          },
+          "stopped": {
+            "anyOf": [
+              {
+                "enum": [
+                  "accepted",
+                  "wrong_answer",
+                  "time_limit",
+                  "memory_limit",
+                  "output_limit",
+                  "runtime_error",
+                  "compile_error",
+                  "skipped",
+                  "system_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped"
+          },
+          "values": {
+            "$ref": "#/components/schemas/Reported"
+          }
+        },
+        "required": [
+          "id",
+          "attempt",
+          "stopped",
+          "outcome",
+          "groups",
+          "values",
+          "folded",
+          "reason",
+          "points",
+          "factor",
+          "status"
+        ],
+        "title": "OrganisedResult",
+        "type": "object"
+      },
+      "OrganisedSubmission": {
+        "description": "One submission of a contestant or a team, as organisers read it:\nits number among the row's, when it was taken, how many started days\nlate, and its grading with everything filled in.",
+        "properties": {
+          "grading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrganisedResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "late_days": {
+            "title": "Late Days",
+            "type": "integer"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "submitted_at",
+          "late_days",
+          "grading"
+        ],
+        "title": "OrganisedSubmission",
         "type": "object"
       },
       "Over": {
@@ -3314,7 +3499,7 @@
         "type": "object"
       },
       "Result": {
-        "description": "The latest attempt of a submission's grading, as its contestant sees\nit: its id, attempt and status, and once it is done, what stopped the\nrun, the outcome over the groups shown, each test group as its `show`\nallows, the values reported once, and `folded`, each per-test value\nwith a fold, folded over the tests shown, a test without it counting as\nits worst bound. A run that failed on the platform's side is `running`\nto its contestant, with nothing else, until staff end it: then it is\n`cancelled`, with `reason`, the sentence they gave, which is null on\nevery other status. Once done on a task that gives points, it carries\nits `points` and the late `factor` they include; both are null\notherwise. While a sealed step's stop is held to the reveal, nothing of\nthe run is shown: every group reads as hidden.",
+        "description": "The latest attempt of a submission's grading, as its contestant sees\nit: its id, attempt and status, and once it is done, what stopped the\nrun, the outcome over the groups shown, each test group as its `show`\nallows, the values reported once, and `folded`, each per-test value\nwith a fold, folded over the tests shown, a test without it counting as\nits worst bound. `status` is in the contestant's words: `queued` until\nits run is started, `grading` while it is graded, `graded` once it has\na result, `cancelled` once staff end it; organisers read the grading's\nown status in the gradings routes. A run that failed on the platform's\nside is `grading` to its contestant, with nothing else, until staff end\nit: then it is `cancelled`, with `reason`, the sentence they gave, which\nis null on every other status. Once done on a task that gives points, it carries\nits `points` and the late `factor` they include; both are null\notherwise. While a sealed step's stop is held to the reveal, nothing of\nthe run is shown: every group reads as hidden.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -3402,7 +3587,7 @@
             "title": "Reason"
           },
           "status": {
-            "$ref": "#/components/schemas/GradingStatus"
+            "$ref": "#/components/schemas/SubmissionState"
           },
           "stopped": {
             "anyOf": [
@@ -3433,7 +3618,6 @@
         "required": [
           "id",
           "attempt",
-          "status",
           "stopped",
           "outcome",
           "groups",
@@ -3441,7 +3625,8 @@
           "folded",
           "reason",
           "points",
-          "factor"
+          "factor",
+          "status"
         ],
         "title": "Result",
         "type": "object"
@@ -3843,6 +4028,17 @@
         "title": "Submission",
         "type": "object"
       },
+      "SubmissionState": {
+        "description": "Where a submission stands as its contestant is told, in TASK-FORMAT.md\nsection 1.7's words, which say nothing of the CI's stages: `queued`\nuntil its run is started, `grading` while the CI holds it or runs it,\n`graded` once it has a result, and `cancelled` once staff ended it.",
+        "enum": [
+          "queued",
+          "grading",
+          "graded",
+          "cancelled"
+        ],
+        "title": "SubmissionState",
+        "type": "string"
+      },
       "Submissions": {
         "description": "What a submit is counted against: at most `max` submissions in all,\nand at most `rate` of them in any window.",
         "properties": {
@@ -3884,7 +4080,7 @@
         "type": "object"
       },
       "SubmittedFileInput": {
-        "description": "What one input of a submission was: the paths of its files in the\nsubmission, each a download through the download door, or the value\ngiven. It is read leniently from the submission's `submission.json`: a\nmember of the wrong type is left out rather than failing the answer.",
+        "description": "What one input of a submission was: the paths of its files in the\nsubmission, each a download through the download door, or the value\ngiven, a number as its exact decimal digits. It is read leniently from\nthe submission's `submission.json`: a member of the wrong type is left\nout rather than failing the answer.",
         "properties": {
           "files": {
             "items": {
@@ -3897,12 +4093,6 @@
             "anyOf": [
               {
                 "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
               },
               {
                 "type": "boolean"
@@ -3944,7 +4134,7 @@
         "type": "object"
       },
       "SubmittedInput": {
-        "description": "What a contestant gives for one input: the uploads of its files; or,\nfor a text, number, true-or-false or enum input, its value.",
+        "description": "What a contestant gives for one input: the uploads of its files; or,\nfor a text, number, true-or-false or enum input, its value. A number is\ngiven as the text of its plain decimal digits, `2.5`, the form every\nnumber is served in, so it is checked and written exactly, never read\ninto a float on the way.",
         "properties": {
           "uploads": {
             "default": [],
@@ -3959,12 +4149,6 @@
             "anyOf": [
               {
                 "type": "string"
-              },
-              {
-                "type": "integer"
-              },
-              {
-                "type": "number"
               },
               {
                 "type": "boolean"
@@ -4417,7 +4601,7 @@
         "type": "object"
       },
       "Timeline": {
-        "description": "A task's timeline in its contest, from its entry in `contest.yaml`,\neach time at its default where the entry gives none: `worth`, the most\npoints it gives, 100 unless the entry says, and none on a task whose\nlatest publication gives no points or that has none; `release_at`, the\ncontest's start unless the entry says; `due`, after which a submission\nis late, and `late_per_day`, the fraction a started late day takes off,\n1 unless the entry says, both none on a task with no due; and `closes`,\nthe contest's end unless the entry says.",
+        "description": "A task's timeline in its contest, from its entry in `contest.yaml`,\neach time at its default where the entry gives none: `worth`, the most\npoints it gives, 100 unless the entry says, and none on a task whose\nlatest publication gives no points or that has none; `release_at`, the\ncontest's start unless the entry says; `due`, after which a submission\nis late, and `late_per_day`, the fraction a started late day takes off,\n1 unless the entry says, both none on a task with no due; and `closes`,\nthe contest's end unless the entry says. `worth` and `late_per_day` are\nexact.",
         "properties": {
           "closes": {
             "format": "date-time",
@@ -4439,10 +4623,11 @@
           "late_per_day": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
+                "examples": [
+                  "82.5"
+                ],
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -4458,10 +4643,11 @@
           "worth": {
             "anyOf": [
               {
-                "type": "integer"
-              },
-              {
-                "type": "number"
+                "examples": [
+                  "82.5"
+                ],
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "type": "string"
               },
               {
                 "type": "null"
@@ -5023,15 +5209,23 @@
         "type": "object"
       },
       "Written": {
-        "description": "A contest's file written: the version the change made.",
+        "description": "A contest's file written: the version the change made, and, for\n`contest.yaml`, each board's `notes` on the tasks it covers, such as one\nthat counts nothing from a task, the notes the organisers' reading of\nthe boards carries beside each.",
         "properties": {
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
           "version": {
             "title": "Version",
             "type": "string"
           }
         },
         "required": [
-          "version"
+          "version",
+          "notes"
         ],
         "title": "Written",
         "type": "object"
@@ -5041,7 +5235,7 @@
   "info": {
     "summary": "Contests on top of a git host, a CI and an object store",
     "title": "Unicon API",
-    "version": "0.5.1"
+    "version": "0.7.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -10919,6 +11113,117 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}": {
+      "get": {
+        "description": "The row is a contestant or a team, one of the two, or `rejected`. A\nrow with no submission of that number is `not_found`.",
+        "operationId": "getOrganisedSubmission",
+        "parameters": [
+          {
+            "description": "The submission's number",
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "description": "The submission's number",
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contest",
+            "required": true,
+            "schema": {
+              "title": "Contest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The contestant whose row it is",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The contestant whose row it is",
+              "title": "User Id"
+            }
+          },
+          {
+            "description": "The team whose row it is",
+            "in": "query",
+            "name": "team",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The team whose row it is",
+              "title": "Team"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganisedSubmission"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "A row's submission scored, with everything its row is not shown yet",
+        "tags": [
+          "gradings"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/uploads": {
       "post": {
         "description": "The address to send the file to, or `ready` for a file the task's\nplace at the forge already holds. Nothing is in the task until a save\nnames the upload for the same path. A path that leaves the task is\n`invalid_path`, and a name, digest or size that is not one\n`invalid_inputs`, naming the path.",
@@ -11494,7 +11799,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/save": {
       "post": {
-        "description": "A valid save publishes and one that is not is kept as a draft with its\nerrors. While the contest runs, a save that changes how the task grades\nis refused as `confirmation_required` unless it is confirmed or kept as a\ndraft. A change naming an upload writes the pointer to the file the\ncaller uploaded for that path; one that is not theirs for this task and\npath is `invalid_inputs`, and one whose bytes have not arrived\n`upload_not_ready`.",
+        "description": "A valid save publishes and one that is not is kept as a draft with its\nerrors. While the contest runs, a save that changes how the task grades\nis refused as `confirmation_required`, with `changes`, what would change,\nand `regrades`, how many submissions it would grade again, unless it is\nconfirmed or kept as a draft. A change naming an upload writes the pointer to the file the\ncaller uploaded for that path; one that is not theirs for this task and\npath is `invalid_inputs`, and one whose bytes have not arrived\n`upload_not_ready`.",
         "operationId": "saveTask",
         "parameters": [
           {
@@ -13757,7 +14062,7 @@
     },
     "/api/v1/workflows/{owner}/{name}/versions": {
       "post": {
-        "description": "Made only when the saved draft passes every check a version must;\notherwise `invalid_definition` with every problem in `errors`, and no\nversion made. Given the token the draft was saved with, `conflict` when\nsomeone has saved since.",
+        "description": "Made only when the saved draft passes every check a version must;\notherwise `invalid_definition` with every problem in `errors`, and no\nversion made. Given the token the draft was saved with, `conflict` when\nsomeone has saved since; `invalid_name` for a name that is not `v` and\na whole number from 1.",
         "operationId": "createWorkflowVersion",
         "parameters": [
           {

@@ -48,6 +48,39 @@ async def manager(setup: Setup, acme: Acme, spring: ContestId) -> Organiser:
     return found
 
 
+async def test_the_history_names_an_author_who_no_longer_holds_a_role(
+    setup: Setup, acme: Acme, spring: ContestId, manager: Organiser
+) -> None:
+    before = await files.read(setup, manager, spring, "contest.yaml")
+    changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
+    await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
+    await acme.fake.orgs.revoke_role(8, Scope("acme", "spring"), Role.MANAGER)
+    bob = acme.fake.state.users[8].username
+
+    latest, *_ = await files.history(setup, acme.ada, spring, "contest.yaml")
+    await acme.fake.orgs.grant_role(9, Scope("acme", "spring"), Role.OBSERVER)
+    observer = await organiser(setup, acme.fake, 9, Scope("acme", "spring"), Role.OBSERVER)
+    seen, *_ = await files.history(setup, observer, spring, "contest.yaml")
+
+    assert (latest.author_id, latest.author) == (8, bob)
+    assert seen.author == bob
+    assert acme.fake.calls_to("find_user") == []
+
+
+async def test_the_history_leaves_an_author_the_forge_does_not_know_unnamed(
+    setup: Setup, acme: Acme, spring: ContestId, manager: Organiser
+) -> None:
+    before = await files.read(setup, manager, spring, "contest.yaml")
+    changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
+    await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
+    del acme.fake.state.users[8]
+
+    latest, *rest = await files.history(setup, acme.ada, spring, "contest.yaml")
+
+    assert (latest.author_id, latest.author) == (8, None)
+    assert all(change.author is not None for change in rest if change.author_id is not None)
+
+
 async def test_an_observer_reads_the_file_the_tree_and_the_history_as_themself(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
@@ -92,13 +125,14 @@ async def test_a_manager_writes_a_manager_key_and_a_stale_token_is_a_conflict(
     changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
     assert changed != before.content
 
-    version = await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
+    written = await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
 
-    assert isinstance(version, str)
+    assert isinstance(written, files.Written)
+    assert isinstance(written.version, str)
     (call,) = acme.fake.calls_to("write_file")
     assert call.identity == manager.identity
-    written = await files.read(setup, manager, spring, "contest.yaml")
-    assert parse_contest(written.content).end.hour == 18
+    after = await files.read(setup, manager, spring, "contest.yaml")
+    assert parse_contest(after.content).end.hour == 18
     assert (await files.history(setup, manager, spring, "contest.yaml"))[0].author_id == 8
     with pytest.raises(Conflict):
         await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
@@ -162,13 +196,14 @@ async def test_a_rollback_writes_the_old_content_as_a_new_change(
     await files.write(setup, acme.ada, spring, "contest.yaml", edited, first.token)
     current = await files.read(setup, acme.ada, spring, "contest.yaml")
 
-    version = await files.rollback(
+    rolled_back = await files.rollback(
         setup, acme.ada, spring, "contest.yaml", created.version, current.token
     )
 
     assert (await files.read(setup, acme.ada, spring, "contest.yaml")).content == first.content
     history = await files.history(setup, acme.ada, spring, "contest.yaml")
-    assert history[0].version == version
+    assert isinstance(rolled_back, files.Written)
+    assert history[0].version == rolled_back.version
     assert len(history) == 3
     assert history[0].message == f"Roll back contest.yaml to {created.version}"
     assert history[2].version == created.version
@@ -238,8 +273,8 @@ async def _write_contest(setup: Setup, acme: Acme, content: bytes) -> VersionId:
     """`contest.yaml` written by ada through the editor's write."""
     current = await files.read(setup, acme.ada, SPRING, "contest.yaml")
     written = await files.write(setup, acme.ada, SPRING, "contest.yaml", content, current.token)
-    assert isinstance(written, str)
-    return VersionId(written)
+    assert isinstance(written, files.Written)
+    return written.version
 
 
 async def _refused(setup: Setup, acme: Acme, content: bytes) -> list[tuple[str, str]]:

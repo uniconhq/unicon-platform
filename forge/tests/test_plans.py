@@ -10,10 +10,13 @@ publication says what changed how the task grades.
 
 import json
 from collections.abc import Collection, Mapping
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any
 
 import pytest
 
+from forge.domain import exact_json
 from forge.domain.contracts import violation
 from forge.domain.definitions import parse_task, starter_task
 from forge.domain.grading import PLATFORM_MACHINE, Machine
@@ -38,6 +41,8 @@ from forge.domain.plans import (
     test_yaml_paths as yaml_paths,
 )
 from forge.domain.primitives import PrimitiveDeclaration, parse_primitive
+from forge.domain.publications import read_note, write_note
+from forge.domain.scoring import fold, written
 from forge.domain.showing import NOTHING_SEALED, Sealed
 from forge.domain.workflow_definition import WorkflowDefinition, parse_workflow
 from forge.domain.yaml_models import InvalidDefinition, Problem
@@ -166,7 +171,7 @@ steps:
 """Classic with a contestant number, a task boolean and number, and a number
 and a text field per test, written into the run's arguments."""
 
-CHECKED = parse_workflow(
+CHECKED_TEXT = (
     CLASSIC_HEAD
     + """\
   time_limit: number
@@ -206,6 +211,7 @@ report:
 )
 """Classic scored by a checker reporting a bounded fraction, and numbers with
 every combination of direction and bound."""
+CHECKED = parse_workflow(CHECKED_TEXT)
 
 NOTEBOOK = parse_workflow(
     """\
@@ -1086,10 +1092,119 @@ def test_data_served_under_public_seals_nothing() -> None:
     assert not any(note.startswith("Step") for note in result.notes)
 
 
+def _checked_around_notebook(before: bool) -> WorkflowDefinition:
+    """The notebook run over the task's data, and a once check that reads
+    nothing of it, reporting `checked`, before the notebook or after it."""
+    check = """  - id: check
+    use: acme/score@v1
+    with:
+      actual: ${{ inputs.reference }}
+      expected: ${{ inputs.reference }}
+"""
+    predict = """  - id: predict
+    use: acme/notebook@v1
+    with:
+      notebook: ${{ inputs.notebook }}
+      data: ${{ inputs.data }}
+"""
+    return parse_workflow(
+        """inputs:
+  notebook: {type: file, contestant: true}
+  data: folder
+  reference: file
+test:
+  answer: file
+steps:
+"""
+        + (check + predict if before else predict + check)
+        + """report:
+  accuracy: ${{ steps.predict.accuracy }}
+  checked: ${{ steps.check.steps }}
+"""
+    )
+
+
+CHECKED_NOTEBOOK_TASK = NOTEBOOK_TASK.replace(
+    "  data: data/mnist-test/\n", "  data: data/mnist-test/\n  reference: public/reference.txt\n"
+)
+CHECKED_NOTEBOOK_PATHS = NOTEBOOK_PATHS | {"public/reference.txt"}
+
+
+def test_a_step_after_a_sealed_step_is_sealed_though_it_reads_nothing_of_it() -> None:
+    """Whether it runs at all says whether the sealed step stopped the run, so
+    its stop and values wait for the reveal (#432)."""
+    result = compiled(
+        CHECKED_NOTEBOOK_TASK, CHECKED_NOTEBOOK_PATHS, _checked_around_notebook(False)
+    )
+
+    assert result.sealed == ("check", "predict")
+    assert result.held == Sealed(
+        steps=frozenset({"predict", "check"}), values=frozenset({"accuracy", "checked"})
+    )
+    assert (
+        "Step check is sealed: it runs after the sealed step predict, so whether it ran, and "
+        "what it reports, is shown at the reveal."
+    ) in result.notes
+
+
+def test_a_step_before_the_first_sealed_step_is_shown_at_once() -> None:
+    result = compiled(CHECKED_NOTEBOOK_TASK, CHECKED_NOTEBOOK_PATHS, _checked_around_notebook(True))
+
+    assert result.sealed == ("predict",)
+    assert result.held == Sealed(steps=frozenset({"predict"}), values=frozenset({"accuracy"}))
+
+
 def test_classic_is_not_sealed_since_each_run_reads_only_its_own_tests_input() -> None:
     result = compiled(CLASSIC_TASK, classic_tests("main/1", "main/2"))
 
     assert result.sealed == ()
+
+
+ACME["acme/write@v1"] = declared(
+    "write",
+    LIMITS
+    + """inputs:
+  code: text
+outputs:
+  program: file
+  outcome: outcome
+""",
+)
+PRIMITIVES_READ["acme/write@v1"] = ACME["acme/write@v1"]
+
+
+def _written_program(code: str) -> WorkflowDefinition:
+    """The contestant's text made into a program, which runs over the
+    task's data: `code` is how the text reaches the program's maker."""
+    return parse_workflow(
+        f"""inputs:
+  code: {{type: text, contestant: true}}
+  data: folder
+test:
+  answer: file
+steps:
+  - id: write
+    use: acme/write@v1
+    with:
+      code: {code}
+  - id: predict
+    use: acme/notebook@v1
+    with:
+      notebook: ${{{{ steps.write.program }}}}
+      data: ${{{{ inputs.data }}}}
+"""
+    )
+
+
+@pytest.mark.parametrize("code", ['"${{ inputs.code }}"', '"// ${{ inputs.code }}"'])
+def test_a_contestant_value_written_into_text_seals_what_runs_it_as_the_value_whole_does(
+    code: str,
+) -> None:
+    whole = compiled(NOTEBOOK_TASK, NOTEBOOK_PATHS, _written_program("${{ inputs.code }}"))
+    written = compiled(NOTEBOOK_TASK, NOTEBOOK_PATHS, _written_program(code))
+
+    assert whole.sealed == ("predict",)
+    assert written.sealed == whole.sealed
 
 
 UNSEALED = parse_workflow(
@@ -1225,6 +1340,31 @@ def test_a_compiled_report_carries_each_numbers_bounds() -> None:
     assert step(compiled(CHECKED_TASK, classic_tests("main/1"), CHECKED).plan, "score")[
         "outputs"
     ] == {"fraction?": "number", "steps": "number", "outcome": "outcome"}
+
+
+THIRTY_DIGITS = "-12345678901234.5678901234567891"
+"""A bound of 30 significant digits, more than a float holds."""
+
+
+def test_a_bound_of_thirty_significant_digits_survives_from_the_file_to_a_score() -> None:
+    workflow = parse_workflow(
+        CHECKED_TEXT.replace(
+            "fold: sum, better: higher}", f"fold: sum, better: higher, at_least: {THIRTY_DIGITS}}}"
+        )
+    )
+    built = compiled(CHECKED_TASK, classic_tests("main/1"), workflow)
+
+    written_plan = exact_json.loads(built.plan.to_bytes())
+    assert written_plan["report"]["reward"]["at_least"] == Decimal(THIRTY_DIGITS)
+    assert Plan.from_bytes(built.plan.to_bytes()).report["reward"].at_least == Decimal(
+        THIRTY_DIGITS
+    )
+    noted = read_note(write_note(False, (), measures=built.measures)).measures["reward"]
+    # A test without the value counts as the bound, to the last digit.
+    assert fold(noted, [None]) == Fraction(THIRTY_DIGITS)
+    assert written(fold(noted, [None, Fraction(1)]) or Fraction(0)) == (
+        "-12345678901233.5678901234567891"
+    )
 
 
 # Fit
@@ -1562,6 +1702,50 @@ def test_the_same_plan_and_data_change_nothing() -> None:
 
 def test_a_changed_plan_is_named() -> None:
     assert grading_changes(snapshot(), snapshot(b"other")) == ("plans/plan.json changed",)
+
+
+def test_a_plan_whose_numbers_are_only_spelled_otherwise_changes_nothing() -> None:
+    before = snapshot(b'{"limit": 2.5, "at_least": 1000.0}\n')
+    after = snapshot(b'{\n  "at_least": 1E+3,\n  "limit": 2.50\n}\n')
+
+    assert grading_changes(before, after) == ()
+    assert grading_changes(before, snapshot(b'{"limit": 2.6, "at_least": 1000.0}\n')) == (
+        "plans/plan.json changed",
+    )
+
+
+def _plan(**images: str) -> bytes:
+    """A plan whose steps run these primitive versions, each on its image,
+    the run step twice as a per-test step is.
+    """
+    steps = [
+        {"id": ref.split("/")[1].split("@")[0], "primitive": ref, "image": image}
+        for ref, image in images.items()
+    ]
+    steps += [step for step in steps if step["id"] == "sandbox-run"]
+    return exact_json.dumps({"steps": steps}, sort_keys=True).encode()
+
+
+OLD_RUN = "ghcr.io/uniconhq/primitive-sandbox-run@sha256:" + "1" * 64
+NEW_RUN = "ghcr.io/uniconhq/primitive-sandbox-run@sha256:" + "2" * 64
+COMPILE = "ghcr.io/uniconhq/primitive-compile@sha256:" + "3" * 64
+
+
+def test_a_plan_differing_only_in_a_steps_image_names_the_primitive_version_moved() -> None:
+    before = snapshot(_plan(**{"unicon/compile@v2": COMPILE, "unicon/sandbox-run@v2": OLD_RUN}))
+    after = snapshot(_plan(**{"unicon/compile@v2": COMPILE, "unicon/sandbox-run@v2": NEW_RUN}))
+
+    assert grading_changes(before, after) == (
+        "plans/plan.json changed",
+        "sandbox-run@v2's image moved with a release",
+    )
+
+
+def test_a_step_moved_to_another_version_is_no_moved_image() -> None:
+    before = snapshot(_plan(**{"unicon/sandbox-run@v1": OLD_RUN}))
+    after = snapshot(_plan(**{"unicon/sandbox-run@v2": NEW_RUN}))
+
+    assert grading_changes(before, after) == ("plans/plan.json changed",)
 
 
 def test_a_data_file_added_removed_or_changed_is_named() -> None:

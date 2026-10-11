@@ -3,8 +3,9 @@
 The Unicon contest API as a Python package, `unicon-forge`. It knows what a
 contest is and nothing about HTTP: the domain types, the services, the
 database tables and their migrations, the forge port, which is the interface
-this package calls a git host through, the implementations behind that port,
-and the pytest plugin a dependant tests with. The backend is an HTTP shell
+this package calls the services outside it through (the git host, the CI,
+the object store and the mail server), the adapters behind that port, and
+the pytest plugin a dependant tests with. The backend is an HTTP shell
 over it, pins one release of it, and imports `forge.api` and nothing else.
 
 ## Layout
@@ -30,26 +31,37 @@ forge/
                      grading's rules and clock,
                      the runner's contract files in schemas/ and the clock;
                      imports nothing else in the package
-  port/              the interface a git host is called through, one area per module
+  port/              the interface the services outside are called through, one
+                     area per module, in four groups
   services/          the actions and their building blocks, the cookies and the
                      credential at rest; the only layer that writes to the database
   db/                the tables, the engine and the migrations
-  forges/__init__.py build, which picks the implementation the settings name
-  forges/ids.py      how both implementations name repositories and build and
-                     read ids
-  forges/forgejo/    the port over Forgejo and Woodpecker, including the sign-in
-                     dance that mints an org account's CI token
-  forges/fake/       the port in memory, one module per area over one state
-  forges/cached.py   the port wrapped in a small per-read cache
-  forges/README.md   what any git host must provide to sit behind the port
+  adapters/          one group per service behind the port, which never
+                     import each other:
+    __init__.py      build, which picks one of each from the settings and
+                     joins them into one forge
+    git/forgejo/     the git host's areas over Forgejo, and what a CI needs of it
+    git/fake/        the git host in memory
+    ci/host.py       CiHost, what a CI needs from the git host
+    ci/woodpecker/   the CI's areas over Woodpecker, including the sign-in that
+                     mints an org account's CI token
+    ci/fake.py       the CI in memory
+    objects/         the run log store: s3.py, fake.py
+    mail/            the mail server: smtp.py, fake.py
+    fakes.py         the fakes joined into the forge tests use, in one world
+                     (fake_world.py)
+    http.py, browser.py, ids.py, cached.py  the shared HTTP client, the
+                     browser a sign-in walks with, the naming grammar every
+                     git host uses, and the per-read cache
+    README.md        what each service must provide to sit behind the port
 tests/
   test_*.py          the domain, the front door, the port's shape, the settings,
                      the log, the command and the plugin
   runtime/           the setup, the actions over it, and the memo
-  forges/            each implementation against the port's contract
+  adapters/          each adapter against the port's contract, by group
   services/          the services over a real Postgres and the fake
   db/                the migrations, up and down
-  live/              the Forgejo implementation against a running Forgejo, and the
+  live/              the Forgejo adapter against a running Forgejo, and the
                      organiser's whole path against Forgejo and Woodpecker
 ```
 
@@ -123,8 +135,8 @@ forge/api/
                 Rejudged, FeedEntry, Submitter, QueueDepth, GradingStatus and
                 Fallback they return; list
                 and feed both give FeedEntry
-  runs.py       config, envelope, callback, the CiRequest config takes and the
-                CiAnswer it returns, GradingStatus, and CI_CONFIG_PATH,
+  runs.py       config, envelope, callback, the InboundRequest config takes
+                and the InboundAnswer it returns, GradingStatus, and CI_CONFIG_PATH,
                 ENVELOPE_PATH and CALLBACK_PATH, where each is served
   roles.py      holders, grant, revoke, and the Holder holders returns
   invites.py    create, at, send_again, withdraw, mine, by_token, accept,
@@ -156,8 +168,15 @@ The format is the proposal's `TASK-FORMAT.md`. `forge/domain/definitions.py`
 reads `contest.yaml` and `task.yaml` into models, `workflow_definition.py` a
 `workflow.yaml` and `primitives.py` a `primitive.yaml`, with the YAML loading
 and the error paths they share in `yaml_models.py` and the six value types in
-`types.py`. Each refuses a key the format does not know, refuses a key it no
-longer has at that key with the sentence that says what replaced it (a
+`types.py`. Every file is read as YAML 1.2's core schema, whatever `%YAML`
+line it carries (`ruamel.yaml` with the core schema's own patterns): only
+`true` and `false` are booleans, so a group named `no` is text, and
+`1_000`, `1:30` and a date are text too. Every number that is not whole is
+the exact `Decimal` it is written as, never a float, and `one_line` writes a
+value back so the same reader reads the same value. The platform's own tag
+notes, which only it writes and reads, and the pipeline file handed to
+Woodpecker are written and read with PyYAML as before. Each refuses a key
+the format does not know, refuses a key it no longer has at that key with the sentence that says what replaced it (a
 `Retired` rule), and reports every problem as `InvalidDefinition`, whose
 `errors` pair a YAML path such as `test_groups.main.pass_at` with a sentence a
 form shows beside that field. What a file says of itself is checked there: a
@@ -165,10 +184,13 @@ contest's times and each task entry's timeline in order (C1), each board's
 own rules (C3), a task's test groups, rule weights, test weights and `show`
 words (T1, T2, T6), a workflow's report (W1 to W5) and a primitive's `runs`
 marks (P1). `admin_only_changes` names the admin-only keys a save changes,
+a time compared as the moment it names,
 `starter_contest` and `starter_task` are the files a new contest or task is
 created with, and `starter_workflow` the `workflow.yaml` a new workflow is.
 `plans.py` is the compiler (below) and names what changed how a task grades
-between two publications. `submissions.py` lays out what a contestant gives
+between two publications, a plan compared by what it says, so a number
+spelled otherwise is no change. A plan is written and read with
+`exact_json`, so its numbers are the digits the files gave. `submissions.py` lays out what a contestant gives
 as the files and `submission.json` of one commit, and `uploads.py` holds the
 rules of an upload's slot and parts. `grading.py` holds what a grading run
 is, its two secrets, its clock and the machine a plan must fit,
@@ -187,17 +209,19 @@ task reveals, and who sees a contest at all.
 
 ## The port
 
-`forge/port/` declares every operation the platform needs from a git host,
-in the platform's words, as one `Protocol` per area: `identity`, `orgs`,
-`content`, `workspaces`, `threads`, `workflows`, `primitives`, `grading`,
-`computes`, `uploads`, `objects` and `mail`. `Forge` composes the areas, so a service reaches a host as
-`ctx.forge.orgs.grant_role(...)` and an implementation is a set of area
-classes over one HTTP client. Every reference the package stores is an id
+`forge/port/` declares every operation the platform needs from the
+services outside it, in the platform's words, as one `Protocol` per area,
+in four groups by the service behind them: the git host's (`GitHost`:
+`identity`, `orgs`, `content`, `workspaces`, `threads`, `workflows`,
+`primitives` and `uploads`), the CI's (`Ci`: `grading` and `computes`),
+`objects` and `mail`. `Forge` composes the areas, so a service reaches one
+as `ctx.forge.orgs.grant_role(...)`, and each group is filled by an adapter
+of its own (`adapters/README.md`). Every reference the package stores is an id
 the port hands out, built from keys (below). Above the port only
 `domain/roles.py` reads one, turning a contest's or a task's id into the
 scope its roles are held at and back; every other id is opaque. Every failure is one of five
 typed errors: `NotFound`, `Forbidden`, `Conflict`, `Rejected` and
-`Unavailable`. Retries with backoff live inside the implementation, so a forge
+`Unavailable`. Retries with backoff live inside the adapter, so a forge
 that is busy reaches the services only as `Unavailable` once the retries are
 used up. A retry never makes something twice: a request that sets a state is
 retried on a busy server or a lost answer, and a request that creates
@@ -205,8 +229,8 @@ something, a POST, only when it never reached the server; otherwise it is
 `Unavailable` at once and the request that sent it fails. A process keeps at
 most eight calls in flight to Forgejo and eight to the CI, one connection
 each; a call waits its turn for a free connection for 30 seconds at most and
-is then `Unavailable`, not asked again. The Forgejo implementation puts every
-name it is handed into a request's path quoted whole (`http.segment`), a
+is then `Unavailable`, not asked again. The adapters put every
+name they are handed into a request's path quoted whole (`http.segment`), a
 username, an org, a repository or a ref, and a file's path segment by
 segment (`http.file_path`), so a `/`, `?`, `#` or `%` in one stays in it and
 never reaches another endpoint; an empty name, `.` or `..` is `NotFound`
@@ -226,7 +250,7 @@ account, the account
 `UNICON_FORGE_PLATFORM_ACCOUNT` names and the admin token belongs to.
 Activating a task at the CI and starting its runs are done as the org's own
 account, which the caller hands in as an `AsOrgAccount` carrying that
-account's two credentials.
+account's credential at the forge and its state at the CI.
 
 A contest or a task is made bare, with its starter files, by
 `content.create_contest` and `content.create_task`, and `content.secure`
@@ -253,16 +277,24 @@ of its files at its version, big ones included, and `read_submission_blob`
 one as the commit holds it, a large file's pointer rather than its bytes
 (Forgejo's `raw` endpoint), which is how a recovered submission finds the
 uploads it used.
-`grading.activate` takes a task for grading at the CI, as the org account.
+`grading.set_up_org` sets an org up at the CI for its account and gives
+back a `CiState`, what the account holds there, which only the
+implementation reads; the platform keeps it encrypted, asks
+`grading.needs_refresh` before using it, and has it refreshed with
+`grading.refresh`, and `grading.tear_down_org` removes it again.
+`grading.activate` takes a task for grading at the CI, as the org account,
+and says whether the CI did not know it before.
 `grading.start_run` starts a `GradingRun`, what one run of one grading is
-in the platform's words, as the org account, with the variables
-`grading.run_variables` writes for it, and `grading.cancel_run` stops one as
-the CI's administrator.
-`grading.read_config_request` checks the CI's signed question of what a run
-is and reads it as a `ConfigAsk`, and `grading.config_answer` answers it with
-the run's three steps; `grading.run_places` says what the envelope names of
-the run's places at the forge. The Forgejo implementation writes the
-Woodpecker side of each (below).
+in the platform's words, as the org account, with a `RunSpec` of what it
+runs, read from the plan as it starts, and `grading.cancel_run` stops one.
+A CI that asks the platform what a run is as it starts one is answered by
+`grading.answer`, which checks the request is the CI's own, has the service
+find the run (`lookup`, a queued grading of that task) and refuses a run
+started with any variable but those the adapter starts it with; a
+CI that is pushed to never asks, and its `answer` is `NotFound`.
+`grading.run_places` says what the envelope names of the run's places at
+the forge. The Woodpecker adapter writes its side of each (below), and
+the runner's README states what any CI owes the machine.
 `workspaces.publish` names a version a save already wrote as the next
 publication, with a note, and `workspaces.list_publications` reads each back
 as a `Publication` with what its note says. A contestant's workspace is made
@@ -304,19 +336,29 @@ their orgs' and those shared with them, page by page, and the platform's
 public built-ins; other people's public workflows are the marketplace's. Who may change a workflow under an owner, the person themself
 or a manager at the org, is the services' rule (`workflows`, below).
 
-The org account is made by the platform too, through six more operations
-the port declares: `identity.create_user` and `mint_token` make the account
-at the host and its credential there, `orgs.ensure_account_membership` puts
-it in its place in the org, `grading.create_ci_user` and `mint_ci_token`
-make its user at the CI and sign it in there, and `identity.set_password`
-gives it a fresh password whenever it has to sign in again. The CI admits
-nobody it was not told about and mints a token only through its web UI, so
-`mint_ci_token` in the Forgejo implementation is a real sign-in: it signs
-into Forgejo with the account's password, walks Woodpecker's OAuth round
-trip approving consent, reads the CSRF token Woodpecker hands its own page,
-and asks for a token. It runs inside the platform's process, where the two
-public URLs do not resolve, so it follows every redirect by hand and asks
-each URL at the internal host instead.
+The org account is made by the platform too, through more operations the
+port declares: `identity.create_user` and `mint_token` make the account at
+the host and its credential there, `orgs.ensure_account_membership` puts it
+in its place in the org, and `grading.set_up_org` sets it up at the CI with
+the password it was just given. Woodpecker admits nobody it was not told
+about and mints a token only through its web UI, so the Woodpecker
+adapter makes the account's user there as the CI's administrator and then
+signs in for real: into the git host with the account's password, through
+the git host's own sign-in page, then Woodpecker's OAuth round trip
+approving the git host's consent page, reading the CSRF token Woodpecker
+hands its own page, and asking for a token. The git host's two pages are
+its own adapter's (`CiHost`, below). It runs inside the platform's
+process, where the two public URLs do not resolve, so it follows every
+redirect by hand and asks each URL at the internal host instead
+(`adapters/browser.py`). Its `refresh` finds the account at the git host by
+the id the state keeps, gives it a fresh password there and signs in the
+same way.
+
+A CI reaches the git host only through `CiHost` (`adapters/ci/host.py`):
+the account by its id and a fresh password for it, a repository's id, the
+webhooks the CI left on a repository, the branch runs start on, and the
+sign-in and consent pages. Forgejo answers it as `ForgejoForge.ci_host`,
+and `build` hands it to the CI it picks.
 
 An org's display name and description are its own fields at the host, which
 only an owner may change, so `orgs.update_org` writes them and
@@ -340,7 +382,7 @@ platform.
 
 The `uploads` area (`port/uploads.py`) is where a person's files go: the
 address one object's bytes are sent to for a place, as that person, and
-whether a place holds an object. The Forgejo implementation addresses its
+whether a place holds an object. The Forgejo adapter addresses its
 git-lfs endpoints and presents the person's own access token in the password
 half of a Basic header, which is the only form those routes take; Forgejo
 hashes what arrives and keeps nothing that is not the digest and length the
@@ -348,15 +390,15 @@ address names. The fake holds its objects in memory, refuses the same
 things, and resolves a pointer the way Forgejo's media endpoint does.
 
 The `objects` area (`port/objects.py`) is the grading run log store alone: a
-URL a machine writes a result with, and reading one up to a size given. The
-Forgejo implementation reaches Garage over S3 with boto3 at
+URL a machine writes a result with, and reading one up to a size given.
+Its adapter, `objects/s3.py`, reaches Garage over S3 with boto3 at
 `UNICON_S3_ENDPOINT` and signs what a machine is handed for
 `UNICON_MACHINE_URL`, path-style; the proxy passes `/unicon-results/` to
 Garage with the Host header unchanged.
 
 The `mail` area (`port/mail.py`) hands one plain-text message to the mail
-server the forge sends its own mail through, which travels with the forge
-for the reason the object store does. The Forgejo implementation speaks SMTP
+server the forge sends its own mail through. Its adapter, `mail/smtp.py`,
+speaks SMTP
 with Python's `smtplib` on a thread, giving each step 15 seconds, to the
 one address the message names; a server that does not answer or answers
 busy is `Unavailable`, and one that refuses the address or the login, or
@@ -366,14 +408,20 @@ is not configured and sends nothing. The fake keeps what it was handed in
 `fake.mail.configured` stand for a server that does not answer, one that
 refuses and none at all.
 
-Both implementations name repositories and build and read ids with the one
-grammar in `forges/ids.py`, so an id from elsewhere is `NotFound` whichever
-is behind the port.
+Every git host's adapter names repositories and builds and reads ids with
+the one grammar in `adapters/ids.py`, since the platform names every
+repository itself, so an id from elsewhere is `NotFound` whichever is behind
+the port.
 
-`UNICON_FORGE=forgejo` runs against Forgejo and Woodpecker; `UNICON_FORGE=fake`
-runs the whole stack against the in-memory forge, which records every call
-with its identity and refuses what a real forge refuses, a repository made
-by anyone but the platform among it. `CachedForge` wraps
+`UNICON_FORGE=forgejo` runs against Forgejo, grading with the CI `UNICON_CI`
+names, `woodpecker` the one there is and the default, each built by its own
+adapter and joined by `adapters.build`; `UNICON_FORGE=fake` runs the whole
+stack against the fakes (`adapters/fakes.py`), which record every call with
+its identity in one log and refuse what a real forge refuses, a repository
+made by anyone but the platform among it. The fake CI asks what a run is,
+as Woodpecker does, unless it is made with `ci_asks` off, when it is handed
+every run whole, as a CI that is pushed to is; a test reads its records as
+`fake.ci`. `CachedForge` wraps
 either and keeps a few reads in the process for up to a minute, dropping
 them on a write through the same area: user lookups always, the role reads
 when `UNICON_FORGE_CACHE` is on.
@@ -387,7 +435,7 @@ everything else is built from it: the ids the tables store, `<org>`,
 `<org>/<contest>` and `<org>/<contest>/<task>` with each part a key; the
 org's name at the forge and its service account's, `unicon-ci-<org key>`;
 every repository's name, such as `<contest key>.<task key>.task`; and every
-role team's. The Forgejo implementation lists an org's contests and a
+role team's. The Forgejo adapter lists an org's contests and a
 contest's tasks through Forgejo's repository search for names holding
 `.contest` or `.task`, checking each name it gets back, since the org also
 holds a repository for every contestant at every task and reading them all
@@ -420,7 +468,7 @@ never another's; a workspace's owner is `u<user id>`, never a username.
 ## The setup
 
 `forge/runtime/setup.py` sets the package up for one process: the forge
-behind the port, which `forges.build` picks and configures from the settings,
+behind the port, which `adapters.build` picks and configures from the settings,
 the pool of database connections and the clock. Nothing runs in the
 background: every piece of work is done by the request that asks for it.
 The process that hosts the package calls
@@ -446,11 +494,13 @@ because every org mints a service account and a login at the CI.
 `UNICON_COOKIE_SECURE` defaults to on exactly when `UNICON_PUBLIC_URL` is
 https, and the package refuses to start when the URL is https and the flag
 is set off. The Forgejo settings travel together as
-`settings.forgejo`, read from the `UNICON_FORGE_*` and `UNICON_WOODPECKER_*`
-variables, and the object store's as `settings.s3`, read from
+`settings.forgejo`, read from the `UNICON_FORGE_*` variables, Woodpecker's
+as `settings.woodpecker`, read from `UNICON_WOODPECKER_URL`,
+`UNICON_WOODPECKER_PUBLIC_URL` (the URL unless given) and
+`UNICON_WOODPECKER_TOKEN`, and the object store's as `settings.s3`, read from
 `UNICON_S3_ENDPOINT`, `UNICON_S3_REGION` (`garage` unless given),
 `UNICON_S3_ACCESS_KEY`, `UNICON_S3_SECRET_KEY` and
-`UNICON_S3_RESULTS_BUCKET` (`unicon-results`); both are
+`UNICON_S3_RESULTS_BUCKET` (`unicon-results`); all three are
 required only when `UNICON_FORGE=forgejo`. The mail server invite mail goes
 through travels as `settings.mail`, read from `UNICON_MAIL_SMTP_ADDR`,
 `UNICON_MAIL_SMTP_PORT` (587 unless given), `UNICON_MAIL_PROTOCOL`
@@ -512,7 +562,7 @@ hosting process calls are actions, marked `@action` from
 | `clarifications` | `ask`, `mine`, `follow_up`, `inbox`, `of_contest`, `reply`, `mark`, `unmark`, `answer_publicly` |
 | `roles` | `holders`, `grant`, `revoke` |
 | `uploads` | `slot`, `complete` |
-| `submissions` | `submit`, `mine`, `one`, `files`, `download` |
+| `submissions` | `submit`, `mine`, `one`, `organised`, `files`, `download` |
 | `boards` | `seen`, `organised` |
 | `marks` | `held`, `mark`, `unmark` |
 | `gradings` | `cancel`, `retry`, `fall_back`, `clear_fallback`, `rejudge`, `list`, `run_log`, `task_of`, `feed`, `queue_depth` |
@@ -609,23 +659,23 @@ fixed words; an undo with nothing left logs `<subject>.undone` once. The
 undo runs from `ctx.after_rollback`, so a commit that fails after every step
 worked, the database gone away, undoes them as well. A process that dies
 halfway leaves what it made under keys no name points at. An org is undone
-as its CI user, its service account's place in the org, the account, and
-the org, which takes its roles, labels, event push and first admin's role
-with it; the account must leave its place before Forgejo deletes it. A
+as its set-up at the CI, its service account's place in the org, the
+account, and the org, which takes its roles, labels, event push and first
+admin's role with it; the account must leave its place before Forgejo deletes it. A
 contest is undone as its place with its own roles. A task is undone as its
 entry in `contest.yaml`, taken out only while the file still says exactly
 what the create wrote, its activation at the CI, and its place with its own
 roles. The port operations the undo uses are `orgs.delete_org`,
 `orgs.remove_account_membership`, `identity.delete_user`,
-`content.delete_place`, `grading.deactivate` and `grading.delete_ci_user`.
+`content.delete_place`, `grading.deactivate` and `grading.tear_down_org`.
 A name is one row in `names`, so two requests for one name at once make one
 thing and the second is `Conflict`. Each create answers with the `Named`
 thing, its id and its name. An org takes ten steps: its account row, the
 org, its roles, its labels, its signed event push, its first admin, its
 service account at the forge, that account's place in the org and its forge
-credential, its user at the CI, and its sign-in at the CI. The service
-account's password is made for the request, mints the account's two
-credentials and is thrown away, so it is never in the database. A service
+credential, and its set-up at the CI. The service account's password is
+made for the request, mints its forge credential, signs it in at the CI
+and is thrown away, so it is never in the database. A service
 account name someone already took at the forge is refused rather than
 adopted, since anyone may sign up there. The service account is named
 from the org's key, `unicon-ci-<key>`, 36 characters, so an org's name
@@ -687,7 +737,10 @@ may edit it. `view` gives the editor the draft with its token and the
 people it is shared with; anyone else gets the workflow without them. A
 `save` writes whatever it is given, problems and all, up to 256 KB, since a
 draft may stop half done; `Conflict` when the file moved since it was read.
-`create_version` reads the draft, runs every check a version must pass
+`create_version` takes a name that is `v` and a whole number from 1 with
+no leading zero (`v1`, `v2`, `v10`) and refuses any other as `InvalidName`;
+a tag already at the forge under another name is still read. It reads the
+draft, runs every check a version must pass
 (`check_workflow`, with each `use:` read as the person: one that cannot be
 read, or names a workflow, is a problem at its own `steps[n].use`), and
 tags the commit it read only when there is none, so a version is never of
@@ -748,7 +801,12 @@ package enforces deadlines with.
 `files.read`, `tree` and `history` need the observer role at the contest or
 task, and `write` and `rollback` the manager role; each goes through the
 port as the organiser's own identity, so the forge's own check stays
-underneath and the history is theirs. Every path is checked first, and one
+underneath and the history is theirs. `history` names each change's author
+by username as well as id (`Change.author`, which Forgejo's commits
+carry; an author given by id alone is looked up once), so
+someone who no longer holds a role at the place is still named, to those
+who may read the history alone; an account the forge does not know is left
+unnamed. Every path is checked first, and one
 that is not a plain path inside the place is `InvalidPath`, unread and
 unwritten. A write carries the token the file was read with, and one that has moved is `Conflict`. A write to `contest.yaml`
 is validated first and refused whole as `InvalidDefinition` when it is not
@@ -770,7 +828,11 @@ them shared (`timelines.hold_rules`), so the checks one save makes against
 the other's file, and against the marks rows hold, read what is there. A
 manager's change to one of its admin-only keys, `name`,
 `description`, `state`, `visibility` and `registration`, is refused as
-`AdminOnly`, naming each; nothing is written either way. A write to a task
+`AdminOnly`, naming each; nothing is written either way. A contest's file
+written answers `Written`, the version and, for `contest.yaml`, each board's
+notes on the tasks it covers, such as one that counts nothing from a task:
+the same notes the organisers' reading carries beside each board, met at the
+save that made them so, as a task's save answers T9's. A write to a task
 is a save of the task, below. A rollback reads the file at the chosen
 version and writes it back as a new change through `write`, so a task's
 rollback is a save too and the history stays whole.
@@ -818,11 +880,17 @@ takes each path with its new content and the token it was read with, as an
    froze.
 3. What the save changes about how the task grades is worked out against
    the latest publication: its plan and the digests of the task's files the
-   plan names. Groups, rule weights, `show`, `credit` and `submissions` are
+   plan names. A changed plan in which a primitive version runs on another
+   image than before, because a release moved that version's image in
+   place, also names it: `sandbox-run@v2's image moved with a release`, so a
+   save that changed only the statement says why it asks. Groups, rule weights, `show`, `credit` and `submissions` are
    read on every read and change nothing that grades. Once the contest has
    started, until it is archived, a save that changes how the task grades is
-   refused with `ConfirmationRequired`, listing the changes, and nothing is
-   written; the same save with `confirm=True` publishes. A save with
+   refused with `ConfirmationRequired`, listing the changes and how many
+   submissions it would grade again (`gradings.to_regrade`, counted as the
+   regrade chooses them: each submission's latest attempt, but one staff
+   cancelled), and nothing is written; the same save with `confirm=True`
+   publishes. A save with
    `keep_as_draft=True` is written as a draft that says what it held back
    and publishes nothing, on any save, valid or not, started contest or not.
 4. The organiser's files and `plans/plan.json` are written as one change,
@@ -879,8 +947,10 @@ form can still be opened to mend them. Either way `graded` says whether the
 task has a graded submission, a grading of it `done`, the condition T7 and
 T10 hold from: from then on a save refuses a test group it adds without its
 `show`, so the form asks for one there instead of offering a default.
-`newer` is the workflow's latest version, in natural order, when it comes
-after the one the task names, so the task page can say a newer one exists;
+`newer` is the workflow's version with the largest number when it is larger
+than the one the task names, so the task page can say a newer one exists; a
+tag under any other name has no number, so it is never newer and nothing is
+newer than it;
 the task keeps grading with the one it names until it is saved naming
 another.
 
@@ -911,7 +981,8 @@ and a contestant's as a template the harness fills, raises each limit a
 value raises and rounds it up, folds a per-test step over a primitive that
 takes a batch into one container and writes one entry per test otherwise,
 works out which steps are sealed, running the contestant's code over a task
-file the contestant is not served, or reading what such a step wrote, and
+file the contestant is not served, reading what such a step wrote, or coming
+after a sealed step in the workflow's order (#432), and
 refuses a task with a sealed step that shows a group before it closes (T5),
 checks the plan fits a machine, its whole time within the 25 minutes a run
 may take, each step's memory and GPUs within `PLATFORM_MACHINE` and no step
@@ -1281,7 +1352,11 @@ cancelled; the task's rate holds
 window; every upload named is theirs for this task (`upload_not_yours`), a
 checked file no submission used (`upload_not_ready`), and each and all of
 them within the sizes allowed (`too_large`); and what is given fits the
-task's contestant inputs (`invalid_inputs`, each problem at its input). The
+task's contestant inputs (`invalid_inputs`, each problem at its input). A
+number input's value is given as the text of its plain decimal digits
+(`2.5`; not `1e3`, `0x10`, `NaN` or a JSON number), checked against the
+input's bounds exactly and written into `submission.json` as those digits,
+and `files` reads them back exactly. The
 forge is asked once more that the place still holds each upload's object,
 so a commit never points at bytes that are not there (`upload_not_ready`).
 A file upload made the contestant's place to submit the task already; a
@@ -1333,8 +1408,12 @@ and the latest publication's `test_groups` when the two plans list the
 same tests, its own otherwise, so its rows are folded with the tests they
 ran on; a group with no rows did not run on it (`ran` false) and adds
 nothing to the outcome. A past publication's `task.yaml` and plan are read
-once per process. A run in `system_error` is told to its contestant as
-still running, with nothing of it shown, and one staff then cancelled as
+once per process. A contestant is told where a submission stands in
+TASK-FORMAT.md section 1.7's words (`SubmissionState`): `queued` until its
+run is started, `grading` while the CI holds or runs it, `graded` once it
+has a result and `cancelled` once staff end it; organisers read the
+grading's own status. A run in `system_error` is told to its contestant as
+still `grading`, with nothing of it shown, and one staff then cancelled as
 `cancelled` with the sentence they gave (`Result.reason`); while a fallback
 is in force for either (below), the submission is told by its last good
 result instead, the attempt the boards count. `files` gives
@@ -1343,6 +1422,19 @@ the inputs one was made with, as its `submission.json` names them, and
 forge. A run's log
 names every test, the hidden ones too, so it is the organisers'
 (`gradings.run_log`). Anyone else's submission is no such submission.
+
+`organised` gives organisers who observe the task one submission of any
+row, picked as the boards pick one (a contestant's `UserOwner` or a team's
+`TeamOwner`) and its number, as its row reads it with everything filled in
+(TASK-FORMAT.md section 1.7): the same attempt, the same publication and
+the same scoring, shown as once the task has revealed, so a hidden group's
+outcome, tests and points and every sealed value are there, the points all
+shown and none pending; each group's `shown_at` is kept from the row's own
+view now, null once the row sees the group's tests, so it says when the row
+sees what it does not yet; and `status` is the grading's own
+(`GradingStatus`). A row with no such submission is `NotFound`, and an
+organiser who does not observe the task is `Forbidden`, as for its
+gradings.
 
 ## Grading
 
@@ -1376,7 +1468,7 @@ either way. A lost one reads as `system_error` with `LOST` as its reason;
 one still queued is left alone however long it waits, since at a
 contest's start a run waits minutes behind others. The CI is asked about a
 run at most once every fifteen seconds by a process, through the memo,
-and the Forgejo implementation reads the queue at most once every ten
+and the Woodpecker adapter reads the queue at most once every ten
 seconds for all runs, so contestants' pages polling every few seconds
 cost it little. Nothing is written when a grading is read; the reader's
 connection is let go of before the CI is asked, and a CI that does not
@@ -1408,8 +1500,15 @@ it sees that at once and tries again, a contestant by submitting, an
 organiser with `retry`.
 
 **The configuration extension.** `runs.config(request)` takes the CI's
-request as it arrived, a `CiRequest` of method, target, headers and body. The
-Forgejo implementation checks its RFC 9421 signature, over the request target
+request as it arrived, an `InboundRequest` of method, target, headers and
+body, and hands it to `grading.answer` with the service's `lookup`. What a
+run runs is decided by the platform, never by the request or the
+repository, and that takes two checks kept apart: `lookup` answers only for
+a grading of the task the request names that is `queued`, and the
+CI's adapter refuses a run started with any variable but those it starts
+that run with, since anyone who may start a manual pipeline on the task's
+repository may pass variables of their own, a harness image among them. The
+Woodpecker adapter checks its RFC 9421 signature, over the request target
 and the body's `Content-Digest`, made within five minutes, against the CI's
 ed25519 key, read from `GET /api/signature/public-key` with the CI
 administrator's token, kept, and read again once when a request does not
@@ -1423,7 +1522,7 @@ grading's run with. The answer, `{"configs": [{"name": "grading", "data":
 `UNICON_COMPUTE`; under `clone:` two full steps, `task` and `submission`,
 each running `UNICON_CLONE_IMAGE` with `remote`, `sha`, `ref` (the
 `published/<n>` or `submission/<n>` tag) and `path` (`/woodpecker/task`,
-`/woodpecker/submission`) set, `lfs` on for the task alone, the machine's
+`/woodpecker/submission`) set, `lfs` on for both, the machine's
 store of large files for the task's org as `unicon-lfs-<org>:/lfs-cache`, one
 per org, so no org's task is served a large file another org's task brought
 to the machine by naming its object id, and no `environment`, since a clone
@@ -1487,7 +1586,13 @@ in `contestants` for the contest, whatever became of their registration, it
 lists that person's submissions of the task and inserts, for any with no
 grading, one queued grading against the current
 publication, carrying the idempotency key its tag's note carries. Their runs
-start once it commits. It logs what it did as `reconcile.done`.
+start once it commits. Before a task's submissions it activates the task at
+the CI as the org's account, signing it in again once if the CI refuses it,
+since the CI's database restored from a dump taken at another moment, or
+alone, may not know a task made since; a task the CI knows is unchanged,
+and one it cannot activate is logged as `reconcile.activation_failed` and
+its gradings are still inserted. It logs what it did as `reconcile.done`,
+with how many tasks it activated that the CI did not know.
 
 **The organiser's controls.** Each takes the `Organiser` from
 `access.organiser` and needs manager at the grading's task; a grading whose
@@ -1621,7 +1726,7 @@ contestant alone, and to anyone else an open task reads closed as
 `not_approved`. A task's save is refused where a board covering it asks what it does
 not give (T8) and reports the boards it moves (T9); a contest's save is
 refused where a board asks what its tasks do not give (C4), or lowers a
-task's `marks` below what a row holds (C1).
+task's `marks` below what a row holds (C1), and answers the notes C4 reports.
 
 ## Errors
 
@@ -1636,7 +1741,7 @@ structured members in `extra`:
 | `InvalidPath` | `invalid_path` | `path`, the path refused |
 | `AdminOnly` | `admin_only` | `keys`, each admin-only key or file |
 | `ReservedPath` | `reserved_path` | `paths` inside `plans/` |
-| `ConfirmationRequired` | `confirmation_required` | `changes`, what would change |
+| `ConfirmationRequired` | `confirmation_required` | `changes`, what would change; `regrades`, how many submissions it would grade again |
 | `SoleAdmin` | `sole_admin` | `scopes`, each `{"kind", "name"}` |
 | `ContestantConflict` | `contestant_conflict` | `contests` |
 | `SharedWorkflowOwner` | `shared_workflow_owner` | `workflows` |
@@ -1681,11 +1786,14 @@ with every enumeration as `text` under a `CHECK`: `sessions`,
 hold what a forge cannot: of users, orgs, contests and tasks only the names
 people gave the last three (above), the rest read live. `org_accounts` is
 one row per org, by the org's id, its service account's
-forge credential, CI credential and event secret each as AES-256-GCM
+forge credential, its `ci_state` and its event secret each as AES-256-GCM
 ciphertext under `UNICON_TOKEN_ENCRYPTION_KEY`, the way a session's
-credential is, so a copy of the table hands out no access, and
-`ci_signed_in_at`, when the account last signed in at the CI;
-`services/credentials.py` is the one place either is sealed or opened.
+credential is, so a copy of the table hands out no access;
+`services/credentials.py` is the one place either is sealed or opened,
+but for revision `0017`, which keeps a frozen copy of the sealing so it
+reads the same whatever the package does later. Revision `0017` moved the three columns Woodpecker's sign-in filled into
+`ci_state`, which reads `UNICON_TOKEN_ENCRYPTION_KEY` whenever there is a
+token to move and stops before changing anything without it.
 A `contestants` row is one person's registration for one contest, and
 names no workspace, since a workspace's id comes from the contest and the
 person. A `gradings` row names the task, the workspace, the submission with
@@ -1700,9 +1808,9 @@ what came back, `error` a line for staff, and `cancel_reason` the sentence
 staff cancelled it with, which its contestant reads, on every submission
 staff cancelled (a stock one on those cancelled before 0013) and on no
 attempt a rejudge replaced. An `uploads` row is one
-browser upload: its owner, task and input, name, declared and measured
-size, digest, status, the id of its parts while they arrive, the submission
-that consumed it, and when its lifetime ends. An `invites` row is one
+browser upload: its owner, its purpose, task and input (or, for a task's
+own file, the path it goes in the task), name, type, size, digest, status,
+the submission that consumed it, and when its lifetime ends. An `invites` row is one
 invite: the scope's keys, what it grants, the username or the address it
 names, who it is for once known, who sent it, its token's SHA-256, its
 status, its expiry, when it was decided, and what became of its mail. A
@@ -1712,8 +1820,9 @@ submission's number, and who marked it.
 under `forge/db/alembic/` and exits. A deployment runs it before the host
 starts, from the host's image, which has the package and its command
 installed; the host has no migrate command of its own. `unicon-forge
-reconcile` gives every submission at the forge without gradings its
-gradings (above), and the operator runs it once after a restore.
+reconcile` activates every published task at the CI and gives every
+submission at the forge without gradings its gradings (above), and the
+operator runs it once after a restore.
 
 There is no jobs table, and nothing in the package runs on a timer. Each
 piece of upkeep is done by a request that already touches what it keeps:
@@ -1721,31 +1830,36 @@ piece of upkeep is done by a request that already touches what it keeps:
 ended longer ago than a session's hard lifetime (`sessions.sweep`);
 `uploads.slot` removes the rows of the person's own lapsed, unused uploads;
 and `org_accounts.identity`
-signs an org's account in at the CI again when its `ci_signed_in_at` is
-older than `SIGN_IN_SHARE`, two thirds, of the session's hard lifetime (20
-days by default), under a lock on its row so two callers sign it in once.
-The CI keeps the account's login at the forge fresh only while the account
-calls it, and that login lasts as long as the forge's refresh token, which
-deploy sets to the session's hard lifetime; so an org that grades every day
-signs in again every 20 days and one that was quiet for months signs in on
-its first use. A login the CI refuses for any other reason is mended by
+refreshes an org's account at the CI when the CI's implementation says its
+state needs it, under a lock on its row so two callers refresh it once.
+Woodpecker keeps the account's login at the forge fresh only while the
+account calls it, and that login lasts as long as the forge's refresh
+token, which deploy sets to the session's hard lifetime; so its
+implementation says a sign-in older than two thirds of that lifetime (20
+days by default) needs refreshing, and an org that grades every day signs
+in again every 20 days and one that was quiet for months on its first use.
+A state the CI refuses for any other reason is mended by
 `org_accounts.renew`: a grading's start and a task's activation that the CI
-refuses as the org's account sign it in again and try once more, and
-`renew` hands a caller the credential another caller already renewed, so a
-burst of refusals signs in once. Signing in again sets a fresh password at
-the forge, signs in with it and throws it away.
+refuses as the org's account refresh it and try once more, and `renew`
+hands a caller the state another caller already refreshed, so a burst of
+refusals refreshes once. Woodpecker's refresh sets a fresh password at the
+forge, signs in with it and throws it away.
 
 ## Layer rules
 
-Five import-linter contracts in `pyproject.toml`, run by `lint-imports` in
+Seven import-linter contracts in `pyproject.toml`, run by `lint-imports` in
 CI, so a cross-layer import fails the build:
 
-- `domain`, `services` and `db` never import anything under `forges`.
-- Only `runtime` and `testing` import `forges` themselves; `api` reaches an
-  implementation through `runtime`.
-- `forges.forgejo` never imports `services` or `db`. It may import `port` and
-  `domain`.
-- `forges.fake` never imports `services`, `db` or `runtime`.
+- `domain`, `services` and `db` never import anything under `adapters`.
+- Only `runtime` and `testing` import `adapters` themselves; `api` reaches an
+  adapter through `runtime`.
+- `adapters.git`, `adapters.ci`, `adapters.objects` and `adapters.mail` never
+  import each other, so a CI reaches the git host only through `CiHost`.
+- The shared adapter modules (`browser`, `cached`, `fake_world`, `http`,
+  `ids`) import no group, so only `adapters/__init__.py` and
+  `adapters/fakes.py` join them.
+- No adapter imports `services` or `db`.
+- The fakes never import `services`, `db` or `runtime`.
 - `domain` imports nothing else in the package, `port` included.
 
 ## Logging
@@ -1803,9 +1917,10 @@ collide with `n` others for its number, and `fake.lose_submission_answer`
 names it and then fails as if the answer were lost. The fake CI signs the
 question it asks the extension with a key of its own:
 `fake.grading.config_request(task, variables, now=)` is that question;
-`fake.state.refuse_starts = n` answers the next `n` starts without a run,
-and `fake.state.lose_start_answer` starts the next run and fails as if its
-answer were lost. The fake refuses a user id
+`fake.ci.refuse_starts = n` answers the next `n` starts without a run,
+and `fake.ci.lose_start_answer` starts the next run and fails as if its
+answer were lost. A run of a task not in `fake.ci.activated` is
+`NotFound`, as at a CI that does not know the task. The fake refuses a user id
 it already has, since the accounts the package makes take the next free ids.
 
 ## Checks
@@ -1818,13 +1933,23 @@ uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
-UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/postgres uv run pytest
+UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/postgres uv run pytest -n 8
 uv build
 ```
 
-The service and migration tests need a real Postgres; they create and drop a
-database of their own on the server the URL names. Without the variable those
-tests are skipped. The tests under `tests/live/` drive the Forgejo
+The service and migration tests need a real Postgres, on the server the URL
+names; without the variable those tests are skipped. `-n` runs the tests in
+that many processes side by side (`pytest-xdist`); a run without it is one
+process. Each process migrates one template database and copies from it one
+database that all its tests share, emptied after each test, so a test starts
+with every table empty without a database being made for it. The tests that
+move the schema up and down take a copy of their own instead. The template
+and the shared database are kept on the server between runs, under names
+carrying a hash of the migrations (`unicon_template_<process>_<hash>`,
+`unicon_shared_<process>_<hash>`): a run that finds them starts at once, and
+one after a migration changed builds new ones and drops the old. On this
+repo's own laptop the whole suite took 800 seconds as one process making a
+database per test, and takes about 70 on eight. The tests under `tests/live/` drive the Forgejo
 implementation against a running Forgejo, named by `UNICON_LIVE_FORGE_URL`
 with an administrator token in `UNICON_LIVE_FORGE_ADMIN_TOKEN`, whose own
 account is the platform account; they are skipped without both, and

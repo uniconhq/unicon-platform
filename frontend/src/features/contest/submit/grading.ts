@@ -1,11 +1,4 @@
-import type {
-  GradingResult,
-  GradingStatus,
-  GroupShown,
-  Reported,
-  Submission,
-} from '@/api/types';
-import { formatExact } from '@/lib/exact';
+import type { GradingResult, SubmissionState, Submission } from '@/api/types';
 import { serverNow } from '@/lib/time';
 
 /**
@@ -13,8 +6,9 @@ import { serverNow } from '@/lib/time';
  * is still to finish, since one usually takes seconds, less often the longer
  * it has waited, since one waiting for a machine at a contest's start can
  * wait minutes and every read costs the forge several calls, and now and then
- * otherwise, so an organiser's rejudge reaches the page. Live updates replace
- * this in a later feature.
+ * otherwise, so an organiser's rejudge reaches the page. While the live
+ * stream is open it tells the page of each change, and this is once a
+ * minute.
  */
 const WAITING: [olderThanMs: number, everyMs: number][] = [
   [120_000, 15_000],
@@ -29,7 +23,7 @@ const MEANWHILE_MS = 60_000;
  */
 const REFUSED_MS = 5_000;
 
-const UNFINISHED = new Set<GradingStatus>(['queued', 'dispatched', 'running']);
+const UNFINISHED = new Set<SubmissionState>(['queued', 'grading']);
 
 function unfinished(submission: Submission): boolean {
   return submission.grading !== null && UNFINISHED.has(submission.grading.status);
@@ -68,7 +62,7 @@ export function pollEvery(
  * grading never finished.
  */
 export function verdictOf(grading: GradingResult): string {
-  if (grading.status !== 'done') return grading.status;
+  if (grading.status !== 'graded') return grading.status;
   return grading.stopped ?? grading.outcome ?? grading.status;
 }
 
@@ -79,27 +73,6 @@ export function verdictOf(grading: GradingResult): string {
 export function cancelReason(grading: GradingResult): string | null {
   if (grading.status !== 'cancelled') return null;
   return grading.reason === null || grading.reason === '' ? null : grading.reason;
-}
-
-/**
- * A test's reported value by name as read: a number to at most four
- * decimals, its text, or nothing when it reported none of that name.
- */
-export function valueText(values: Reported, name: string): string | undefined {
-  const number = values.numbers[name];
-  return number === undefined ? values.texts[name] : formatExact(number);
-}
-
-/**
- * A group's points out of the most it gives, as `30 / 70`; only the most
- * while its verdict is not shown; nothing on a task that gives no points.
- */
-export function pointsText(group: GroupShown): string | null {
-  if (group.max === null) return null;
-  const most = formatExact(group.max, 2);
-  return group.points === null
-    ? `of ${most}`
-    : `${formatExact(group.points, 2)} / ${most}`;
 }
 
 /**

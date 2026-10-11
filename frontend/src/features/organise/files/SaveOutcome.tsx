@@ -6,16 +6,17 @@ import { Button } from '@/ui/Button';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { DefinitionErrors } from '../DefinitionErrors';
 import classes from '../organise.module.css';
-import { definitionErrorsOf, stringsOf } from './refusals';
+import { countOf, definitionErrorsOf, stringsOf } from './refusals';
 
 /**
- * What a save came back with: a contest file's new version, a task save that
- * published or was kept as a draft, or a refusal, which carries the body that
+ * What a save came back with: a contest file's new version with what its
+ * boards report, a task save that published or was kept as a draft, or a
+ * refusal, which carries the body that
  * was sent so a confirmation can send the same save again. The body is a
  * file's write unless the save was another kind, such as a rollback.
  */
 export type Outcome<Body = WriteFile> =
-  | { kind: 'written'; version: string }
+  | { kind: 'written'; version: string; notes: string[] }
   | { kind: 'saved'; result: SaveResult }
   | { kind: 'refused'; error: ApiError; body: Body };
 
@@ -32,6 +33,20 @@ function short(version: string): string {
 }
 
 /**
+ * What confirming a grading change costs, from the count the refusal
+ * carries: how many submissions are graded again, or every one when a
+ * backend sends no count.
+ */
+function regradedSentence(count: number | null): string {
+  if (count === null)
+    return 'every submission to the task is graded again against the new publication.';
+  if (count === 0) return 'no submission to the task is graded again.';
+  if (count === 1)
+    return '1 submission to the task is graded again against the new publication.';
+  return `${String(count)} submissions to the task are graded again against the new publication.`;
+}
+
+/**
  * The panel an outcome is shown in. It takes the focus as it appears, since
  * the Save button that had it went busy, so the answer is what a keyboard or a
  * screen reader lands on: `status` for an answer, `alert` for a refusal.
@@ -45,6 +60,21 @@ function Panel({ role, children }: { role: 'status' | 'alert'; children: ReactNo
     <div ref={panel} className={classes.panel} role={role} tabIndex={-1}>
       {children}
     </div>
+  );
+}
+
+/** What a save reports beside what it wrote, such as a board that counts nothing. */
+function Notes({ notes }: { notes: string[] }) {
+  if (notes.length === 0) return null;
+  return (
+    <>
+      <BodyText>Of note:</BodyText>
+      <ul className={classes.named} aria-label="Notes">
+        {notes.map((note) => (
+          <li key={note}>{note}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -65,6 +95,7 @@ export function SaveOutcome<Body = WriteFile>({
         <BodyText>
           Saved as version <code>{short(outcome.version)}</code>.
         </BodyText>
+        <Notes notes={outcome.notes} />
       </Panel>
     );
   }
@@ -94,16 +125,7 @@ export function SaveOutcome<Body = WriteFile>({
                 : `${String(result.regraded)} submissions are graded again.`}
             </BodyText>
           )}
-          {result.notes.length > 0 && (
-            <>
-              <BodyText>Of note:</BodyText>
-              <ul className={classes.named} aria-label="Notes">
-                {result.notes.map((note) => (
-                  <li key={note}>{note}</li>
-                ))}
-              </ul>
-            </>
-          )}
+          <Notes notes={result.notes} />
         </Panel>
       );
     }
@@ -162,8 +184,8 @@ export function SaveOutcome<Body = WriteFile>({
           ))}
         </ul>
         <BodyText tone="secondary">
-          Publishing changes the grading of a running contest: every submission to the
-          task is graded again against the new publication. Keeping it as a draft writes
+          Publishing changes the grading of a running contest:{' '}
+          {regradedSentence(countOf(error, 'regrades'))} Keeping it as a draft writes
           the files and publishes nothing.
         </BodyText>
         <div className={classes.actions}>
