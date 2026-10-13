@@ -11,7 +11,7 @@ per-test input one file per test, named `<group>/<test>`, the files under an
 input within its `max_size` together. The contestant reads their own
 submissions back, each grading with its test groups as their `show` allows
 before and after the task's reveal, with the publication it ran under when
-the tests have changed since, a run in `system_error` as still running, how
+the tests have changed since, a run in `system_error` as delayed, how
 many days late each was, and nobody else's.
 """
 
@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from typing import Any
@@ -45,19 +46,22 @@ from forge.domain.errors import (
     UploadNotReady,
     UploadNotYours,
 )
-from forge.domain.grading import callback_token, token_hash
+from forge.domain.grading import LOST_CHECK_AFTER, RunState, callback_token, token_hash
 from forge.domain.identity import PLATFORM
-from forge.domain.ids import ContestId, TaskId
+from forge.domain.ids import ContestId, RunId, TaskId
+from forge.domain.meanings import ValueMeaning
 from forge.domain.names import EntrantOwner
+from forge.domain.publications import write_note
 from forge.domain.roles import Role, Scope
-from forge.domain.scoring import Points
-from forge.domain.showing import GroupShown, SubmissionState
+from forge.domain.scoring import Better, Points
+from forge.domain.showing import GroupShown, Sealed, SubmissionState
 from forge.domain.submissions import SubmittedInput
 from forge.domain.uploads import pointer_text
+from forge.domain.workflow_definition import Fold
 from forge.domain.workflows import Visibility
 from forge.port.uploads import SubmissionPlace
 from forge.runtime.setup import Setup
-from forge.services import entrants, identity, publications, submissions, uploads
+from forge.services import entrants, gradings, identity, publications, submissions, uploads
 from forge.testing import CLASSIC, FakeClock
 from tests.services.conftest import (
     RUNNING,
@@ -390,6 +394,29 @@ async def test_of_two_uploads_of_one_file_a_recovered_submission_consumes_the_ol
     assert later.number == 2
 
 
+async def test_the_oldest_upload_is_told_by_the_packages_clock_not_the_databases(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    first = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    await _lost(setup, acme, entered, first.id)
+    clock.advance(timedelta(seconds=1))
+    second = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    # The database's clock stepped back between the two.
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(
+            update(UploadRow)
+            .where(UploadRow.id == second.id)
+            .values(created_at=UploadRow.created_at - timedelta(minutes=5))
+        )
+
+    await submissions.submit(setup, entered.session, entered.task, code(), idempotency_key=KEY)
+
+    assert await _statuses(setup) == {
+        str(first.id): ("consumed", f"acme/spring/@{segment(entered.entrant)}/sum#1"),
+        str(second.id): ("verified", None),
+    }
+
+
 async def test_a_later_submit_cannot_name_an_upload_an_unrecorded_submission_used(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
@@ -529,6 +556,81 @@ async def test_the_count_and_rate_limits_hold(
     with pytest.raises(SubmissionLimit) as spent:
         await _submit(setup, acme, entered, key="key-0004-dddd")
     assert spent.value.extra["limit"] == 2
+    assert len(acme.fake.calls_to("record_submission")) == 2
+
+
+async def _at_most_one(setup: Setup, acme: Acme, entered: Entered) -> None:
+    current = await _task_yaml(acme, entered.task)
+    await _save(setup, acme, entered.task, {"task.yaml": current + b"submissions:\n  max: 1\n"})
+
+
+async def _stands(setup: Setup, number: int, **values: Any) -> None:
+    """Submission `number`'s only attempt written as `values`."""
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(
+            update(Grading).where(Grading.submission_number == number).values(**values)
+        )
+
+
+FAILED = {"status": "system_error", "error": "The checker crashed."}
+
+
+async def test_a_delayed_submission_uses_up_none_while_it_waits_and_is_graded_only_with_room(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await _at_most_one(setup, acme, entered)
+    await _submit(setup, acme, entered)
+    await _stands(setup, 1, **FAILED)
+    clock.advance(timedelta(minutes=1))
+
+    # The first is delayed, so it leaves the one place free.
+    await _submit(setup, acme, entered, key="key-0002-bbbb")
+    await _stands(setup, 2, **FAILED)
+    await _stands(setup, 1, status="done", result=RESULT)
+    clock.advance(timedelta(minutes=1))
+
+    # Graded, the first counts again, and the second, delayed, does not.
+    with pytest.raises(SubmissionLimit):
+        await _submit(setup, acme, entered, key="key-0003-cccc")
+    # Graded again, the second finds no room, and ends over the limit (#445).
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring", "sum"), Role.MANAGER)
+    (second,) = [row for row in await _gradings(setup) if row.submission_number == 2]
+    await gradings.retry(setup, manager, second.id)
+    told = [found.grading for found in await submissions.mine(setup, entered.session, entered.task)]
+    assert [(found.status, found.limit) if found else None for found in told] == [
+        (SubmissionState.OVER_LIMIT, 1),
+        (SubmissionState.GRADED, None),
+    ]
+    with pytest.raises(SubmissionLimit):
+        await _submit(setup, acme, entered, key="key-0004-dddd")
+
+
+async def test_a_run_the_ci_lost_still_counts_when_submitting(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await _at_most_one(setup, acme, entered)
+    await _submit(setup, acme, entered)
+    (row,) = await _gradings(setup)
+    acme.fake.ci.runs[RunId(str(row.run_id))].ci_state = RunState.LOST
+    clock.advance(LOST_CHECK_AFTER)
+
+    # The CI is not asked under the submit's holds: the run counts until a
+    # read finds it lost.
+    with pytest.raises(SubmissionLimit):
+        await _submit(setup, acme, entered, key="key-0002-bbbb")
+
+
+async def test_a_submission_whose_only_attempt_is_cancelled_frees_its_place_reason_or_not(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await _at_most_one(setup, acme, entered)
+    await _submit(setup, acme, entered)
+    # A cancel with no sentence, as a rejudge writes, voids it as any cancel.
+    await _stands(setup, 1, status="cancelled", cancel_reason=None)
+    clock.advance(timedelta(minutes=1))
+
+    await _submit(setup, acme, entered, key="key-0002-bbbb")
+
     assert len(acme.fake.calls_to("record_submission")) == 2
 
 
@@ -965,6 +1067,12 @@ async def test_each_group_is_shown_as_its_show_allows_until_the_task_reveals(
     # The groups whose verdict is shown passed; large's verdict waits.
     assert before.grading.outcome == "accepted"
     assert before.grading.values == {"log": "compiled"}
+    # Each value with the words its publication froze, in the report's order.
+    assert before.grading.meanings == (
+        ValueMeaning("time_ms", "Run time", "ms", Fold.MAX, Better.LOWER),
+        ValueMeaning("memory_kb", "Memory used", "KB", Fold.MAX, Better.LOWER),
+        ValueMeaning("log", "Compile log"),
+    )
     # No worth in the contest, so the task is worth its groups' total, 200:
     # main 100, small 30 and large's 70 decided at the reveal.
     assert before.grading.groups == (
@@ -1023,6 +1131,70 @@ async def test_each_group_is_shown_as_its_show_allows_until_the_task_reveals(
         shown=Fraction(130), pending=Fraction(0), pending_until=None
     )
     assert after.grading.groups[2].points == 0
+
+
+MAIN_ONLY: dict[str, Any] = {**RESULT, "tests": [RESULT["tests"][1]]}
+
+
+async def _published_again(acme: Acme, task: TaskId, **note: Any) -> None:
+    """The latest publication's version published again with nothing that
+    grades changed, its note as the latest's but for `note`.
+    """
+    *_, latest = await acme.fake.workspaces.list_publications(task)
+    kept: dict[str, Any] = {
+        "workflows": latest.workflows,
+        "sealed": latest.sealed,
+        "measures": latest.measures,
+        "titles": latest.titles,
+        "meanings": latest.meanings,
+    }
+    await acme.fake.workspaces.publish(
+        task, latest.version, write_note(False, (), **{**kept, **note})
+    )
+
+
+async def test_a_result_reads_the_words_of_a_later_publication_that_changed_nothing_it_grades(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    await _submit(setup, acme, entered)
+    await _graded(setup, MAIN_ONLY)
+    *_, latest = await acme.fake.workspaces.list_publications(entered.task)
+    renamed = tuple(
+        replace(meaning, title="Time taken") if meaning.name == "time_ms" else meaning
+        for meaning in latest.meanings
+    )
+
+    await _published_again(acme, entered.task, meanings=renamed)
+    [mine] = await submissions.mine(setup, entered.session, entered.task)
+
+    assert mine.grading is not None
+    assert mine.grading.meanings[0] == ValueMeaning(
+        "time_ms", "Time taken", "ms", Fold.MAX, Better.LOWER
+    )
+
+
+async def test_a_sealed_values_words_are_served_to_organisers_and_to_entrants_at_the_reveal(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    sealed = Sealed(steps=frozenset({"run"}), values=frozenset({"time_ms"}))
+    await _published_again(acme, entered.task, sealed=sealed)
+    await _submit(setup, acme, entered)
+    await _graded(setup, MAIN_ONLY)
+
+    [before] = await submissions.mine(setup, entered.session, entered.task)
+    organised = await submissions.organised(
+        setup, acme.ada, entered.task, EntrantOwner(entered.entrant), 1
+    )
+    clock.set(END)
+    await identity.current(entered.session.id, setup=setup)
+    [after] = await submissions.mine(setup, entered.session, entered.task)
+
+    assert before.grading is not None and organised.grading is not None
+    assert after.grading is not None
+    assert [meaning.name for meaning in before.grading.meanings] == ["memory_kb", "log"]
+    every = ["time_ms", "memory_kb", "log"]
+    assert [meaning.name for meaning in organised.grading.meanings] == every
+    assert [meaning.name for meaning in after.grading.meanings] == every
 
 
 async def _first_attempts_only(setup: Setup) -> None:
@@ -1129,7 +1301,7 @@ async def test_a_stop_is_shown_as_the_outcome(setup: Setup, acme: Acme, entered:
     assert submission.grading.values == {"log": "main.py:1: SyntaxError"}
 
 
-async def test_a_system_error_is_read_by_its_contestant_as_still_running(
+async def test_a_system_error_is_read_by_its_contestant_as_delayed(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await _submit(setup, acme, entered)
@@ -1144,7 +1316,7 @@ async def test_a_system_error_is_read_by_its_contestant_as_still_running(
     [submission] = await submissions.mine(setup, entered.session, entered.task)
 
     assert submission.grading is not None
-    assert submission.grading.status == SubmissionState.GRADING
+    assert submission.grading.status == SubmissionState.DELAYED
     assert (
         submission.grading.stopped,
         submission.grading.outcome,

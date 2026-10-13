@@ -122,6 +122,8 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("GET", f"{TASK}/workflow-form", None, Role.OBSERVER, SUM),
     ("GET", f"{TASK}/publications", None, Role.OBSERVER, SUM),
     ("POST", f"{TASK}/save", {"changes": []}, Role.MANAGER, SUM),
+    ("POST", f"{TASK}/take-out", {"confirmed": "withdraw"}, Role.MANAGER, SPRING),
+    ("POST", f"{TASK}/put-back", None, Role.MANAGER, SPRING),
     ("GET", f"{TASK}/roles", None, Role.OBSERVER, SUM),
     ("POST", f"{TASK}/roles", CAROL, Role.MANAGER, SUM),
     ("DELETE", f"{TASK}/roles/20", None, Role.MANAGER, SUM),
@@ -135,9 +137,8 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("GET", f"{TASK}/organise/submissions/1", None, Role.OBSERVER, SUM),
     ("POST", f"{TASK}/gradings/{NO_GRADING}/cancel", CANCEL, Role.MANAGER, SUM),
     ("POST", f"{TASK}/gradings/{NO_GRADING}/retry", None, Role.MANAGER, SUM),
-    ("PUT", f"{TASK}/gradings/{NO_GRADING}/fallback", None, Role.MANAGER, SUM),
-    ("DELETE", f"{TASK}/gradings/{NO_GRADING}/fallback", None, Role.MANAGER, SUM),
     ("POST", f"{TASK}/rejudge", None, Role.MANAGER, SUM),
+    ("POST", f"{TASK}/regrades/{NO_GRADING}/dismiss", None, Role.MANAGER, SUM),
     ("POST", f"{TASK}/organise/uploads", TASK_FILE, Role.MANAGER, SUM),
     ("GET", f"{CONTEST}/announcements", None, Role.OBSERVER, SPRING),
     ("POST", f"{CONTEST}/announcements", NOTE, Role.MANAGER, SPRING),
@@ -171,6 +172,7 @@ ANY_ROLE: list[tuple[str, Scope]] = [
     (ORG, ACME),
     (f"{CONTEST}/gradings", SPRING),
     (f"{CONTEST}/gradings/queue", SPRING),
+    (f"{CONTEST}/gradings/regrades", SPRING),
 ]
 """The reads open to anyone holding a role at the scope or at anything in it,
 each a GET."""

@@ -131,8 +131,9 @@ END = datetime(2026, 6, 1, 14, tzinfo=UTC)
 
 
 def contest_problems(text: str) -> list[Problem]:
+    """What a save of `text` is refused with."""
     with pytest.raises(InvalidDefinition) as refused:
-        parse_contest(text)
+        parse_contest(text, saved=True)
     return refused.value.errors
 
 
@@ -245,6 +246,8 @@ def test_a_label_is_the_entrys_place_as_a_letter() -> None:
         ("submissions_closed: false\n", "submissions_closed", "its own closing time"),
         ("teams: {enabled: true, max_size: 3}\n", "teams", "the most people in a team"),
         ("team_size: 3\n", "team_size", "the most people in a team"),
+        ("on_system_error: last_result\n", "on_system_error", "tried again once by itself"),
+        ("on_system_error: grading\n", "on_system_error", "keeps its last result"),
         ("registration: {mode: open}\n", "registration.mode", "ways in"),
         (
             "registration: {eligibility: {email_pattern: x}}\n",
@@ -308,6 +311,14 @@ def test_a_retired_contest_key_is_refused_at_its_path_with_what_replaced_it(
 
     assert paths(problems) == [path]
     assert sentence in problems[0]["message"]
+
+
+@pytest.mark.parametrize("value", ["last_result", "grading"])
+def test_a_stored_contest_still_holding_on_system_error_reads_with_it_ignored(value: str) -> None:
+    text = HEAD + f"on_system_error: {value}\n"
+
+    assert parse_contest(text) == parse_contest(HEAD)
+    assert paths(contest_problems(text)) == ["on_system_error"]
 
 
 def test_public_visibility_is_refused_naming_everyone() -> None:
@@ -471,6 +482,10 @@ def test_rows_is_all_own_or_a_count_of_at_least_one(rows: str) -> None:
             "registration: {ways: [{signup: {domains: [u.nus.edu, u.nus.edu]}}]}\n",
             "registration.ways[0].signup.domains[1]",
         ),
+        (
+            "registration: {ways: [{signup: {domains: ['*.nus.edu.sg', '*.nus.edu.sg']}}]}\n",
+            "registration.ways[0].signup.domains[1]",
+        ),
         ("registration: {ways: [{signup: {name: ''}}]}\n", "registration.ways[0].signup.name"),
         ("registration: {ways: [{}]}\n", "registration.ways[0]"),
         ("registration: {ways: [{invite: {}, signup: {}}]}\n", "registration.ways[0]"),
@@ -490,6 +505,32 @@ def test_rows_is_all_own_or_a_count_of_at_least_one(rows: str) -> None:
 )
 def test_a_malformed_contest_is_refused_at_the_path_that_is_wrong(extra: str, path: str) -> None:
     assert path in paths(contest_problems(HEAD + extra))
+
+
+@pytest.mark.parametrize(
+    "domain", ["'*nus.edu.sg'", "'a.*.nus.edu.sg'", "'*.*.nus.edu.sg'", "'*.sg'", "'*'", "'*.'"]
+)
+def test_star_stands_only_as_a_domains_whole_first_label(domain: str) -> None:
+    problems = contest_problems(
+        HEAD + f"registration: {{ways: [{{signup: {{domains: [{domain}]}}}}]}}\n"
+    )
+
+    assert at(problems, "registration.ways[0].signup.domains[0]") == (
+        "Give a domain such as u.nus.edu, or *.nus.edu.sg to take nus.edu.sg and every domain "
+        "under it: lower case letters, digits, hyphens and dots, with at least one dot, no dot "
+        "or hyphen at either end, and * only as the whole first part."
+    )
+
+
+def test_a_domain_and_every_domain_under_it_is_written_with_star() -> None:
+    contest = parse_contest(
+        HEAD + "registration: {ways: [{signup: {domains: ['*.nus.edu.sg', u.nus.edu]}}]}\n",
+        saved=True,
+    )
+
+    (way,) = contest.registration.ways
+    assert way.signup is not None
+    assert way.signup.domains == ("*.nus.edu.sg", "u.nus.edu")
 
 
 def test_a_contest_ends_after_it_starts_and_its_times_carry_a_timezone() -> None:
@@ -1041,7 +1082,6 @@ def test_the_starter_task_is_the_formats() -> None:
     assert set(files) == {
         "task.yaml",
         "statement.md",
-        "public/.gitkeep",
         "tests/main/1/input",
         "tests/main/1/answer",
     }

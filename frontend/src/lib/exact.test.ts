@@ -5,12 +5,17 @@ import {
   compareRatio,
   divRatio,
   formatExact,
-  formatRatio,
+  formatPoints,
+  formatPointsRatio,
+  formatWorth,
+  formatWorthRatio,
   mulRatio,
   placesToTell,
   ratioDigits,
   ratioOf,
   rounded,
+  cut,
+  withPointsWord,
   ZERO,
 } from './exact';
 
@@ -65,6 +70,18 @@ describe('rounded', () => {
 
   it('keeps every digit of a number past what a float holds', () => {
     expect(rounded('100000000000000000001.25', 1)).toBe('100000000000000000001.3');
+  });
+});
+
+describe('cut', () => {
+  it('drops the digits past the places, never rounding up', () => {
+    expect(cut('99.996', 2)).toBe('99.99');
+    expect(cut('-2.679', 2)).toBe('-2.67');
+    expect(cut('2.5', 2)).toBe('2.5');
+    expect(cut('82.50', 4)).toBe('82.5');
+    expect(cut('0.0009', 3)).toBe('0');
+    expect(cut('-0.0009', 3)).toBe('0');
+    expect(cut('100000000000000000001.99', 1)).toBe('100000000000000000001.9');
   });
 });
 
@@ -133,9 +150,57 @@ describe('exact fractions', () => {
       digits: '1',
       exact: false,
     });
-    expect(formatRatio(r('72'))).toBe('72');
-    expect(formatRatio(divRatio(r('200'), r('3')))).toBe(
+    expect(ratioDigits(divRatio(r('200'), r('3')), 2, 'cut')).toEqual({
+      digits: '66.66',
+      exact: false,
+    });
+  });
+});
+
+describe('points for reading (R17)', () => {
+  const r = (text: string) => ratioOf(text) ?? ZERO;
+
+  it('cuts points to two decimals, never rounding them up, one way everywhere', () => {
+    expect(formatPoints('36.666666')).toBe(formatExact('36.66'));
+    expect(formatPoints('99.999')).toBe(formatExact('99.99'));
+    expect(formatPoints('110')).toBe('110');
+    expect(formatPoints('82.5')).toBe(formatExact('82.5'));
+    expect(formatPoints('33.33333', null, 4)).toBe(formatExact('33.3333'));
+  });
+
+  it('reads full marks as the worth beside them, and a worth rounded', () => {
+    expect(formatWorth('99.996')).toBe('100');
+    expect(formatPoints('99.996', '99.996')).toBe('100');
+    expect(formatPoints('99.995', '99.996')).toBe(formatExact('99.99'));
+    expect(formatWorthRatio(divRatio(r('200'), r('3')))).toBe(
       `about ${formatExact('66.67')}`,
     );
+  });
+
+  it('cuts a fraction of points as well, saying when the digits are not exact', () => {
+    expect(formatPointsRatio(r('72'))).toBe('72');
+    expect(formatPointsRatio(divRatio(r('200'), r('3')))).toBe(
+      `about ${formatExact('66.66')}`,
+    );
+  });
+
+  it('says "point" after a number that reads as one, however it was sent, and "points" after any other', () => {
+    expect(withPointsWord('1')).toBe('1 point');
+    expect(withPointsWord(formatWorth('1.00'))).toBe('1 point');
+    expect(withPointsWord(formatPoints('1.0004'))).toBe('1 point');
+    expect(withPointsWord(formatPoints('0.999'))).toBe(`${formatExact('0.99')} points`);
+    expect(withPointsWord('0')).toBe('0 points');
+    expect(withPointsWord(formatPointsRatio(divRatio(r('4'), r('3'))))).toBe(
+      `about ${formatExact('1.33')} points`,
+    );
+    expect(withPointsWord(formatWorthRatio(divRatio(r('2999'), r('3000'))))).toBe(
+      'about 1 point',
+    );
+  });
+
+  it('tells neighbours apart as they are cut', () => {
+    // Rounded to two, 36.666 and 36.674 both read 36.67; cut, they differ.
+    expect(placesToTell(['36.674', '36.666'], 2, 'cut')).toBe(2);
+    expect(placesToTell(['36.669', '36.661'], 2, 'cut')).toBe(3);
   });
 });

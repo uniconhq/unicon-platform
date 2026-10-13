@@ -10,6 +10,7 @@ import { compareDecimal } from '@/lib/exact';
 import { NumberText, numberText } from '../forms/yaml-doc';
 import {
   clearPort,
+  entryFields,
   freeName,
   removeEntry,
   removeField,
@@ -26,6 +27,7 @@ import {
   setUse,
   setValue,
   wire,
+  type EntryFields,
   type FieldFields,
   type InputFields,
   workflowOf,
@@ -48,13 +50,21 @@ import {
   BOUNDS,
   mayBeOptional,
   newProblem,
+  outputType,
   reportable,
   reportRefusal,
   switchRefusal,
   valueRefusal,
   wireRefusal,
 } from './rules';
-import { portMarks, primitiveTitle, refWords } from './words';
+import {
+  limitsWords,
+  outcomeWords,
+  portMarks,
+  primitiveTitle,
+  refWords,
+  runsSentence,
+} from './words';
 import classes from './workflows.module.css';
 
 /**
@@ -303,22 +313,24 @@ function PortValue({
   );
 }
 
-const LIMIT_UNITS: Record<string, string> = {
-  time_ms: 'ms of time',
-  cpu_ms: 'ms of processor time',
-  memory_mb: 'MB of memory',
-  pids: 'processes',
-  output_mb: 'MB of output',
-  gpus: 'GPUs',
-};
-
-/** What the author never acts on, said once in plain words for whoever wants it. */
-function Details({ primitive }: { primitive: PrimitiveInfo }) {
+/**
+ * What the author never acts on, said once in plain words for whoever wants
+ * it: the primitive, how it runs the tests, what result it reports, what it
+ * keeps secret, and what it gets each time it runs and whose limits those
+ * are (M56).
+ */
+function Details({
+  primitive,
+  step,
+  workflow,
+}: {
+  primitive: PrimitiveInfo;
+  step: Workflow['steps'][number];
+  workflow: Workflow;
+}) {
   const secret = Object.entries(primitive.inputs).filter(([, port]) => port.secret);
-  const outcome = primitive.outputs.outcome?.description ?? null;
-  const limits = Object.entries(primitive.limits)
-    .map(([limit, amount]) => `${String(amount)} ${LIMIT_UNITS[limit] ?? limit}`)
-    .join(', ');
+  const outcome = outcomeWords(primitive);
+  const limits = limitsWords(primitive, step, workflow);
   return (
     <details className={classes.details}>
       <summary>Details</summary>
@@ -328,18 +340,32 @@ function Details({ primitive }: { primitive: PrimitiveInfo }) {
         </li>
         {primitive.batch && (
           <li>
-            When it runs for each test, it runs every test in one container rather than
-            one container per test.
+            When it runs for each test, one start serves all the tests rather than one
+            start each, and each test keeps its own limits.
           </li>
         )}
         {primitive.network && <li>It can reach the network.</li>}
-        {outcome !== null && <li>How it went: {outcome}</li>}
+        {typeof outcome === 'string' && <li>Result it reports: {outcome}</li>}
+        {Array.isArray(outcome) && (
+          <li>
+            Result it reports, one of:
+            <ul className={classes.detailList} aria-label="Results it reports">
+              {outcome.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </li>
+        )}
         {secret.map(([name]) => (
           <li key={name}>
             {name} is kept from the entrant’s program, so a task may give it a secret.
           </li>
         ))}
-        {limits !== '' && <li>Limits on each run: {limits}.</li>}
+        {limits !== null && (
+          <li>
+            {limits.gets} {limits.whose}
+          </li>
+        )}
       </ul>
     </details>
   );
@@ -349,13 +375,13 @@ const RUNS = [
   {
     value: 'once',
     label: 'Once per submission',
-    description: 'It runs one time, before the tests, such as compiling the program.',
+    description: 'Before the tests, such as compiling the program.',
   },
   {
     value: 'each',
     label: 'Once for each test',
     description:
-      'It runs for every test, given that test’s files, such as running the program on the test’s input.',
+      'Given each test’s files, such as running the program on the test’s input.',
   },
 ];
 
@@ -429,7 +455,9 @@ export function StepPanel({
         value={step.perTest ? 'each' : 'once'}
         options={RUNS}
         disabled={switching !== null}
-        description={switching ?? undefined}
+        description={[runsSentence(step.perTest), switching]
+          .filter((line) => line !== null)
+          .join(' ')}
         onChange={(chosen) => change(setPerTest(text, index, chosen === 'each'))}
       />
       <CommitField
@@ -494,7 +522,7 @@ export function StepPanel({
               </ul>
             </>
           )}
-          <Details primitive={primitive} />
+          <Details primitive={primitive} step={step} workflow={workflow} />
         </>
       )}
       <div>
@@ -575,6 +603,8 @@ function InputRow({
     if (merged.type !== 'enum') merged.options = null;
     else if (merged.options === null || merged.options?.length === 0)
       merged.options = ['a', 'b'];
+    // A unit goes after a number's title on the task's form, and only there (M54).
+    if (merged.type !== 'number') merged.unit = null;
     if (!(merged.contestant && merged.type === 'file')) merged.per_test = false;
     if (merged.contestant) merged.optional = false;
     const written = setInput(text, input.id, merged);
@@ -656,15 +686,23 @@ function InputRow({
             return null;
           }}
         />
-        <CommitField
-          label="Unit"
-          value={input.unit ?? ''}
-          placeholder="seconds"
-          apply={(written) => {
-            update({ unit: formText(written) });
-            return null;
-          }}
-        />
+        {(input.type === 'number' || input.unit !== null) && (
+          // Only a number takes one; another type shows one only to clear it.
+          <CommitField
+            label="Unit"
+            value={input.unit ?? ''}
+            placeholder="seconds"
+            description={
+              input.type === 'number'
+                ? undefined
+                : 'Only a number takes a unit, so clear this one.'
+            }
+            apply={(written) => {
+              update({ unit: formText(written) });
+              return null;
+            }}
+          />
+        )}
       </div>
       <CommitField
         label="Help on the task’s form"
@@ -981,31 +1019,23 @@ function EntryRow({
     from?.kind === 'steps'
       ? workflow.steps.find((found) => found.id === from.name)
       : undefined;
-  const port =
-    step !== undefined && from?.kind === 'steps'
-      ? declared(primitives, step.use)?.outputs[from.output]
-      : undefined;
-  const isNumber = port?.type === 'number';
+  const type = outputType(workflow, primitives, from);
+  const isNumber = type === 'number';
   const perTest = step?.perTest === true;
   const sources = reportable(workflow, primitives);
-  const write = (
-    next: Partial<{
-      fold: string | null;
-      better: string | null;
-      at_least: NumberText | null;
-      at_most: NumberText | null;
-      from: typeof from;
-    }>,
-  ) => {
-    const merged = {
-      from: next.from !== undefined ? next.from : from,
-      fold: 'fold' in next ? next.fold : entry.fold,
-      better: 'better' in next ? next.better : entry.better,
-      at_least: 'at_least' in next ? next.at_least : entry.atLeast,
-      at_most: 'at_most' in next ? next.at_most : entry.atMost,
-    };
-    if (merged.from === null || merged.from === undefined) return;
-    change(setEntry(text, entry.name, { ...merged, from: merged.from }));
+  const write = (next: Partial<EntryFields>) => {
+    const reads = next.from ?? from;
+    if (reads === null) return;
+    change(
+      setEntry(
+        text,
+        entry.name,
+        entryFields(entry, outputType(workflow, primitives, reads), {
+          ...next,
+          from: reads,
+        }),
+      ),
+    );
   };
   const betterInputs = workflow.inputs.filter(
     (input) =>
@@ -1050,7 +1080,7 @@ function EntryRow({
       <CommitField
         label="Name"
         value={entry.name}
-        description="Leaderboards and results name it by this."
+        description="Tasks and leaderboards pick it by this name."
         apply={(name) => {
           if (!REPORT_NAME.test(name))
             return "A reported value's name may use only lower case letters, digits and underscores (_), starting with a letter.";
@@ -1080,6 +1110,35 @@ function EntryRow({
           if (refused === null) write({ from: ref });
         }}
       />
+      <div className={classes.formText}>
+        <CommitField
+          label="Title"
+          value={entry.title ?? ''}
+          placeholder={entry.name}
+          description="What pages call it, such as Run time. Without one, they use its name."
+          apply={(written) => {
+            write({ title: formText(written) });
+            return null;
+          }}
+        />
+        {(isNumber || entry.unit !== null) && (
+          // Only a number takes one; text shows one only to clear it.
+          <CommitField
+            label="Unit"
+            value={entry.unit ?? ''}
+            placeholder="ms"
+            description={
+              type === null || isNumber
+                ? undefined
+                : 'Only a number takes a unit, so clear this one.'
+            }
+            apply={(written) => {
+              write({ unit: formText(written) });
+              return null;
+            }}
+          />
+        )}
+      </div>
       {isNumber && perTest && (
         <Select
           label="Over the tests, report"

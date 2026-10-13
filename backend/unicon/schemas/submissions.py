@@ -21,6 +21,7 @@ from forge.api.submissions import GradingStatus, Show, SubmissionState, Submitte
 from pydantic import BaseModel, field_validator, model_validator
 
 from unicon.schemas.exact import Exact, Reported, exactly
+from unicon.schemas.publications import ValueMeaning
 
 Outcome = Literal[
     "accepted",
@@ -102,12 +103,14 @@ class GroupShown(BaseModel):
 
 
 class Points(BaseModel):
-    """A submission's points as its contestant sees them: those shown, those
-    still pending on groups whose verdict is not shown yet, and when they
-    are shown, null when none are pending.
+    """Points as a contestant sees them, a submission's or their entrant's on
+    a task: those shown, null while no group's verdict is shown yet, so a
+    shown 0 reads apart from nothing shown; those still pending on groups
+    whose verdict is not shown yet; and when they are shown, null when none
+    are pending.
     """
 
-    shown: Exact
+    shown: Exact | None
     pending: Exact
     pending_until: datetime | None
 
@@ -127,21 +130,42 @@ class Scored(BaseModel):
     reason: str | None
     points: Points | None
     factor: Exact | None
+    limit: int | None
+    meanings: list[ValueMeaning]
 
 
 class Result(Scored):
-    """The latest attempt of a submission's grading, as its contestant sees
-    it: its id, attempt and status, and once it is done, what stopped the
+    """The attempt of a submission's grading that counts, as its contestant
+    sees it: the latest that finished with a result, as the boards count
+    it, so a regrade under way, a failure or a cancel leaves the result as
+    it was, and while none has, the latest. Its id, attempt and status, and
+    once it is done, what stopped the
     run, the outcome over the groups shown, each test group as its `show`
     allows, the values reported once, and `folded`, each per-test value
-    with a fold, folded over the tests shown, a test without it counting as
-    its worst bound. `status` is in the contestant's words: `queued` until
+    with a fold, folded over the tests shown, a test that was not accepted
+    or did not report it counting as its worst bound, and the value absent
+    when it declares none, so a wrong answer has no time; each test's row
+    still carries what it reported; and `meanings`, every value the
+    workflow reports, in its order, with the title and unit a page names it
+    by, falling back to its name, a value a sealed step holds back left out
+    until the reveal. `status` is in the contestant's words: `queued` until
     its run is started, `grading` while it is graded, `graded` once it has
-    a result, `cancelled` once staff end it; organisers read the grading's
-    own status in the gradings routes. A run that failed on the platform's
-    side is `grading` to its contestant, with nothing else, until staff end
-    it: then it is `cancelled`, with `reason`, the sentence they gave, which
-    is null on every other status. Once done on a task that gives points, it carries
+    a result, `delayed` while it has none and its grading failed on the
+    platform's side, `over_limit` once it was to be graded again with no
+    room left under the task's most submissions, and `cancelled` once staff
+    end it; organisers read the grading's own status in the gradings
+    routes. A `delayed` one carries nothing else: it is tried again once by
+    itself, and then waits for staff, who grade it again or end it: then it
+    is `cancelled`, with `reason`, the sentence they gave, which is null on
+    every other status. A delayed one is graded again only while its
+    entrant's submissions with a result, those waiting that are not
+    delayed, and the delayed ones made before it are fewer than the task's
+    most, so the first ones to get a result count, and otherwise it is
+    `over_limit`, with `limit`,
+    the most it reached ("Not graded: you had reached the limit of 10
+    submissions for this task."), and nothing else; `limit` is null on every
+    other status.
+    Once done on a task that gives points, it carries
     its `points` and the late `factor` they include; both are null
     otherwise. While a sealed step's stop is held to the reveal, nothing of
     the run is shown: every group reads as hidden.

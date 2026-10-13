@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { TaskRelease } from '@/api/types';
+import type { BoardPoints, TaskRelease } from '@/api/types';
+
+type Points = NonNullable<BoardPoints['points']>;
+
+/** The entrant's points on a task as the one leaderboard, Standings, counts them. */
+const standings = (points: Points): BoardPoints[] => [
+  { board: 'Standings', covers: true, points, most: '100' },
+];
+
 import { formatWhen } from '@/lib/time';
 import { icpc } from '@/test/boards';
 import { renderApp } from '@/test/render';
@@ -221,6 +229,7 @@ describe('the contest page for a signed-in person', () => {
                 label: 'A',
                 title: 'Sum of Two',
                 worth: '100',
+                points: [],
                 release: { released: true, visible: true, open: true, closed: null },
                 due: '2026-09-12T10:45:00Z',
                 closes: '2026-09-12T11:00:00Z',
@@ -230,6 +239,7 @@ describe('the contest page for a signed-in person', () => {
                 label: 'B',
                 title: 'Maximum',
                 worth: null,
+                points: [],
                 release: { released: true, visible: true, open: true, closed: null },
                 due: null,
                 closes: '2026-09-12T11:00:00Z',
@@ -245,10 +255,221 @@ describe('the contest page for a signed-in person', () => {
     const [sum, max] = within(tasks).getAllByRole('listitem');
     await waitFor(() => expect(sum).toHaveTextContent(/Due in (44m 5\ds|45m 00s)/));
     expect(sum).toHaveTextContent(/Closes in (59m 5\ds|1h 00m 00s)/);
+    // No points for them yet, so the task reads as its worth alone.
     expect(sum).toHaveTextContent('100 points');
-    expect(max).not.toHaveTextContent('Due');
+    expect(sum).not.toHaveTextContent('/ 100');
     expect(max).not.toHaveTextContent('points');
+    expect(max).not.toHaveTextContent('Due');
     expect(max).toHaveTextContent(/Closes in /);
+  });
+
+  it('shows each task as the entrant’s points out of its worth, and when held-back points are shown', async () => {
+    const task = (name: string, more: object) => ({
+      name,
+      label: name.toUpperCase(),
+      title: name,
+      worth: '100',
+      points: [],
+      release: { released: true, visible: true, open: true, closed: null },
+      due: null,
+      closes: '2026-09-12T11:00:00Z',
+      ...more,
+    });
+    const reveal = '2026-09-12T14:00:00Z';
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/home`, () =>
+        HttpResponse.json(
+          home({
+            registration: registration({ status: 'approved' }),
+            boards: ['Standings'],
+            tasks: [
+              task('a', {
+                points: standings({ shown: '62', pending: '0', pending_until: null }),
+              }),
+              task('b', {
+                points: standings({
+                  shown: '30',
+                  pending: '70',
+                  pending_until: reveal,
+                }),
+              }),
+              task('c', {
+                points: standings({
+                  shown: null,
+                  pending: '100',
+                  pending_until: reveal,
+                }),
+              }),
+              task('d', { worth: null }),
+              task('e', {
+                points: standings({ shown: '0', pending: '40', pending_until: reveal }),
+              }),
+            ],
+          }),
+        ),
+      ),
+    );
+    renderApp(PAGE);
+
+    const tasks = await screen.findByRole('list', { name: 'Tasks' });
+    const [a, b, c, d, e] = within(tasks).getAllByRole('listitem');
+    expect(a).toHaveTextContent('62 / 100');
+    expect(a).not.toHaveTextContent('shown at');
+    expect(b).toHaveTextContent('30 / 100');
+    expect(b).toHaveTextContent(/More shown at \S/);
+    expect(b).not.toHaveTextContent('70');
+    expect(c).toHaveTextContent('— / 100');
+    expect(c).toHaveTextContent(/Shown at \S/);
+    expect(d).not.toHaveTextContent('/');
+    expect(d).not.toHaveTextContent('points');
+    // A shown 0 is a result the entrant can see.
+    expect(e).toHaveTextContent('0 / 100');
+    expect(e).toHaveTextContent(/More shown at \S/);
+  });
+
+  it('gives a column of points for each leaderboard the entrant sees, each as that board counts the task', async () => {
+    const reveal = '2026-09-12T14:00:00Z';
+    const task = (name: string, points: BoardPoints[]) => ({
+      name,
+      label: name.toUpperCase(),
+      title: `Task ${name}`,
+      worth: '100',
+      points,
+      release: { released: true, visible: true, open: true, closed: null },
+      due: null,
+      closes: '2026-09-12T11:00:00Z',
+    });
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/home`, () =>
+        HttpResponse.json(
+          home({
+            registration: registration({ status: 'approved' }),
+            boards: ['Standings', 'Live groups'],
+            tasks: [
+              task('a', [
+                {
+                  board: 'Standings',
+                  covers: true,
+                  points: { shown: '62', pending: '0', pending_until: null },
+                  most: '100',
+                },
+                {
+                  board: 'Live groups',
+                  covers: true,
+                  points: { shown: '40', pending: '0', pending_until: null },
+                  most: '60',
+                },
+              ]),
+              task('b', [
+                {
+                  board: 'Standings',
+                  covers: true,
+                  points: { shown: null, pending: '100', pending_until: reveal },
+                  most: '100',
+                },
+                { board: 'Live groups', covers: false, points: null, most: null },
+              ]),
+            ],
+          }),
+        ),
+      ),
+    );
+    renderApp(PAGE);
+
+    const table = await screen.findByRole('table', { name: 'Tasks' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual(['Task', 'Standings', 'Live groups']);
+    const [, a, b] = within(table).getAllByRole('row');
+    if (a === undefined || b === undefined) throw new Error('two tasks');
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent);
+    expect(within(a).getByRole('rowheader')).toHaveTextContent('ATask a');
+    expect(within(a).getByRole('link', { name: 'Task a' })).toHaveAttribute(
+      'href',
+      '/contests/acme/spring/tasks/a',
+    );
+    expect(within(a).getByRole('rowheader')).toHaveTextContent(/Closes (in|at) /);
+    // Each board counts the task over what it covers: the live groups give 60 at most.
+    expect(cells(a)).toEqual(['62 / 100', '40 / 60']);
+    const [held, uncovered] = cells(b);
+    expect(held).toMatch(/^— \/ 100Shown at \S/);
+    expect(uncovered).toBe('—');
+  });
+
+  it('reads one number with one leaderboard, saying so where it does not cover a task', async () => {
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/home`, () =>
+        HttpResponse.json(
+          home({
+            registration: registration({ status: 'approved' }),
+            boards: ['Standings'],
+            tasks: [
+              {
+                name: 'sum',
+                label: 'A',
+                title: 'Sum of Two',
+                worth: '100',
+                points: [
+                  { board: 'Standings', covers: false, points: null, most: null },
+                ],
+                release: { released: true, visible: true, open: true, closed: null },
+                due: null,
+                closes: '2026-09-12T11:00:00Z',
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+    renderApp(PAGE);
+
+    const tasks = await screen.findByRole('list', { name: 'Tasks' });
+    expect(within(tasks).getByRole('listitem')).toHaveTextContent(
+      'Not on the leaderboard',
+    );
+    expect(screen.queryByRole('columnheader')).toBeNull();
+  });
+
+  it('reads the tasks again once held-back points are shown', async () => {
+    const soon = new Date(Date.parse('2026-09-12T10:00:00Z') + 1_500).toISOString();
+    const sum = (points: Points) => ({
+      name: 'sum',
+      label: 'A',
+      title: 'Sum of Two',
+      worth: '100',
+      points: standings(points),
+      release: { released: true, visible: true, open: true, closed: null },
+      due: null,
+      closes: '2026-09-12T11:00:00Z',
+    });
+    server.use(
+      signedIn,
+      homesInTurn([
+        home({
+          registration: registration({ status: 'approved' }),
+          boards: ['Standings'],
+          tasks: [sum({ shown: '30', pending: '70', pending_until: soon })],
+        }),
+        home({
+          registration: registration({ status: 'approved' }),
+          boards: ['Standings'],
+          tasks: [sum({ shown: '100', pending: '0', pending_until: null })],
+        }),
+      ]),
+    );
+    renderApp(PAGE);
+
+    const tasks = await screen.findByRole('list', { name: 'Tasks' });
+    expect(await within(tasks).findByText('30 / 100')).toBeVisible();
+    expect(await within(tasks).findByText('100 / 100')).toBeVisible();
   });
 
   it('says when each task falls due and closes before the server’s time is in', async () => {
@@ -272,6 +493,7 @@ describe('the contest page for a signed-in person', () => {
                 label: 'A',
                 title: 'Sum of Two',
                 worth: '100',
+                points: [],
                 release: { released: true, visible: true, open: true, closed: null },
                 due: '2026-09-12T10:45:00Z',
                 closes: '2026-09-12T11:00:00Z',
@@ -307,6 +529,7 @@ describe('the contest page for a signed-in person', () => {
       label: name.toUpperCase(),
       title: name,
       worth: '100',
+      points: [],
       release: { released: true, visible: true, open: false, closed },
       due: null,
       closes: '2026-09-12T11:00:00Z',
@@ -316,6 +539,7 @@ describe('the contest page for a signed-in person', () => {
       http.get(`${CONTEST_API}/home`, () =>
         HttpResponse.json(
           home({
+            registration: registration(),
             tasks: [
               task('a', 'not_approved'),
               { ...task('b', 'closed'), closes: '2026-09-12T09:30:00Z' },
@@ -336,6 +560,55 @@ describe('the contest page for a signed-in person', () => {
     );
     expect(c).toHaveTextContent('No longer takes submissions');
   });
+
+  it.each([
+    ['who may register', { registration: entry() }, 'Register to submit'],
+    [
+      'whom the contest’s email rule refuses',
+      {
+        registration: entry({
+          can_register: false,
+          refused: {
+            code: 'domain_not_allowed' as const,
+            detail: 'This contest takes only some email addresses, and not yours.',
+          },
+        }),
+      },
+      'Open to the contest’s entrants only',
+    ],
+    ['who organises the contest', { organises: true }, 'Open to entrants'],
+  ])(
+    'says what is true of a task not open yet for someone %s',
+    async (_, who, said) => {
+      server.use(
+        signedIn,
+        http.get(`${CONTEST_API}/home`, () =>
+          HttpResponse.json(
+            home({
+              ...who,
+              tasks: [
+                {
+                  ...home().tasks[0]!,
+                  release: {
+                    released: true,
+                    visible: true,
+                    open: false,
+                    closed: 'not_approved',
+                  },
+                },
+              ],
+            }),
+          ),
+        ),
+      );
+      renderApp(PAGE);
+
+      const tasks = await screen.findByRole('list', { name: 'Tasks' });
+      const [a] = within(tasks).getAllByRole('listitem');
+      expect(a).toHaveTextContent(said);
+      expect(a).not.toHaveTextContent('registration is approved');
+    },
+  );
 
   it('registers and then shows the registration waiting', async () => {
     let body: unknown = null;
@@ -564,9 +837,7 @@ describe('the contest page at its start', () => {
     expect(await screen.findByText('No tasks are released yet.')).toBeVisible();
     const timer = await screen.findByRole('timer', { name: 'Contest countdown' });
     await waitFor(() => expect(timer).toHaveTextContent(/^Contest starts in /));
-    expect(
-      await screen.findByRole('link', { name: 'Sum of Two' }, { timeout: 5_000 }),
-    ).toBeVisible();
+    expect(await screen.findByRole('link', { name: 'Sum of Two' })).toBeVisible();
     expect(screen.getByRole('timer', { name: 'Contest countdown' })).toHaveTextContent(
       /^Contest ends in /,
     );

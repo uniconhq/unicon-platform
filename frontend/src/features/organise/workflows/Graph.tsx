@@ -40,6 +40,7 @@ import {
   type Point,
 } from './layout';
 import { sourceAt, targetAt, type Notice, type Target } from './ends';
+import { NOTICE_MS } from './notice';
 import { NumberText } from '../forms/yaml-doc';
 import { type Ref, type Workflow } from './model';
 import type { Pinned } from './pins';
@@ -53,6 +54,7 @@ import {
   primitiveTitle,
   readersWords,
   refWords,
+  BAND_LABEL,
   runsWords,
 } from './words';
 import classes from './workflows.module.css';
@@ -80,6 +82,8 @@ type Side = 'left' | 'right';
 /** What a port's row shows. */
 type RowView = {
   port: string;
+  /** What the row reads as: a report entry by its title, its key only where it has none (M58). */
+  name: string;
   side: Side;
   /** How far down its box the row stands. */
   top: number;
@@ -98,8 +102,8 @@ type RowView = {
   problems: DefinitionProblem[];
   /** Its type, its marks and its value, in words. */
   said: string;
-  /** Why the wire last dropped here was refused. */
-  notice: string | null;
+  /** Whether the wire last dropped here was refused, while its box says why. */
+  noticed: boolean;
 };
 
 /** What the head of a box shows. */
@@ -126,6 +130,8 @@ type BoxData = {
   header: number;
   head: HeadView;
   rows: RowView[];
+  /** Why the wire last dropped on one of its ports was refused, while that shows. */
+  notice: { reason: string; count: number } | null;
 };
 
 type BoxNode = Node<BoxData, 'box'>;
@@ -223,10 +229,8 @@ function rowView(
           : box.kind === 'report'
             ? (pinned.entries.get(port) ?? [])
             : [];
-  const notice =
-    seen.notice !== null && seen.notice.box === box.key && seen.notice.port === port
-      ? seen.notice.reason
-      : null;
+  const noticed =
+    seen.notice !== null && seen.notice.box === box.key && seen.notice.port === port;
   const value = side === 'left' ? shownValue(workflow, box, port, seen.drawn) : null;
   const input =
     box.kind === 'inputs'
@@ -252,6 +256,7 @@ function rowView(
   const output = box.kind === 'step' && side === 'right';
   return {
     port,
+    name: entry?.title ?? port,
     side,
     top: headerOf(box.kind) + row * GEOMETRY.row,
     output,
@@ -264,7 +269,7 @@ function rowView(
     optional: decl?.optional === true || input?.optional === true,
     problems,
     said,
-    notice,
+    noticed,
   };
 }
 
@@ -307,6 +312,10 @@ function boxData(seen: Seen, box: Box): BoxData {
         rowView(seen, box, primitive, port, rowOf(box, 'right', port), 'right'),
       ),
     ],
+    notice:
+      seen.notice !== null && seen.notice.box === box.key
+        ? { reason: seen.notice.reason, count: seen.notice.count }
+        : null,
   };
 }
 
@@ -375,12 +384,12 @@ const PortRow = memo(function PortRow({ box, row }: { box: string; row: RowView 
       ) : (
         <>
           {!actions.menus ? (
-            <span className={classes.port}>{port}</span>
+            <span className={classes.port}>{row.name}</span>
           ) : row.label === null ? (
-            <span>{port}</span>
+            <span>{row.name}</span>
           ) : (
             <ActionMenu
-              text={port}
+              text={row.name}
               label={row.label}
               entries={() => actions.entries(box, port, side)}
               className={classes.port}
@@ -396,14 +405,9 @@ const PortRow = memo(function PortRow({ box, row }: { box: string; row: RowView 
           )}
         </>
       )}
-      {row.refused !== null && (
+      {(row.refused !== null || row.noticed) && (
         <span className={classes.refusedMark} aria-hidden>
           ✕
-        </span>
-      )}
-      {row.notice !== null && (
-        <span className={classes.notice} role="alert">
-          {row.notice}
         </span>
       )}
     </div>
@@ -499,6 +503,22 @@ const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
           row={row}
         />
       ))}
+      {data.notice !== null && (
+        // Over the box's own title, which holds no port, growing upwards when
+        // it is longer, so it covers no port; the refused port keeps its ✕.
+        <p
+          key={data.notice.count}
+          className={classes.notice}
+          role="alert"
+          style={{
+            bottom: `calc(100% - ${String(data.header)}px)`,
+            minHeight: data.header,
+            animationDuration: `${String(NOTICE_MS)}ms`,
+          }}
+        >
+          {data.notice.reason}
+        </p>
+      )}
     </div>
   );
 });
@@ -511,8 +531,16 @@ const SlotView = memo(function SlotView({ data }: NodeProps<SlotNode>) {
   );
 });
 
+/**
+ * The shaded band behind the steps that run for each test and the test's
+ * files, labelled at its top so it says what it is (M55).
+ */
 function BandView() {
-  return <div className={classes.band} aria-hidden />;
+  return (
+    <div className={classes.band}>
+      <span className={classes.bandLabel}>{BAND_LABEL}</span>
+    </div>
+  );
 }
 
 const WireView = memo(function WireView({ data }: EdgeProps<WireEdge>) {
@@ -691,6 +719,8 @@ export function Graph({
       data: boxData(seen, box),
       draggable: false,
       className: 'nopan',
+      // Above its neighbours while it says why a wire was refused.
+      ...(seen.notice?.box === box.key && { zIndex: 10 }),
     });
   for (const slot of layout.slots)
     found.push({

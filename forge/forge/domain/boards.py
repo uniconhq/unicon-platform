@@ -39,16 +39,26 @@ from enum import IntEnum, StrEnum
 from fractions import Fraction
 
 from forge.domain.definitions import Leaderboard, Over, Penalty, Select, Show, Who
+from forge.domain.meanings import ValueMeaning
 from forge.domain.names import WorkspaceOwner
-from forge.domain.scoring import BEFORE_REVEAL, EVERYTHING, ZERO, Better, Scored, Seen
+from forge.domain.scoring import (
+    BEFORE_REVEAL,
+    EVERYTHING,
+    ZERO,
+    Better,
+    Points,
+    Scored,
+    Seen,
+)
 
 POINTS = "points"
 PENALTY = "penalty"
 
 
 class State(StrEnum):
-    """Where one submission stands on a board: still `grading` to its row
-    (a run in `system_error` among them); `void`, no attempt, cancelled or
+    """Where one submission stands on a board: still `grading` to its row,
+    pending (a delayed one, in `system_error`, among them); `void`, no
+    attempt, cancelled or
     stopped by a step that is not sealed; an `attempt` a sealed step
     stopped; or a `candidate`, an attempt whose run was not stopped.
     """
@@ -62,8 +72,9 @@ class State(StrEnum):
 @dataclass(frozen=True, slots=True)
 class Entry:
     """One of a row's submissions to a task: its number, when it was taken,
-    where it stands, its scored grading when it is a candidate, and whether
-    the row marked it.
+    where it stands, its scored grading when it is a candidate or an
+    attempt a sealed step stopped (which only `task_points` reads), and
+    whether the row marked it.
     """
 
     number: int
@@ -104,13 +115,16 @@ class Row:
 @dataclass(frozen=True, slots=True)
 class Key:
     """One key rows are compared on: what it ranks by, which way is better,
-    none for a value no covered task gives a direction, and the minutes a
-    `penalty` charges per attempt.
+    none for a value no covered task gives a direction, the minutes a
+    `penalty` charges per attempt, and, on a value, the title and unit its
+    column is named by, none where no covered task gives them.
     """
 
     by: str
     better: Better | None
     per_attempt: int | None = None
+    title: str | None = None
+    unit: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,8 +211,14 @@ def in_scope(over: Over) -> Callable[[Show], bool]:
     return lambda show: True
 
 
-def keys_of(board: Leaderboard, directions: Mapping[str, Better | None]) -> tuple[Key, ...]:
-    """The board's keys, each value's direction as its covered tasks give it."""
+def keys_of(
+    board: Leaderboard,
+    directions: Mapping[str, Better | None],
+    words: Mapping[str, ValueMeaning] | None = None,
+) -> tuple[Key, ...]:
+    """The board's keys, each value's direction as its covered tasks give it,
+    and its title and unit as `words` give them.
+    """
     found: list[Key] = []
     for key in board.order:
         if isinstance(key, Penalty):
@@ -208,7 +228,15 @@ def keys_of(board: Leaderboard, directions: Mapping[str, Better | None]) -> tupl
         elif key == POINTS:
             found.append(Key(POINTS, Better.HIGHER))
         else:
-            found.append(Key(key, directions.get(key)))
+            named = (words or {}).get(key)
+            found.append(
+                Key(
+                    key,
+                    directions.get(key),
+                    title=named.title if named is not None else None,
+                    unit=named.unit if named is not None else None,
+                )
+            )
     return tuple(found)
 
 
@@ -250,7 +278,12 @@ def rank(
             row,
             {
                 column.name: _cell(
-                    board, keys, start, scope, seen[column.name], row.entries.get(column.name, ())
+                    board.select,
+                    keys,
+                    start,
+                    scope,
+                    seen[column.name],
+                    row.entries.get(column.name, ()),
                 )
                 for column in view
             },
@@ -381,7 +414,7 @@ def _counts(first: Key, number: Fraction | None) -> bool:
 
 
 def _cell(
-    board: Leaderboard,
+    select: Select,
     keys: Sequence[Key],
     start: datetime,
     scope: Callable[[Show], bool],
@@ -394,7 +427,7 @@ def _cell(
         entry for entry in ordered if entry.state is State.CANDIDATE and entry.scored is not None
     ]
     grading = sum(1 for entry in ordered if entry.state is State.GRADING)
-    if board.select is Select.BEST_PER_GROUP:
+    if select is Select.BEST_PER_GROUP:
         return _per_group(keys, start, scope, seen, candidates, attempts, grading)
 
     def numbers(
@@ -419,7 +452,7 @@ def _cell(
             pool, key=lambda entry: (_order(keys, numbers(entry, reading, at)), _when(entry))
         )
 
-    if board.select is Select.MARKED:
+    if select is Select.MARKED:
         marked = [entry for entry in candidates if entry.marked]
         picked = (
             best(marked, scope, seen)
@@ -441,6 +474,143 @@ def _cell(
         grading,
         (picked.number,),
     )
+
+
+def task_points(
+    board: Leaderboard,
+    keys: Sequence[Key],
+    start: datetime,
+    column: Column,
+    entries: Sequence[Entry],
+) -> Points | None:
+    """A row's points on one task as `board` counts the task now
+    (TASK-FORMAT.md sections 1.7 and 3.6), read by the same cell as the
+    board's own row (`_cell`): the groups of its scope, the submissions its
+    `select` counts under its `order`, and, of those, the points (`points`
+    on a board ranking it, the counted submission's points on its scope on
+    one that does not), so `shown` counts only the groups whose verdict is
+    shown, 0 while the cell does not count, and none while the board shows
+    nothing of the task yet. `pending` is the most the scope's groups not
+    shown yet could still add to it, until `pending_until`, the task's
+    reveal: each submission read as its own row reads it, a group's points
+    once shown and its most points while not (section 1.7), and of those,
+    the best sum (`best`), the best sum over the marked ones or, with none
+    marked, the one the board counts (`marked`), or each group's most added
+    up (`best_per_group`), less `shown`, so the number once every group is
+    shown lies between the two. A run a sealed step stopped reads, until
+    the reveal, as one whose every group is still hidden, so it counts all
+    its points as pending, as its row reads it, and its stop is not told
+    by this number either. None on a task that gives no points.
+    """
+    if column.worth is None:
+        return None
+    seen = Seen(column.revealed)
+    scope = in_scope(board.over)
+    cell = _cell(board.select, keys, start, scope, seen, entries)
+    counted = _cell_points(cell, scope, seen, entries)
+    within = [
+        (entry, most)
+        for entry in entries
+        if (most := _most(entry, column.revealed, scope)) is not None
+    ]
+    if board.select is Select.MARKED:
+        within = _marked_reach(within, cell.submissions)
+    if board.select is Select.BEST_PER_GROUP:
+        groups = {name for _, most in within for name in most}
+        reach = sum((max(most.get(name, ZERO) for _, most in within) for name in groups), ZERO)
+    else:
+        reach = max((sum(most.values(), ZERO) for _, most in within), default=ZERO)
+    # With nothing of the scope left to show, nothing is to come, though a
+    # board ranking a value may count a submission that earned fewer points;
+    # but a run held back until the reveal is still to come, even on a board
+    # whose own groups are all shown.
+    waiting = _not_in_view([column], scope, {column.name: seen}, keys) or any(
+        entry.state is State.ATTEMPT and not column.revealed for entry in entries
+    )
+    pending = max(reach, counted) - counted if waiting else ZERO
+    shown = counted if _shows_some(column, scope, seen, keys[0]) else None
+    return Points(shown, pending, column.reveal_at if pending else None)
+
+
+def _cell_points(
+    cell: Cell, scope: Callable[[Show], bool], seen: Seen, entries: Sequence[Entry]
+) -> Fraction:
+    """The points a cell counts: its number on `points`, or, on a board that
+    does not rank by points, its counted submission's points on the scope;
+    0 while it does not count.
+    """
+    if not cell.counting:
+        return ZERO
+    if POINTS in cell.numbers:
+        return cell.numbers[POINTS]
+    counted = set(cell.submissions or ())
+    return sum(
+        (
+            entry.scored.points(scope, seen) or ZERO
+            for entry in entries
+            if entry.number in counted and entry.scored is not None
+        ),
+        ZERO,
+    )
+
+
+def _most(
+    entry: Entry, revealed: bool, scope: Callable[[Show], bool]
+) -> dict[str, Fraction] | None:
+    """What each group of a submission in `scope` can still come to as its
+    own row reads it: its points once its verdict is shown, its most points
+    with the late factor while not; none for a submission that counts
+    nothing.
+    """
+    held = entry.state is State.ATTEMPT and not revealed
+    scored = entry.scored
+    if scored is None or not scored.gives_points or not (entry.state is State.CANDIDATE or held):
+        return None
+    at = Seen(revealed, held=held)
+    return {
+        group.group: (group.points or ZERO)
+        if at.verdict(group.show)
+        else (group.max or ZERO) * scored.factor
+        for group in scored.groups
+        if scope(group.show)
+    }
+
+
+def _marked_reach(
+    within: Sequence[tuple[Entry, dict[str, Fraction]]],
+    counted: Sequence[int] | None,
+) -> list[tuple[Entry, dict[str, Fraction]]]:
+    """The submissions a `marked` board can still count: the marked ones,
+    or, with none marked, the one it counts (`counted`, its cell's), with
+    any run held back beside it; while its cell counts none, the one with
+    the most points shown before the reveal.
+    """
+    marked = [(entry, most) for entry, most in within if entry.marked]
+    if marked:
+        return marked
+    if counted:
+        return [
+            (entry, most)
+            for entry, most in within
+            if entry.number in counted or entry.state is State.ATTEMPT
+        ]
+    live = in_scope(Over.LIVE)
+    candidates = [
+        entry for entry, _ in within if entry.state is State.CANDIDATE and entry.scored is not None
+    ]
+    picked = min(
+        candidates,
+        key=lambda entry: (-(_live_points(entry, live)), _when(entry)),
+        default=None,
+    )
+    return [
+        (entry, most) for entry, most in within if entry is picked or entry.state is State.ATTEMPT
+    ]
+
+
+def _live_points(entry: Entry, live: Callable[[Show], bool]) -> Fraction:
+    assert entry.scored is not None
+    return entry.scored.points(live, BEFORE_REVEAL) or ZERO
 
 
 def _per_group(

@@ -1,68 +1,74 @@
 import { useQuery } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import type { TaskStanding } from '@/api/types';
-import { ratioOf, type Ratio } from '@/lib/exact';
+import { compareRatio, ratioOf } from '@/lib/exact';
 import { BodyText } from '@/ui/BodyText';
-import { Card } from '@/ui/Card';
+import { HubCard } from '@/ui/HubCard';
 import { PageLink } from '@/ui/PageLink';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { taskCardPath } from '@/lib/sections';
+import { contestSectionPath, taskCardPath } from '@/lib/sections';
 import type { ContestValues } from '../forms/contest-values';
 import { boardSentence } from '../forms/board-words';
-import { readTask } from '../forms/task-values';
-import { readSettings } from '../task/build-data';
-import { groupSentence, pointsText, taskWeight } from '../task/scoring';
+import { useTestFolders } from '../task/build-data';
+import {
+  NO_POINTS,
+  groupHeading,
+  groupSentence,
+  groupsLine,
+  scalingSentence,
+  taskWeight,
+} from '../task/scoring';
+import { heldOf, publishedQuery, readPublished } from './published';
 import { useContestSettings } from './settings';
-import { markedBoardCovers, timelineSentence } from './timeline';
+import { labelOf, useTaskTitles } from './task-entry';
+import { markedBoardCovers, timelineWords } from './timeline';
 import shared from '../organise.module.css';
 import classes from './contest.module.css';
 
 const STANDINGS = '/api/v1/orgs/{org}/contests/{contest}/organise/tasks';
 
-/** A number of points with its word: "1 point", "2.5 points". */
-function pointsOf(value: Ratio): string {
-  const text = pointsText(value);
-  return `${text} ${text === '1' ? 'point' : 'points'}`;
+/** A sentence put after a colon, its first letter made small. */
+function afterColon(sentence: string): string {
+  return sentence.replace(/^./, (first) => first.toLowerCase());
 }
 
 /**
- * One task as the contest scores it, as its latest publication has it: what it is worth and why, how each of
- * its groups earns points, as an entrant is told, its timeline, and each
- * board that counts it, a sentence each.
+ * One task as the contest scores it, as its latest publication has it: in
+ * its heading, what it is worth and when it is open; then each test group,
+ * its points and what earns them, with a worked example from its own tests,
+ * in the words the task's Tests card uses; and each board that counts it,
+ * in the words of the Leaderboards page, saying when results join it only
+ * where that changes something (M52).
  */
 function TaskScoring({
   org,
   contest,
   standing,
+  label,
   values,
 }: {
   org: string;
   contest: string;
   standing: TaskStanding;
+  /** Its letter and title, `A · Sum`. */
+  label: string;
   values: ContestValues | null;
 }) {
   const task = standing.task.name;
   const latest = standing.state.latest;
-  // What entrants are told is the latest publication, not a draft saved since.
   const file = queryView(
     useQuery({
-      ...$api.queryOptions(
-        'get',
-        '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/files/{path}',
-        {
-          params: {
-            path: { org, contest, task, path: 'task.yaml' },
-            query: { at: latest?.version ?? '' },
-          },
-        },
-      ),
+      ...publishedQuery(org, contest, task, latest?.version ?? ''),
       enabled: latest !== null,
-      // A publication never changes, so once read it is never read again.
-      staleTime: Infinity,
-      retry: false,
     }),
   );
+  // The tests as they are now are the published ones while no draft is on top.
+  const folders = useTestFolders({ kind: 'task', org, contest, task });
+  const counts =
+    folders.state === 'ready' && !standing.state.draft
+      ? new Map(folders.data.map((folder) => [folder.name, folder.tests.length]))
+      : null;
   const entry = values?.tasks.find((found) => found.id === task);
   const worthText = entry?.worth.trim() ?? '';
   const worth = worthText === '' ? null : ratioOf(worthText);
@@ -75,12 +81,15 @@ function TaskScoring({
   const boards = (values?.boards ?? []).filter(
     (board) => board.tasks === null || board.tasks.includes(task),
   );
-  const label = `${standing.label} · ${task}`;
+  const timeline = timelineWords(standing, values, marks);
 
   return (
     <section className={shared.stack} aria-label={label}>
       <SectionTitle order={3}>
         <PageLink to={taskCardPath(org, contest, task, 'tests')}>{label}</PageLink>
+        <span className={classes.titleRest}>
+          : {timeline.worth}, {timeline.when}
+        </span>
       </SectionTitle>
       {latest === null ? (
         <BodyText tone="secondary">
@@ -89,55 +98,74 @@ function TaskScoring({
       ) : (
         <Loaded view={file} rows={2}>
           {(read) => {
-            const settings = readSettings(read);
-            if ('error' in settings) {
-              return <BodyText tone="secondary">Its settings cannot be read.</BodyText>;
-            }
-            const { values: parsed, unreadable } = readTask(settings.doc, []);
-            if (unreadable.includes('test_groups')) {
+            const published = readPublished(read);
+            if ('unreadable' in published) {
               return (
-                <BodyText tone="secondary">Its test groups cannot be read.</BodyText>
+                <BodyText tone="secondary">
+                  {published.unreadable === 'settings'
+                    ? 'Its settings cannot be read.'
+                    : 'Its test groups cannot be read.'}
+                </BodyText>
               );
             }
-            const { groups, credit } = parsed;
+            const { groups, credit } = published;
             const total = taskWeight(groups);
+            const held = heldOf(standing, groups, values);
             return (
-              <ul className={shared.named}>
-                <li>
-                  {total.num === 0n
-                    ? 'It gives no points: it is ranked on what its workflow reports.'
-                    : worth === null
-                      ? `Worth ${pointsOf(total)}, its test groups’ total.`
-                      : `Worth ${pointsOf(worth)}, as the contest sets it. Its test groups total ${pointsText(total)}.`}
-                </li>
-                {total.num !== 0n &&
-                  groups.map((group) => (
-                    <li key={group.name}>
-                      {groupSentence(group, {
-                        total,
-                        worth,
-                        credit: credit.kind,
-                        tests: null,
+              <>
+                <BodyText>{groupsLine(groups, worth)}</BodyText>
+                <ul className={shared.named}>
+                  {total.num === 0n ? (
+                    <li>{NO_POINTS}</li>
+                  ) : (
+                    <>
+                      {worth !== null && compareRatio(worth, total) !== 0 && (
+                        <li>{scalingSentence(worth)}</li>
+                      )}
+                      {groups.map((group) => {
+                        const tests = counts?.get(group.name) ?? null;
+                        return (
+                          <li key={group.name}>
+                            <strong>{group.name}</strong> (
+                            {groupHeading(group, { total, worth, tests })}):{' '}
+                            {afterColon(
+                              groupSentence(group, {
+                                total,
+                                worth,
+                                credit: credit.kind,
+                                tests,
+                              }),
+                            )}
+                          </li>
+                        );
                       })}
-                    </li>
-                  ))}
-                <li>
-                  {timelineSentence(standing, values, marks).replace(/^./, (first) =>
-                    first.toUpperCase(),
+                    </>
                   )}
-                  .
-                </li>
-                {boards.length === 0 ? (
-                  <li>No leaderboard counts it.</li>
-                ) : (
-                  boards.map((board) => (
-                    <li key={board.name}>
-                      {board.name === '' ? 'A leaderboard' : board.name}:{' '}
-                      {boardSentence(board)}
+                  {standing.withdrawn ? (
+                    <li>
+                      Withdrawn: entrants do not see it, and no leaderboard counts it.
                     </li>
-                  ))
-                )}
-              </ul>
+                  ) : boards.length === 0 ? (
+                    <li>No leaderboard counts it.</li>
+                  ) : (
+                    boards.map((board) => (
+                      <li key={board.name}>
+                        <strong>
+                          {board.name === ''
+                            ? 'Leaderboard'
+                            : `Leaderboard “${board.name}”`}
+                        </strong>
+                        :{' '}
+                        {boardSentence(board, {
+                          tasks: false,
+                          held,
+                          values: standing.state.latest?.meanings ?? null,
+                        })}
+                      </li>
+                    ))
+                  )}
+                </ul>
+              </>
             );
           }}
         </Loaded>
@@ -147,9 +175,12 @@ function TaskScoring({
 }
 
 /**
- * How this contest is scored (M35): each task, in the contest's order, with
- * its worth, its groups' rules, its timeline and the boards that count it,
- * each a sentence. The one place to check the whole contest before it starts.
+ * How this contest is scored (M35, M52, M65): each task, in the contest's
+ * order, with what it is worth and when it is open, its test groups in one
+ * line and then how each earns points, and the leaderboards that count it,
+ * in plain words. The one place to check the whole contest before it starts.
+ * The whole card opens Leaderboards, as a hub's card opens its section; each
+ * task's heading keeps its own link, to the task's Tests card, above it.
  */
 export function ContestScoring({ org, contest }: { org: string; contest: string }) {
   const view = queryView(
@@ -162,15 +193,21 @@ export function ContestScoring({ org, contest }: { org: string; contest: string 
   );
   const settings = useContestSettings(org, contest);
   const values = settings.state === 'ready' ? settings.data : null;
+  const titles = useTaskTitles(
+    org,
+    contest,
+    view.state === 'ready' ? view.data.map((standing) => standing.task.name) : [],
+  );
   if (view.state === 'error') return null;
   return (
-    <Card>
-      <section className={shared.stack} aria-label="How this contest is scored">
-        <SectionTitle>How this contest is scored</SectionTitle>
+    <HubCard
+      title="How this contest is scored"
+      to={contestSectionPath(org, contest, 'boards')}
+    >
+      <div className={shared.stack}>
         <BodyText tone="secondary">
-          How each task scores, as entrants are told it: what it is worth, how its test
-          groups earn points, when it opens and closes, and the leaderboards that count
-          it.
+          Check this before the contest starts. It says how each task earns points and
+          which leaderboards count them, as each task&apos;s latest publication has it.
         </BodyText>
         <Loaded view={view} rows={3}>
           {(standings) =>
@@ -184,6 +221,7 @@ export function ContestScoring({ org, contest }: { org: string; contest: string 
                     org={org}
                     contest={contest}
                     standing={standing}
+                    label={labelOf(standing, titles)}
                     values={values}
                   />
                 ))}
@@ -191,7 +229,7 @@ export function ContestScoring({ org, contest }: { org: string; contest: string 
             )
           }
         </Loaded>
-      </section>
-    </Card>
+      </div>
+    </HubCard>
   );
 }

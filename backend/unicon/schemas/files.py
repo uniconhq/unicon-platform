@@ -88,7 +88,12 @@ class FileContent(BaseModel):
     """One file at one version, with the token a write presents back, and
     `upload` when it is a file an organiser uploaded: its `content` is then
     the pointer to the bytes, never opened as text, and `upload` the size
-    and SHA-256 of what it holds. A typed file has none.
+    and SHA-256 of what it holds. A typed file has none. `version` is the
+    commit holding the file as read, the latest change to it or the one it
+    was read at, which a task's file is downloaded at
+    (`/-/downloads/<org>/<contest>/<task>/versions/<version>/<path>`); null
+    when the forge names no commit and it was not read at one. A tree's
+    entries name their `version` the same way.
     """
 
     path: str
@@ -96,6 +101,7 @@ class FileContent(BaseModel):
     content: str
     token: str
     upload: UploadInfo | None
+    version: str | None
 
     @classmethod
     def of(cls, file: FileRecord) -> FileContent:
@@ -110,18 +116,20 @@ class FileContent(BaseModel):
             content=content,
             token=str(file.token),
             upload=file.upload,
+            version=file.version,
         )
 
 
 class WriteFile(Encoded):
     """One file written, `token` being the one it was read with or null for
-    a new file. For a task this is a save, and `confirm` and
+    a new file. For a task this is a save, and `confirm`, `asked` and
     `keep_as_draft` do what they do for one.
     """
 
     token: str | None
     message: str | None = None
     confirm: bool = False
+    asked: str | None = None
     keep_as_draft: bool = False
 
     @model_validator(mode="before")
@@ -137,25 +145,28 @@ class WriteFile(Encoded):
 class WriteTaskFile(EncodedOrUploaded):
     """One file of a task written, as a save: typed content or an upload
     made for this path, `token` being the one it was read with or null for
-    a new file, and `confirm` and `keep_as_draft` doing what they do for a
-    save.
+    a new file, and `confirm`, `asked` and `keep_as_draft` doing what they
+    do for a save.
     """
 
     token: str | None
     message: str | None = None
     confirm: bool = False
+    asked: str | None = None
     keep_as_draft: bool = False
 
 
 class RollbackFile(BaseModel):
     """Write the file as it was at `version` back as a new change, `token`
-    being the one of the file as it is now.
+    being the one of the file as it is now, and, for a task, `confirm`,
+    `asked` and `keep_as_draft` doing what they do for a save.
     """
 
     version: str
     token: str | None
     message: str | None = None
     confirm: bool = False
+    asked: str | None = None
     keep_as_draft: bool = False
 
 

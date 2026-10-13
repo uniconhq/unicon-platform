@@ -11,9 +11,10 @@ section 3), so changing how a task scores regrades nothing.
   `worth * R_g / W`. Nothing is divided by the rule weight of a subset.
 - The **late factor**: `max(0, 1 - late_per_day * d)` for `d` started days
   after the row's due, 1 on time.
-- A **value**'s fold over a set of tests (3.4), a test without the value
-  counting as its worst declared bound, and the fold having no value when
-  that bound is not declared or the set is empty.
+- A **value**'s fold over a set of tests (3.4), a test that was not
+  accepted or did not report the value counting as its worst declared
+  bound, and the fold having no value when that bound is not declared or
+  the set is empty. Each test still shows the value it reported.
 - What is **shown** at a moment (3.5): a group's verdict, its outcome and
   points, unless it is `after_close` and the task has not revealed; its
   tests when it is `always` or the task has revealed. Everything is shown
@@ -323,7 +324,9 @@ class Scored:
 
     def value(self, name: str, scope: Callable[[Show], bool], seen: Seen) -> Fraction | None:
         """The value folded over the tests of the groups in `scope` whose
-        tests are shown; none without a fold or a value.
+        tests are shown, a test that was not accepted counting as having no
+        value, whatever it reported (so a wrong answer is never fast); none
+        without a fold or a value.
         """
         measure = self.measures.get(name)
         if measure is None:
@@ -331,7 +334,7 @@ class Scored:
         return fold(
             measure,
             [
-                exact(test.values.get(name))
+                exact(test.values.get(name)) if test.outcome == ACCEPTED else None
                 for group in self.groups
                 if scope(group.show) and seen.tests(group.show)
                 for test in group.tests
@@ -362,23 +365,28 @@ def everywhere(show: Show) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Points:
-    """A submission's points as a viewer sees them: those shown, those still
-    pending and when they are shown.
+    """A submission's points as a viewer sees them, or an entrant's on a
+    task: those shown, none while no group's verdict is shown yet, so a
+    shown 0 reads apart from nothing shown; those still pending; and when
+    they are shown.
     """
 
-    shown: Fraction
+    shown: Fraction | None
     pending: Fraction
     pending_until: datetime | None
 
 
 def points_seen(scored: Scored, seen: Seen, reveal_at: datetime | None) -> Points | None:
-    """The submission's points shown and pending at a moment, none on a task
-    that gives no points.
+    """The submission's points shown and pending at a moment, `shown` none
+    while no group's verdict is shown, the whole none on a task that gives
+    no points.
     """
     shown = scored.points(everywhere, seen)
     pending = scored.pending(seen)
     if shown is None or pending is None:
         return None
+    if not any(seen.verdict(group.show) for group in scored.groups):
+        shown = None
     return Points(shown, pending, reveal_at if pending else None)
 
 

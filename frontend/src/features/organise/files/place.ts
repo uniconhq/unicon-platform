@@ -18,6 +18,23 @@ export function settingsPath(place: Place): string {
   return place.kind === 'task' ? 'task.yaml' : 'contest.yaml';
 }
 
+/**
+ * Where one of a task's files downloads from at one version: the download
+ * door on this origin (#444). The proxy in `deploy` asks the backend whether
+ * the caller holds a role reaching the task, then streams the file from the
+ * forge's store whatever its size, so a big upload never passes through the
+ * platform. Each part of the address is encoded on its own, so a name stays
+ * one segment.
+ */
+export function taskDownloadHref(
+  place: Extract<Place, { kind: 'task' }>,
+  version: string,
+  path: string,
+): string {
+  const parts = [place.org, place.contest, place.task, 'versions', version];
+  return `/-/downloads/${[...parts, ...path.split('/')].map(encodeURIComponent).join('/')}`;
+}
+
 export function treeQuery(place: Place, folder: string) {
   const query = { path: folder };
   return place.kind === 'task'
@@ -60,7 +77,8 @@ export function fileQuery(place: Place, path: string) {
  * What a write leaves stale. Any folder of the place may list a changed size;
  * a key without the folder matches every folder of this place and no other.
  * A task's write is a save, so its state, its publications and the history
- * of every file move too.
+ * of every file move too, and its contest's list of tasks, whose points can
+ * move with it.
  */
 export function staleAfterWrite(place: Place): QueryKey[] {
   if (place.kind === 'contest') {
@@ -96,5 +114,8 @@ export function staleAfterWrite(place: Place): QueryKey[] {
         params: { path },
       },
     ).queryKey,
+    $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/organise/tasks', {
+      params: { path: { org: place.org, contest: place.contest } },
+    }).queryKey,
   ];
 }

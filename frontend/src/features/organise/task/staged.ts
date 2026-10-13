@@ -4,6 +4,7 @@ import type { DeclaredField, SaveChange } from '@/api/types';
 import { tokenNow } from '../files/use-task-upload';
 import { parseYaml, numberText, writeAt, writeYaml } from '../forms/yaml-doc';
 import type { TaskPlace } from './build-data';
+import { partOf } from './parts';
 import type { Source, TestFile } from './match';
 
 /**
@@ -38,8 +39,11 @@ export const NOTHING_STAGED: Staged = { tests: [], removals: [] };
 
 const TREE = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/tree';
 
-/** Every file under a folder of the task, each with its token, read now. */
-async function filesUnder(place: TaskPlace, folder: string): Promise<Existing[]> {
+/** Every file under a folder of the task, each with its token, listed now. */
+export async function filesUnder(
+  place: TaskPlace,
+  folder: string,
+): Promise<Existing[]> {
   const path = { org: place.org, contest: place.contest, task: place.task };
   let entries;
   try {
@@ -54,7 +58,9 @@ async function filesUnder(place: TaskPlace, folder: string): Promise<Existing[]>
   const found = await Promise.all(
     entries.map(async (entry): Promise<Existing[]> => {
       if (entry.kind === 'directory') return filesUnder(place, entry.path);
-      const token = await tokenNow(place, entry.path);
+      // The listing gives each file's token as a read does; a listing that
+      // does not is read past, file by file.
+      const token = entry.token ?? (await tokenNow(place, entry.path));
       return token === null ? [] : [{ path: entry.path, token, size: entry.size }];
     }),
   );
@@ -73,10 +79,7 @@ export function existingOf(place: TaskPlace, group: string, test: string) {
 
 /** The field a file of a test fills, by its path in the test's folder: `answer.txt` fills `answer`. */
 function fieldOfEntry(entry: string): string {
-  const [first = ''] = entry.split('/');
-  if (first === 'test.yaml') return first;
-  const dot = first.indexOf('.');
-  return dot < 0 ? first : first.slice(0, dot);
+  return entry.split('/')[0] === 'test.yaml' ? 'test.yaml' : partOf(entry);
 }
 
 /** A test's values as its `test.yaml`, each written as its field's type. */

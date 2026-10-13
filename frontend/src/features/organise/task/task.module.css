@@ -138,6 +138,26 @@
   gap: 4px 12px;
 }
 
+/* A setting that is a file or a folder: its name, what it holds and its buttons. */
+.fileSetting {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settingTitle {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--unicon-text-primary);
+}
+
+/* A box's title with its ⓘ beside it. */
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .itemTitle {
   margin: 0;
   font-size: 14px;
@@ -160,7 +180,44 @@
   background: var(--unicon-hover);
 }
 
-/* The one save bar, in view at the foot of the window while there is something to save. */
+/* A hand-set mix: a line per part, each box inside its line, and what they add up to. */
+.mix {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mixParts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mixPart {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mixLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 14px;
+  color: var(--unicon-text-body);
+}
+
+.mixProblem {
+  font-size: 12px;
+  color: var(--unicon-text-danger);
+}
+
+/* The one save bar, in view at the foot of the window while there is something to save
+ * or an answer to choose from. */
 .saveBar {
   position: sticky;
   bottom: 0;
@@ -173,6 +230,13 @@
   border-radius: var(--mantine-radius-md);
   background: var(--unicon-body);
   box-shadow: 0 -4px 16px rgb(0 0 0 / 12%);
+}
+
+/* Once nothing is left to save, the last save's answer stands in the page. */
+.saveSettled {
+  position: static;
+  border-color: var(--unicon-border);
+  box-shadow: none;
 }
 
 .changes {
@@ -202,9 +266,74 @@
   font-size: 13px;
 }
 
+/* A test's name, which opens it in place. */
 .testName {
   min-width: 64px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--mantine-radius-xs);
+  background: transparent;
+  color: var(--unicon-text-primary);
+  font: inherit;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.testName:hover {
+  background: var(--unicon-hover);
+}
+
+.testName:focus-visible {
+  outline: 2px solid var(--unicon-text-accent);
+}
+
+/* A test opened in place, the width of its row: its parts side by side, then its values. */
+.testView {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0 4px;
+}
+
+.parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.testValues {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.values {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.values div {
+  display: contents;
+}
+
+.values dt {
+  color: var(--unicon-text-secondary);
+}
+
+.values dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.folderFiles {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 13px;
 }
 
 .testFiles {
@@ -216,6 +345,66 @@
 
 .weight {
   width: 110px;
+}
+
+/* A test's part that is empty, usually a mistake: in the warning colour. */
+.emptyPart {
+  color: #6f4e05;
+  font-weight: 600;
+}
+
+:global([data-mantine-color-scheme='dark']) .emptyPart {
+  color: #ffc93c;
+}
+
+/* The start of a small text file, as it reads. */
+.partStart {
+  padding: 0 4px;
+  border-radius: var(--mantine-radius-xs);
+  background: var(--unicon-hover);
+  color: var(--unicon-text-body);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  white-space: pre;
+}
+
+/* How files are named for a test's parts, under the drop box. */
+.naming {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* What the files make, a row per test and a column per part. */
+.preview {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  color: var(--unicon-text-body);
+}
+
+.preview th,
+.preview td {
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--unicon-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.preview thead th {
+  font-weight: 600;
+  color: var(--unicon-text-secondary);
+}
+
+.missing {
+  color: var(--unicon-text-danger);
+  font-weight: 600;
+}
+
+/* Why a button is greyed, or what it will do, beside it. */
+.why {
+  font-size: 13px;
+  color: var(--unicon-text-secondary);
 }
 
 /* What files were matched to tests, before they are added. */

@@ -81,12 +81,16 @@ class UploadInfo:
 class File:
     """One file as it was read, with the token a write presents back, and
     `upload` when it is an upload, whose `content` is then the pointer.
+    `version` is a version holding the file as it was read, the one it was
+    read at or the latest change to it, so the same bytes can be read again
+    whole, such as by a download; none when the forge did not say.
     """
 
     path: str
     content: bytes
     token: ConflictToken
     upload: UploadInfo | None = None
+    version: VersionId | None = None
 
 
 class EntryKind(StrEnum):
@@ -97,13 +101,45 @@ class EntryKind(StrEnum):
 @dataclass(frozen=True, slots=True)
 class TreeEntry:
     """One entry of a folder: a file, with the size of what its commit
-    holds, or a folder. `upload` tells an uploaded file from a typed one.
+    holds and that commit, the one that last changed it, which holds it as
+    listed whatever the head has moved to since (none when the forge does
+    not say), or a folder. `upload` tells an uploaded file from a typed one.
+    `token` is the file's `ConflictToken`, as a read gives it, plain text so the
+    entry is served as it is; `start` is how a small text
+    file begins (`start_of`), none for any other file and for an upload,
+    whose commit holds only the pointer to its bytes.
     """
 
     path: str
     kind: EntryKind
     size: int | None = None
     upload: UploadInfo | None = None
+    version: VersionId | None = None
+    token: str | None = None
+    start: str | None = None
+
+
+SMALL_FILE = 1024
+"""The most bytes a file has for a listing to give its start: a row shows one
+line or about 40 characters of it, and a larger file shows its size."""
+START_CHARS = 80
+"""The most characters of a small file's start a listing gives, enough for a
+row's line with room to say whether more follows."""
+
+
+def start_of(content: bytes) -> str | None:
+    """How a file begins, as a listing gives it: its first `START_CHARS`
+    characters when it is text, valid UTF-8 with no NUL, an empty file
+    giving an empty start; none when it is not text. The whole file when
+    the start, encoded, is as long as the file.
+    """
+    if b"\x00" in content:
+        return None
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return text[:START_CHARS]
 
 
 @dataclass(frozen=True, slots=True)

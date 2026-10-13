@@ -3,7 +3,8 @@ audience sees it now: its name, which groups it counts (`over`) and which
 submission (`select`), the keys rows are ranked on, the tasks it covers,
 what of them is not in its numbers yet, and its rows in rank order, every
 number an exact decimal string. Only the reader's own row carries how many
-of its submissions are still grading and which it counts; organisers get
+of its submissions are not graded yet, still grading or delayed, and which
+it counts; organisers get
 both on every row. A board whose scope shows nothing yet comes back with no
 rows and the time it is shown from.
 """
@@ -30,12 +31,17 @@ class BoardKey(BaseModel):
     `penalty` or a declared value, which way is better, null for a value no
     covered task gives a direction, and, on `penalty`, the minutes each
     attempt before the counted submission charges; a `per_attempt` of 0
-    charges nothing, so the minute submitted is all it ranks on.
+    charges nothing, so the minute submitted is all it ranks on. On a value,
+    `title` and `unit` name its column, "Run time" and "ms", as the first
+    covered task giving them says; both null on `points`, on `penalty` and
+    on a value no covered task names, which a page names by `by`.
     """
 
     by: str
     better: Better | None
     per_attempt: int | None
+    title: str | None
+    unit: str | None
 
 
 class BoardTask(BaseModel):

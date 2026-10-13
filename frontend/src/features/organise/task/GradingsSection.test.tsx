@@ -45,9 +45,12 @@ const stuck: Grading = {
   finished_at: null,
   deadline_at: null,
   cancel_reason: null,
-  falls_back: false,
+  automatic: false,
+  limit: null,
+  retry_limit: null,
+  regrade: null,
+  change: null,
   last_good: null,
-  fallback: null,
   submitted_by: null,
 };
 
@@ -197,12 +200,16 @@ describe("the task's gradings", () => {
         name: 'Retry B submission 3 by ada, attempt 1',
       }),
     );
-    const dialog = await screen.findByRole('dialog', { name: 'Retry this grading?' });
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Grade submission 3 again?',
+    });
     expect(dialog).toHaveTextContent(
-      "ada's submission 3 to sum is graded again as a new attempt, against publication 2, as attempt 1 was.",
+      "ada's submission 3 to sum runs again on the same version of the task it was graded on (publication 2).",
     );
     expect(retried).toEqual([]);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Retry' }));
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Grade it again' }),
+    );
 
     expect(
       await screen.findByRole('button', { name: 'Show earlier attempts (1)' }),
@@ -268,16 +275,16 @@ describe("the task's gradings", () => {
     });
     await userEvent.click(cancel);
     const first = await screen.findByRole('dialog', {
-      name: 'Cancel this submission?',
+      name: 'Cancel submission 3?',
     });
     await userEvent.click(within(first).getByRole('button', { name: 'Not now' }));
     expect(cancelled).toEqual([]);
 
     await userEvent.click(cancel);
     const dialog = await screen.findByRole('dialog', {
-      name: 'Cancel this submission?',
+      name: 'Cancel submission 3?',
     });
-    expect(dialog).toHaveTextContent("ada's submission 3 to sum ends as cancelled.");
+    expect(dialog).toHaveTextContent("ada's submission 3 to sum is not graded.");
     const confirm = within(dialog).getByRole('button', {
       name: 'Cancel the submission',
     });
@@ -398,7 +405,7 @@ describe("the task's gradings", () => {
 
     const earlier = within(third).getAllByRole('row')[1];
     if (earlier === undefined) throw new Error('no earlier attempt shown');
-    expect(earlier).toHaveTextContent('Submission 3, earlier');
+    expect(earlier).toHaveTextContent('Submission 3, replaced');
     expect(earlier).toHaveTextContent('System error');
     expect(earlier).toHaveTextContent(
       'The grading machine lost its run before it began.',
@@ -493,10 +500,10 @@ describe("the task's gradings", () => {
     await screen.findByRole('table', { name: 'Gradings' });
     await userEvent.click(screen.getByRole('button', { name: 'Rejudge' }));
     const dialog = await screen.findByRole('dialog', {
-      name: 'Rejudge every submission of this task?',
+      name: 'Grade every submission to B · sum again?',
     });
     expect(dialog).toHaveTextContent(
-      "Every submission of B · sum has its latest attempt graded again against the task's current publication, as a new attempt.",
+      'Every submission to B · sum runs again on the task as it is now, its latest publication.',
     );
     expect(rejudged).toBe(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Rejudge' }));
@@ -584,8 +591,10 @@ describe("the organisers' scored view of a submission", () => {
       values: reported(),
       folded: {},
       reason: null,
+      limit: null,
       points: { shown: '100', pending: '0', pending_until: null },
       factor: '1',
+      meanings: [],
       groups: [
         {
           group: 'main',
@@ -634,6 +643,64 @@ describe("the organisers' scored view of a submission", () => {
     );
     expect(view).toHaveTextContent('100 points');
     expect(view).toHaveTextContent('Done');
+  });
+
+  it('says which attempt it shows when an earlier result stands under a later attempt', async () => {
+    const failedAgain: Grading = {
+      ...stuck,
+      attempt: 3,
+      automatic: true,
+      last_good: 2,
+    };
+    const standing: OrganisedSubmission = {
+      ...filledIn,
+      grading: filledIn.grading && { ...filledIn.grading, attempt: 2 },
+    };
+    server.use(
+      signedIn,
+      taskState,
+      publicationList,
+      ...repoFiles,
+      http.get(`${TASK_API}/gradings`, () => asEntries([failedAgain])),
+      http.get(`${TASK_API}/organise/submissions/:number`, () =>
+        HttpResponse.json(standing),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(TASK);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Scored view of submission 3' }),
+    );
+
+    const view = await screen.findByRole('region', { name: 'Submission 3, scored' });
+    expect(view).toHaveTextContent('Done');
+    expect(view).toHaveTextContent(
+      "Attempt 2's result, the one that stands while attempt 3 has none.",
+    );
+  });
+
+  it('names no attempt when it shows the latest one', async () => {
+    server.use(
+      signedIn,
+      taskState,
+      publicationList,
+      ...repoFiles,
+      http.get(`${TASK_API}/gradings`, () => asEntries([done])),
+      http.get(`${TASK_API}/organise/submissions/:number`, () =>
+        HttpResponse.json(filledIn),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(TASK);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Scored view of submission 3' }),
+    );
+
+    const view = await screen.findByRole('region', { name: 'Submission 3, scored' });
+    expect(view).toHaveTextContent('Done');
+    expect(view).not.toHaveTextContent(/Attempt \d/);
   });
 
   it("asks for a team's submission by its entrant", async () => {

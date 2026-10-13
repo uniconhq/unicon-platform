@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryView } from '@/api/query';
 import { toApiError } from '@/api/problem';
 import type { FileContent, WorkflowForm } from '@/api/types';
-import { compareRatio, type Ratio } from '@/lib/exact';
+import { compareRatio, formatWorthRatio, type Ratio } from '@/lib/exact';
 import { formatSize } from '@/lib/size';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
@@ -40,11 +40,12 @@ import {
 } from './build-data';
 import type { TaskSave } from './build-save';
 import { changeLines } from './changes';
-import { InputsCard } from './InputsCard';
+import { stageInputFiles, type StagedInput } from './input-files';
+import { InputsCard, type InputFiles } from './InputsCard';
 import { taskMergeWords } from './merge-words';
 import { taskPlace, taskPlaceOf } from './places';
 import { SaveBar } from './SaveBar';
-import { pointsText, ruleOf, shareProblem, taskWeight } from './scoring';
+import { pointsWords, ruleOf, shareProblem, taskWeight } from './scoring';
 import {
   existingOf,
   NOTHING_STAGED,
@@ -91,10 +92,12 @@ function inputsFor(
 }
 
 /** A file this save writes or takes out, in the words the conflict names it by. */
-function movedLabel(path: string): string {
+function movedLabel(path: string, titles: ReadonlyMap<string, string>): string {
+  const place = taskPlace(path, '', titles);
   const parts = path.split('/');
-  const entry = parts.length > 3 ? `: ${parts.slice(3).join('/')}` : '';
-  return `${taskPlace(path).label}${entry}`;
+  const entry =
+    place.card !== 'inputs' && parts.length > 3 ? `: ${parts.slice(3).join('/')}` : '';
+  return `${place.label}${entry}`;
 }
 
 /**
@@ -130,6 +133,7 @@ function BuildForm({
   const [values, setValues] = useState<TaskValues>(read.values);
   const queryClient = useQueryClient();
   const [staged, setStaged] = useState<Staged>(NOTHING_STAGED);
+  const [inputFiles, setInputFiles] = useState<StagedInput[]>([]);
   const [advanced, setAdvanced] = useState<Set<string>>(
     () =>
       new Set(
@@ -140,7 +144,12 @@ function BuildForm({
   );
   const [adding, setAdding] = useState<AddStart | null>(null);
   const { worth, known } = useTaskWorth(place);
-  const disabled = !manager || saving.state.stage !== 'idle';
+  // While a save asks before it publishes, its answer sends the cards as they
+  // were asked about, so they stay so until it is answered or discarded.
+  const asking =
+    saving.outcome?.kind === 'refused' &&
+    saving.outcome.error.code === 'confirmation_required';
+  const disabled = !manager || saving.state.stage !== 'idle' || asking;
 
   const picked = values.workflow.trim();
   const version = queryView(
@@ -168,11 +177,23 @@ function BuildForm({
   // Another workflow chosen, its inputs come in its own types, and those it
   // does not have go; back to the saved one, the settings' own come back.
   const [typedFor, setTypedFor] = useState(picked);
+  // A file chosen for a setting stays while the new one still takes that
+  // input as the same kind, a file or a folder, the setting naming it; else
+  // it goes with the input.
   if (declared !== null && typedFor !== picked) {
     setTypedFor(picked);
+    const kept = inputFiles.filter((change) => {
+      const input = declared.inputs.find((found) => found.id === change.id);
+      const kind = change.value.endsWith('/') ? 'folder' : 'file';
+      return input !== undefined && !input.contestant && input.type === kind;
+    });
+    if (kept.length !== inputFiles.length) setInputFiles(kept);
     setValues((before) => ({
       ...before,
-      inputs: inputsFor(doc, names, declared, picked === saved),
+      inputs: inputsFor(doc, names, declared, picked === saved).map((input) => {
+        const change = kept.find((each) => each.id === input.id);
+        return change === undefined ? input : { ...input, value: change.value };
+      }),
     }));
   }
 
@@ -295,8 +316,70 @@ function BuildForm({
       removeTests(name, folder.tests);
   };
 
-  const lines = changeLines(read.values, values, staged, titles);
+  /** Files chosen for a setting wait for the save, which writes them and points the setting at them. */
+  const files: InputFiles = {
+    place,
+    staged: inputFiles,
+    onChoose: (input, chosen, was) => {
+      setReading(null);
+      stageInputFiles(place, input, chosen, was)
+        .then((change) => {
+          setInputFiles((before) => [
+            ...before.filter((each) => each.id !== change.id),
+            {
+              ...change,
+              was: before.find((each) => each.id === change.id)?.was ?? was,
+            },
+          ]);
+          setInput(change.id, { value: change.value });
+        })
+        .catch((error: unknown) => setReading(error));
+    },
+    onUndo: (id) => {
+      const undone = inputFiles.find((each) => each.id === id);
+      setInputFiles((before) => before.filter((each) => each.id !== id));
+      if (undone !== undefined) setInput(id, { value: undone.was });
+    },
+  };
+
+  // A setting given a new file is one change, said once.
+  const lines = changeLines(
+    read.values,
+    values,
+    staged,
+    titles,
+    inputFiles.map((change) => change.id),
+  );
   const changed = lines.length > 0 || values.inputs.some(heldTheOtherWay);
+  // A save's answer is about that save: once something is changed again, it
+  // goes, rather than standing in the bar beside changes it does not cover.
+  // The cards read the task afresh once a save is through, so an answer that
+  // was there when they did is one the organiser has seen beside no change.
+  const [answered] = useState(() => saving.outcome);
+  const stale =
+    changed &&
+    saving.state.stage === 'idle' &&
+    saving.outcome !== null &&
+    saving.outcome === answered &&
+    saving.outcome.kind === 'saved';
+  const { forget } = saving;
+  useEffect(() => {
+    if (stale) forget();
+  }, [stale, forget]);
+  // Once a save from these cards went through, what it sent is saved: nothing
+  // is left to save while the task is read again, unless changed since (M66).
+  const [sent, setSent] = useState<{
+    values: TaskValues;
+    staged: Staged;
+    inputFiles: StagedInput[];
+  } | null>(null);
+  const through =
+    saving.outcome?.kind === 'saved' &&
+    saving.outcome !== answered &&
+    sent?.values === values &&
+    sent.staged === staged &&
+    sent.inputFiles === inputFiles;
+  const toSave = changed && !through;
   const problems = [
     values.credit.kind !== 'none' && values.credit.name.trim() === ''
       ? 'Choose which value a test earns, under How a test earns.'
@@ -345,12 +428,16 @@ function BuildForm({
     if ('error' in fresh) return;
     writeTask(fresh.doc, read.values, values, { admin, unreadable: read.unreadable });
     const content = writeOver(file.content, fresh.doc);
+    setSent({ values, staged, inputFiles });
     void saving.save({
       yaml:
         content === file.content
           ? null
           : { content, base: file.content, token: file.token },
-      planned: plannedChanges(staged, declared?.test ?? []),
+      planned: [
+        ...plannedChanges(staged, declared?.test ?? []),
+        ...inputFiles.flatMap((change) => change.planned),
+      ],
     });
   };
 
@@ -402,6 +489,7 @@ function BuildForm({
           set({ inputs: values.inputs.filter((input) => input.id !== id) })
         }
         onAdd={(id, kind) => set({ inputs: [...values.inputs, emptyInput(id, kind)] })}
+        files={files}
         disabled={disabled}
       />
       <TestsCard
@@ -444,16 +532,20 @@ function BuildForm({
         />
       )}
       <SaveBar
-        lines={changed ? lines : []}
-        notices={changed ? notices : []}
+        lines={toSave ? lines : []}
+        notices={toSave ? notices : []}
         problems={problems}
         state={saving.state}
+        asking={asking}
         onSave={save}
         onDiscard={() => {
           setValues(read.values);
           setStaged(NOTHING_STAGED);
+          setInputFiles([]);
           saving.forget();
         }}
+        pinned={saving.merge !== null || saving.conflicts !== null || asking}
+        onClose={saving.drop}
       >
         {(saving.outcome !== null ||
           saving.merge !== null ||
@@ -468,6 +560,7 @@ function BuildForm({
               // My changes go, and the cards read the task as it is now.
               setValues(read.values);
               setStaged(NOTHING_STAGED);
+              setInputFiles([]);
               saving.drop();
               for (const queryKey of [
                 fileQuery(place, PATH).queryKey,
@@ -494,7 +587,7 @@ function pointsNotice(
   known: boolean,
 ): string[] {
   if (compareRatio(before, after) === 0 || worth !== null) return [];
-  const change = `the task will be worth ${pointsText(after)} points, not ${pointsText(before)}`;
+  const change = `the task will be worth ${pointsWords(after)}, not ${formatWorthRatio(before)}`;
   return known
     ? [
         `This changes the task’s points: its contest gives it no worth of its own, so ${change}.`,
@@ -542,7 +635,7 @@ function SaveAnswer({
   if (saving.conflicts !== null) {
     const files: MovedFile[] = saving.conflicts.files.map(({ change }) => ({
       path: change.path,
-      label: movedLabel(change.path),
+      label: movedLabel(change.path, titles),
       mine:
         'remove' in change
           ? 'Taken out'
@@ -564,7 +657,7 @@ function SaveAnswer({
   return (
     <SaveOutcome
       outcome={saving.outcome}
-      onConfirm={(body) => saving.again(body, { confirm: true })}
+      onConfirm={(body, asked) => saving.again(body, { confirm: true, asked })}
       onKeepAsDraft={(body) => saving.again(body, { keep_as_draft: true })}
       onReload={saving.drop}
       placeOf={placeOf}
@@ -625,8 +718,8 @@ export function TaskBuild({
   manager: boolean;
 }) {
   const file = useOwnFile(place, PATH);
-  const workflowForm = useWorkflowForm(place);
-  const folders = useTestFolders(place);
+  const workflowForm = useWorkflowForm(place, true);
+  const folders = useTestFolders(place, true);
   if (file.isPending || workflowForm.isPending || folders.state === 'loading') {
     return <PageSkeleton rows={8} />;
   }

@@ -1,9 +1,10 @@
 """The contest's boards, read by a visitor, a contestant and an organiser,
 each given what their audience sees: one ranking, the viewer's own row the
 only one with its grading count and counted submissions, organisers every
-row `now` and `final`, and a picked row as it sees `now`. A broken attempt
-counts as still grading, or void once cancelled, unless a fallback, the
-contest's or staff's, counts its last good result. A row's marks:
+row `now` and `final`, and a picked row as it sees `now`. A failed or
+cancelled attempt never takes a result away: a submission counts its latest
+attempt that finished with a result, and with none, it is still grading
+while its grading failed and void once staff cancel it. A row's marks:
 up to the task's `marks` of its own submissions, frozen at its close. What
 a board asks of its tasks, refused on a task's save (T8) and on the
 contest's (C4), with the save's report of the boards it moves (T9); and a
@@ -36,6 +37,7 @@ from forge.domain.identity import PLATFORM, User
 from forge.domain.ids import TaskId
 from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
+from forge.domain.scoring import Points
 from forge.domain.sessions import Session
 from forge.domain.showing import SubmissionState
 from forge.domain.submissions import SubmittedInput
@@ -198,6 +200,170 @@ async def test_a_visitor_reads_only_the_board_for_everyone_with_no_counts_of_any
     assert [(each.task, each.groups) for each in standings.not_in_view] == [("sum", ("large",))]
 
 
+async def test_the_contest_home_gives_a_task_the_points_each_board_an_entrant_sees_counts(
+    setup: Setup, acme: Acme, ranked: Entered, clock: FakeClock
+) -> None:
+    hidden = "  - {name: Organisers}\n"
+    await write_contest(acme.fake, contest(BOARDS + hidden + "  - {name: Sum, who: contestants}\n"))
+
+    async def read() -> tuple[tuple[str, ...], dict[str, Any], dict[str, Any]]:
+        home = await contest_home.home(setup, ranked.session, SPRING)
+        (task,) = home.tasks
+        assert [each.board for each in task.points] == list(home.boards)
+        assert all(each.covers for each in task.points)
+        ranked_ = {
+            board.board.name: board.rows[0].keys[0] if board.rows else None
+            for board in await boards.seen(setup, ranked.session, SPRING)
+        }
+        counted = {each.board: (each.points, each.most) for each in task.points}
+        return home.boards, counted, ranked_
+
+    # Before the reveal large's results are held back, as every board holds
+    # them: Standings and Sum show 65, with large's 35 pending until the end;
+    # Final, over large alone, shows nothing yet. The organisers' board is
+    # not the entrant's.
+    names, counted, ranked_ = await read()
+    assert names == ("Standings", "Final", "Sum")
+    assert counted == {
+        "Standings": (Points(Fraction(65), Fraction(35), END), Fraction(100)),
+        "Final": (Points(None, Fraction(35), END), Fraction(35)),
+        "Sum": (Points(Fraction(65), Fraction(35), END), Fraction(100)),
+    }
+    assert ranked_ == {"Standings": Fraction(65), "Final": None, "Sum": Fraction(65)}
+
+    clock.set(END)
+    await identity.current(ranked.session.id, setup=setup)
+    # Final counts the submission best on what was shown before the reveal:
+    # the first, which failed large.
+    names, counted, ranked_ = await read()
+    assert counted == {
+        "Standings": (Points(Fraction(100), Fraction(0), None), Fraction(100)),
+        "Final": (Points(Fraction(0), Fraction(0), None), Fraction(35)),
+        "Sum": (Points(Fraction(100), Fraction(0), None), Fraction(100)),
+    }
+    assert ranked_ == {"Standings": Fraction(100), "Final": Fraction(0), "Sum": Fraction(100)}
+
+
+async def test_the_contest_home_marks_a_board_that_does_not_cover_a_task(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    product = await make_task(setup, acme, "product")
+    await publish(setup, acme, product)
+    only_sum = "leaderboards:\n  - {name: Sum, who: contestants, tasks: [sum]}\n"
+    await write_contest(acme.fake, contest(only_sum, "  - id: product\n"))
+
+    home = await contest_home.home(setup, entered.session, SPRING)
+
+    assert home.boards == ("Sum",)
+    by_task = {task.name: task.points for task in home.tasks}
+    assert [(each.board, each.covers) for each in by_task["sum"]] == [("Sum", True)]
+    assert by_task["product"] == (boards.BoardPoints("Sum", False),)
+
+
+async def test_a_contest_stored_with_the_retired_on_system_error_still_reads_everywhere(
+    setup: Setup, acme: Acme, ranked: Entered
+) -> None:
+    # A form of an earlier release wrote it; nothing took its place.
+    await write_contest(acme.fake, contest(BOARDS) + "on_system_error: grading\n")
+
+    (task,) = (await contest_home.home(setup, ranked.session, SPRING)).tasks
+    standings, _ = await boards.seen(setup, ranked.session, SPRING)
+
+    assert task.points[0].points == Points(Fraction(65), Fraction(35), END)
+    assert standings.rows[0].keys == keys(65, 120)
+
+
+ONLY_LARGE: dict[str, Any] = {
+    **RESULT,
+    "tests": [
+        {"test": "large/1", "outcome": "accepted", "values": {}},
+        {"test": "main/1", "outcome": "wrong_answer", "values": {}},
+        {"test": "small/1", "outcome": "wrong_answer", "values": {}},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    ("boards_", "mark", "before", "after"),
+    [
+        # By group: the first's main and small, 65, and the second's large,
+        # 35, once shown.
+        ("  - {name: IOI, who: contestants, select: best_per_group}\n", None, 65, 100),
+        # Marked: the second, which passed only large.
+        ("  - {name: Final, who: contestants, select: marked}\n", 2, 0, 35),
+    ],
+    ids=["best_per_group", "marked"],
+)
+async def test_the_contest_home_counts_the_submissions_the_board_for_the_task_counts(
+    setup: Setup,
+    acme: Acme,
+    entered: Entered,
+    clock: FakeClock,
+    boards_: str,
+    mark: int | None,
+    before: int,
+    after: int,
+) -> None:
+    # A board organisers alone see comes first, and is passed over.
+    hidden = "  - {name: Organisers, select: marked}\n"
+    await write_contest(acme.fake, contest("leaderboards:\n" + hidden + boards_))
+    await _three_groups(setup, acme, entered.task)
+    await _graded(setup, await _submit(setup, acme, entered, "key-0001-aaaa"), RESULT)
+    clock.advance(timedelta(minutes=1))
+    await _graded(setup, await _submit(setup, acme, entered, "key-0002-bbbb"), ONLY_LARGE)
+    if mark is not None:
+        await marks.mark(setup, entered.session, entered.task, mark)
+
+    async def both() -> tuple[Points | None, Fraction | None]:
+        (task,) = (await contest_home.home(setup, entered.session, SPRING)).tasks
+        (board,) = await boards.seen(setup, entered.session, SPRING)
+        return task.points[0].points, board.rows[0].keys[0]
+
+    assert await both() == (Points(Fraction(before), Fraction(35), END), Fraction(before))
+    clock.set(END)
+    await identity.current(entered.session.id, setup=setup)
+    assert await both() == (Points(Fraction(after), Fraction(0), None), Fraction(after))
+
+
+async def test_a_hidden_groups_points_stay_out_of_the_contest_home_until_shown(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await write_contest(acme.fake, contest(BOARDS))
+    await _three_groups(setup, acme, entered.task)
+    only_large = {
+        **RESULT,
+        "tests": [
+            {"test": "large/1", "outcome": "accepted", "values": {}},
+            {"test": "main/1", "outcome": "wrong_answer", "values": {}},
+            {"test": "small/1", "outcome": "wrong_answer", "values": {}},
+        ],
+    }
+    await _graded(setup, await _submit(setup, acme, entered, "key-0001-large"), only_large)
+
+    (before,) = (await contest_home.home(setup, entered.session, SPRING)).tasks
+    clock.set(END)
+    await identity.current(entered.session.id, setup=setup)
+    (after,) = (await contest_home.home(setup, entered.session, SPRING)).tasks
+
+    assert before.points[0].points == Points(Fraction(0), Fraction(35), END)
+    assert after.points[0].points == Points(Fraction(35), Fraction(0), None)
+
+
+async def test_only_a_member_of_an_approved_entrant_is_given_points_on_the_contest_home(
+    setup: Setup, acme: Acme, ranked: Entered
+) -> None:
+    ada = await signed_in(setup, acme.fake, 7)
+    acme.fake.add_user(30, "cyd")
+    cyd = await signed_in(setup, acme.fake, 30)
+    await entrants.register(setup, cyd, SPRING)
+
+    for reader in (ada, cyd):
+        (task,) = (await contest_home.home(setup, reader, SPRING)).tasks
+        assert task.points == ()
+    (mine,) = (await contest_home.home(setup, ranked.session, SPRING)).tasks
+    assert [each.board for each in mine.points] == ["Standings", "Final"]
+
+
 async def test_a_contestant_reads_their_own_row_with_its_counts_and_the_hidden_board_waits(
     setup: Setup, ranked: Entered
 ) -> None:
@@ -339,14 +505,13 @@ async def _broken_retry(setup: Setup, manager: Organiser, key: str) -> uuid.UUID
     return second
 
 
-async def test_a_fallback_counts_the_last_good_result_of_a_broken_attempt_a_cancel_included(
+async def test_a_failed_or_cancelled_retry_never_takes_a_result_off_the_board(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await write_contest(acme.fake, contest(BOARDS))
     await _submit(setup, acme, entered, "key-0001-fault")
     await _grade_waiting(setup, _main())
     manager = await _manager(setup, acme)
-    second = await _broken_retry(setup, manager, "key-0001-fault")
 
     async def cell() -> tuple[Fraction | None, bool, int | None]:
         standings, _ = await boards.seen(setup, entered.session, SPRING)
@@ -354,17 +519,27 @@ async def test_a_fallback_counts_the_last_good_result_of_a_broken_attempt_a_canc
         found = bob.cells["sum"]
         return bob.keys[0], found.counting, found.grading
 
-    assert (await cell())[1:] == (False, 1)
-    await write_contest(acme.fake, contest(BOARDS + "on_system_error: last_result\n"))
+    second = await _broken_retry(setup, manager, "key-0001-fault")
     assert await cell() == (Fraction(100), True, 0)
     await gradings.cancel(setup, manager, second, "It crashes on every try.")
     assert await cell() == (Fraction(100), True, 0)
+
+
+async def test_a_cancel_voids_on_the_board_only_a_submission_that_never_had_a_result(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
     await write_contest(acme.fake, contest(BOARDS))
-    assert (await cell())[1:] == (False, 0)
-    await gradings.fall_back(setup, manager, second)
-    assert await cell() == (Fraction(100), True, 0)
-    await gradings.clear_fallback(setup, manager, second)
-    assert (await cell())[1:] == (False, 0)
+    await _submit(setup, acme, entered, "key-0001-fault")
+    async with setup.unit_of_work() as ctx:
+        broken = await ctx.db.scalar(select(Grading.id))
+        await ctx.db.execute(update(Grading).values(status="system_error", error="It crashed."))
+    assert broken is not None
+
+    await gradings.cancel(setup, await _manager(setup, acme), broken, "It cannot be graded.")
+
+    standings, _ = await boards.seen(setup, entered.session, SPRING)
+    cell = standings.rows[0].cells["sum"]
+    assert (cell.counting, cell.attempts, cell.grading) == (False, 0, 0)
 
 
 async def test_relative_credit_is_against_the_best_of_the_rows_candidates_only(
@@ -401,8 +576,8 @@ async def test_relative_credit_is_against_the_best_of_the_rows_candidates_only(
                 submitted_at=first.submitted_at,
                 publication_id=first.publication_id,
                 attempt=2,
-                status="cancelled",
-                cancel_reason="Copied.",
+                status="done",
+                result={**RESULT, "stopped": "compile_error", "stopped_by": "compile"},
             )
         )
     (after,) = await boards.seen(setup, None, SPRING)
@@ -411,7 +586,7 @@ async def test_relative_credit_is_against_the_best_of_the_rows_candidates_only(
     assert points(after) == {"cyd": 100, "bob": 0}
 
 
-async def test_relative_credit_counts_a_fallen_back_result_while_the_fallback_holds(
+async def test_relative_credit_counts_the_last_result_of_a_submission_whose_retry_failed(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await write_contest(acme.fake, contest(BOARDS))
@@ -426,25 +601,24 @@ async def test_relative_credit_counts_a_fallen_back_result_while_the_fallback_ho
     await _submit_as(setup, acme, cyd, entered.task, "key-0001-cyd")
     await _grade_waiting(setup, _main(time_ms=20))
     manager = await _manager(setup, acme)
-    broken = await _broken_retry(setup, manager, "key-0001-bob")
 
     async def points() -> dict[str, Fraction | None]:
         (standings,) = await boards.seen(setup, None, SPRING)
         return {row.name: row.keys[0] for row in standings.rows}
 
-    assert await points() == {"cyd": 100, "bob": 0}
-    await gradings.fall_back(setup, manager, broken)
     assert await points() == {"bob": 100, "cyd": 50}
-    await gradings.clear_fallback(setup, manager, broken)
-    assert await points() == {"cyd": 100, "bob": 0}
+    broken = await _broken_retry(setup, manager, "key-0001-bob")
+    assert await points() == {"bob": 100, "cyd": 50}
+    await gradings.cancel(setup, manager, broken, "It crashes on every try.")
+    assert await points() == {"bob": 100, "cyd": 50}
 
 
-async def test_a_fallen_back_result_shows_only_what_is_shown_and_counts_its_mark_at_the_reveal(
+async def test_a_result_kept_past_a_failed_retry_shows_only_what_is_shown_and_counts_its_mark(
     setup: Setup, acme: Acme, ranked: Entered, clock: FakeClock
 ) -> None:
-    await _broken_retry(setup, await _manager(setup, acme), "key-0002-bbbb")
+    manager = await _manager(setup, acme)
+    broken = await _broken_retry(setup, manager, "key-0002-bbbb")
     await marks.mark(setup, ranked.session, ranked.task, 2)
-    await write_contest(acme.fake, contest(BOARDS + "on_system_error: last_result\n"))
 
     standings, final = await boards.seen(setup, ranked.session, SPRING)
     told = (await submissions.one(setup, ranked.session, ranked.task, 2)).grading
@@ -462,9 +636,9 @@ async def test_a_fallen_back_result_shows_only_what_is_shown_and_counts_its_mark
     await identity.current(ranked.session.id, setup=setup)
     _, final = await boards.seen(setup, ranked.session, SPRING)
     assert (final.rows[0].keys, final.rows[0].cells["sum"].submissions) == (keys(35), (2,))
-    await write_contest(acme.fake, contest(BOARDS))
+    await gradings.cancel(setup, manager, broken, "It crashes on every try.")
     _, final = await boards.seen(setup, ranked.session, SPRING)
-    assert final.rows[0].keys == keys(0)
+    assert (final.rows[0].keys, final.rows[0].cells["sum"].submissions) == (keys(35), (2,))
 
 
 async def test_a_mark_holds_up_to_the_tasks_marks_and_freezes_at_the_close(
@@ -572,8 +746,8 @@ async def test_a_lower_is_better_value_first_over_two_tasks_is_refused_on_the_co
     alone = "leaderboards:\n  - {name: Fastest, tasks: [sum], order: [time_ms]}\n"
 
     said = (
-        "The leaderboard Fastest ranks first by time_ms, for which lower is better, over more "
-        "than one task. Rank by time_ms on a leaderboard of one task."
+        "The leaderboard Fastest ranks first by run time, for which lower is better, over more "
+        "than one task. Rank by run time on a leaderboard of one task."
     )
     assert refused == [("leaderboards[0].order[0]", said), ("leaderboards[0].order[0]", said)]
     assert await _write(setup, acme, contest(alone, "  - id: product\n"))
@@ -594,7 +768,7 @@ async def test_a_tasks_save_is_refused_where_a_board_ranks_what_its_groups_hide(
     assert [(error["path"], error["message"]) for error in refused.errors] == [
         (
             "test_groups",
-            "The leaderboard Fast ranks by time_ms, counting the results shown during the "
+            "The leaderboard Fast ranks by run time, counting the results shown during the "
             "contest, so sum needs a test group whose results entrants see as soon as a grading "
             "ends, since a group shown as an outcome shows its tests only at the reveal.",
         )
@@ -618,11 +792,12 @@ async def test_a_tasks_save_reports_each_groups_most_its_reveal_and_the_boards_i
         },
     )
 
-    assert saved.notes[-4:] == (
-        "The most points each test group gives: main 100, small 30, large 70.",
-        "sum shows its hidden results on 26 September 2026 at 15:00 UTC.",
-        "This save changes the leaderboard Standings.",
-        "This save changes the leaderboard Final.",
+    assert saved.notes[-1:] == ("sum shows its hidden results on 26 September 2026 at 15:00 UTC.",)
+    # Only the groups whose most points moved are named, here the new ones.
+    assert saved.effect.scores == (
+        "Points: small is new, worth up to 30.",
+        "Points: large is new, worth up to 70.",
+        "Every result is scored again, and the leaderboards Standings and Final with them.",
     )
     assert isinstance(pointless, Published), pointless
     assert "The leaderboard Standings counts nothing from sum." in pointless.notes
@@ -695,7 +870,14 @@ async def test_an_organiser_reads_a_hidden_groups_points_and_tests_before_the_re
     assert seen.grading.outcome == "wrong_answer"
     assert seen.grading.points is not None
     assert (seen.grading.points.shown, seen.grading.points.pending) == (Fraction(65), Fraction(0))
-    assert seen.grading.folded["time_ms"] == Fraction(30)
+    # Its large test was not accepted, so it has no time at all; the second,
+    # which passed every test, has large's 30 among its own.
+    assert "time_ms" not in seen.grading.folded
+    every = await submissions.organised(
+        setup, observer, ranked.task, EntrantOwner(ranked.entrant), 2
+    )
+    assert every.grading is not None
+    assert every.grading.folded["time_ms"] == Fraction(30)
     assert (seen.number, seen.submitted_at, seen.late_days) == (
         own.number,
         own.submitted_at,
@@ -771,3 +953,18 @@ async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_a_row_over
     held = len((await marks.held(setup, ranked.session, ranked.task)).numbers)
     allowed = 1 if not isinstance(saved[0], BaseException) else 3
     assert held <= allowed, (held, saved)
+
+
+async def test_a_value_ranked_on_is_named_by_the_title_and_unit_its_task_gives(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    fastest = "leaderboards:\n  - {name: Fast, who: everyone, order: [points, time_ms]}\n"
+    await write_contest(acme.fake, contest(fastest))
+    await _three_groups(setup, acme, entered.task)
+
+    (standings,) = await boards.seen(setup, None, SPRING)
+
+    assert [(key.by, key.title, key.unit) for key in standings.keys] == [
+        ("points", None, None),
+        ("time_ms", "Run time", "ms"),
+    ]

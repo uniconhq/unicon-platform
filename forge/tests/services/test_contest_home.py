@@ -157,7 +157,7 @@ async def test_a_task_page_gives_the_published_statement_caps_and_form(
     sum_task = TaskId("acme/spring/sum")
     statement = await acme.fake.content.read_file(PLATFORM, sum_task, "statement.md")
     await acme.fake.content.write_file(
-        acme.ada.identity,
+        PLATFORM,
         sum_task,
         "statement.md",
         b"A draft nobody published.\n",
@@ -174,6 +174,34 @@ async def test_a_task_page_gives_the_published_statement_caps_and_form(
     assert [(field.id, field.type, field.label, field.options) for field in page.inputs] == [
         ("submission", Type.FILE, "Your solution", None),
         ("language", Type.ENUM, "Language", ("python",)),
+    ]
+
+
+async def test_an_input_the_task_gives_no_label_is_named_by_its_workflows_title(
+    setup: Setup, acme: Acme, published: list[TaskId]
+) -> None:
+    sum_task = TaskId("acme/spring/sum")
+    head = await acme.fake.content.list_files(PLATFORM, sum_task)
+    current = await acme.fake.content.read_file(PLATFORM, sum_task, "task.yaml")
+    unlabelled = current.content.replace(b"{label: Your solution}", b"{}").replace(
+        b"label: Language, ", b""
+    )
+    assert unlabelled.count(b"label") == 0
+    saved = await publications.save(
+        setup,
+        acme.ada,
+        sum_task,
+        {"task.yaml": Edit(unlabelled, head.tokens["task.yaml"])},
+        confirm=True,
+    )
+    assert isinstance(saved, Published), saved
+    bob = await signed_in(setup, acme.fake, 8)
+
+    page = await contest_home.task(setup, bob, sum_task)
+
+    assert [(field.id, field.label) for field in page.inputs] == [
+        ("submission", "Solution"),
+        ("language", "Language"),
     ]
 
 
@@ -198,7 +226,7 @@ async def test_a_task_its_entry_gives_no_worth_is_worth_its_groups_total(
     current = await acme.fake.content.read_file(PLATFORM, diff, "task.yaml")
     seven_and_three = current.content.replace(b"{each: 100}", b"{each: 7, pass: 3}")
     edit = Edit(seven_and_three, head.tokens["task.yaml"])
-    saved = await publications.save(setup, acme.ada, diff, {"task.yaml": edit})
+    saved = await publications.save(setup, acme.ada, diff, {"task.yaml": edit}, confirm=True)
     assert isinstance(saved, Published)
     bob = await signed_in(setup, acme.fake, 8)
 

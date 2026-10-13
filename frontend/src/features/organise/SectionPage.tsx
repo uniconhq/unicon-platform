@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Section } from '@/lib/sections';
 import { Page, PageHeader } from '@/ui/Page';
+import { useAnchor } from '@/ui/anchor';
 
 /**
  * A section's own page, titled as its card and its sidebar entry are, from
@@ -19,6 +20,7 @@ export function SectionPage({
   intro?: ReactNode;
   children: ReactNode;
 }) {
+  useAnchor();
   return (
     <Page>
       <PageHeader title={section.label} links={links}>

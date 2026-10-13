@@ -21,6 +21,36 @@ long enough for that to mean something (`grading.worth_asking`), at most
 once every `RUN_STATE_KEPT` for each run however many people are watching
 it, and with the reader's connection let go of first.
 
+A latest attempt that ends in `system_error` is tried again once by itself
+(`notice`): whatever finds it so, the CI's report, a start that fails, or
+any read of it that finds it overdue or lost, starts the retry once its
+unit of work commits, in the background (`Context.in_background`), and
+nothing runs on a timer. The retry holds the task and the submission's
+attempts as a staff retry does, and makes a new attempt, marked
+`automatic`, only while the failed one is still the latest and was not
+itself made so; so two readers finding the failure at once make one
+retry, and a second failure waits for staff. A retry that never starts is
+started by the next read that finds the failure.
+
+Of a submission's attempts the latest that finished with a result counts,
+on the boards, for relative credit, to its row and against
+`submissions.max`, until a newer attempt finishes with one: a failure or a
+cancel never takes a result away (`scores.usable`).
+
+A delayed submission, one with no result whose latest attempt reads as a
+system error, holds no place under `submissions.max` while it waits, so the
+first `max` to get a result are the ones that count: its retry by itself, a
+staff retry and a regrade grade it again only while its entrant's
+submissions with a result, those waiting that are not delayed, and the
+delayed ones made before it are fewer than the most
+(`forge.domain.grading.room`), read under the task's hold. Otherwise the
+new attempt ends `over_limit` at once, run by nothing, with the most it
+reached; the submission then counts on no board and against nothing. One
+over the limit is checked again the same way by a staff retry or a
+regrade, and a regrade leaves one still without room as it is. No one
+grades one past the most; the organisers' list says when a retry would end
+over the limit (`retry_limit`), before it runs.
+
 An organiser managing the task reads its gradings and acts on one:
 
 - `cancel` ends a submission whose latest grading reads as a system error,
@@ -28,26 +58,28 @@ An organiser managing the task reads its gradings and acts on one:
   regrade would only repeat the fault: the grading is `cancelled` with a
   sentence its contestant reads, and a run of it still at the CI is stopped
   once the cancel has committed, so it does not hold a machine. The cancel
-  is final: a retry is refused and a rejudge leaves it as it is. Without a
-  fallback the submission is void and does not count against the task's
-  `submissions.max`; under one it keeps its last good result;
-- `fall_back` has a submission whose latest attempt is a system error, or
-  staff cancelled, count as the latest earlier attempt of it that finished
-  with a result, whatever the contest's `on_system_error` says, and
-  `clear_fallback` takes that back, so the contest's word holds again;
+  is final: a retry is refused and a rejudge leaves it as it is. A
+  submission that never had a result is then void and does not count
+  against the task's `submissions.max`; one that had keeps it;
 - `retry` makes a new attempt of a submission's latest grading once it is
   finished, against the publication that attempt graded against, unless
   staff cancelled it or another attempt of it is still being graded. One
   that reads as finished only because it is overdue or lost is ended
   first, with the reason written on its row, and the old run is cancelled
   at the CI once the retry has committed, so it does not keep a machine's
-  containers going;
+  containers going. A delayed or over-the-limit submission is held to its
+  entrant's room, as above;
 - `rejudge` makes a new attempt of every submission's latest attempt,
   against the task's current publication, as a save that publishes a
   change to how the task grades does (`regrade`).
   A latest attempt still being graded against an older publication is
   cancelled first; one being graded against the current one is left to
-  finish, and a submission staff cancelled stays cancelled;
+  finish, a submission staff cancelled stays cancelled, and delayed and
+  over-the-limit ones are held to their entrant's room, the earliest
+  first. A rejudge or a save's regrade that makes an attempt is kept as one
+  `Regrade`, what started it, who and when, and every attempt it makes,
+  and each retry of one of those, names it (`regrade_id`), so what it
+  changed can be read (`forge.services.regrades`);
 - `run_log` reads a grading's run log, for an organiser observing the
   task: it names every test, hidden ones too, so it is the organisers'
   alone. It is read whole up to `RUN_LOG_MAX` bytes and refused above
@@ -56,13 +88,18 @@ An organiser managing the task reads its gradings and acts on one:
 An organiser of a contest reads its gradings together:
 
 - `feed` lists every grading of the contest's tasks the organiser observes,
-  newest first, filtered by task, by the member who submitted, by entrant,
+  newest first by when each was queued (the package's clock, never the
+  database's), filtered by task, by the member who submitted, by entrant,
   and by status, each with whose it is, the entrant by the name it is shown
   under and the member who submitted it by username, as `list` gives a
-  task's; every attempt is a row of its own;
+  task's; every attempt is a row of its own, or, with `latest`, only each
+  submission's latest attempt, so `status=system_error` with `latest` lists
+  the failed gradings that wait for staff;
 - `queue_depth` counts the ones waiting for a machine by status, `queued`
   and `dispatched`, one that is overdue or lost not among them, since it
-  reads as a system error.
+  reads as a system error; and the ones that failed and wait for staff,
+  `failed`: the latest attempts that read as a system error, the ones
+  `feed` lists with `status=system_error` and `latest`.
 
 Both see the tasks the organiser observes: every task for an observer of
 the contest or above, and otherwise the tasks they hold a role at, the rest
@@ -77,16 +114,17 @@ before a control whose route names only the grading.
 import builtins
 import uuid
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import ColumnElement, and_, func, not_, or_, select, tuple_
+from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, tuple_
+from sqlalchemy.orm import aliased
 
-from forge.db.tables import Entrant, Grading
-from forge.domain.definitions import ContestDefinition, OnSystemError
+from forge.db.tables import Entrant, Grading, Regrade
+from forge.domain.definitions import ContestDefinition
 from forge.domain.errors import (
     Conflict,
     Forbidden,
@@ -108,9 +146,9 @@ from forge.domain.grading import (
     START_WAIT,
     UNFINISHED,
     WAITING,
-    Fallback,
     GradingRun,
     GradingStatus,
+    Place,
     RunSpec,
     RunState,
     callback_token,
@@ -118,6 +156,7 @@ from forge.domain.grading import (
     envelope_key,
     log_key,
     overdue,
+    room,
     token_hash,
     worth_asking,
 )
@@ -137,6 +176,7 @@ from forge.domain.live import Nudge, NudgeKind
 from forge.domain.names import EntrantOwner, is_username
 from forge.domain.plans import PLAN_PATH, Plan
 from forge.domain.publications import Publication
+from forge.domain.regrades import Compared, RegradeCause
 from forge.domain.roles import (
     Role,
     ScopeKind,
@@ -164,6 +204,15 @@ RUN_STATE_KEPT = timedelta(seconds=15)
 """How long this process keeps the CI's answer about where one run is, so a
 contestant's page polling every two seconds asks the CI a few times a
 minute at most."""
+START_RETRY_WAIT = timedelta(minutes=1)
+"""How long a grading whose run could not be started waits before a read
+may start its retry by itself, so the one retry is not spent against a CI
+that refused a moment ago; still nothing runs on a timer."""
+
+NOTICED_KEPT = timedelta(seconds=30)
+"""How long this process remembers that it started the retry of a failed
+grading, so a crowd of readers finding the failure together starts it once;
+a retry that never ran is started by the next read after this."""
 
 ACCOUNT_NOT_READY = "The org's grading account is not ready."
 NOT_ACTIVATED = "The task is not set up for grading yet."
@@ -190,14 +239,22 @@ class GradingRecord:
     against which publication, where it stands, why when it is a system
     error, the sentence staff cancelled it with, the result as it came
     back, whether its log was written, the last progress its run reported,
-    and its times.
+    its times, and whether the platform made it by itself, retrying the
+    attempt before it (`automatic`).
 
-    On a latest attempt that is a system error or staff cancelled,
-    `last_good` is the latest earlier attempt that finished with a result,
-    and `fallback` why the submission counts as that attempt now, none
-    while it does not; `falls_back` is staff having asked so on this one,
-    told only on a latest attempt, since a flag on an earlier one counts
-    for nothing.
+    On a latest attempt that has not finished with a result, still being
+    graded, a system error or staff cancelled, `last_good` is the latest
+    earlier attempt that did, the one its submission counts meanwhile; none
+    on any other, and when there is no such attempt.
+
+    `limit` is the task's `submissions.max` an `over_limit` attempt ended
+    against. On a latest attempt of a submission with no result that reads
+    as a system error or over the limit, `retry_limit` is the task's
+    `submissions.max` when a retry of it now would end over the limit, so
+    the retry's confirmation can say so before it runs; none otherwise.
+    `regrade` names the regrade of many the attempt belongs to, and
+    `change`, given only where the gradings are read by regrade, what that
+    regrade did to the submission.
     """
 
     id: uuid.UUID
@@ -220,9 +277,12 @@ class GradingRecord:
     finished_at: datetime | None
     deadline_at: datetime | None
     cancel_reason: str | None = None
-    falls_back: bool = False
+    automatic: bool = False
     last_good: int | None = None
-    fallback: Fallback | None = None
+    limit: int | None = None
+    retry_limit: int | None = None
+    regrade: uuid.UUID | None = None
+    change: Compared | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,21 +317,25 @@ class FeedEntry:
 
 @dataclass(frozen=True, slots=True)
 class QueueDepth:
-    """How many of a contest's gradings wait for a machine: `queued`, whose
+    """How many of a contest's gradings wait: for a machine, `queued`, whose
     run is not started yet, and `dispatched`, whose run the CI holds until a
-    machine takes it.
+    machine takes it; and for staff, `failed`, the latest attempts of
+    submissions that read as a system error.
     """
 
     queued: int
     dispatched: int
+    failed: int
 
 
 @dataclass(frozen=True, slots=True)
 class Rejudged:
     """What a rejudge did: the publication the new attempts grade against,
     how many it queued, how many unfinished attempts against an older
-    publication it cancelled first, and how many it left to finish against
-    the current one.
+    publication it cancelled first, how many it left to finish against
+    the current one, how many delayed submissions it ended over the limit,
+    their entrants having no room left under `submissions.max`, and the
+    regrade it is recorded as, none when it made no attempt.
     """
 
     task: TaskId
@@ -279,6 +343,8 @@ class Rejudged:
     queued: int
     cancelled: int
     left_running: int
+    over_limit: int = 0
+    regrade: uuid.UUID | None = None
 
 
 def new_row(
@@ -294,10 +360,17 @@ def new_row(
     attempt: int,
     key: str | None,
     submitted_by: int | None,
+    automatic: bool = False,
+    regrade: uuid.UUID | None = None,
+    over_limit: int | None = None,
 ) -> Grading:
     """A new `queued` grading, added to the unit of work, with the hash of
     its run's callback token, whose run starts once the unit of work
-    commits.
+    commits; `automatic` when the platform makes it by itself, retrying the
+    attempt before it, and `regrade` naming the regrade of many it belongs
+    to. With `over_limit`, the task's `submissions.max` its entrant has no
+    room left under, it is ended `over_limit` at once instead, and nothing
+    runs.
     """
     row = Grading(
         id=new_id(),
@@ -313,9 +386,15 @@ def new_row(
         idempotency_key=key,
         status=GradingStatus.QUEUED,
         queued_at=ctx.now,
+        automatic=automatic,
+        regrade_id=regrade,
     )
     row.callback_token_hash = token_hash(callback_token_of(ctx, row))
     ctx.db.add(row)
+    if over_limit is not None:
+        row.submission_limit = over_limit
+        finish(ctx, row, GradingStatus.OVER_LIMIT)
+        return row
     changed(ctx, row)
     grading = row.id
 
@@ -436,7 +515,8 @@ async def _start_run(ctx: Context, account: AsOrgAccount, run: GradingRun, spec:
 
 async def _not_started(ctx: Context, grading: uuid.UUID, exc: Exception, reason: str) -> None:
     """End the grading in `system_error` with `reason`, unless it moved on
-    meanwhile.
+    meanwhile. Its retry by itself is left to the first read that finds it
+    `START_RETRY_WAIT` after (`notice`).
     """
     log.warning(
         "gradings.start_failed", grading=str(grading), error=type(exc).__name__, detail=str(exc)
@@ -600,22 +680,16 @@ def changed(ctx: Context, row: Grading, *, organisers_only: bool = False) -> Non
 def staff_cancelled(row: Grading) -> bool:
     """Whether staff ended the grading's submission by cancelling it, which,
     while it is the latest attempt, is final: a retry, a rejudge and a
-    save's regrade grade it no more, and, unless a fallback counts its last
-    good result, it is left out of what a task's `submissions.max` counts.
+    save's regrade grade it no more, and, unless an earlier attempt of it
+    finished with a result, it is left out of what a task's
+    `submissions.max` counts.
     """
     return row.status == GradingStatus.CANCELLED and row.cancel_reason is not None
 
 
-def broken(row: Grading, status: GradingStatus) -> bool:
-    """Whether an attempt reading as `status` is one a fallback stands in
-    for: a system error, or staff cancelled.
-    """
-    return status is GradingStatus.SYSTEM_ERROR or staff_cancelled(row)
-
-
 def good(row: Grading) -> bool:
-    """Whether an attempt finished with a result, one a fallback may count:
-    `GOOD` told on a row in hand.
+    """Whether an attempt finished with a result, one its submission may
+    count: `GOOD` told on a row in hand.
     """
     return row.status == GradingStatus.DONE and row.result is not None
 
@@ -624,27 +698,233 @@ GOOD = and_(Grading.status == GradingStatus.DONE, Grading.result.is_not(None))
 """`good` told in a query."""
 
 
-def last_good(attempts: Iterable[Grading], row: Grading) -> Grading | None:
-    """The latest attempt of `row`'s submission before it that finished
-    with a result, what a fallback counts in its place, or none.
+def latest_good(attempts: Iterable[Grading]) -> Grading | None:
+    """The latest of one submission's attempts that finished with a result,
+    the one the submission counts, or none while none has.
     """
     return max(
-        (other for other in attempts if other.attempt < row.attempt and good(other)),
+        (other for other in attempts if good(other)),
         key=lambda other: other.attempt,
         default=None,
     )
 
 
-def fallback_of(falls_back: bool, contest: OnSystemError) -> Fallback | None:
-    """Why a broken latest attempt has its submission count as its last good
-    result: staff asked so on it (`falls_back`), or the contest's
-    `on_system_error` says so; none when neither does.
+def last_good(attempts: Iterable[Grading], row: Grading) -> Grading | None:
+    """The latest attempt of `row`'s submission before it that finished
+    with a result, or none.
     """
-    if falls_back:
-        return Fallback.STAFF
-    if contest is OnSystemError.LAST_RESULT:
-        return Fallback.CONTEST
-    return None
+    return latest_good(other for other in attempts if other.attempt < row.attempt)
+
+
+def place_of(ctx: Context, attempts: Sequence[Grading], lost: Collection[uuid.UUID] = ()) -> Place:
+    """Where one submission stands against its task's `submissions.max`, by
+    its attempts: it holds a place once one finished with a result, and
+    while its latest is still being graded; it is delayed while it has no
+    result and its latest reads as a system error; and it holds none once
+    that is cancelled or over the limit.
+    """
+    if latest_good(attempts) is not None:
+        return Place.HOLDS
+    status = status_of(ctx, max(attempts, key=lambda row: row.attempt), lost)
+    if status in UNFINISHED or status is GradingStatus.DONE:
+        return Place.HOLDS
+    if status is GradingStatus.SYSTEM_ERROR:
+        return Place.DELAYED
+    return Place.NONE
+
+
+def waits_for_room(
+    ctx: Context, attempts: Sequence[Grading], lost: Collection[uuid.UUID] = ()
+) -> bool:
+    """Whether a submission is graded again only while its entrant has room
+    under the task's `submissions.max`: none of its attempts finished with a
+    result, and its latest reads as a system error, delayed, or ended over
+    the limit.
+    """
+    if latest_good(attempts) is not None:
+        return False
+    latest = max(attempts, key=lambda row: row.attempt)
+    return status_of(ctx, latest, lost) in (GradingStatus.SYSTEM_ERROR, GradingStatus.OVER_LIMIT)
+
+
+async def task_limit(ctx: Context, task: TaskId) -> int | None:
+    """The task's `submissions.max` as its latest publication says, none
+    while it has none.
+    """
+    found = await published.task(ctx, task)
+    return found.definition.submissions.max if found is not None else None
+
+
+async def _places(
+    ctx: Context, workspace: str, task: str, lost: Collection[uuid.UUID] = ()
+) -> dict[int, Place]:
+    """Where each of the workspace's submissions to the task stands against
+    its `submissions.max` (`place_of`), by number.
+    """
+    grouped: dict[int, builtins.list[Grading]] = {}
+    for row in await ctx.db.scalars(
+        select(Grading).where(Grading.workspace_id == workspace, Grading.task_id == task)
+    ):
+        grouped.setdefault(row.submission_number, []).append(row)
+    return {number: place_of(ctx, attempts, lost) for number, attempts in grouped.items()}
+
+
+async def _over_limit(
+    ctx: Context, row: Grading, attempts: Sequence[Grading], lost: Collection[uuid.UUID]
+) -> int | None:
+    """The task's `submissions.max` when grading `row`'s submission again now,
+    `attempts` being all of its attempts, would end it over the limit: it
+    waits for room (`waits_for_room`) and its entrant has none left for it
+    (`room`); none otherwise. Read under the task's hold, so no submit or
+    other retry takes a place meanwhile.
+    """
+    if not waits_for_room(ctx, attempts, lost):
+        return None
+    limit = await task_limit(ctx, TaskId(row.task_id))
+    if limit is None:
+        return None
+    places = await _places(ctx, row.workspace_id, row.task_id, lost)
+    number = row.submission_number
+    return None if number in room(places, limit, [number]) else limit
+
+
+async def retry_limits(
+    ctx: Context, rows: Iterable[Grading], lost: Collection[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """For each of `rows`, latest attempts, whose retry now would end over
+    the limit, the task's `submissions.max` it would end against: read
+    without a hold, so it says what a retry would do as things stand.
+    """
+    waiting: dict[tuple[str, str], builtins.list[Grading]] = {}
+    for row in rows:
+        if GradingStatus(row.status) is not GradingStatus.DONE:
+            waiting.setdefault((row.task_id, row.workspace_id), []).append(row)
+    if not waiting:
+        return {}
+    found: dict[uuid.UUID, int] = {}
+    limits: dict[str, int | None] = {}
+    for (task, workspace), latest in waiting.items():
+        attempts: dict[int, builtins.list[Grading]] = {}
+        for row in await ctx.db.scalars(
+            select(Grading).where(Grading.workspace_id == workspace, Grading.task_id == task)
+        ):
+            attempts.setdefault(row.submission_number, []).append(row)
+        asking = [
+            row
+            for row in latest
+            if waits_for_room(ctx, attempts.get(row.submission_number, [row]), lost)
+        ]
+        if not asking:
+            continue
+        if task not in limits:
+            limits[task] = await task_limit(ctx, TaskId(task))
+        limit = limits[task]
+        if limit is None:
+            continue
+        places = {number: place_of(ctx, each, lost) for number, each in attempts.items()}
+        for row in asking:
+            if row.submission_number not in room(places, limit, [row.submission_number]):
+                found[row.id] = limit
+    return found
+
+
+async def notice(ctx: Context, rows: Iterable[Grading], lost: Collection[uuid.UUID] = ()) -> None:
+    """Start, once this unit of work commits, the retry the platform makes by
+    itself of each of `rows`, the latest attempts of their submissions, that
+    reads as a system error now and was not itself such a retry, and, for
+    one whose run could not be started, failed `START_RETRY_WAIT` ago or
+    more (`start_waits`). Each is started once by this process in
+    `NOTICED_KEPT` however many readers find it, and `retry_by_itself`
+    makes it once whatever any other process does. Nothing is started
+    while `retry_failed` is off.
+    """
+    if not ctx.settings.retry_failed:
+        return
+    for row in rows:
+        if row.automatic or status_of(ctx, row, lost) is not GradingStatus.SYSTEM_ERROR:
+            continue
+        if start_waits(ctx, row):
+            continue
+        if not await _first_to_notice(ctx, row.id):
+            continue
+        grading = row.id
+
+        async def retry_it(later: Context, grading: uuid.UUID = grading) -> None:
+            await retry_by_itself(later, grading)
+
+        ctx.in_background(retry_it)
+
+
+def start_waits(ctx: Context, row: Grading) -> bool:
+    """Whether a grading whose run could not be started (a system error
+    with no run) failed less than `START_RETRY_WAIT` ago, so its retry by
+    itself waits. A failure the CI reported, and an overdue or lost run,
+    wait for nothing.
+    """
+    return (
+        row.status == GradingStatus.SYSTEM_ERROR
+        and row.run_id is None
+        and row.finished_at is not None
+        and ctx.now < row.finished_at + START_RETRY_WAIT
+    )
+
+
+async def _first_to_notice(ctx: Context, grading: uuid.UUID) -> bool:
+    """Whether this reader is the first in this process, in `NOTICED_KEPT`,
+    to find the grading failed: the first one's claim is kept, and every
+    later reader is handed it and not its own.
+    """
+    mine = object()
+
+    async def claim() -> object:
+        return mine
+
+    return await ctx.memo.remembered(f"gradings.noticed.{grading}", NOTICED_KEPT, claim) is mine
+
+
+async def retry_by_itself(ctx: Context, grading: uuid.UUID) -> Grading | None:
+    """The retry the platform makes by itself of a grading that ended in
+    `system_error`, a new attempt marked `automatic` against the publication
+    it graded against, or none when there is nothing to retry: the grading
+    is not the latest attempt of its submission any more, does not read as
+    a system error, its run could not be started and it still waits
+    (`start_waits`), staff ended it, it was itself such a retry, or another
+    attempt is still being graded. The task and the submission's attempts
+    are held as a staff retry holds them, so two of these at once, or one
+    beside a staff retry, a cancel or a rejudge, make one attempt between
+    them. One that reads failed only because it is overdue or lost is
+    ended first, with the reason written on its row, its run cancelled at
+    the CI once this commits. A submission with no result is graded again
+    only while its entrant has room under the task's `submissions.max`, and
+    otherwise its new attempt ends `over_limit` (`_over_limit`). The new
+    attempt belongs to the regrade the failed one belonged to.
+    """
+    found = await find(ctx, grading)
+    if found is None or found.automatic:
+        return None
+    await timelines.hold_task(ctx, TaskId(found.task_id))
+    gone = await lost(ctx, [found])
+    attempts = await _attempts(ctx, [found.submission_id])
+    row = next(attempt for attempt in attempts if attempt.id == grading)
+    if row.automatic or any(other.attempt > row.attempt for other in attempts):
+        return None
+    if status_of(ctx, row, gone) is not GradingStatus.SYSTEM_ERROR or start_waits(ctx, row):
+        return None
+    if any(status_of(ctx, other, gone) in UNFINISHED for other in attempts):
+        return None
+    over = await _over_limit(ctx, row, attempts, gone)
+    _settle(ctx, row, gone)
+    made = _next_attempt(
+        ctx, row, PublicationId(row.publication_id), attempts, automatic=True, over_limit=over
+    )
+    await ctx.db.flush()
+    log.info(
+        "gradings.retried_by_itself",
+        grading=str(row.id),
+        attempt=made.attempt,
+        over_limit=over is not None,
+    )
+    return made
 
 
 def overdue_of(ctx: Context, row: Grading, lost: Collection[uuid.UUID] = ()) -> str | None:
@@ -781,17 +1061,19 @@ async def cancel(
     cancelling that grading, with `reason`, a sentence its contestant reads.
     One that reads so only because it is overdue or lost has that written
     on its row as its error, and its run at the CI is stopped once the
-    cancel has committed, holding nothing while the CI is called. While a
-    fallback is in force for it, the submission keeps counting as its last
-    good result; without one, or with no such result, it is void.
+    cancel has committed, holding nothing while the CI is called. A
+    submission an earlier attempt of which finished with a result keeps
+    counting as that result; one with no such attempt is void.
     `InvalidReason` for an empty sentence or one over `CANCEL_REASON_MAX`
     characters, `WrongStatus` for a grading that is not a system error, and
-    `Conflict` for one with a later attempt, which is the one to cancel.
+    `Conflict` for one with a later attempt, which is the one to cancel. The
+    task is held alone, as by a retry, so a retry by itself under way lands
+    its attempt first and the cancel finds it.
     """
     sentence = cancel_reason(reason)
     found = await _managed(ctx, organiser, grading, lock=False)
+    await timelines.hold_task(ctx, TaskId(found.task_id))
     gone = await lost(ctx, [found])
-    settings = await _settings(ctx, contest_id_of(task_scope(TaskId(found.task_id))))
     attempts = await _attempts(ctx, [found.submission_id])
     row = next(attempt for attempt in attempts if attempt.id == grading)
     status = status_of(ctx, row, gone)
@@ -810,7 +1092,8 @@ async def cancel(
     row.cancel_reason = sentence
     await ctx.db.flush()
     log.info("gradings.cancelled", grading=str(row.id), user_id=organiser.user.id)
-    return _answer(ctx, row, attempts, gone, settings)
+    good = last_good(attempts, row)
+    return record(ctx, row, gone, latest=True, last_good=good.attempt if good else None)
 
 
 @action
@@ -821,7 +1104,12 @@ async def retry(ctx: Context, organiser: Organiser, grading: uuid.UUID) -> Gradi
     staff cancelled, which that ends, and `Conflict` for one with a later
     attempt, which is the one to retry, or while another attempt of it is
     graded. The task is held alone, as by a save and a rejudge, so no
-    regrade numbers an attempt from rows read before this one landed.
+    regrade numbers an attempt from rows read before this one landed. A
+    submission with no result, delayed or over the limit, is graded again
+    only while its entrant has room under the task's `submissions.max`, and
+    otherwise the new attempt ends `over_limit` at once, as the grading's
+    `retry_limit` said it would; no one grades one past the most. The new
+    attempt belongs to the regrade the old one belonged to.
     """
     found = await _managed(ctx, organiser, grading, lock=False)
     await timelines.hold_task(ctx, TaskId(found.task_id))
@@ -845,95 +1133,15 @@ async def retry(ctx: Context, organiser: Organiser, grading: uuid.UUID) -> Gradi
         raise Conflict(
             "Another attempt of this submission is still being graded. Wait for it to finish."
         )
+    over = await _over_limit(ctx, row, attempts, gone)
     _settle(ctx, row, gone)
-    made = _next_attempt(ctx, row, PublicationId(row.publication_id), attempts)
+    made = _next_attempt(ctx, row, PublicationId(row.publication_id), attempts, over_limit=over)
     await ctx.db.flush()
-    log.info("gradings.retried", grading=str(row.id), attempt=made.attempt)
-    return record(ctx, made, latest=True)
-
-
-@action
-async def fall_back(ctx: Context, organiser: Organiser, grading: uuid.UUID) -> GradingRecord:
-    """Count a submission whose latest grading is a system error, or staff
-    cancelled, as the latest earlier attempt of it that finished with a
-    result, whatever the contest's `on_system_error` says, until
-    `clear_fallback`. One that reads so only because it is overdue or lost
-    is written so and its run stopped, as a retry does, so a late report
-    cannot take the fallback away.
-    Asked again, it changes nothing. `WrongStatus` for a grading that is
-    neither, and `Conflict` for one with a later attempt, which is the one
-    that counts, and for a submission with no earlier result to count.
-    """
-    found = await _managed(ctx, organiser, grading, lock=False)
-    gone = await lost(ctx, [found])
-    settings = await _settings(ctx, contest_id_of(task_scope(TaskId(found.task_id))))
-    attempts = await _attempts(ctx, [found.submission_id])
-    row = next(attempt for attempt in attempts if attempt.id == grading)
-    status = status_of(ctx, row, gone)
-    if not broken(row, status):
-        raise WrongStatus(
-            "Only a grading that failed with a system error, or one the organisers cancelled, "
-            f"can fall back to an earlier result, and this one is {status.value}.",
-            current=status.value,
-        )
-    if any(other.attempt > row.attempt for other in attempts):
-        raise Conflict("This submission has a later attempt, and that one counts.")
-    if last_good(attempts, row) is None:
-        raise Conflict(
-            "No earlier attempt of this submission finished with a result to fall back to."
-        )
-    _settle(ctx, row, gone)
-    row.falls_back = True
-    await ctx.db.flush()
-    log.info("gradings.fell_back", grading=str(row.id), user_id=organiser.user.id)
-    return _answer(ctx, row, attempts, gone, settings)
-
-
-@action
-async def clear_fallback(ctx: Context, organiser: Organiser, grading: uuid.UUID) -> GradingRecord:
-    """Take back staff's fallback on a grading, so its submission counts as
-    the contest's `on_system_error` says. A grading with none changes
-    nothing.
-    """
-    found = await _managed(ctx, organiser, grading, lock=False)
-    gone = await lost(ctx, [found])
-    settings = await _settings(ctx, contest_id_of(task_scope(TaskId(found.task_id))))
-    attempts = await _attempts(ctx, [found.submission_id])
-    row = next(attempt for attempt in attempts if attempt.id == grading)
-    if row.falls_back:
-        row.falls_back = False
-        await ctx.db.flush()
-        log.info("gradings.fallback_cleared", grading=str(row.id), user_id=organiser.user.id)
-    latest = all(other.attempt <= row.attempt for other in attempts)
-    if not latest:
-        return record(ctx, row, gone, latest=False)
-    return _answer(ctx, row, attempts, gone, settings)
-
-
-def _answer(
-    ctx: Context,
-    row: Grading,
-    attempts: Sequence[Grading],
-    gone: Collection[uuid.UUID],
-    settings: ContestDefinition | None,
-) -> GradingRecord:
-    """A submission's latest attempt `row` as an organiser reads it once
-    changed, with what a fallback counts in its place.
-    """
-    good = last_good(attempts, row)
-    found = record(ctx, row, gone, latest=True, last_good=good.attempt if good else None)
-    return _placed(found, settings)
-
-
-def _placed(found: GradingRecord, settings: ContestDefinition | None) -> GradingRecord:
-    """The grading with why its submission counts as its last good result,
-    by staff's fallback on it or by the contest's `on_system_error`, which
-    counts as still grading when the settings do not read.
-    """
-    if found.last_good is None:
-        return found
-    contest = settings.on_system_error if settings is not None else OnSystemError.GRADING
-    return replace(found, fallback=fallback_of(found.falls_back, contest))
+    log.info(
+        "gradings.retried", grading=str(row.id), attempt=made.attempt, over_limit=over is not None
+    )
+    good = latest_good(attempts)
+    return record(ctx, made, latest=True, last_good=good.attempt if good else None)
 
 
 def _settle(ctx: Context, row: Grading, gone: Collection[uuid.UUID]) -> None:
@@ -965,7 +1173,8 @@ async def rejudge(ctx: Context, organiser: Organiser, task: TaskId) -> Rejudged:
     """A new attempt of every submission's latest attempt, against the
     task's current publication. `NotFound` for a task with no publication.
     The task is held alone, as a save holds it, so a save's regrade and
-    this one each start from every attempt the other made.
+    this one each start from every attempt the other made. It is recorded
+    as a regrade of many, a `rejudge` by the organiser.
     """
     require(organiser, task_scope(task), Role.MANAGER)
     await timelines.hold_task(ctx, task)
@@ -974,7 +1183,14 @@ async def rejudge(ctx: Context, organiser: Organiser, task: TaskId) -> Rejudged:
         raise NotFound(
             "The task has no publication to grade against yet. Save it so that it publishes."
         )
-    return await regrade(ctx, task, current.publication.id)
+    return await regrade(
+        ctx,
+        task,
+        current.publication.id,
+        cause=RegradeCause.REJUDGE,
+        by=organiser.user.id,
+        limit=current.definition.submissions.max,
+    )
 
 
 @action
@@ -991,21 +1207,30 @@ async def list(
             await ctx.db.execute(
                 select(Grading)
                 .where(Grading.task_id == task)
-                .order_by(Grading.created_at.desc(), Grading.id.desc())
+                .order_by(Grading.queued_at.desc(), Grading.id.desc())
                 .limit(max(1, min(limit, LIST_LIMIT)))
             )
         )
         .scalars()
         .all()
     )
-    last = await _latest(ctx, rows)
-    goods = await _last_goods(ctx, rows)
+    last = await latest_of(ctx, rows)
+    goods = await last_goods(ctx, rows)
     gone = await lost(ctx, rows)
-    return await _entries(
+    await notice(ctx, [row for row in rows if row.id in last], gone)
+    limits = await retry_limits(ctx, [row for row in rows if row.id in last], gone)
+    return await entries(
         ctx,
         contest_id_of(task_scope(task)),
         [
-            record(ctx, row, gone, latest=row.id in last, last_good=goods.get(row.id))
+            record(
+                ctx,
+                row,
+                gone,
+                latest=row.id in last,
+                last_good=goods.get(row.id),
+                retry_limit=limits.get(row.id),
+            )
             for row in rows
         ],
     )
@@ -1021,36 +1246,34 @@ async def feed(
     user: str | None = None,
     entrant: uuid.UUID | None = None,
     status: GradingStatus | None = None,
+    latest: bool = False,
     limit: int = 100,
 ) -> tuple[FeedEntry, ...]:
     """The gradings of the contest's tasks the organiser observes, newest
     first, at most `limit` of them and never more than 500: of one `task`,
     of the submissions the member whose username is `user` made, of the
-    entrant `entrant`, and reading as `status`, each filter when given. A
-    task, person or entrant the organiser cannot see there gives none, and
-    so does a `user` that breaks the forge's username rule (`is_username`).
-    `Forbidden` for someone holding no role in the contest.
+    entrant `entrant`, and reading as `status`, each filter when given, and
+    with `latest` only each submission's latest attempt, so `status`
+    `system_error` with `latest` gives the ones `queue_depth` counts as
+    `failed`. A task, person or entrant the organiser cannot see there
+    gives none, and so does a `user` that breaks the forge's username rule
+    (`is_username`). `Forbidden` for someone holding no role in the
+    contest.
     """
-    observed = _observed(organiser, contest)
-    where = [_in_contest(contest, observed)]
+    observed = observed_tasks(organiser, contest)
+    where = [in_contest(contest, observed)]
     if task is not None:
         if observed is not None and task not in observed:
             return ()
         where.append(Grading.task_id == task)
-    if user is not None:
-        # A name no one can hold at the forge matches nobody, and is never
-        # sent there.
-        if not is_username(user):
-            return ()
-        try:
-            found = await ctx.forge.identity.find_user_by_username(user)
-        except NotFound:
-            return ()
-        where.append(Grading.submitted_by == found.id)
-    if entrant is not None:
-        where.append(Grading.workspace_id == _workspace(ctx, contest, EntrantOwner(entrant)))
+    whose = await narrowed(ctx, contest, user=user, entrant=entrant)
+    if whose is None:
+        return ()
+    where.extend(whose)
     if status is not None:
         where.append(_may_read_as(status, ctx.now))
+    if latest:
+        where.append(_is_latest())
     size = max(1, min(limit, LIST_LIMIT))
     kept: builtins.list[GradingRecord] = []
     after: tuple[datetime, uuid.UUID] | None = None
@@ -1060,54 +1283,74 @@ async def feed(
     while len(kept) < size:
         query = select(Grading).where(*where)
         if after is not None:
-            query = query.where(tuple_(Grading.created_at, Grading.id) < after)
+            query = query.where(tuple_(Grading.queued_at, Grading.id) < after)
         rows = (
             (
                 await ctx.db.execute(
-                    query.order_by(Grading.created_at.desc(), Grading.id.desc()).limit(size)
+                    query.order_by(Grading.queued_at.desc(), Grading.id.desc()).limit(size)
                 )
             )
             .scalars()
             .all()
         )
-        last = await _latest(ctx, rows)
-        goods = await _last_goods(ctx, rows)
+        last = await latest_of(ctx, rows)
+        goods = await last_goods(ctx, rows)
         gone = await lost(ctx, rows)
+        await notice(ctx, [row for row in rows if row.id in last], gone)
+        shown = [row for row in rows if status is None or status_of(ctx, row, gone) == status]
+        limits = await retry_limits(ctx, [row for row in shown if row.id in last], gone)
         kept.extend(
-            record(ctx, row, gone, latest=row.id in last, last_good=goods.get(row.id))
-            for row in rows
-            if status is None or status_of(ctx, row, gone) == status
+            record(
+                ctx,
+                row,
+                gone,
+                latest=row.id in last,
+                last_good=goods.get(row.id),
+                retry_limit=limits.get(row.id),
+            )
+            for row in shown
         )
         if len(rows) < size:
             break
-        after = (rows[-1].created_at, rows[-1].id)
-    return await _entries(ctx, contest, kept[:size])
+        after = (rows[-1].queued_at, rows[-1].id)
+    return await entries(ctx, contest, kept[:size])
 
 
 @action
 async def queue_depth(ctx: Context, organiser: Organiser, contest: ContestId) -> QueueDepth:
     """How many gradings of the contest's tasks the organiser observes wait
-    for a machine, by status, read in one go. `Forbidden` for someone
-    holding no role in the contest.
+    for a machine, by status, and how many failed and wait for staff, read
+    in one go. `Forbidden` for someone holding no role in the contest.
     """
-    observed = _observed(organiser, contest)
+    observed = observed_tasks(organiser, contest)
+    failing = and_(_is_latest(), _may_read_as(GradingStatus.SYSTEM_ERROR, ctx.now))
     rows = (
         (
             await ctx.db.execute(
-                select(Grading).where(_in_contest(contest, observed), Grading.status.in_(WAITING))
+                select(Grading).where(
+                    in_contest(contest, observed), or_(Grading.status.in_(WAITING), failing)
+                )
             )
         )
         .scalars()
         .all()
     )
+    last = await latest_of(ctx, rows)
     gone = await lost(ctx, rows)
-    counted = Counter(status_of(ctx, row, gone) for row in rows)
+    await notice(ctx, [row for row in rows if row.id in last], gone)
+    read = [(row, status_of(ctx, row, gone)) for row in rows]
+    counted = Counter(status for _, status in read)
+    failed = sum(
+        1 for row, status in read if status is GradingStatus.SYSTEM_ERROR and row.id in last
+    )
     return QueueDepth(
-        queued=counted[GradingStatus.QUEUED], dispatched=counted[GradingStatus.DISPATCHED]
+        queued=counted[GradingStatus.QUEUED],
+        dispatched=counted[GradingStatus.DISPATCHED],
+        failed=failed,
     )
 
 
-def _observed(organiser: Organiser, contest: ContestId) -> frozenset[TaskId] | None:
+def observed_tasks(organiser: Organiser, contest: ContestId) -> frozenset[TaskId] | None:
     """The contest's tasks the organiser observes: none to mean every one,
     for an observer of the contest or above, and otherwise the tasks they
     hold a role at. `Forbidden` when that is no task at all.
@@ -1130,7 +1373,43 @@ def _observed(organiser: Organiser, contest: ContestId) -> frozenset[TaskId] | N
     return tasks
 
 
-def _in_contest(contest: ContestId, observed: frozenset[TaskId] | None) -> ColumnElement[bool]:
+async def narrowed(
+    ctx: Context, contest: ContestId, *, user: str | None, entrant: uuid.UUID | None
+) -> builtins.list[ColumnElement[bool]] | None:
+    """What narrows a contest's gradings to the submissions the member whose
+    username is `user` made and to the entrant `entrant`, each when given;
+    none when no grading can match, a `user` that breaks the forge's
+    username rule (`is_username`) or that no one holds among them.
+    """
+    where: builtins.list[ColumnElement[bool]] = []
+    if user is not None:
+        # A name no one can hold at the forge matches nobody, and is never
+        # sent there.
+        if not is_username(user):
+            return None
+        try:
+            found = await ctx.forge.identity.find_user_by_username(user)
+        except NotFound:
+            return None
+        where.append(Grading.submitted_by == found.id)
+    if entrant is not None:
+        where.append(Grading.workspace_id == _workspace(ctx, contest, EntrantOwner(entrant)))
+    return where
+
+
+def _is_latest() -> ColumnElement[bool]:
+    """The rows that are their submission's latest attempt, told in the
+    query: no attempt of the same submission after them.
+    """
+    later = aliased(Grading)
+    return not_(
+        exists().where(
+            later.submission_id == Grading.submission_id, later.attempt > Grading.attempt
+        )
+    )
+
+
+def in_contest(contest: ContestId, observed: frozenset[TaskId] | None) -> ColumnElement[bool]:
     if observed is None:
         return Grading.task_id.startswith(f"{contest}/", autoescape=True)
     return Grading.task_id.in_(sorted(observed))
@@ -1140,7 +1419,7 @@ def _workspace(ctx: Context, contest: ContestId, owner: EntrantOwner) -> Workspa
     return ctx.forge.workspaces.workspace_of(contest, owner)
 
 
-async def _entries(
+async def entries(
     ctx: Context, contest: ContestId, records: Sequence[GradingRecord]
 ) -> tuple[FeedEntry, ...]:
     """Each grading with whose it is and its task's name and label: the
@@ -1152,7 +1431,7 @@ async def _entries(
     settings = await _settings(ctx, contest) if records else None
     return tuple(
         FeedEntry(
-            _placed(found, settings),
+            found,
             by[found.id],
             task_name=(name := tasks.get(found.task)),
             label=settings.label_of(name) if settings is not None and name is not None else None,
@@ -1246,10 +1525,13 @@ def record(
     *,
     latest: bool,
     last_good: int | None = None,
+    retry_limit: int | None = None,
 ) -> GradingRecord:
     """The grading as an organiser reads it, `latest` saying whether it is
     its submission's latest attempt and `last_good` the latest earlier one
-    that finished with a result, kept only on a broken latest attempt.
+    that finished with a result, kept only on a latest attempt that has not
+    finished with one itself, since that is when it counts; and
+    `retry_limit` the `submissions.max` a retry of it now would end over.
     """
     late = overdue_of(ctx, row, lost)
     status = GradingStatus.SYSTEM_ERROR if late is not None else GradingStatus(row.status)
@@ -1274,12 +1556,15 @@ def record(
         finished_at=row.finished_at,
         deadline_at=row.deadline_at,
         cancel_reason=row.cancel_reason,
-        falls_back=row.falls_back and latest,
-        last_good=last_good if latest and broken(row, status) else None,
+        automatic=row.automatic,
+        last_good=last_good if latest and not good(row) else None,
+        limit=row.submission_limit if status is GradingStatus.OVER_LIMIT else None,
+        retry_limit=retry_limit if latest else None,
+        regrade=row.regrade_id,
     )
 
 
-async def _latest(ctx: Context, rows: Iterable[Grading]) -> frozenset[uuid.UUID]:
+async def latest_of(ctx: Context, rows: Iterable[Grading]) -> frozenset[uuid.UUID]:
     """The gradings among `rows` that are the latest attempt of their
     submission, worked out over every attempt of it, read or not.
     """
@@ -1296,7 +1581,7 @@ async def _latest(ctx: Context, rows: Iterable[Grading]) -> frozenset[uuid.UUID]
     return frozenset(row.id for row in listed if row.attempt == last.get(row.submission_id))
 
 
-async def _last_goods(ctx: Context, rows: Iterable[Grading]) -> dict[uuid.UUID, int]:
+async def last_goods(ctx: Context, rows: Iterable[Grading]) -> dict[uuid.UUID, int]:
     """For each grading among `rows`, the latest earlier attempt of its
     submission that finished with a result, worked out over every attempt
     of it, read or not; a grading with none is left out.
@@ -1357,8 +1642,19 @@ async def _attempts(ctx: Context, submissions: Sequence[str]) -> builtins.list[G
 
 
 def _next_attempt(
-    ctx: Context, row: Grading, publication: PublicationId, attempts: Sequence[Grading]
+    ctx: Context,
+    row: Grading,
+    publication: PublicationId,
+    attempts: Sequence[Grading],
+    *,
+    automatic: bool = False,
+    regrade: uuid.UUID | None = None,
+    over_limit: int | None = None,
 ) -> Grading:
+    """The next attempt of `row`'s submission against `publication`, in the
+    regrade `regrade` when given and otherwise in the one `row` belongs to,
+    ended at once over the limit with `over_limit`.
+    """
     return new_row(
         ctx,
         task=TaskId(row.task_id),
@@ -1371,6 +1667,9 @@ def _next_attempt(
         attempt=max(other.attempt for other in attempts) + 1,
         key=None,
         submitted_by=row.submitted_by,
+        automatic=automatic,
+        regrade=regrade or row.regrade_id,
+        over_limit=over_limit,
     )
 
 
@@ -1395,11 +1694,47 @@ def _regraded(rows: Sequence[Grading]) -> dict[str, Grading]:
     return {submission: row for submission, row in latest.items() if not staff_cancelled(row)}
 
 
-async def to_regrade(ctx: Context, task: TaskId) -> int:
+def _without_room(
+    ctx: Context,
+    regraded: Collection[str],
+    attempts: Mapping[str, Sequence[Grading]],
+    lost: Collection[uuid.UUID],
+    limit: int,
+) -> frozenset[str]:
+    """Which of the `regraded` submissions, each with its `attempts`, wait
+    for room under a `submissions.max` of `limit` (`waits_for_room`) and
+    find none: each entrant's delayed and over-the-limit submissions are
+    taken in the order they were made, after the places its others hold
+    (`room`).
+    """
+    entrants: dict[str, dict[int, str]] = {}
+    for submission, each in attempts.items():
+        entrants.setdefault(each[0].workspace_id, {})[each[0].submission_number] = submission
+    refused: set[str] = set()
+    for numbered in entrants.values():
+        asking = [
+            number
+            for number, submission in numbered.items()
+            if submission in regraded and waits_for_room(ctx, attempts[submission], lost)
+        ]
+        if not asking:
+            continue
+        places = {
+            number: place_of(ctx, attempts[submission], lost)
+            for number, submission in numbered.items()
+        }
+        admitted = room(places, limit, asking)
+        refused.update(numbered[number] for number in asking if number not in admitted)
+    return frozenset(refused)
+
+
+async def to_regrade(ctx: Context, task: TaskId, *, limit: int | None = None) -> int:
     """How many submissions `regrade` would grade again against a publication
     not made yet, chosen as it chooses them: each submission's latest
-    attempt, but one staff cancelled. What a save's confirmation says it
-    will cost.
+    attempt, but one staff cancelled, and but a delayed or over-the-limit
+    one whose entrant has no room left under a `submissions.max` of `limit`,
+    the task's latest publication's when none is given. What a save's
+    confirmation says it will cost.
     """
     rows = (
         (
@@ -1412,18 +1747,43 @@ async def to_regrade(ctx: Context, task: TaskId) -> int:
         .scalars()
         .all()
     )
-    return len(_regraded(rows))
+    regraded = _regraded(rows)
+    if limit is None:
+        limit = await task_limit(ctx, task)
+    if limit is None:
+        return len(regraded)
+    attempts: dict[str, builtins.list[Grading]] = {}
+    for row in rows:
+        attempts.setdefault(row.submission_id, []).append(row)
+    gone = await lost(ctx, rows)
+    return len(regraded) - len(_without_room(ctx, regraded, attempts, gone, limit))
 
 
-async def regrade(ctx: Context, task: TaskId, publication: PublicationId) -> Rejudged:
+async def regrade(
+    ctx: Context,
+    task: TaskId,
+    publication: PublicationId,
+    *,
+    cause: RegradeCause,
+    by: int | None,
+    limit: int,
+) -> Rejudged:
     """A new attempt of every submission's latest attempt to the task,
     against `publication`, for a rejudge and for a save that publishes a
-    change to how the task grades. A latest attempt still being graded
+    change to how the task grades, `cause` saying which and `by` naming the
+    organiser who asked. A latest attempt still being graded
     against another publication is cancelled first, and one being graded
     against `publication` is left to finish; one that reads as finished only
     because it is overdue or lost is ended first, its old run cancelled at
     the CI once this has committed. A submission staff cancelled, its latest
     attempt `cancelled` with a sentence, is left as it is.
+
+    A submission with no result, delayed or over the limit, is graded again
+    only while its entrant has room under a `submissions.max` of `limit`,
+    each entrant's taken in the order they were made: a delayed one with
+    no room gets an attempt ended `over_limit` at once, and one already
+    over the limit with none is left as it is. Every attempt made belongs to
+    one regrade of many recorded for it, none when it makes none.
     """
     # Which runs the CI has lost is asked before any row is locked, since
     # asking takes the CI's time; the task itself is held by the caller.
@@ -1447,28 +1807,57 @@ async def regrade(ctx: Context, task: TaskId, publication: PublicationId) -> Rej
     attempts: dict[str, builtins.list[Grading]] = {}
     for row in rows:
         attempts.setdefault(row.submission_id, []).append(row)
-    queued = cancelled = left_running = 0
-    for submission, row in _regraded(rows).items():
+    regraded = _regraded(rows)
+    refused = _without_room(ctx, regraded, attempts, gone, limit)
+    made: builtins.list[tuple[str, Grading]] = []
+    left_running = 0
+    for submission, row in regraded.items():
         status = status_of(ctx, row, gone)
-        if status in UNFINISHED:
-            if row.publication_id == publication:
-                left_running += 1
-                continue
+        if status in UNFINISHED and row.publication_id == publication:
+            left_running += 1
+        elif not (submission in refused and status is GradingStatus.OVER_LIMIT):
+            made.append((submission, row))
+    if not made:
+        log.info("gradings.rejudged", task=task, publication=publication, queued=0)
+        return Rejudged(task, publication, 0, 0, left_running)
+    recorded = Regrade(
+        id=new_id(),
+        task_id=task,
+        publication_id=publication,
+        cause=cause,
+        started_by=by,
+        started_at=ctx.now,
+    )
+    ctx.db.add(recorded)
+    queued = cancelled = over_limit = 0
+    for submission, row in made:
+        if status_of(ctx, row, gone) in UNFINISHED:
             _stop_quietly(ctx, row)
             cancelled += 1
         elif GradingStatus(row.status) in UNFINISHED:
             finish(ctx, row, GradingStatus.SYSTEM_ERROR, error=overdue_of(ctx, row, gone))
             if row.run_id is not None:
                 _cancel_after_commit(ctx, RunId(row.run_id))
-        _next_attempt(ctx, row, publication, attempts[submission])
-        queued += 1
+        over = limit if submission in refused else None
+        _next_attempt(
+            ctx, row, publication, attempts[submission], regrade=recorded.id, over_limit=over
+        )
+        if over is None:
+            queued += 1
+        else:
+            over_limit += 1
     await ctx.db.flush()
     log.info(
         "gradings.rejudged",
         task=task,
         publication=publication,
+        regrade=str(recorded.id),
+        cause=cause.value,
         queued=queued,
         cancelled=cancelled,
         left_running=left_running,
+        over_limit=over_limit,
     )
-    return Rejudged(task, publication, queued, cancelled, left_running)
+    return Rejudged(
+        task, publication, queued, cancelled, left_running, over_limit, regrade=recorded.id
+    )

@@ -4,8 +4,9 @@ it through an org role, or through a contest or task role once attached. A
 scope's three roles are attached together, and `secure` counts each.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
+from urllib.parse import quote
 
 from forge.adapters.git.fake.state import Repo, State, token_of
 from forge.adapters.git.fake.uploads import FakeUploads, repo_of
@@ -27,10 +28,11 @@ from forge.domain.content import (
     FileSet,
     TreeEntry,
 )
-from forge.domain.errors import Conflict, NotFound, Rejected
+from forge.domain.errors import Conflict, Forbidden, NotFound, Rejected
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import ContestId, OrgId, TaskId, VersionId
 from forge.domain.roles import Role, Scope
+from forge.domain.uploads import Door
 from forge.port.content import ContentPlace
 from forge.port.uploads import TaskPlace
 
@@ -42,6 +44,7 @@ class FakeContent:
     def __init__(self, state: State, uploads: FakeUploads) -> None:
         self._state = state
         self._uploads = uploads
+        self._doors: dict[str, tuple[Identity, ContentPlace, str, VersionId]] = {}
 
     async def create_contest(self, org: OrgId, key: str, files: Files) -> ContestId:
         self._state.record("create_contest", PLATFORM, org=org, key=key)
@@ -73,6 +76,9 @@ class FakeContent:
                 put_back += len(Role)
         if not repo.rewrites_refused:
             repo.rewrites_refused = True
+            put_back += 1
+        if not repo.platform_only:
+            repo.platform_only = True
             put_back += 1
         if repo.scope.task is not None and PUBLISHED_PREFIX not in repo.reserved:
             repo.reserved.add(PUBLISHED_PREFIX)
@@ -130,7 +136,32 @@ class FakeContent:
         files = self._state.files_at(repo, at)
         if path not in files:
             raise NotFound(f"{path} is not in {place}")
-        return File(path=path, content=files[path], token=token_of(files[path]))
+        return File(
+            path=path,
+            content=files[path],
+            token=token_of(files[path]),
+            version=VersionId(at) if at is not None else _last_change(repo, path),
+        )
+
+    async def media_door(
+        self, as_: Identity, place: ContentPlace, path: str, *, at: VersionId
+    ) -> Door:
+        self._state.record("media_door", as_, place=place, path=path, at=at)
+        self._state.check_up()
+        owner, name = location(place)
+        address = f"/api/v1/repos/{owner}/{name}/media/{quote(path)}?ref={at}"
+        self._doors[address] = (as_, place, path, at)
+        return Door(path=address, authorization=f"fake {address}")
+
+    async def fetch(self, door: Door) -> bytes:
+        """What the proxy gets for a door `media_door` opened: the file's
+        bytes at the version, an upload's as the bytes its pointer names,
+        read as the person the door was opened for, as Forgejo checks it.
+        """
+        as_, place, path, at = self._doors[door.path]
+        if door.authorization != f"fake {door.path}":
+            raise Forbidden("not the credential this door was opened with")
+        return await self.read_media(as_, place, path, at=at, max_size=2**63)
 
     async def read_media(
         self, as_: Identity, place: ContentPlace, path: str, *, at: VersionId, max_size: int
@@ -160,14 +191,17 @@ class FakeContent:
         *,
         message: str,
         expected: ConflictToken | None,
+        author: int | None = None,
     ) -> VersionId:
-        self._state.record("write_file", as_, place=place, path=path, expected=expected)
+        self._state.record(
+            "write_file", as_, place=place, path=path, expected=expected, author=author
+        )
         self._state.check_up()
         repo = self._state.repo(*location(place))
         self._state.require_write(as_, repo)
         _check(repo, {path: expected})
         return VersionId(
-            self._state.commit(repo, {path: content}, message, self._state.author(as_))
+            self._state.commit(repo, {path: content}, message, self._author(as_, author))
         )
 
     async def save_files(
@@ -178,9 +212,15 @@ class FakeContent:
         *,
         expected: Mapping[str, ConflictToken | None],
         message: str,
+        author: int | None = None,
     ) -> VersionId:
         self._state.record(
-            "save_files", as_, place=place, paths=sorted(files), expected=dict(expected)
+            "save_files",
+            as_,
+            place=place,
+            paths=sorted(files),
+            expected=dict(expected),
+            author=author,
         )
         self._state.check_up()
         repo = self._state.repo(*location(place))
@@ -189,7 +229,14 @@ class FakeContent:
         for path, content in files.items():
             if content is None and path not in repo.files:
                 raise NotFound(f"{path} is not in {place}")
-        return VersionId(self._state.commit(repo, files, message, self._state.author(as_)))
+        return VersionId(self._state.commit(repo, files, message, self._author(as_, author)))
+
+    def _author(self, as_: Identity, author: int | None) -> int | None:
+        """Who a change is recorded as made by: `author` when the platform
+        writes it for them, otherwise whoever makes it.
+        """
+        made_by = self._state.author(as_)
+        return author if made_by is None and author is not None else made_by
 
     async def list_files(
         self, as_: Identity, place: ContentPlace, *, at: VersionId | None = None
@@ -221,10 +268,30 @@ class FakeContent:
                 directory = prefix + rest.split("/", 1)[0]
                 seen.setdefault(directory, TreeEntry(directory, EntryKind.DIRECTORY))
             else:
-                seen[file_path] = TreeEntry(file_path, EntryKind.FILE, len(repo.files[file_path]))
+                seen[file_path] = TreeEntry(
+                    file_path,
+                    EntryKind.FILE,
+                    len(repo.files[file_path]),
+                    version=_last_change(repo, file_path),
+                    token=token_of(repo.files[file_path]),
+                )
         if path and not seen:
             raise NotFound(f"{path} is not in {place}")
         return tuple(seen.values())
+
+    async def read_blobs(
+        self, as_: Identity, place: ContentPlace, tokens: Collection[ConflictToken]
+    ) -> Mapping[ConflictToken, bytes]:
+        self._state.record("read_blobs", as_, place=place, tokens=sorted(tokens))
+        self._state.check_up()
+        repo = self._state.repo(*location(place))
+        self._state.require_read(as_, repo)
+        held = {
+            token_of(content): content
+            for files in (*repo.snapshots.values(), repo.files)
+            for content in files.values()
+        }
+        return {token: held[token] for token in tokens if token in held}
 
     async def history(
         self, as_: Identity, place: ContentPlace, path: str | None = None
@@ -268,3 +335,16 @@ def _check(repo: Repo, expected: Mapping[str, ConflictToken | None]) -> None:
             raise Conflict(f"{path} already exists")
         if token is not None and token != current:
             raise Conflict(f"{path} has changed since it was read")
+
+
+def _last_change(repo: Repo, path: str) -> VersionId:
+    """The latest version that changed `path`, as Forgejo names the commit
+    a file was last changed in; the head for a file a test put in place
+    without a change.
+    """
+    changed = (
+        change.version
+        for change in reversed(repo.history)
+        if path in repo.touched.get(change.version, set())
+    )
+    return next(changed, VersionId(repo.head))

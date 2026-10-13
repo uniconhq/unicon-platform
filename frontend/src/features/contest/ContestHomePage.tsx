@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import { useServerClock } from '@/api/use-server-time';
@@ -12,7 +12,6 @@ import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
 import { taskPagePath } from '@/lib/contest-paths';
 import { inTeams } from '@/lib/entrants';
-import { formatExact } from '@/lib/exact';
 import { contestPath } from '@/lib/organiser-paths';
 import { useContestParams } from '@/lib/route-params';
 import { contestViewSectionPath } from '@/lib/sections';
@@ -21,26 +20,29 @@ import { ContestAnnouncements } from './threads/AnnouncementList';
 import { useMyQuestions } from './threads/questions';
 import { BOARDS_EVERY_MS, BoardList } from './boards/BoardList';
 import { BySession } from './BySession';
+import { useAnchor } from '@/ui/anchor';
 import { Countdown } from '@/ui/Countdown';
 import { entryPollEvery } from './entry/poll';
 import { YourEntry } from './entry/YourEntry';
+import { notIn, TASK_STANDING } from './entry/not-in';
 import { SignInButtons, SignInPrompt } from './SignInPrompt';
 import { labelOf } from './task-names';
+import { boardPointsText, taskPointsText, type PointsText } from './task-points';
 import { taskTimeLines } from './time-left';
 import classes from './contest.module.css';
 
-/** What a task gives, in points, on a task that gives any. */
-function worthText(worth: string | null): string | null {
-  if (worth === null) return null;
-  return `${formatExact(worth)} ${worth === '1' ? 'point' : 'points'}`;
-}
-
-/** Where a task stands for the reader, when it is not simply open. */
-const NOT_OPEN: Record<NonNullable<TaskEntry['release']['closed']>, string | null> = {
+/**
+ * Where a task stands for the reader, when it is not simply open; for one
+ * who is not an approved entrant, what is true for them (`TASK_STANDING`).
+ */
+const NOT_OPEN: Record<
+  Exclude<NonNullable<TaskEntry['release']['closed']>, 'not_approved'>,
+  string | null
+> = {
   not_released: 'Not released yet',
   archived: 'No longer takes submissions',
   closed: null,
-  not_approved: 'Open once your registration is approved',
+  withdrawn: 'Withdrawn from the contest',
 };
 
 /**
@@ -52,12 +54,16 @@ function Standing({
   task,
   at,
   counting,
+  notApproved,
 }: {
   task: TaskEntry;
   at: number;
   counting: boolean;
+  notApproved: string;
 }) {
-  const reason = task.release.closed === null ? null : NOT_OPEN[task.release.closed];
+  const { closed } = task.release;
+  const reason =
+    closed === null ? null : closed === 'not_approved' ? notApproved : NOT_OPEN[closed];
   const lines = taskTimeLines(task.due, task.closes, at, counting);
   const shown =
     reason !== null
@@ -77,23 +83,155 @@ function Standing({
   );
 }
 
+/** Points as a line reads them, and when held-back points are shown. */
+function Points({ text }: { text: PointsText | null }) {
+  return (
+    <span className={classes.points}>
+      {text !== null && <span>{text.score}</span>}
+      {text?.pending != null && <span className={classes.pending}>{text.pending}</span>}
+    </span>
+  );
+}
+
+/**
+ * Calls `onReveal` as the server's clock passes a time a task's held-back
+ * points are shown on any leaderboard, so the page reads them then, not at
+ * its next read.
+ */
+function useReveals(tasks: TaskEntry[], at: number, onReveal: () => void) {
+  const passed = tasks
+    .flatMap((task) => task.points)
+    .filter((cell) => {
+      const until = cell.points?.pending_until;
+      return until != null && Date.parse(until) <= at;
+    }).length;
+  const last = useRef(passed);
+  useEffect(() => {
+    if (passed > last.current) onReveal();
+    last.current = passed;
+  }, [passed, onReveal]);
+}
+
+/**
+ * The tasks with a column of points for each leaderboard the entrant sees
+ * (#447), headed by its name, each cell the points as that board counts
+ * them; each task's row headed by its letter and name, with where it stands
+ * under it. The columns scroll sideways inside the card when there are more
+ * than fit, the tasks' names staying in view.
+ */
+function BoardColumns({
+  org,
+  contest,
+  tasks,
+  boards,
+  at,
+  counting,
+  notApproved,
+}: {
+  org: string;
+  contest: string;
+  tasks: TaskEntry[];
+  boards: string[];
+  at: number;
+  counting: boolean;
+  notApproved: string;
+}) {
+  const now = new Date(at);
+  return (
+    <div className={classes.columns}>
+      <table className={classes.taskTable} aria-label="Tasks">
+        <thead>
+          <tr>
+            <th scope="col">Task</th>
+            {boards.map((board) => (
+              <th key={board} scope="col">
+                {board}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {tasks.map((task) => (
+            <tr key={task.name}>
+              <th scope="row">
+                <div className={classes.taskCell}>
+                  <span className={classes.taskName}>
+                    <span className={classes.label}>{labelOf(task)}</span>
+                    <PageLink to={taskPagePath(org, contest, task.name)}>
+                      {task.title}
+                    </PageLink>
+                  </span>
+                  <Standing
+                    task={task}
+                    at={at}
+                    counting={counting}
+                    notApproved={notApproved}
+                  />
+                </div>
+              </th>
+              {boards.map((board, index) => {
+                const cell = task.points[index];
+                return (
+                  <td key={board}>
+                    <Points
+                      text={
+                        cell === undefined
+                          ? null
+                          : boardPointsText(cell, task.worth, now)
+                      }
+                    />
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
  * A contest's released tasks as a signed-in person works from them, in the
- * contest's order: each a link to its page, with what it is worth and where
- * it stands for them, the time left on it counted down by the server's clock.
+ * contest's order: each a link to its page, with their points on it once
+ * they are in an approved entrant, read again as held-back points are
+ * shown, its worth alone before then, and where it stands for them, the
+ * time left on it counted down by the server's clock. With one leaderboard
+ * the points are one number, that board's; with several, a column each.
  */
 function TaskList({
   org,
   contest,
   tasks,
+  boards,
+  onReveal,
+  notApproved,
 }: {
   org: string;
   contest: string;
   tasks: TaskEntry[];
+  boards: string[];
+  onReveal: () => void;
+  /** Where a task stands for a reader who is not an approved entrant. */
+  notApproved: string;
 }) {
   const { at, measured } = useServerClock();
+  useReveals(tasks, at, onReveal);
   if (tasks.length === 0) {
     return <BodyText tone="secondary">No tasks are released yet.</BodyText>;
+  }
+  if (boards.length > 1) {
+    return (
+      <BoardColumns
+        org={org}
+        contest={contest}
+        tasks={tasks}
+        boards={boards}
+        at={at}
+        counting={measured}
+        notApproved={notApproved}
+      />
+    );
   }
   return (
     <ul className={classes.tasks} aria-label="Tasks">
@@ -101,8 +239,8 @@ function TaskList({
         <li key={task.name} className={classes.task}>
           <span className={classes.label}>{labelOf(task)}</span>
           <PageLink to={taskPagePath(org, contest, task.name)}>{task.title}</PageLink>
-          <span className={classes.worth}>{worthText(task.worth)}</span>
-          <Standing task={task} at={at} counting={measured} />
+          <Points text={taskPointsText(task, new Date(at))} />
+          <Standing task={task} at={at} counting={measured} notApproved={notApproved} />
         </li>
       ))}
     </ul>
@@ -365,7 +503,14 @@ function Home({
       <Card>
         <div className={classes.stack}>
           <SectionTitle>Tasks</SectionTitle>
-          <TaskList org={org} contest={contest} tasks={home.tasks} />
+          <TaskList
+            org={org}
+            contest={contest}
+            tasks={home.tasks}
+            boards={home.boards}
+            onReveal={onBoundary}
+            notApproved={TASK_STANDING[notIn(home)]}
+          />
         </div>
       </Card>
       <LeaderboardCard
@@ -455,6 +600,8 @@ function LandingBoards({ org, contest }: { org: string; contest: string }) {
  */
 export function ContestHomePage() {
   const { org, contest } = useContestParams();
+  // A link to one of its announcements, such as a public answer's, lands on it.
+  useAnchor();
   return (
     <BySession
       signedIn={<SignedInHome org={org} contest={contest} />}

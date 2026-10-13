@@ -78,7 +78,8 @@ export function UploadSaveAnswer({
         place={place}
         files={body.changes.map((change) => ({
           path: change.path,
-          label: change.path,
+          // In the words of the page it is changed on, "Statement", not its path.
+          label: placeOf === undefined ? change.path : placeOf(change.path, '').label,
           mine: `Your upload${sizeOf(change.path)}`,
         }))}
         busy={pending}
@@ -90,7 +91,7 @@ export function UploadSaveAnswer({
   return (
     <SaveOutcome
       outcome={outcome}
-      onConfirm={(body) => void send({ ...body, confirm: true })}
+      onConfirm={(body, asked) => void send({ ...body, confirm: true, asked })}
       onKeepAsDraft={(body) => void send({ ...body, keep_as_draft: true })}
       onReload={() => undefined}
       placeOf={placeOf}
