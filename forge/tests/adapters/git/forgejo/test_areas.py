@@ -332,6 +332,77 @@ async def test_a_protection_that_fails_with_none_made_meanwhile_still_fails(
     assert f"PUT {repo}/collaborators/bob" not in recorder.calls()
 
 
+async def test_a_place_another_maker_made_at_the_same_moment_counts_as_made(
+    forgejo: ForgejoForge, recorder: Recorder
+) -> None:
+    recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
+    repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
+    recorder.on("GET", f"{repo}/collaborators/bob/permission", ok({}, 404))
+    recorder.on("GET", repo, ok({}, 404), ok({}, 404), ok({"name": f"spring.sum.{U8}.sub"}))
+    recorder.on("POST", "/api/v1/orgs/acme/repos", ok({"message": "duplicate key"}, 500))
+    recorder.on("GET", f"{repo}/branch_protections/main", ok({"branch_name": "main"}))
+    recorder.on(
+        "GET",
+        "/api/v1/orgs/acme/teams/search",
+        ok(
+            {
+                "data": [
+                    {"id": 1, "name": "acme.spring-admin"},
+                    {"id": 2, "name": "acme.spring-manager"},
+                    {"id": 3, "name": "acme.spring-observer"},
+                    {"id": 4, "name": "acme.spring.sum-admin"},
+                    {"id": 5, "name": "acme.spring.sum-manager"},
+                    {"id": 6, "name": "acme.spring.sum-observer"},
+                ]
+            }
+        ),
+    )
+    workspace = forgejo.workspaces.workspace_of(
+        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+    )
+
+    await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
+
+    assert len(recorder.sent("POST", "/api/v1/orgs/acme/repos")) == 1
+    assert f"PUT {repo}/collaborators/bob" in recorder.calls()
+
+
+async def test_a_place_that_fails_to_be_made_with_none_made_meanwhile_still_fails(
+    forgejo: ForgejoForge, recorder: Recorder
+) -> None:
+    recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
+    repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
+    recorder.on("GET", f"{repo}/collaborators/bob/permission", ok({}, 404))
+    recorder.on("GET", repo, ok({}, 404))
+    recorder.on("POST", "/api/v1/orgs/acme/repos", ok({"message": "database is down"}, 500))
+    workspace = forgejo.workspaces.workspace_of(
+        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+    )
+
+    with pytest.raises(Unavailable):
+        await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
+    assert f"PUT {repo}/collaborators/bob" not in recorder.calls()
+
+
+async def test_a_task_another_maker_made_and_filled_at_the_same_moment_is_a_conflict(
+    forgejo: ForgejoForge, recorder: Recorder
+) -> None:
+    repo = "/api/v1/repos/acme/spring.sum.task"
+    recorder.on("GET", "/api/v1/orgs/acme", ok({"username": "acme"}))
+    recorder.on("POST", "/api/v1/orgs/acme/repos", ok({"message": "duplicate key"}, 500))
+    recorder.on("GET", repo, ok({"name": "spring.sum.task"}))
+    recorder.on("GET", f"{repo}/branches/main", ok({"name": "main"}))
+    recorder.on(
+        "GET",
+        f"{repo}/git/trees/main",
+        ok({"tree": [{"path": "task.yaml", "type": "blob", "sha": "b-1"}]}),
+    )
+
+    with pytest.raises(Conflict):
+        await forgejo.content.create_task(ContestId("acme/spring"), "sum", {"task.yaml": b"x\n"})
+    assert f"POST {repo}/contents" not in recorder.calls()
+
+
 async def test_a_place_a_member_only_reads_is_made_up_to_writing(
     forgejo: ForgejoForge, recorder: Recorder
 ) -> None:
@@ -1120,6 +1191,7 @@ async def test_a_save_the_platform_writes_for_someone_names_them_by_their_privat
     they signed up with."""
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-3"}}))
+    recorder.on("GET", f"{repo}/collaborators/Ada/permission", ok({"permission": "write"}))
     recorder.on(
         "GET",
         "/api/v1/users/search",
@@ -1139,6 +1211,84 @@ async def test_a_save_the_platform_writes_for_someone_names_them_by_their_privat
     person = {"name": "Ada L", "email": "ada@noreply.forge.test"}
     assert (sent["author"], sent["committer"]) == (person, person)
     assert recorder.headers("POST", f"{repo}/contents") == ["token admin"]
+
+
+@pytest.mark.parametrize("permission", ["write", "admin", "owner", "read", "none", None])
+@pytest.mark.parametrize("many", [False, True])
+async def test_a_persons_write_checks_current_permission_before_writing(
+    forgejo: ForgejoForge, recorder: Recorder, permission: str | None, many: bool
+) -> None:
+    repo = "/api/v1/repos/acme/spring.sum.task"
+    recorder.on("GET", f"{repo}/contents/task.yaml", ok({}, 404))
+    recorder.on("GET", "/api/v1/users/search", ok({"data": [USER]}))
+    recorder.on(
+        "GET",
+        f"{repo}/collaborators/ada/permission",
+        ok({"permission": permission}) if permission is not None else ok({}, 404),
+    )
+    recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-3"}}))
+    recorder.on("POST", f"{repo}/contents/task.yaml", ok({"commit": {"sha": "c-3"}}))
+
+    async def write() -> VersionId:
+        if many:
+            return await forgejo.content.save_files(
+                PLATFORM,
+                TaskId("acme/spring/sum"),
+                {"task.yaml": b"a"},
+                expected={},
+                message="Save",
+                author=7,
+            )
+        return await forgejo.content.write_file(
+            PLATFORM,
+            TaskId("acme/spring/sum"),
+            "task.yaml",
+            b"a",
+            expected=None,
+            message="Save",
+            author=7,
+        )
+
+    if permission in {"write", "admin", "owner"}:
+        assert await write() == VersionId("c-3")
+    else:
+        with pytest.raises(Forbidden, match="no longer have write access"):
+            await write()
+        assert not [request for request in recorder.seen if request.method != "GET"]
+    assert recorder.calls().count("GET /api/v1/users/search") == 1
+    assert recorder.calls().count(f"GET {repo}/collaborators/ada/permission") == 1
+
+
+@pytest.mark.parametrize("many", [False, True])
+async def test_a_platform_write_without_a_person_does_not_check_permissions(
+    forgejo: ForgejoForge, recorder: Recorder, many: bool
+) -> None:
+    repo = "/api/v1/repos/acme/spring.sum.task"
+    recorder.on("GET", f"{repo}/contents/task.yaml", ok({}, 404))
+    recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-3"}}))
+    recorder.on("POST", f"{repo}/contents/task.yaml", ok({"commit": {"sha": "c-3"}}))
+    if many:
+        await forgejo.content.save_files(
+            PLATFORM,
+            TaskId("acme/spring/sum"),
+            {"task.yaml": b"a"},
+            expected={},
+            message="Save",
+        )
+    else:
+        await forgejo.content.write_file(
+            PLATFORM,
+            TaskId("acme/spring/sum"),
+            "task.yaml",
+            b"a",
+            expected=None,
+            message="Save",
+        )
+    assert not [
+        request
+        for request in recorder.seen
+        if request.url.path.endswith("/permission") or request.url.path == "/api/v1/users/search"
+    ]
 
 
 async def test_a_save_is_one_commit_carrying_each_files_blob(
@@ -2127,3 +2277,37 @@ async def test_removing_a_file_with_no_token_is_a_conflict_while_it_is_there(
             PLATFORM, contest, {"gone.md": None}, expected={}, message="Remove"
         )
     assert recorder.sent("POST", f"{contents}") == []
+
+
+@pytest.mark.parametrize("query", ["", "needle"])
+async def test_workflow_search_filters_one_page_and_keeps_its_next_page(
+    forgejo: ForgejoForge, recorder: Recorder, query: str
+) -> None:
+    ada = AsUser(7, _credential())
+    workflow = {
+        "id": 91,
+        "owner": {"login": "bob"},
+        "name": "special.workflow",
+        "topics": ["unicon-workflow"],
+        "private": False,
+        "description": "Find a needle",
+    }
+    records = [workflow] if not query else [workflow, {"id": 92, "name": "ordinary", "topics": []}]
+    recorder.on(
+        "GET",
+        "/api/v1/repos/search",
+        httpx.Response(200, json={"data": records}, headers={"X-Total-Count": "41"}),
+    )
+    recorder.on("GET", "/api/v1/repos/bob/special.workflow/tags", ok([{"name": "v1"}]))
+    found, following = await forgejo.workflows.search_workflows(
+        ada, q=query, scope="public", page=1, limit=20
+    )
+    assert [(each.owner, each.name, each.description, each.key) for each in found] == [
+        ("bob", "special", "Find a needle", "91")
+    ]
+    assert following == 2
+    request = next(each for each in recorder.seen if each.url.path == "/api/v1/repos/search")
+    assert request.url.params["includeDesc"] == "true"
+    assert request.url.params["is_private"] == "false"
+    assert request.url.params["q"] == (query or "unicon-workflow")
+    assert request.url.params.get("topic") == ("true" if not query else None)

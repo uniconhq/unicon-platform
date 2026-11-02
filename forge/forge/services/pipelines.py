@@ -23,8 +23,9 @@ runs as, since it makes isolate boxes of its own (phase
 (`Settings.withdrawn_images`) ends the row's start in `system_error` saying
 so, and `lookup` answers no pipeline that holds one. A pipeline left with
 nothing is not started: its row is concluded at once from what the store
-holds, and a late row whose early compile was not accepted so takes that
-step's verdict for every run with no pipeline run.
+holds, and a late row whose step's early batch gave a compile error, the
+same for every item, so takes that verdict for every run with no pipeline
+run.
 
 `lookup` answers the CI that asks what a pipeline is as it starts one, from
 the row and its minted steps alone, writing nothing: each step's image by
@@ -130,7 +131,11 @@ async def prepare(ctx: Context, row: Grading) -> PipelineRun | None:
     to.
     """
     pipeline = _kind(row)
-    scratch = row.early_id is not None and await steps.from_scratch_of(ctx, row.early_id)
+    scratch = row.from_scratch
+    if row.early_id is not None:
+        scratch = scratch and bool(
+            await ctx.db.scalar(select(Grading.from_scratch).where(Grading.id == row.early_id))
+        )
     left = await steps.pipeline_to_run(ctx, row, pipeline, from_scratch=scratch)
     if not left:
         held = await gradings.find(ctx, row.id, lock=True)

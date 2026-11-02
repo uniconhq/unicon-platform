@@ -7,7 +7,11 @@ type Schemas = components['schemas'];
 /** The version the uploaded part of test 1 was last changed at. */
 const UPLOADED_AT = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
 
-/** unicon/classic@v3 as deploy seeds it, its inputs titled for the task's form (#434). */
+/**
+ * The inputs a task's form reads of unicon/classic@v5, titled for the form
+ * (#434), with no steps: a stand-in, not deploy's, which names the solution
+ * `code`, a folder, and has an input and an answer.
+ */
 const CLASSIC = `inputs:
   submission: {type: file, title: Solution}
   language: {type: enum, options: [c, cpp, java, python], title: Language}
@@ -32,7 +36,7 @@ async function stubOrganiserApi(page: Page) {
       'name: Spring 2026\nstart: 2030-10-01T09:00:00Z\nend: 2030-10-01T14:00:00Z\nstate: draft\nvisibility: signed-in\ntasks:\n  - id: sum\n',
     contestSaves: 0,
     taskYaml:
-      'name: Sum\nworkflow: unicon/classic@v3\ninputs:\n  submission: {entrant: {label: Your solution}}\n  language: {entrant: {options: [python]}}\n  time_limit: 2\n  memory_limit: 256\n',
+      'name: Sum\nworkflow: unicon/classic@v5\ninputs:\n  submission: {entrant: {label: Your solution}}\n  language: {entrant: {options: [python]}}\n  time_limit: 2\n  memory_limit: 256\n',
     taskSaves: [] as unknown[],
     /** How many gradings failed and wait, as the queue counts them. */
     failed: 0,
@@ -55,6 +59,7 @@ async function stubOrganiserApi(page: Page) {
     errors: [],
     statement_written: true,
     head_statement_written: true,
+    toolchains: {},
     results: { released: false, history: [] },
   });
 
@@ -71,19 +76,21 @@ async function stubOrganiserApi(page: Page) {
   await page.route('**/api/v1/workflows', (route) =>
     json(route, [
       {
+        description: '',
+        yanked: {},
         owner: 'unicon',
         name: 'classic',
-        versions: ['v3'],
+        versions: ['v5'],
         editable: false,
         visibility: 'public',
       },
     ] satisfies Schemas['WorkflowItem'][]),
   );
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5', (route) =>
     json(route, { content: CLASSIC }),
   );
   await page.route('**/api/v1/blocks', (route) => json(route, specCatalogue()));
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3/box', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5/box', (route) =>
     json(route, {
       run: true,
       newer_version: null,
@@ -202,7 +209,7 @@ async function stubOrganiserApi(page: Page) {
         ...more,
       });
       return json(route, {
-        workflow: 'unicon/classic@v3',
+        workflow: 'unicon/classic@v5',
         newer: null,
         problem: null,
         inputs: [
@@ -219,6 +226,7 @@ async function stubOrganiserApi(page: Page) {
           input('memory_limit', 'number', { title: 'Memory limit', unit: 'MB' }),
         ],
         graded: false,
+        yanked: null,
         text_values: null,
       } satisfies Schemas['WorkflowForm']);
     }
@@ -664,10 +672,11 @@ test('the Runs card pairs files, lines up its cells, and gives a cell to the ent
       route.fulfill({
         contentType: 'application/json',
         body: JSON.stringify({
-          workflow: 'unicon/classic@v3',
+          workflow: 'unicon/classic@v5',
           newer: null,
           problem: null,
           graded: false,
+          yanked: null,
           text_values: [],
           inputs: ['input', 'answer'].map((id) => ({
             id,
@@ -681,7 +690,7 @@ test('the Runs card pairs files, lines up its cells, and gives a cell to the ent
         }),
       }),
   );
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5', (route) =>
     route.fulfill({
       contentType: 'application/json',
       body: JSON.stringify({
@@ -789,7 +798,7 @@ test('long run paths and report titles stay within the page and their Result row
   const state = await stubOrganiserApi(page);
   state.orgMade = true;
   const path = `tests/${'z'.repeat(240)}/1.in`;
-  state.taskYaml = `name: Islands\nworkflow: unicon/classic@v3\nrepeat:\n  - inputs: [input]\n    tuples: [{input: ${path}}]\nscoring:\n  groups: {samples: {input: ${path}}}\n`;
+  state.taskYaml = `name: Islands\nworkflow: unicon/classic@v5\nrepeat:\n  - inputs: [input]\n    tuples: [{input: ${path}}]\nscoring:\n  groups: {samples: {input: ${path}}}\n`;
   const outputs = Array.from({ length: 12 }, (_, index) => ({
     name: `out_${index}`,
     title: `Detailed report number ${index} from the program being tested`,
@@ -804,10 +813,11 @@ test('long run paths and report titles stay within the page and their Result row
     (route) =>
       route.fulfill({
         json: {
-          workflow: 'unicon/classic@v3',
+          workflow: 'unicon/classic@v5',
           newer: null,
           problem: null,
           graded: false,
+          yanked: null,
           text_values: [],
           inputs: [
             {
@@ -823,7 +833,7 @@ test('long run paths and report titles stay within the page and their Result row
         },
       }),
   );
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5', (route) =>
     route.fulfill({
       json: {
         content:
@@ -837,7 +847,7 @@ test('long run paths and report titles stay within the page and their Result row
       },
     }),
   );
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3/box', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5/box', (route) =>
     route.fulfill({
       json: { run: true, inputs: [], outputs, newer_version: null, description: null },
     }),
@@ -889,7 +899,7 @@ scoring:
   groups: {small: {input: [small/1.in, small/2.in, small/3.in]}}
   values: {points: 1}
 `;
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v3', (route) =>
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v5', (route) =>
     route.fulfill({
       json: { content: CLASSIC + 'outputs: {score: 1, time_ms: 1}\n' },
     }),

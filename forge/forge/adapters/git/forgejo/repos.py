@@ -68,6 +68,29 @@ class Repos:
         self._no_reply = f"noreply.{urlparse(public_url).hostname}"
         self._org_ids: dict[str, int] = {}
 
+    async def search_page(
+        self, as_: Identity, *, query: str, page: int, limit: int, **filters: Any
+    ) -> tuple[list[dict[str, Any]], bool]:
+        response = await self._http.call(
+            as_,
+            "GET",
+            SEARCH_PATH,
+            params={"q": query, "includeDesc": "true", "page": page, "limit": limit, **filters},
+        )
+        found = json_of(response)
+        records: list[dict[str, Any]] = found.get("data") or []
+        total = response.headers.get("x-total-count")
+        more = page * limit < int(total) if total is not None else len(records) == limit
+        return records, more
+
+    async def set_description(self, owner: str, name: str, description: str) -> None:
+        await self._http.call(
+            PLATFORM,
+            "PATCH",
+            f"/api/v1/repos/{segment(owner)}/{segment(name)}",
+            json={"description": description},
+        )
+
     async def create(
         self, as_: Identity, owner: str, name: str, files: Files, *, private: bool
     ) -> None:
@@ -77,7 +100,11 @@ class Repos:
         not fill, since only the platform makes repositories, so the files
         are written into it; one with commits is `Conflict`. The first commit
         is made only while there is none, so of two makers of one name at
-        once exactly one fills it and the other is `Conflict`.
+        once exactly one fills it and the other is `Conflict`. Two makers at
+        the same moment, as an entrant's first upload and the place made
+        ahead for them, can have the loser answered with a 500 rather than
+        the refusal; the repository is looked for again, and the failure
+        stands only when there is still none.
         """
         body = {
             "name": name,
@@ -95,6 +122,11 @@ class Repos:
         except Conflict:
             if not files or await self._existing(PLATFORM, owner, name) is not None:
                 raise
+        except Unavailable:
+            if not await self.exists(owner, name):
+                raise
+            if not files or await self._existing(PLATFORM, owner, name) is not None:
+                raise Conflict(f"{owner}/{name} is there already") from None
         if files:
             await self._write_first(as_, owner, name, files)
 

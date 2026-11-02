@@ -104,8 +104,19 @@ describe("the task's gradings", () => {
       ...repoFiles,
       http.get(`${TASK_API}/gradings`, () =>
         asEntries([
-          done(7, runsResult(['skipped', 'skipped'], { compile: 'compile_error' })),
-          done(6, runsResult(['accepted', 'accepted'], { compile: 'accepted' })),
+          done(
+            7,
+            runsResult(['compile_error', 'compile_error'], {
+              solution: 'compile_error',
+            }),
+          ),
+          done(
+            6,
+            runsResult(['accepted', 'accepted'], {
+              solution: 'accepted',
+              compare: 'accepted',
+            }),
+          ),
           done(5, runsResult(['accepted', 'time_limit', 'wrong_answer'])),
         ]),
       ),
@@ -329,7 +340,7 @@ describe("the task's gradings", () => {
       publication: 3,
       status: 'done',
       error: null,
-      result: runsResult([], { compile: 'compile_error' }),
+      result: runsResult([], { solution: 'compile_error' }),
     };
     server.use(
       signedIn,
@@ -495,6 +506,36 @@ describe("the task's gradings", () => {
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Nothing to rejudge against',
     );
+  });
+
+  it('regrades from scratch only after confirming the new measurements', async () => {
+    let sent = 0;
+    server.use(
+      signedIn,
+      taskState,
+      publicationList,
+      ...repoFiles,
+      http.get(`${TASK_API}/gradings`, () => asEntries([stuck])),
+      http.post(`${TASK_API}/gradings/:id/from-scratch`, () => {
+        sent++;
+        return HttpResponse.json({ ...waiting, attempt: 2 });
+      }),
+    );
+    renderApp(TASK);
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Regrade B submission 3 by ada, attempt 1 from scratch',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent(
+      "Runs every test again, reusing nothing, and replaces this submission's stored times.",
+    );
+    expect(sent).toBe(0);
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Regrade from scratch' }),
+    );
+    expect(sent).toBe(1);
   });
 
   it('offers an observer no controls', async () => {
