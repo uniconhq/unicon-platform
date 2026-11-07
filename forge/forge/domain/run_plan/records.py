@@ -2,6 +2,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, PlainValidator
 
+from forge.domain.definitions import AFTER_RELEASE, ALWAYS
 from forge.domain.plan_basics import FLAT_STEP_ID
 from forge.domain.roles import PRIMITIVE_OWNER
 from forge.domain.run_task import RUN_ID
@@ -9,17 +10,15 @@ from forge.domain.yaml_models import is_number
 
 SCHEMA_VERSION: Literal[6] = 6
 StepClass = Literal["save_once", "save_per_run", "grading_once", "grading_per_run"]
-PipelineKind = Literal["save", "early", "late"]
-PIPELINES: tuple[PipelineKind, ...] = ("save", "early", "late")
-GradingKind = Literal["early", "late"]
-"""The pipelines of a grading, which a release may lay out otherwise."""
+PipelineKind = Literal["save", "grading"]
+PIPELINES: tuple[PipelineKind, ...] = ("save", "grading")
 RELEASE_MOVED = (
     "What a release shows moved, so a grading made while results are released runs other runs "
-    "early."
+    "first."
 )
 """The words a save says when it moves only the released split, which
 grades nothing again while the task's results are not released."""
-EXEC_USE = "unicon/exec@v3"
+EXEC_USE = "unicon/exec@v4"
 
 
 def implicit_inputs(use: str) -> frozenset[str]:
@@ -32,8 +31,8 @@ PROGRAM_USES = (EXEC_USE,)
 source of the task's own is checked with at the save, by its `build` form,
 which a save reads when a value has one or the workflow uses it."""
 RETIRED = (
-    f"{PRIMITIVE_OWNER}/compile and {PRIMITIVE_OWNER}/exec@v1 and "
-    f"{PRIMITIVE_OWNER}/exec@v2 are retired; use {EXEC_USE}."
+    f"{PRIMITIVE_OWNER}/compile and {PRIMITIVE_OWNER}/exec@v1, {PRIMITIVE_OWNER}/exec@v2 "
+    f"and {PRIMITIVE_OWNER}/exec@v3 are retired; use {EXEC_USE}."
 )
 """What a step naming a retired primitive is refused with."""
 BUILT = ("source", "language", "entry")
@@ -59,9 +58,9 @@ _READS: dict[StepClass, tuple[bool, bool]] = {
 }
 """What a step of each class reads: the entrant's inputs, and a repeated
 input."""
-SHOWN_DURING = ("now", "on_release")
-"""The times of `show` that count as during the contest: a release has no
-time, so it is refused as if shown `now`, though it makes no run early."""
+SHOWN_DURING = (ALWAYS, AFTER_RELEASE)
+"""The moments of `show` that count as during the contest: a release has no
+time, so it is refused as if shown `always`, though it makes no run early."""
 BOXED: dict[str, tuple[str, ...]] = {
     "unicon/exec": ("source", "files", "loads"),
 }
@@ -79,8 +78,8 @@ PRIMITIVE_ROOM_MB = 112
 """What a boxed primitive's container keeps for the step wrapper, the
 primitive itself and isolate beside its boxes' memory limits and the files
 it copies into them: an item needing more of the container than its
-memory, less this, is refused before any program runs (`STEP_MEMORY_KB` in
-`exec`, and its README). The planner gives each
+memory, less this, is refused before any program runs (matches
+`STEP_MEMORY_KB` in exec's `box.py`). The planner gives each
 container at least the three together."""
 BOX_MEMORY = "memory_limit"
 """The input, of a boxed primitive or of each of its programs, that gives a
@@ -90,8 +89,7 @@ COMPILED = "compiled"
 _UNSHOWN = ", which entrants are not shown during the contest, so {entry} could tell them about it"
 PIPELINE_WORDS: dict[PipelineKind, str] = {
     "save": "The steps done at the save",
-    "early": "The steps of a grading's early pipeline",
-    "late": "The steps of a grading's late pipeline",
+    "grading": "The steps of a grading",
 }
 SHA256 = r"^[0-9a-f]{64}$"
 COMMIT = r"^[0-9a-f]{40}([0-9a-f]{24})?$"
@@ -211,5 +209,5 @@ StepId = Annotated[str, Field(pattern=FLAT_STEP_ID)]
 def retired(owner: str, name: str, version: str) -> bool:
     """Whether a primitive version is one `RETIRED` names."""
     return owner == PRIMITIVE_OWNER and (
-        name == "compile" or (name == "exec" and version in ("v1", "v2"))
+        name == "compile" or (name == "exec" and version in ("v1", "v2", "v3"))
     )

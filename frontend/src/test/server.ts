@@ -2,8 +2,24 @@ import { act, waitFor } from '@testing-library/react';
 import { setupServer } from 'msw/node';
 import { expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import type { ContestHome, Me, SessionInfo } from '@/api/types';
+import type {
+  Announcement,
+  Clarification,
+  ContestHome,
+  Me,
+  SessionInfo,
+} from '@/api/types';
 import type { components } from '@/api/schema';
+import { draftRunsOf } from './draft-runs';
+import {
+  type Held,
+  listedContest,
+  listedContests,
+  orgMay,
+  PICTURES,
+  taskDetail,
+  taskMay,
+} from './may';
 
 /**
  * A fake backend for the tests, so they exercise the real client, the real
@@ -22,6 +38,10 @@ export const someone: Me = {
     { names: { org: 'acme', contest: null, task: null }, role: 'admin' },
     { names: { org: 'acme', contest: 'spring', task: null }, role: 'manager' },
   ],
+  orgs: ['acme'],
+  contests: [{ org: 'acme', contest: 'spring', task: null }],
+  tasks: [],
+  workflow_owners: ['kenny', 'acme'],
   degraded: false,
 };
 
@@ -64,6 +84,32 @@ export function problem(
 
 const signedOut = http.get('/api/v1/me', () => problem(401, 'unauthenticated'));
 export const signedIn = http.get('/api/v1/me', () => HttpResponse.json(someone));
+
+/**
+ * Signed in as `someone`, told they may do at the org, its contests and a
+ * task what `held` may there. `task` is the task's state; any `Me` field
+ * given replaces someone's.
+ */
+export function signedInAs(
+  held: Held,
+  { task = taskDetail(), ...me }: { task?: object } & Partial<Me> = {},
+) {
+  return [
+    http.get('/api/v1/me', () => HttpResponse.json({ ...someone, ...me })),
+    http.get('/api/v1/orgs/:org', () =>
+      HttpResponse.json({ display_name: null, description: '', may: orgMay(held) }),
+    ),
+    http.get('/api/v1/orgs/:org/contests', () =>
+      HttpResponse.json(listedContests(held)),
+    ),
+    http.get('/api/v1/orgs/:org/contests/:contest', ({ params }) =>
+      HttpResponse.json(listedContest(String(params.contest), held)),
+    ),
+    http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task', () =>
+      HttpResponse.json({ ...task, may: taskMay(held), pictures: PICTURES }),
+    ),
+  ];
+}
 const noRegistration = http.get('/api/v1/auth/register-url', () =>
   HttpResponse.json({ url: null }),
 );
@@ -100,15 +146,7 @@ const noHolders = [
     }),
   ),
   http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task', () =>
-    HttpResponse.json({
-      draft: false,
-      errors: [],
-      head: 'v1',
-      head_statement_written: false,
-      latest: null,
-      statement_written: false,
-      results: { released: false, history: [] },
-    }),
+    HttpResponse.json(taskDetail()),
   ),
   http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/organise/queue', () =>
     HttpResponse.json([]),
@@ -138,6 +176,29 @@ const noContests = [
   http.get('/api/v1/contests', () => HttpResponse.json([])),
 ];
 
+/** A preview of a task's show that shows nothing, until a test says what it shows. */
+const nothingPreviewed = http.post(
+  '/api/v1/orgs/:org/contests/:contest/tasks/:task/show-preview',
+  async ({ request }) => {
+    const { moment } = (await request.json()) as { moment: string };
+    return HttpResponse.json({
+      hidden: 0,
+      moment,
+      placeholders: { values: [], outputs: [], inputs: {}, runs: [] },
+      result: null,
+    });
+  },
+);
+
+/** A draft's runs crossed as the forge crosses them, first axis outermost. */
+const draftRunsCrossed = http.post(
+  '/api/v1/orgs/:org/contests/:contest/tasks/:task/draft-runs',
+  async ({ request }) => {
+    const { repeat } = (await request.json()) as { repeat: unknown[] };
+    return HttpResponse.json(draftRunsOf(repeat));
+  },
+);
+
 /** No grading of any task yet, until a test says there is one. */
 const noGradings = http.get(
   '/api/v1/orgs/:org/contests/:contest/tasks/:task/gradings',
@@ -160,9 +221,17 @@ const emptyOrganising = [
   http.get('/api/v1/orgs/:org/contests/:contest/organise/tasks', () =>
     HttpResponse.json([]),
   ),
-  /** An org with no display name of its own nor description, until a test gives one. */
+  /**
+   * An org with no display name of its own nor description, until a test
+   * gives one, and its contests spring and autumn, each telling its admin
+   * they may do everything.
+   */
   http.get('/api/v1/orgs/:org', () =>
-    HttpResponse.json({ display_name: null, description: '' }),
+    HttpResponse.json({ display_name: null, description: '', may: orgMay('admin') }),
+  ),
+  http.get('/api/v1/orgs/:org/contests', () => HttpResponse.json(listedContests())),
+  http.get('/api/v1/orgs/:org/contests/:contest', ({ params }) =>
+    HttpResponse.json(listedContest(String(params.contest))),
   ),
   /** Nobody registered for any contest, until a test registers someone. */
   http.get('/api/v1/orgs/:org/contests/:contest/organise/entrants', () =>
@@ -239,6 +308,39 @@ const emptyOrganising = [
   ),
 ];
 
+/** An open announcement of the spring contest, as everyone reads it. */
+export function announcement(overrides: Partial<Announcement> = {}): Announcement {
+  return {
+    where: { org: 'acme', contest: 'spring', task: null },
+    number: 1,
+    title: 'Welcome',
+    body: 'Good luck.',
+    posted_at: '2026-09-12T09:00:00Z',
+    closed: false,
+    answers_question: false,
+    answers: null,
+    ...overrides,
+  };
+}
+
+/** An open question to the spring contest, nothing said back yet, as its organisers read it. */
+export function question(overrides: Partial<Clarification> = {}): Clarification {
+  return {
+    contest: { org: 'acme', contest: 'spring', task: null },
+    asker: '20',
+    number: 1,
+    task: null,
+    title: 'Input size?',
+    body: 'How big is n?',
+    asked_at: '2026-09-12T09:10:00Z',
+    answered: false,
+    closed: false,
+    messages: [],
+    may_answer: true,
+    ...overrides,
+  };
+}
+
 /** No announcement or question anywhere, until a test says there is one. */
 const noThreads = [
   http.get('/api/v1/orgs/:org/contests/:contest/home/announcements', () =>
@@ -288,6 +390,8 @@ export const server = setupServer(
   ...noHolders,
   ...noInvites,
   noGradings,
+  nothingPreviewed,
+  draftRunsCrossed,
   ...emptyOrganising,
   ...noThreads,
   ...noBoards,

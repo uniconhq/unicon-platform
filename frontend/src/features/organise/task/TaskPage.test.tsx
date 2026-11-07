@@ -6,19 +6,20 @@ import type { WorkflowForm } from '@/api/types';
 import { TASK_BUILD_CARDS, TASK_SECTIONS } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
 import { renderApp } from '@/test/render';
-import { problem, server, signedIn, someone } from '@/test/server';
+import { problem, server, signedIn, signedInAs } from '@/test/server';
 import {
   CONTEST_API,
   TASK_API,
   draftTask,
-  files,
   publicationList,
   publishedTask,
   repoFiles,
+  settingsOf,
   standingList,
   taskState,
-  unchanged,
+  published,
 } from '@/test/organiser';
+import { declared } from '@/test/task-values';
 
 const TASK = '/orgs/acme/contests/spring/tasks/sum';
 
@@ -38,6 +39,10 @@ describe('the task page', () => {
           toolchains: {
             cpp: { picked: 'gxx 14.3.0', version: '14' },
             python: { picked: 'python 3.14.3', version: null },
+            kotlin: { picked: 'kotlin 2.4.0', version: '2.4' },
+            csharp: { picked: 'dotnet 10.0.1', version: null },
+            javascript: { picked: 'nodejs 26.1.0', version: '26' },
+            r: { picked: 'r-base 4.5.3', version: '4.5' },
           },
         }),
       ),
@@ -47,6 +52,14 @@ describe('the task page', () => {
     expect(
       await screen.findByText('Python: 3.14.3 (newest when first prepared)'),
     ).toBeInTheDocument();
+    expect(screen.getByText('Kotlin: 2.4.0 (named 2.4)')).toBeInTheDocument();
+    expect(
+      screen.getByText('C#: .NET 10.0.1 (newest when first prepared)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('JavaScript: Node.js 26.1.0 (named 26)'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('R: 4.5.3 (named 4.5)')).toBeInTheDocument();
   });
   it('says what contestants are graded on, under the task’s name', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
@@ -91,14 +104,9 @@ describe('the task page', () => {
       standingList,
       ...repoFiles,
       http.put(`${TASK_API}/files/:path`, () =>
-        HttpResponse.json({
-          number: 3,
-          grading_changed: true,
-          changes: ['The time limit changes.'],
-          notes: [],
-          regraded: 0,
-          effect: unchanged,
-        }),
+        HttpResponse.json(
+          published({ grading_changed: true, changes: ['The time limit changes.'] }),
+        ),
       ),
     );
     renderApp(`${TASK}?card=statement`);
@@ -125,9 +133,7 @@ describe('the task page', () => {
       // is still in the contest these handlers serve.
       http.get(`${TASK_API}*`, ({ request }) => {
         const path = new URL(request.url).pathname;
-        const ofContest = ['/files/task.yaml', '/tree'].some((end) =>
-          path.endsWith(end),
-        );
+        const ofContest = ['/settings', '/tree'].some((end) => path.endsWith(end));
         if (removed && !ofContest) afterRemoval.push(path);
       }),
       signedIn,
@@ -168,14 +174,7 @@ describe('the task page', () => {
 
   it('says where it stands in its contest as text to an observer of the contest', async () => {
     server.use(
-      http.get('/api/v1/me', () =>
-        HttpResponse.json({
-          ...someone,
-          roles: [
-            { names: { org: 'acme', contest: 'spring', task: null }, role: 'observer' },
-          ],
-        }),
-      ),
+      ...signedInAs('observer', { task: publishedTask }),
       taskState,
       publicationList,
       standingList,
@@ -259,7 +258,7 @@ describe('the task page', () => {
     );
     renderApp(TASK);
 
-    expect((await screen.findAllByText('Not found'))[0]).toBeVisible();
+    expect((await screen.findAllByText('not_found detail'))[0]).toBeVisible();
     refused = false;
     await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!);
     expect(await screen.findByLabelText('Where the task stands')).toHaveTextContent(
@@ -276,7 +275,7 @@ describe('the task page', () => {
       // A saved workflow that reads, so the Scoring and Checks cards are there.
       http.get(`${TASK_API}/workflow-form`, () =>
         HttpResponse.json({
-          workflow: 'unicon/classic@v5',
+          workflow: 'unicon/classic@v6',
           newer: null,
           problem: null,
           graded: false,
@@ -311,12 +310,6 @@ describe('the task page', () => {
         name: 'Choose a workflow',
       }),
     ).toBeVisible();
-    const sidebar = screen.getByRole('group', { name: 'Task' });
-    expect(
-      TASK_BUILD_CARDS.map((card) =>
-        within(sidebar).getByRole('link', { name: card.label }).getAttribute('href'),
-      ),
-    ).toEqual(TASK_BUILD_CARDS.map((card) => `${TASK}?card=${card.key}`));
   });
 
   it('counts submissions still missing a mark, rather than entrant rows', async () => {
@@ -351,7 +344,7 @@ describe('the task page', () => {
     ).toBeVisible();
   });
 
-  it('gives each section a card in the order the sidebar lists them', async () => {
+  it('gives each section a card, in the order of its sections', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
     renderApp(TASK);
 
@@ -361,13 +354,6 @@ describe('the task page', () => {
         .getAllByRole('heading', { level: 2 })
         .map((heading) => within(heading).getByRole('link').getAttribute('href')),
     ).toEqual(TASK_SECTIONS.map((section) => `${TASK}/${section.segment}`));
-    const sidebar = screen.getByRole('group', { name: 'Task' });
-    expect(
-      within(sidebar)
-        .getAllByRole('link')
-        .slice(1 + TASK_BUILD_CARDS.length)
-        .map((link) => link.textContent),
-    ).toEqual(TASK_SECTIONS.map((section) => section.label));
     expect(
       await within(screen.getByRole('region', { name: 'Publications' })).findByText(
         /^Entrants are graded on publication 2/,
@@ -397,33 +383,18 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
       ),
       http.get(`${TASK_API}/workflow-form`, () =>
         HttpResponse.json({
-          workflow: 'unicon/classic@v5',
+          workflow: 'unicon/classic@v6',
           newer: null,
           problem: null,
           graded: false,
           inputs: [
-            {
-              id: 'time_limit',
-              type: 'number',
-              options: null,
-              optional: false,
-              title: 'Time limit',
-              help: null,
-              unit: 'seconds',
-            },
+            declared('time_limit', 'number', { title: 'Time limit', unit: 'seconds' }),
           ],
         }),
       ),
       http.post(`${TASK_API}/save`, async ({ request }) => {
         saves.push(await request.json());
-        return HttpResponse.json({
-          number: 3,
-          grading_changed: false,
-          changes: [],
-          notes: [],
-          regraded: 0,
-          effect: unchanged,
-        });
+        return HttpResponse.json(published());
       }),
       ...repoFiles,
     );
@@ -456,12 +427,14 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
   it('needs no value for an input only the task’s runs give', async () => {
     readyBackend();
     server.use(
-      http.get(`${TASK_API}/files/task.yaml`, () =>
-        HttpResponse.json({
-          ...files['task.yaml'],
-          content:
-            'name: sum\nworkflow: unicon/classic@v5\nrepeat:\n  - inputs: [time_limit]\n    tuples: [[1], [2]]\n',
-        }),
+      http.get(`${TASK_API}/settings`, () =>
+        HttpResponse.json(
+          settingsOf({
+            name: 'sum',
+            workflow: 'unicon/classic@v6',
+            repeat: [{ inputs: ['time_limit'], tuples: [[1], [2]] }],
+          }),
+        ),
       ),
     );
     renderApp(TASK);

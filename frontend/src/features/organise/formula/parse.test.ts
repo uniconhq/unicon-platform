@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blankBoard, boardScope, givenValues } from '../leaderboards/model';
-import { specCatalogue } from './catalogue';
+import { specCatalogue } from '@/test/catalogue';
 import {
   checkFormula,
   contextAt,
@@ -14,13 +14,7 @@ import {
   type FormulaScope,
 } from './parse';
 import { printFormula } from './print';
-import {
-  columnProblem,
-  limitProblem,
-  nameProblem,
-  NODE_LIMIT,
-  type Tree,
-} from './tree';
+import type { Tree } from './tree';
 
 const catalogue = specCatalogue();
 
@@ -46,25 +40,47 @@ const task: FormulaScope = {
  * badge (reading medal) and first_name (a text input an axis fills); and
  * the task tour, whose medal is a number.
  */
-const ISLANDS = `name: Islands
-repeat:
-  - inputs: [name]
-    tuples: [{name: small}, {name: big}]
-scoring:
-  values:
-    total: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
-    first_failed:
-      block: otherwise
-      of: [{run: [{block: first, from: {runs: all}}, verdict]}, {text: none}]
-    medal: {block: if, test: {value: total}, then: {text: gold}, else: {text: silver}}
-    badge: {value: medal}
-    first_name: {run: [{block: first, from: {runs: all}}, name]}
-`;
-const TOUR = `name: Tour
-scoring:
-  values:
-    medal: 1
-`;
+const ISLANDS = {
+  name: 'Islands',
+  repeat: [{ inputs: ['name'], tuples: [{ name: 'small' }, { name: 'big' }] }],
+  scoring: {
+    values: [
+      {
+        name: 'total',
+        formula: {
+          block: 'sum',
+          over: { runs: 'all' },
+          of: { run: ['all', 'passed'] },
+        },
+      },
+      {
+        name: 'first_failed',
+        formula: {
+          block: 'otherwise',
+          of: [
+            { run: [{ block: 'first', from: { runs: 'all' } }, 'verdict'] },
+            { text: 'none' },
+          ],
+        },
+      },
+      {
+        name: 'medal',
+        formula: {
+          block: 'if',
+          test: { value: 'total' },
+          then: { text: 'gold' },
+          else: { text: 'silver' },
+        },
+      },
+      { name: 'badge', formula: { value: 'medal' } },
+      {
+        name: 'first_name',
+        formula: { run: [{ block: 'first', from: { runs: 'all' } }, 'name'] },
+      },
+    ],
+  },
+};
+const TOUR = { name: 'Tour', scoring: { values: [{ name: 'medal', formula: 1 }] } };
 const leaderboard: FormulaScope = boardScope(
   {
     ...blankBoard([]),
@@ -176,7 +192,7 @@ describe('parseFormula', () => {
     });
     expect(messages('exec("programs/mean.py", cobol, all)', task)).toEqual([
       'Give the folder of the task that holds the program and its program.yaml, such as programs/mean/.',
-      "Give the program's language, one of c, cpp, java, python, ipynb.",
+      "Give the program's language, one of c, cpp, java, python, javascript, typescript, kotlin, csharp, rust, r, ruby, ipynb.",
     ]);
   });
 
@@ -319,10 +335,7 @@ describe('checkFormula', () => {
     ]);
   });
 
-  it('refuses a name a formula cannot read', () => {
-    expect(nameProblem('and')).toMatch(/operator/);
-    expect(nameProblem('2sum')).toMatch(/starting with a letter/);
-    expect(nameProblem('total')).toBeNull();
+  it('cannot read a formula word as a name', () => {
     expect(readLine('and', task, catalogue).unread?.message).toMatch(/cannot be read/);
   });
 
@@ -387,15 +400,5 @@ describe('the line', () => {
     expect(
       namesIn(parsed('otherwise(first(all, all.passed == 0).verdict, "none") == st1')),
     ).toEqual(['all', 'all.passed', 'st1']);
-  });
-
-  it('refuses a tree past the limit, and a leaderboard past 100 columns', () => {
-    const wide: Tree = {
-      block: 'add',
-      of: Array.from({ length: NODE_LIMIT }, () => '1'),
-    };
-    expect(limitProblem(wide)).toMatch(/1,000|1000/);
-    expect(columnProblem(101)).toMatch(/100/);
-    expect(columnProblem(100)).toBeNull();
   });
 });

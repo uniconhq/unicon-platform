@@ -3,24 +3,22 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
-import { afterAnswers, problem, server, signedIn, someone } from '@/test/server';
+import { afterAnswers, problem, server, signedIn, signedInAs } from '@/test/server';
 import {
   CONTEST_API,
   TASK_API,
   files,
   publicationList,
   repoFiles,
+  settingsOf,
   taskList,
   taskState,
+  fileContent,
 } from '@/test/organiser';
 import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 
 /** The contest's Settings page, which holds its settings as stored below its form. */
 const CONTEST_SETTINGS = '/orgs/acme/contests/spring/settings';
-/** Where a contest's Files page was, before it was taken away (M43). */
-const CONTEST_FILES = '/orgs/acme/contests/spring/files';
-/** Where a task's Files page was, before each file had its form (M51). */
-const TASK_FILES = '/orgs/acme/contests/spring/tasks/sum/files';
 /** The task's Settings page, which holds its settings as stored. */
 const TASK_SETTINGS = '/orgs/acme/contests/spring/tasks/sum/settings';
 const CONTEST_FILE = `${CONTEST_API}/files/:path`;
@@ -126,50 +124,12 @@ describe("a contest's stored settings that cannot be read", () => {
     renderApp(CONTEST_SETTINGS);
 
     const part = await stored();
-    expect(await within(part).findByText('Not found')).toBeVisible();
+    expect(await within(part).findByText('Couldn’t load')).toBeVisible();
     expect(within(part).getByRole('button', { name: /Try again/ })).toBeVisible();
   });
 });
 
-describe('a contest has no Files page (M43)', () => {
-  it('has no Files entry, and an old link to it, or to its settings in it, lands on Settings', async () => {
-    server.use(signedIn, taskList, ...repoFiles);
-    const { router } = renderApp(`${CONTEST_FILES}?file=contest.yaml`);
-
-    expect(
-      await within(await stored()).findByRole('textbox', {
-        name: 'The contest’s settings',
-      }),
-    ).toBeVisible();
-    expect(router.state.location.pathname).toBe(CONTEST_SETTINGS);
-    expect(router.state.location.hash).toBe('#file');
-    const sidebar = screen.getByRole('group', { name: 'Contest' });
-    expect(within(sidebar).queryByRole('link', { name: 'Files' })).toBeNull();
-    expect(screen.queryByRole('navigation', { name: 'Files' })).toBeNull();
-  });
-
-  it('lands an old link to the page alone on Settings, at its top', async () => {
-    server.use(signedIn, taskList, ...repoFiles);
-    const { router } = renderApp(CONTEST_FILES);
-
-    expect(await screen.findByRole('button', { name: 'Save settings' })).toBeVisible();
-    expect(router.state.location.pathname).toBe(CONTEST_SETTINGS);
-    expect(router.state.location.hash).toBe('');
-  });
-});
-
 describe("a task's files, each on its own form (M51)", () => {
-  it('has no Files page of its own: an old link to it, or to a file in it, lands on the task’s page', async () => {
-    server.use(signedIn, taskState, publicationList, ...repoFiles);
-    const { router } = renderApp(`${TASK_FILES}?file=tests/main/1/input`);
-
-    expect(await screen.findByLabelText('Where the task stands')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/orgs/acme/contests/spring/tasks/sum');
-    const sidebar = screen.getByRole('group', { name: 'Task' });
-    expect(within(sidebar).queryByRole('link', { name: 'Files' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Files' })).toBeNull();
-  });
-
   it('opens the task’s settings on its Settings page, to read only, saying where they are changed', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
     renderApp(TASK_SETTINGS);
@@ -200,18 +160,21 @@ describe("a task's files, each on its own form (M51)", () => {
  * The contest's settings as they are when the pages cannot read them: no
  * longer YAML, so its admin fixes them as text on its Settings page.
  */
-const BROKEN = {
+const BROKEN = fileContent({
   path: 'contest.yaml',
-  encoding: 'utf-8' as const,
   content: 'name: Spring\nstart: [\n',
   token: 'token-broken',
-  upload: null,
-  version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-};
+});
+
+/** The contest's settings as the forms read them: not as settings. */
+const UNREADABLE = http.get(`${CONTEST_API}/settings`, () =>
+  HttpResponse.json(settingsOf(null)),
+);
 
 /** The contest with its settings broken, each read counted as `reads` says. */
 function brokenContest(reads: { count: number } = { count: 0 }) {
   return [
+    UNREADABLE,
     http.get(CONTEST_FILE, ({ params }) => {
       if (params['path'] !== 'contest.yaml') return undefined;
       reads.count += 1;
@@ -293,6 +256,7 @@ describe("saving the contest's settings as text", () => {
         if (saved) await held;
         return HttpResponse.json(BROKEN);
       }),
+      UNREADABLE,
       ...repoFiles,
       http.put(CONTEST_FILE, () => {
         saved = true;
@@ -342,6 +306,7 @@ describe('settings someone else saved first', () => {
           ? HttpResponse.json(theirs ? THEIRS : BROKEN)
           : undefined,
       ),
+      UNREADABLE,
       ...repoFiles,
       http.put(CONTEST_FILE, async ({ request }) => {
         const body = (await request.json()) as { content: string; token: string };
@@ -452,7 +417,7 @@ describe('settings someone else saved first', () => {
 
 describe('mending settings that do not read', () => {
   const TASK_FILE = `${TASK_API}/files/:path`;
-  const BROKEN_TASK = 'name: sum\nworkflow: [unicon/classic@v2\n';
+  const BROKEN_TASK = 'name: sum\nworkflow: [unicon/classic@v6\n';
 
   /** The sum task, its settings no longer YAML, and every save of them refused as `answer` says. */
   function brokenBackend(answer: () => Response) {
@@ -462,17 +427,19 @@ describe('mending settings that do not read', () => {
       publicationList,
       http.get(TASK_FILE, ({ params }) =>
         params['path'] === 'task.yaml'
-          ? HttpResponse.json({
-              path: 'task.yaml',
-              encoding: 'utf-8',
-              content: BROKEN_TASK,
-              token: 'token-broken',
-              upload: null,
-              version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-            })
+          ? HttpResponse.json(
+              fileContent({
+                path: 'task.yaml',
+                content: BROKEN_TASK,
+                token: 'token-broken',
+              }),
+            )
           : undefined,
       ),
       http.put(TASK_FILE, answer),
+      http.get(`${TASK_API}/settings`, () =>
+        HttpResponse.json(settingsOf(null, 'token-broken')),
+      ),
       ...repoFiles,
     );
   }
@@ -481,7 +448,7 @@ describe('mending settings that do not read', () => {
     brokenBackend(() =>
       problem(422, 'invalid_definition', {
         detail: 'task.yaml does not validate.',
-        errors: [{ path: 'workflow', message: 'There is no such workflow.' }],
+        errors: [{ path: ['workflow'], message: 'There is no such workflow.' }],
       }),
     );
     renderApp(TASK_SETTINGS);
@@ -497,7 +464,7 @@ describe('mending settings that do not read', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    const alert = await screen.findByText('Nothing was saved', { exact: false });
+    const alert = await screen.findByText('task.yaml does not validate.');
     const errors = within(alert.closest('[role="alert"]') as HTMLElement).getByRole(
       'list',
       { name: 'Errors' },
@@ -535,18 +502,20 @@ describe('mending settings that do not read', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  it('offers a manager the text to mend, as the forge lets them write it', async () => {
+    brokenBackend(() => HttpResponse.json({}));
+    server.use(...signedInAs('manager'));
+    renderApp(TASK_SETTINGS);
+
+    expect(
+      await screen.findByRole('textbox', { name: 'task.yaml' }),
+    ).not.toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
+  });
+
   it('shows anyone else the text to read, and who may mend it', async () => {
     brokenBackend(() => HttpResponse.json({}));
-    server.use(
-      http.get('/api/v1/me', () =>
-        HttpResponse.json({
-          ...someone,
-          roles: [
-            { names: { org: 'acme', contest: 'spring', task: 'sum' }, role: 'manager' },
-          ],
-        }),
-      ),
-    );
+    server.use(...signedInAs('observer'));
     renderApp(TASK_SETTINGS);
 
     expect(
@@ -566,7 +535,7 @@ describe('mending settings that do not read', () => {
         problem(422, 'invalid_definition', {
           errors: [
             {
-              path: 'registration.invite_only',
+              path: ['registration', 'invite_only'],
               message: 'invite_only is retired: say who enters with registration.ways.',
             },
           ],

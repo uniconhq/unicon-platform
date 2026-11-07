@@ -1,29 +1,59 @@
-import { sourcesOf } from '../formula/flow';
+import type { DefinitionError, DraftRun, DraftRuns } from '@/api/types';
 import type { Catalogue } from '../formula/catalogue';
-import { readLine, type FormulaScope, type Reading } from '../formula/parse';
+import { readLine, type FormulaScope } from '../formula/parse';
 import { printFormula } from '../formula/print';
-import { nameProblem, type Tree } from '../formula/tree';
+import type { Tree } from '../formula/tree';
 import {
-  NumberText,
+  entriesAt,
   isRecord,
-  numberText,
-  renameKeys,
+  numberOf,
   scalarOf,
   textOf,
   writeAt,
-  type Doc,
-} from '../forms/yaml-doc';
+  type Values,
+} from '../forms/values';
 import type { AxisValues, InputValues, TupleValues } from '../forms/task-values';
+import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
+import { isUnder } from '../problem-path';
 
-/** When entrants see a part of the result. Unlisted means never, said "Not shown". */
-export type When = 'now' | 'after_close' | 'on_release' | 'never';
+/**
+ * A moment entrants see a part of the result at: `always`, as soon as a
+ * grading ends, and for inputs whenever the statement is; `after_deadline`,
+ * once the task has closed for everyone; `after_release`, while its results
+ * are released. The two later ones are separate: either may come first.
+ */
+export type Moment = 'always' | 'after_deadline' | 'after_release';
 
-export const WHEN: { value: When; label: string }[] = [
-  { value: 'now', label: 'Now' },
-  { value: 'after_close', label: 'After the close' },
-  { value: 'on_release', label: 'On release' },
-  { value: 'never', label: 'Not shown' },
+export const MOMENTS: { value: Moment; label: string }[] = [
+  { value: 'always', label: 'Always' },
+  { value: 'after_deadline', label: 'After the deadline' },
+  { value: 'after_release', label: 'After release' },
 ];
+
+/** What `show` names by itself at a moment: values, the task's settings, and outputs given once. */
+export type ShowKind = 'values' | 'inputs' | 'outputs';
+
+const KINDS: ShowKind[] = ['values', 'inputs', 'outputs'];
+
+/** One entry of a moment's `runs`: the runs `of` picks, and the fields shown of each. */
+type ShownRuns = { of: string; fields: string[] };
+
+/** What one moment of `show` lists, as the file does. */
+type Shown = Record<ShowKind, string[]> & { runs: ShownRuns[] };
+
+/** A task's `show`: each moment's lists. Nothing is shown unless named. */
+export type Show = Record<Moment, Shown>;
+
+const nothingShown = (): Shown => ({ values: [], inputs: [], outputs: [], runs: [] });
+
+/** A `show` that lists nothing at any moment. */
+export function emptyShow(): Show {
+  return {
+    always: nothingShown(),
+    after_deadline: nothingShown(),
+    after_release: nothingShown(),
+  };
+}
 
 /** Facts a value may read, each by what pages call it. Each is a number. */
 export const FACTS: { name: string; title: string; line: string }[] = [
@@ -58,24 +88,22 @@ const NAME_KEYS = new Set([
   'language',
 ]);
 
-/** One group: the runs its pick matches. `saved` is the when it was read at. */
+/** One group: the runs its pick matches. */
 export type ScoreGroup = {
   key: string;
   name: string;
   /** Each repeated input it picks on, and the values that count (one, or any of several). */
   picks: Record<string, string[]>;
-  /** An empty pick matches no run. One read from the file matches every run. */
+  /** An empty pick matches no run, and is sent as `{}` for the forge to refuse. */
   none: boolean;
-  saved: When;
 };
 
-/** One value. `saved` is the tree as read, until the line is edited. */
+/** One value. `tree` is the tree as read, until the line is edited. */
 export type ScoreValue = {
   key: string;
   name: string;
   text: string;
   tree: Tree | null;
-  saved: When;
 };
 
 /** One check: a made-up submission and what it should get. */
@@ -112,7 +140,6 @@ export function freshKey(prefix: string): string {
 }
 
 function asTree(value: unknown): Tree | null {
-  if (value instanceof NumberText) return value.text;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   if (typeof value === 'string') return value;
   if (value === null) return null;
@@ -138,85 +165,111 @@ export type Typed = (input: string, text: string) => unknown;
 
 const guessed: Typed = (_input, text) => scalarOf(text) ?? text;
 
-/** A tree as the file writes it: a number's digits stay digits, a name stays text. */
-function yamlTree(
-  tree: Tree,
-  key: string | null = null,
-  typed: Typed = guessed,
-): unknown {
+/**
+ * A tree as the values hold it: a number leaf a number, a name text. A
+ * fold's `weights` keys stay text; the forge gives each the type of the
+ * repeated value it names.
+ */
+function treeValue(tree: Tree, key: string | null = null): unknown {
   if (tree === null) return null;
-  if (key === 'weights' && typeof tree === 'object') return weightsYaml(tree, typed);
+  if (key === 'weights' && typeof tree === 'object') return weightsValue(tree);
   if (typeof tree === 'string') {
     if (NAME_KEYS.has(key ?? '')) return tree;
-    const number = numberText(tree);
-    return number instanceof NumberText ? number : tree;
+    const number = numberOf(tree);
+    return number !== undefined && Number.isFinite(number) ? number : tree;
   }
   const written: Record<string, unknown> = {};
   for (const [child, value] of Object.entries(tree)) {
     if (value === undefined) continue;
     written[child] = Array.isArray(value)
-      ? value.map((item) => yamlTree(item, child, typed))
-      : yamlTree(value, child, typed);
+      ? value.map((item) => treeValue(item, child))
+      : treeValue(value, child);
   }
   return written;
 }
 
-/**
- * A fold's weights as the file writes them: each value of the repeated input
- * a key of the type the input declares, as `typed` gives it, so a number
- * input's `{seed: {1: 2}}` keeps the number 1 the runs were given and a text
- * input's `{name: {"1": 2}}` the text "1". The forge matches a key to a run's
- * value by type.
- */
-function weightsYaml(
-  tree: { [key: string]: Tree | Tree[] | undefined },
-  typed: Typed,
-): unknown {
+/** A fold's weights: each input's table of its values, as text, to their weights. */
+function weightsValue(tree: { [key: string]: Tree | Tree[] | undefined }): unknown {
   const written: Record<string, unknown> = {};
-  for (const [input, values] of Object.entries(tree)) {
-    if (values === undefined) continue;
-    if (values === null || typeof values !== 'object' || Array.isArray(values)) {
-      written[input] = Array.isArray(values)
-        ? values.map((item) => yamlTree(item, null, typed))
-        : yamlTree(values, null, typed);
+  for (const [input, table] of Object.entries(tree)) {
+    if (table === undefined) continue;
+    if (table === null || typeof table !== 'object' || Array.isArray(table)) {
+      written[input] = Array.isArray(table)
+        ? table.map((item) => treeValue(item))
+        : treeValue(table);
       continue;
     }
-    written[input] = new Map(
-      Object.entries(values).map(([value, weight]) => [
-        typed(input, value) ?? value,
-        Array.isArray(weight) || weight === undefined
-          ? null
-          : yamlTree(weight, null, typed),
+    written[input] = Object.fromEntries(
+      Object.entries(table).map(([value, weight]) => [
+        value,
+        Array.isArray(weight) || weight === undefined ? null : treeValue(weight),
       ]),
     );
   }
   return written;
 }
 
-/** A value read from YAML as a block tree. */
+/** A formula's value as a block tree. */
 export function treeOf(value: unknown): Tree | null {
   return asTree(value);
 }
 
-/** A block tree as the file writes it: a number's digits stay digits, a name stays text. */
-export function formulaYaml(tree: Tree): unknown {
-  return yamlTree(tree);
+/** A block tree as a formula's value. */
+export function formulaValue(tree: Tree): unknown {
+  return treeValue(tree);
 }
 
-function whenOf(show: Record<string, When>, name: string): When {
-  return show[name] ?? 'never';
+function names(node: unknown): string[] {
+  if (!Array.isArray(node)) return [];
+  return node.map(textOf).filter((name) => name !== '');
 }
 
-function readShow(node: unknown): Record<string, When> {
-  if (!isRecord(node)) return {};
-  const show: Record<string, When> = {};
-  for (const when of ['now', 'after_close', 'on_release'] as const) {
-    const listed = node[when];
-    if (!Array.isArray(listed)) continue;
-    for (const name of listed) {
-      const text = textOf(name);
-      if (text !== '') show[text] = when;
-    }
+/** A list of names, as `show` holds each. */
+function isNames(node: unknown): boolean {
+  return Array.isArray(node) && node.every((item) => typeof item === 'string');
+}
+
+/**
+ * Whether `show` is in the shape the grid reads, or not there: each moment a
+ * map of its lists, each list of names, each run entry an `of` and its
+ * fields. One that is not, such as a list given as one name or a moment the
+ * grid does not know, is not read, so a save leaves it as it is written.
+ */
+function showReadable(node: unknown): boolean {
+  if (node === undefined) return true;
+  if (!isRecord(node)) return false;
+  return Object.entries(node).every(([moment, listed]) => {
+    if (!MOMENTS.some(({ value }) => value === moment) || !isRecord(listed))
+      return false;
+    return Object.entries(listed).every(([kind, list]) => {
+      if (KINDS.some((each) => each === kind)) return isNames(list);
+      if (kind !== 'runs' || !Array.isArray(list)) return false;
+      return list.every(
+        (entry) =>
+          isRecord(entry) &&
+          Object.keys(entry).every((key) => key === 'of' || key === 'fields') &&
+          typeof entry.of === 'string' &&
+          entry.of !== '' &&
+          isNames(entry.fields),
+      );
+    });
+  });
+}
+
+/** `show` as the file holds it, each list in its order; what is not in that shape is left out. */
+function readShow(node: unknown): Show {
+  const show = emptyShow();
+  if (!isRecord(node)) return show;
+  for (const { value: moment } of MOMENTS) {
+    const listed = node[moment];
+    if (!isRecord(listed)) continue;
+    for (const kind of KINDS) show[moment][kind] = names(listed[kind]);
+    show[moment].runs = (Array.isArray(listed.runs) ? listed.runs : []).flatMap(
+      (entry): ShownRuns[] =>
+        isRecord(entry) && textOf(entry.of) !== ''
+          ? [{ of: textOf(entry.of), fields: names(entry.fields) }]
+          : [],
+    );
   }
   return show;
 }
@@ -238,50 +291,47 @@ function readPicks(entry: unknown): Record<string, string[]> {
 export type ScoringRead = {
   scoreGroups: ScoreGroup[];
   scoreValues: ScoreValue[];
-  show: Record<string, When>;
+  show: Show;
   checks: CheckDraft[];
   unreadable: string[];
 };
 
-/** `scoring` and `checks` as the cards show them. */
-export function readScoring(at: (path: string[]) => unknown): ScoringRead {
+/**
+ * `scoring` and `checks` as the cards show them. The values give groups as
+ * `{name, picks}` and values as `{name, formula}`.
+ */
+export function readScoring(settings: Values): ScoringRead {
   const unreadable: string[] = [];
-  const scoring = at(['scoring']);
-  const show = isRecord(scoring) ? readShow(scoring['show']) : {};
+  const scoring = settings['scoring'] ?? undefined;
+  const show = readShow(isRecord(scoring) ? scoring['show'] : undefined);
   const scoreGroups: ScoreGroup[] = [];
   const scoreValues: ScoreValue[] = [];
   if (scoring !== undefined && !isRecord(scoring)) unreadable.push('scoring');
   if (isRecord(scoring)) {
-    const groups = scoring['groups'];
-    if (groups !== undefined && !isRecord(groups)) unreadable.push('scoring');
-    if (isRecord(groups)) {
-      for (const [name, entry] of Object.entries(groups)) {
-        if (name === 'all') continue;
-        const picks = readPicks(entry);
-        scoreGroups.push({
-          key: freshKey('g'),
-          name,
-          picks,
-          none: false,
-          saved: whenOf(show, name),
-        });
-      }
+    if (!showReadable(scoring['show'])) unreadable.push('scoring');
+    const groups = entriesAt(scoring, ['groups']);
+    const values = entriesAt(scoring, ['values']);
+    if (groups === null || values === null) unreadable.push('scoring');
+    for (const group of groups ?? []) {
+      const name = textOf(group['name']);
+      if (name === 'all') continue;
+      scoreGroups.push({
+        key: freshKey('g'),
+        name,
+        picks: readPicks(group['picks']),
+        none: false,
+      });
     }
-    const values = scoring['values'];
-    if (values !== undefined && !isRecord(values)) unreadable.push('scoring');
-    if (isRecord(values)) {
-      for (const [name, entry] of Object.entries(values)) {
-        scoreValues.push({
-          key: freshKey('v'),
-          name,
-          text: '',
-          tree: asTree(entry),
-          saved: whenOf(show, name),
-        });
-      }
+    for (const value of values ?? []) {
+      scoreValues.push({
+        key: freshKey('v'),
+        name: textOf(value['name']),
+        text: '',
+        tree: asTree(value['formula']),
+      });
     }
   }
-  const checksNode = at(['checks']);
+  const checksNode = settings['checks'] ?? undefined;
   const checks: CheckDraft[] = [];
   if (checksNode !== undefined && !Array.isArray(checksNode)) unreadable.push('checks');
   if (Array.isArray(checksNode)) {
@@ -315,7 +365,7 @@ export function readScoring(at: (path: string[]) => unknown): ScoringRead {
 }
 
 /**
- * A group's picks as the file writes them, each value as the input declares
+ * A group's picks as the values hold them, each value as the input declares
  * it, as `typed` gives it: the forge matches a pick to a run's value by type,
  * so a number input's `{seed: 1}` is not the text "1".
  */
@@ -332,16 +382,185 @@ function pickEntry(
   return entry;
 }
 
-/** `show` as the file writes it: only the lists with a name, or none at all. */
-function showLists(show: Record<string, When>): Record<string, string[]> | undefined {
-  const lists: Record<string, string[]> = {};
-  for (const when of ['now', 'after_close', 'on_release'] as const) {
-    const names = Object.entries(show)
-      .filter(([name, at]) => at === when && name.trim() !== '')
-      .map(([name]) => name);
-    if (names.length > 0) lists[when] = names;
+/**
+ * `show` as the file writes it: each moment with something listed, each
+ * list in its order and only when it names something, a run entry only
+ * with a field; none at all when nothing is shown.
+ */
+export function showLists(show: Show): Record<string, unknown> | undefined {
+  const written: Record<string, unknown> = {};
+  for (const { value: moment } of MOMENTS) {
+    const listed: Record<string, unknown> = {};
+    for (const kind of KINDS) {
+      const named = show[moment][kind].filter((name) => name.trim() !== '');
+      if (named.length > 0) listed[kind] = named;
+    }
+    const runs = show[moment].runs.filter((entry) => entry.fields.length > 0);
+    if (runs.length > 0) listed.runs = runs.map(({ of, fields }) => ({ of, fields }));
+    if (Object.keys(listed).length > 0) written[moment] = listed;
   }
-  return Object.keys(lists).length === 0 ? undefined : lists;
+  return Object.keys(written).length === 0 ? undefined : written;
+}
+
+/** The moments `show` lists `name` under, of `kind`. */
+export function momentsOf(show: Show, kind: ShowKind, name: string): Moment[] {
+  return MOMENTS.map(({ value }) => value).filter((moment) =>
+    show[moment][kind].includes(name),
+  );
+}
+
+/** The moments a run entry of `of` lists `field` under. */
+export function runMoments(show: Show, of: string, field: string): Moment[] {
+  return MOMENTS.map(({ value }) => value).filter((moment) =>
+    show[moment].runs.some((entry) => entry.of === of && entry.fields.includes(field)),
+  );
+}
+
+/**
+ * `show` with `name` listed under `moment`, or not. `always` already shows
+ * it at both later moments, which may not list it again, so turning it on
+ * takes it out of them; while it is on, the later moments are left as they
+ * are. The later moments never touch each other.
+ */
+export function withMoment(
+  show: Show,
+  kind: ShowKind,
+  name: string,
+  moment: Moment,
+  on: boolean,
+): Show {
+  const next = structuredClone(show);
+  const list = (at: Moment) => next[at][kind];
+  if (!on) {
+    next[moment][kind] = list(moment).filter((each) => each !== name);
+    return next;
+  }
+  if (moment !== 'always' && list('always').includes(name)) return show;
+  if (!list(moment).includes(name)) next[moment][kind] = [...list(moment), name];
+  if (moment === 'always') {
+    for (const later of ['after_deadline', 'after_release'] as const) {
+      next[later][kind] = list(later).filter((each) => each !== name);
+    }
+  }
+  return next;
+}
+
+/** `show` with `field` among the fields its `of` entry lists under `moment`, or not, as `withMoment`. */
+export function withRunMoment(
+  show: Show,
+  of: string,
+  field: string,
+  moment: Moment,
+  on: boolean,
+): Show {
+  const next = structuredClone(show);
+  const set = (at: Moment, shown: boolean) => {
+    const runs = next[at].runs;
+    const entry = runs.find((each) => each.of === of);
+    if (shown && entry === undefined) runs.push({ of, fields: [field] });
+    else if (shown && entry !== undefined && !entry.fields.includes(field))
+      entry.fields.push(field);
+    else if (!shown && entry !== undefined) {
+      entry.fields = entry.fields.filter((each) => each !== field);
+      if (entry.fields.length === 0)
+        next[at].runs = runs.filter((each) => each !== entry);
+    }
+  };
+  if (on && moment !== 'always' && runMoments(show, of, field).includes('always'))
+    return show;
+  set(moment, on);
+  if (on && moment === 'always') {
+    set('after_deadline', false);
+    set('after_release', false);
+  }
+  return next;
+}
+
+/** `show` with `from`, of `kind` or a run entry's `of`, named `to` wherever it is listed. */
+export function renamedInShow(
+  show: Show,
+  kind: ShowKind | 'runs',
+  from: string,
+  to: string,
+): Show {
+  if (from === to) return show;
+  const next = structuredClone(show);
+  for (const { value: moment } of MOMENTS) {
+    if (kind === 'runs') {
+      for (const entry of next[moment].runs) if (entry.of === from) entry.of = to;
+    } else {
+      next[moment][kind] = next[moment][kind].map((name) =>
+        name === from ? to : name,
+      );
+    }
+  }
+  return next;
+}
+
+/** `show` without `name`, of `kind` or a run entry's `of`, as when what it names is removed. */
+export function withoutInShow(show: Show, kind: ShowKind | 'runs', name: string): Show {
+  const next = structuredClone(show);
+  for (const { value: moment } of MOMENTS) {
+    if (kind === 'runs')
+      next[moment].runs = next[moment].runs.filter((e) => e.of !== name);
+    else next[moment][kind] = next[moment][kind].filter((each) => each !== name);
+  }
+  return next;
+}
+
+/** Each run entry's `of`, in the order `show` first lists it. */
+export function runEntries(show: Show): string[] {
+  return [
+    ...new Set(
+      MOMENTS.flatMap(({ value }) => show[value].runs.map((entry) => entry.of)),
+    ),
+  ];
+}
+
+/**
+ * The runs a run entry's `of` picks, by id: a group's, or every run for
+ * `all`; null for `first_not_passed`, whose run is known only once graded.
+ */
+function picked(
+  of: string,
+  runs: RunRow[],
+  groups: readonly ScoreGroup[],
+): RunRow[] | null {
+  if (of === FIRST_NOT_PASSED) return null;
+  if (of === 'all') return runs;
+  const group = groups.find((each) => each.name === of);
+  return group === undefined ? [] : runs.filter((run) => inGroup(run, group));
+}
+
+/**
+ * Whether the draft stops showing always what `saved` showed always: a
+ * value, a setting or an output by its name; a run's field by the runs it
+ * reached, so moving it to an entry that picks the same runs hides nothing.
+ */
+export function hidesAlways(
+  saved: Show,
+  draft: Show,
+  part:
+    | { kind: ShowKind; name: string }
+    | { kind: 'runs'; of: string; field: string; runs: RunRow[]; groups: ScoreGroup[] },
+): boolean {
+  if (part.kind !== 'runs') {
+    return (
+      saved.always[part.kind].includes(part.name) &&
+      !draft.always[part.kind].includes(part.name)
+    );
+  }
+  const { of, field, runs, groups } = part;
+  if (!runMoments(saved, of, field).includes('always')) return false;
+  const reached = picked(of, runs, groups);
+  const entries = draft.always.runs.filter((entry) => entry.fields.includes(field));
+  if (reached === null) return !entries.some((entry) => entry.of === of);
+  const still = new Set(
+    entries.flatMap((entry) =>
+      (picked(entry.of, runs, groups) ?? []).map((run) => run.id),
+    ),
+  );
+  return reached.some((run) => !still.has(run.id));
 }
 
 /** The tree a value writes: the line's, once it has been edited, else the one read. */
@@ -372,13 +591,13 @@ export function withLine(
   };
 }
 
-/** A `Map`, as weights are written, compared by its entries. */
-function mapEntries(_key: string, value: unknown): unknown {
-  return value instanceof Map ? [...value.entries()] : value;
-}
-
+/**
+ * Write `scoring` and `checks` into the values, each when it changed. Every
+ * group and value is sent as it is, one with no name or no runs too, for the
+ * forge to refuse at its name.
+ */
 export function writeScoring(
-  doc: Doc,
+  values: Values,
   before: ScoringRead,
   after: ScoringRead,
   trees: (value: ScoreValue) => Tree | null,
@@ -388,38 +607,13 @@ export function writeScoring(
 ): void {
   if (
     !before.unreadable.includes('scoring') &&
-    JSON.stringify(
-      scoringOf(before, (value) => value.tree, typed),
-      mapEntries,
-    ) !== JSON.stringify(scoringOf(after, trees, typed), mapEntries)
+    JSON.stringify(scoringOf(before, (value) => value.tree, typed)) !==
+      JSON.stringify(scoringOf(after, trees, typed))
   ) {
     const written = scoringOf(after, trees, typed);
-    const empty =
-      written.groups === undefined &&
-      written.values === undefined &&
-      written.show === undefined;
-    // A renamed group or value is renamed where it stands, keeping its
-    // place and its comments, before the rest is written over it.
-    // Every rename lands at once, so a chain or a swap of names is kept.
-    for (const [list, olds, news] of [
-      ['groups', before.scoreGroups, after.scoreGroups],
-      ['values', before.scoreValues, after.scoreValues],
-    ] as const) {
-      const named = new Map<string, string>(
-        news.map((item: { key: string; name: string }) => [item.key, item.name.trim()]),
-      );
-      const renames = new Map<string, string>();
-      const dropped = new Set<string>();
-      for (const old of olds) {
-        const from = old.name.trim();
-        const to = named.get(old.key);
-        if (from === '') continue;
-        if (to === undefined || to === '') dropped.add(from);
-        else renames.set(from, to);
-      }
-      renameKeys(doc, ['scoring', list], renames, dropped);
+    for (const part of ['groups', 'values', 'show'] as const) {
+      writeAt(values, ['scoring', part], written[part], { prune: true });
     }
-    writeAt(doc, ['scoring'], empty ? undefined : written, { prune: true });
   }
   if (
     !before.unreadable.includes('checks') &&
@@ -427,7 +621,7 @@ export function writeScoring(
       JSON.stringify(checksOf(after.checks, typed, texts))
   ) {
     const written = checksOf(after.checks, typed, texts);
-    writeAt(doc, ['checks'], written.length === 0 ? undefined : written, {
+    writeAt(values, ['checks'], written.length === 0 ? undefined : written, {
       prune: true,
     });
   }
@@ -438,23 +632,21 @@ function scoringOf(
   trees: (value: ScoreValue) => Tree | null,
   typed: Typed,
 ) {
-  const groups: Record<string, unknown> = {};
-  for (const group of read.scoreGroups) {
-    if (group.name.trim() === '') continue;
-    if (group.none && Object.keys(group.picks).length === 0) continue;
-    groups[group.name.trim()] = pickEntry(group.picks, typed);
-  }
-  const values: Record<string, unknown> = {};
-  for (const value of read.scoreValues) {
-    if (value.name.trim() === '') continue;
+  const groups = read.scoreGroups.map((group) => ({
+    name: group.name,
+    picks: pickEntry(group.picks, typed),
+  }));
+  const values = read.scoreValues.map((value) => {
     const tree = trees(value);
-    if (tree !== null) values[value.name.trim()] = yamlTree(tree, null, typed);
-  }
+    return tree === null
+      ? { name: value.name }
+      : { name: value.name, formula: treeValue(tree) };
+  });
   // An empty part is left out, as the forge reads none as empty.
   const show = showLists(read.show);
   const written: { groups?: unknown; values?: unknown; show?: unknown } = {};
-  if (Object.keys(groups).length > 0) written.groups = groups;
-  if (Object.keys(values).length > 0) written.values = values;
+  if (groups.length > 0) written.groups = groups;
+  if (values.length > 0) written.values = values;
   if (show !== undefined) written.show = show;
   return written;
 }
@@ -483,66 +675,54 @@ function checksOf(
       if (value.name.trim() === '') continue;
       const number = texts.has(value.name.trim())
         ? undefined
-        : numberText(value.expected);
+        : numberOf(value.expected);
       expect[value.name.trim()] =
-        number instanceof NumberText ? number : value.expected;
+        number !== undefined && Number.isFinite(number) ? number : value.expected;
     }
     return { submit, expect };
   });
 }
 
-/** Why a check cannot be saved: it names neither a verdict nor a value it should get. */
-export function checkProblem(check: CheckDraft, index: number): string | undefined {
-  const named = check.values.some((value) => value.name.trim() !== '');
-  return check.verdict.trim() === '' && !named
-    ? `Check ${String(index + 1)} needs the verdict or a value it should get.`
-    : undefined;
-}
-
-/** The runs the axes make, first axis outermost, organiser cells only. */
-export function runsOf(axes: AxisValues[]): RunRow[] {
-  const filled = axes.filter(
-    (axis) => axis.inputs.length > 0 && axis.tuples.length > 0,
-  );
-  if (filled.length === 0) return [];
-  let rows: { titles: string[]; cells: Record<string, string> }[] = [
-    { titles: [], cells: {} },
-  ];
-  for (const axis of filled) {
-    const next: typeof rows = [];
-    for (const row of rows) {
-      for (const tuple of axis.tuples) {
-        const cells = { ...row.cells };
-        for (const input of axis.inputs) {
-          const cell = tuple.cells[input];
-          if (cell !== undefined && !cell.entrant) cells[input] = cell.value;
-        }
-        next.push({
-          titles: [...row.titles, tuple.title.trim()].filter((title) => title !== ''),
-          cells,
-        });
-      }
-    }
-    rows = next;
-  }
-  return rows.map((row, index) => ({
-    id: String(index),
-    title: runName({ title: row.titles.join(', '), cells: row.cells }, axes),
-    cells: row.cells,
-  }));
-}
-
 /** What the one run a submission makes is called, while no input repeats. */
 export const ONE_RUN = 'The one run';
 
-/**
- * The runs a submission makes, as the forge crosses the axes: with no input
- * repeated, the one run every submission makes, which `all` holds.
- */
-export function submissionRuns(axes: AxisValues[]): RunRow[] {
-  return axes.some((axis) => axis.inputs.length > 0)
-    ? runsOf(axes)
-    : [{ id: '0', title: ONE_RUN, cells: {} }];
+/** A task's runs as the server makes them from the draft, with each axis's own rows. */
+export type DraftRunRows = {
+  runs: RunRow[];
+  /** How many runs the axes make; `runs` is empty when that is more than a task may have. */
+  count: number;
+  /** Each axis's tuples as rows, for the axes that have inputs, in order. */
+  axes: RunRow[][];
+};
+
+/** The server's runs as rows: titles as `runName` gives them, cells as text. */
+export function draftRunRows(
+  answer: DraftRuns,
+  tables: readonly AxisValues[],
+): DraftRunRows {
+  const repeats = tables.some((table) => table.inputs.length > 0);
+  const filled = tables.filter((table) => table.inputs.length > 0);
+  const rowsOf = (runs: DraftRun[], named: readonly AxisValues[]): RunRow[] =>
+    runs.map((run, index) => {
+      const cells = Object.fromEntries(
+        Object.entries(run.cells).map(([input, value]) => [input, textOf(value)]),
+      );
+      return {
+        id: String(index),
+        title: repeats
+          ? runName({ title: run.titles.join(', '), cells }, named)
+          : ONE_RUN,
+        cells,
+      };
+    });
+  return {
+    runs: rowsOf(answer.runs, tables),
+    count: answer.count,
+    axes: answer.axes.map((runs, index) => {
+      const table = filled[index];
+      return table === undefined ? [] : rowsOf(runs, [table]);
+    }),
+  };
 }
 
 /** The row’s title, or its files and values in input order. */
@@ -562,30 +742,31 @@ export function runName(
   return cells.join(', ') || 'No files or values yet';
 }
 
-/** Each table’s rows, checked independently, so an empty table keeps the other picks. */
-export function ticksOf(group: ScoreGroup, tables: readonly AxisValues[]): boolean[][] {
-  return tables.map((table) =>
-    runsOf([table]).map(
-      (tuple) =>
-        !(group.none && Object.keys(group.picks).length === 0) &&
-        table.inputs.every((input) => {
-          const picked = group.picks[input];
-          return picked === undefined || picked.includes(tuple.cells[input] ?? '');
-        }),
-    ),
+/** One axis's inputs and its rows as the server makes them. */
+export type AxisRuns = { inputs: readonly string[]; rows: RunRow[] };
+
+/** Whether each of an axis's rows is in the group. */
+export function ticksOf(group: ScoreGroup, axis: AxisRuns): boolean[] {
+  return axis.rows.map(
+    (tuple) =>
+      !(group.none && Object.keys(group.picks).length === 0) &&
+      axis.inputs.every((input) => {
+        const picked = group.picks[input];
+        return picked === undefined || picked.includes(tuple.cells[input] ?? '');
+      }),
   );
 }
 
 /** Change a row’s picks, then let the existing writer canonicalise matching runs. */
 export function withTick(
   group: ScoreGroup,
-  table: AxisValues,
+  table: AxisRuns,
   row: number,
   on: boolean,
   runs: RunRow[],
 ): ScoreGroup {
-  const ticks = ticksOf(group, [table])[0] ?? [];
-  const rows = runsOf([table]);
+  const ticks = ticksOf(group, table);
+  const rows = table.rows;
   const selected = rows.filter((_, index) => (index === row ? on : ticks[index]));
   const picks = { ...group.picks };
   for (const input of table.inputs) {
@@ -727,80 +908,80 @@ export function printed(value: ScoreValue, catalogue: Catalogue | null): string 
   return printFormula(value.tree, catalogue, 'task');
 }
 
-function loopOf(name: string, reads: Map<string, string[]>): string[] | null {
-  const seen = new Set<string>();
-  const walk = (at: string, path: string[]): string[] | null => {
-    for (const next of reads.get(at) ?? []) {
-      if (next === name) return [...path, next];
-      if (seen.has(next)) continue;
-      seen.add(next);
-      const found = walk(next, [...path, next]);
-      if (found !== null) return found;
-    }
-    return null;
-  };
-  return walk(name, [name]);
-}
-
-/** Why a value or a group cannot be saved, by its key. */
+/**
+ * What the forge said of each group and value, by its key: the problems at
+ * its name, such as a name another has, none, or a group that picks no run.
+ * A value's problems inside its formula are marked on the formula instead.
+ */
 export function troublesOf(
   groups: ScoreGroup[],
   values: ScoreValue[],
-  readings: Record<string, Reading | undefined>,
-  runs: RunRow[],
+  errors: readonly DefinitionError[],
 ): Map<string, string> {
-  const names = new Set(values.map((value) => value.name));
-  const reads = new Map(
-    values.map((value) => [
-      value.name,
-      sourcesOf(readings[value.key]?.node ?? null, names),
-    ]),
-  );
   const troubles = new Map<string, string>();
+  const said = (path: readonly (string | number)[], exact: boolean) =>
+    errors
+      .filter(
+        (error) =>
+          isUnder(error.path, path) && (!exact || error.path.length === path.length),
+      )
+      .map((error) => error.message)
+      .join(' ');
   for (const group of groups) {
-    const problem =
-      group.name.trim() === ''
-        ? 'A group needs a name.'
-        : group.none || !runs.some((run) => inGroup(run, group))
-          ? `${group.name} matches no runs`
-          : Object.keys(group.picks).length === 0
-            ? "Pick the group's runs by at least one repeated input, such as input: [tests/1.in]."
-            : nameProblem(group.name);
-    if (problem !== null) troubles.set(group.key, problem);
-    else if (group.name === 'all' || FACTS.some((fact) => fact.name === group.name))
-      troubles.set(group.key, `${group.name} is already a name a formula reads`);
-    else if (values.some((value) => value.name === group.name))
-      troubles.set(group.key, `a value is called ${group.name} too: rename one`);
+    const message = said(['scoring', 'groups', group.name], false);
+    if (message !== '') troubles.set(group.key, message);
   }
   for (const value of values) {
-    if (troubles.has(value.key)) continue;
-    const problem =
-      value.name.trim() === '' ? 'A value needs a name.' : nameProblem(value.name);
-    if (problem !== null) {
-      troubles.set(value.key, problem);
-      continue;
-    }
-    const twin = values.some(
-      (other) => other.key !== value.key && other.name === value.name,
-    )
-      ? 'another value'
-      : groups.some((group) => group.name === value.name) || value.name === 'all'
-        ? 'a group'
-        : FACTS.some((fact) => fact.name === value.name)
-          ? 'a fact'
-          : null;
-    if (twin !== null) {
-      troubles.set(value.key, `${twin} is called ${value.name} too: rename one`);
-      continue;
-    }
-    const loop = loopOf(value.name, reads);
-    if (loop !== null)
-      troubles.set(
-        value.key,
-        `reads itself, round ${loop.join(' → ')}: break the loop`,
-      );
+    const message = said(['scoring', 'values', value.name], true);
+    if (message !== '') troubles.set(value.key, message);
   }
   return troubles;
+}
+
+/** A row of the show grid: a part by its kind and name, or a run entry's field or its `of`. */
+export function showSpot(
+  kind: ShowKind | 'runs',
+  name: string,
+  field?: string,
+): string {
+  return JSON.stringify(field === undefined ? [kind, name] : [kind, name, field]);
+}
+
+/**
+ * What the forge said of each part `show` names, by its row (`showSpot`):
+ * the problems at its place in `show` as the file writes it.
+ */
+export function showTroublesOf(
+  show: Show,
+  errors: readonly DefinitionError[],
+): Map<string, string> {
+  const said = new Map<string, string[]>();
+  const add = (spot: string, message: string) => {
+    const before = said.get(spot) ?? [];
+    if (!before.includes(message)) said.set(spot, [...before, message]);
+  };
+  for (const error of errors) {
+    const [top, second, moment, kind, index, part, place] = error.path;
+    if (top !== 'scoring' || second !== 'show' || typeof index !== 'number') continue;
+    const shown = MOMENTS.find(({ value }) => value === moment)?.value;
+    if (shown === undefined) continue;
+    if (kind === 'runs') {
+      const entry = show[shown].runs.filter((each) => each.fields.length > 0)[index];
+      if (entry === undefined) continue;
+      const field = part === 'fields' && typeof place === 'number' ? place : null;
+      if (field === null) add(showSpot('runs', entry.of), error.message);
+      else {
+        const name = entry.fields[field];
+        if (name !== undefined) add(showSpot('runs', entry.of, name), error.message);
+      }
+      continue;
+    }
+    const listed = KINDS.find((each) => each === kind);
+    if (listed === undefined) continue;
+    const name = show[shown][listed].filter((each) => each.trim() !== '')[index];
+    if (name !== undefined) add(showSpot(listed, name), error.message);
+  }
+  return new Map([...said].map(([spot, messages]) => [spot, messages.join(' ')]));
 }
 
 /** Other values' lines, with `from` read as `to`, once `to` is free to take. */
@@ -811,7 +992,6 @@ export function renamed(
   catalogue: Catalogue | null,
 ): ScoreValue[] | null {
   if (from === to || from.trim() === '' || to.trim() === '') return null;
-  if (nameProblem(to) !== null) return null;
   // The caller has already given this value its new name, so one `to` is itself.
   if (values.filter((value) => value.name === to).length > 1) return null;
   // Only a `{value: from}` leaf names the value: a run's column, a pick's

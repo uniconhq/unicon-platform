@@ -12,7 +12,13 @@ from decimal import Decimal
 import pytest
 
 from forge.domain.definitions import parse_contest, parse_task
-from forge.domain.yaml_models import InvalidDefinition, load_mapping, load_yaml, one_line
+from forge.domain.yaml_models import (
+    InvalidDefinition,
+    load_mapping,
+    load_yaml,
+    one_line,
+    size_in_words,
+)
 
 THIRTY_DIGITS = "123456789012345.678901234567891"
 
@@ -133,7 +139,7 @@ def test_an_anchor_or_an_alias_is_refused_at_its_line() -> None:
 
 def test_groups_named_no_and_on_are_groups_of_those_names() -> None:
     task = parse_task(
-        b"name: Sum\nworkflow: unicon/classic@v5\n"
+        b"name: Sum\nworkflow: unicon/classic@v6\n"
         b"scoring:\n  groups:\n    no: {input: [a]}\n    NO: {input: [b]}\n    on: {}\n"
         b"  values:\n    score: {block: count, over: {runs: all}}\n"
     )
@@ -208,3 +214,11 @@ def test_a_time_that_is_not_one_says_what_it_lacks(written: str, message: str) -
         parse_contest(contest_starting(written))
 
     assert raised.value.errors[0]["message"].startswith(message)
+
+
+@pytest.mark.parametrize(
+    ("size", "words"),
+    [(0, "0 B"), (1023, "1023 B"), (1024, "1 KB"), (1536, "1.5 KB"), (10 * 1024**2, "10 MB")],
+)
+def test_a_size_is_written_in_the_largest_unit_it_reaches(size: int, words: str) -> None:
+    assert size_in_words(size) == words

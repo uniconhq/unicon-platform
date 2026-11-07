@@ -1,28 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { parseYaml } from '../forms/yaml-doc';
-import { CLASSIC, CLASSIC_V5, FOLDER, PRIMITIVES } from '@/test/workflows';
-import {
-  BOX,
-  GEOMETRY,
-  PALETTE,
-  layoutWorkflow,
-  rowOf,
-  wirePath,
-  type Box,
-  type Drawn,
-  type Layout,
-  type Point,
-} from './layout';
+import { CLASSIC, PRIMITIVES, valuesOf } from '@/test/workflows';
+import { GEOMETRY, WORKFLOW_PALETTE, wirePath, type Point } from '../flow/graph';
+import { BOX } from '../flow/box';
+import { layoutWorkflow, rowOf, type Box, type Drawn, type Layout } from './layout';
 import { readWorkflow } from './model';
 import { byRef } from './primitives';
 
 const primitives = byRef(PRIMITIVES);
 
-/** The layout of a file read as the editor reads it, YAML 1.1. */
+/** The layout of a file read as the server reads it into values. */
 function laid(text: string, drawn?: Drawn): Layout {
-  const parsed = parseYaml(text);
-  if ('error' in parsed) throw new Error(parsed.error);
-  return layoutWorkflow(readWorkflow(parsed.doc.toJS()), primitives, new Map(), {
+  return layoutWorkflow(readWorkflow(valuesOf(text)), primitives, new Map(), {
     open: 'all',
     ...drawn,
   });
@@ -132,23 +120,15 @@ function columnOf(layout: Layout, key: string): number | undefined {
   return layout.boxes.find((box) => box.key === key)?.column;
 }
 
-const SEEDED = [
-  ['unicon/classic@v5', CLASSIC],
-  ['a program of several files', FOLDER],
-] as const;
-
 describe('the layout', () => {
-  it.each(SEEDED)(
-    'draws %s the same every time, with no wire behind a box',
-    (_, text) => {
-      const first = laid(text);
+  it('draws a workflow the same every time, with no wire behind a box', () => {
+    const first = laid(CLASSIC);
 
-      expect(laid(text)).toEqual(first);
-      expect(behind(first)).toEqual([]);
-      expect(overlaps(first)).toEqual([]);
-      expect(first.wires.length).toBeGreaterThan(0);
-    },
-  );
+    expect(laid(CLASSIC)).toEqual(first);
+    expect(behind(first)).toEqual([]);
+    expect(overlaps(first)).toEqual([]);
+    expect(first.wires.length).toBeGreaterThan(0);
+  });
 
   it('gives every port a row of its own, a step’s outputs under its inputs', () => {
     const layout = laid(CLASSIC);
@@ -215,8 +195,21 @@ describe('the layout', () => {
     expect(boxAt(layout, 'input:time_limit').readers).toEqual(['run']);
   });
 
-  it('draws deploy’s classic@v4: two exec steps with their ports, the run’s output fed to the diff', () => {
-    const layout = laid(CLASSIC_V5);
+  it('draws two exec steps with their ports, the run’s output fed to the diff in its files', () => {
+    const layout = laid(`
+inputs:
+  code: folder
+  answer: file
+steps:
+  - {id: solution, use: unicon/exec@v4, with: {source: "\${{ inputs.code }}"}}
+  - id: compare
+    use: unicon/exec@v4
+    with:
+      source: \${{ workflow.diff/ }}
+      files: {output: "\${{ steps.solution.output }}", answer: "\${{ inputs.answer }}"}
+outputs:
+  log: \${{ steps.solution.log }}
+`);
     const solution = boxAt(layout, 'step:0');
     const compare = boxAt(layout, 'step:1');
     const wire = (from: string, to: string) =>
@@ -253,10 +246,10 @@ describe('the layout', () => {
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}"}}
-  - {id: c, use: unicon/exec@v3, with: {source: "\${{ steps.b.output }}"}}
-  - {id: d, use: unicon/exec@v3, with: {source: "\${{ steps.c.output }}", stdin: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
+  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
+  - {id: d, use: unicon/exec@v4, with: {source: "\${{ steps.c.output }}", stdin: "\${{ steps.a.output }}"}}
 `);
 
     expect([0, 1, 2, 3].map((index) => columnOf(layout, `step:${index}`))).toEqual([
@@ -273,10 +266,10 @@ steps:
 inputs:
   limit: number
 steps:
-  - {id: a, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.limit }}"}}
-  - {id: b, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.limit }}"}}
+  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
   - id: c
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with: {source: "\${{ steps.b.output }}", time_limit: "\${{ inputs.limit }}", memory_limit: "\${{ inputs.limit }}"}
 `);
 
@@ -298,7 +291,7 @@ inputs:
   input: file
 steps:
   - id: run
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: \${{ inputs.input }}
       stdin: \${{ inputs.input }}
@@ -321,8 +314,8 @@ inputs:
   spare: text
   input: file
 steps:
-  - {id: first, use: unicon/exec@v3, with: {}}
-  - {id: run, use: unicon/exec@v3, with: {source: "\${{ steps.first.output }}", stdin: "\${{ inputs.input }}"}}
+  - {id: first, use: unicon/exec@v4, with: {}}
+  - {id: run, use: unicon/exec@v4, with: {source: "\${{ steps.first.output }}", stdin: "\${{ inputs.input }}"}}
 `);
 
     expect(columnOf(layout, 'input:spare')).toBe(0);
@@ -341,10 +334,10 @@ inputs:
   a: number
   b: number
 steps:
-  - {id: first, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.b }}"}}
-  - {id: second, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.a }}"}}
+  - {id: first, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.b }}"}}
+  - {id: second, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.a }}"}}
   - id: last
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with: {source: "\${{ steps.second.output }}", stdin: "\${{ steps.first.output }}"}
 `);
 
@@ -357,18 +350,18 @@ steps:
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}"}}
-  - {id: c, use: unicon/exec@v3, with: {source: "\${{ steps.b.output }}"}}
-  - {id: d, use: unicon/exec@v3, with: {source: "\${{ steps.c.output }}"}}
-  - {id: e, use: unicon/exec@v3, with: {source: "\${{ steps.d.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
+  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
+  - {id: d, use: unicon/exec@v4, with: {source: "\${{ steps.c.output }}"}}
+  - {id: e, use: unicon/exec@v4, with: {source: "\${{ steps.d.output }}"}}
 outputs:
   out: {from: "\${{ steps.e.output }}"}
 `);
-    const [pink, rose, peach] = PALETTE.middle;
+    const [pink, rose, peach] = WORKFLOW_PALETTE.middle;
 
-    expect(boxAt(layout, 'input:n').colour).toBe(PALETTE.input);
-    expect(boxAt(layout, 'outputs').colour).toBe(PALETTE.output);
+    expect(boxAt(layout, 'input:n').colour).toBe(WORKFLOW_PALETTE.input);
+    expect(boxAt(layout, 'outputs').colour).toBe(WORKFLOW_PALETTE.output);
     expect(
       [0, 1, 2, 3, 4].map((index) => boxAt(layout, `step:${index}`).colour),
     ).toEqual([pink, rose, peach, rose, pink]);
@@ -433,11 +426,9 @@ outputs:
     const text = `
 steps:
   - {id: inner, use: kenny/inner@v1, with: {}}
-  - {id: run, use: unicon/exec@v3, with: {source: "\${{ steps.inner.out }}"}}
+  - {id: run, use: unicon/exec@v4, with: {source: "\${{ steps.inner.out }}"}}
 `;
-    const parsed = parseYaml(text);
-    if ('error' in parsed) throw new Error(parsed.error);
-    const workflow = readWorkflow(parsed.doc.toJS());
+    const workflow = readWorkflow(valuesOf(text));
     const given = new Map([['kenny/inner@v1', { inputs: ['a'], outputs: ['out'] }]]);
     const layout = layoutWorkflow(workflow, primitives, given, {
       open: new Set(),
@@ -494,8 +485,8 @@ steps:
     const layout = laid(
       `
 steps:
-  - {id: a, use: unicon/exec@v3, with: {source: "\${{ steps.b.output }}"}}
-  - {id: b, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
+  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
 `,
       { open: new Set() },
     );
@@ -508,13 +499,13 @@ steps:
   it('colours the first step’s column first when the workflow has no inputs', () => {
     const layout = laid(`
 steps:
-  - {id: a, use: unicon/exec@v3, with: {}}
-  - {id: b, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {}}
+  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
 `);
 
     expect(boxAt(layout, 'step:0').column).toBe(0);
-    expect(boxAt(layout, 'step:0').colour).toBe(PALETTE.middle[0]);
-    expect(boxAt(layout, 'step:1').colour).toBe(PALETTE.middle[1]);
+    expect(boxAt(layout, 'step:0').colour).toBe(WORKFLOW_PALETTE.middle[0]);
+    expect(boxAt(layout, 'step:1').colour).toBe(WORKFLOW_PALETTE.middle[1]);
   });
 
   it('runs a wire from a closed box straight to the edge of a column an open box widens', () => {
@@ -523,9 +514,9 @@ steps:
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v3, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v3, with: {memory_limit: "\${{ inputs.n }}"}}
-  - {id: c, use: unicon/exec@v3, with: {source: "\${{ steps.a.output }}", stdin: "\${{ steps.b.output }}"}}
+  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec@v4, with: {memory_limit: "\${{ inputs.n }}"}}
+  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}", stdin: "\${{ steps.b.output }}"}}
 `,
       { open: new Set(['step:0']) },
     );
@@ -551,9 +542,9 @@ steps:
 inputs:
   code: folder
 steps:
-  - {id: solution, use: unicon/exec@v3, with: {source: "\${{ inputs.code }}"}}
+  - {id: solution, use: unicon/exec@v4, with: {source: "\${{ inputs.code }}"}}
   - id: compare
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: \${{ workflow.diff/ }}
       manifest: \${{ workflow.diff/program.yaml }}
@@ -572,7 +563,7 @@ steps:
       column: 1,
       right: ['diff/'],
       readers: ['compare'],
-      colour: PALETTE.file,
+      colour: WORKFLOW_PALETTE.file,
     });
     expect(boxAt(layout, 'file:diff/program.yaml').readers).toEqual(['compare']);
     expect(boxAt(layout, 'input:code').column).toBe(0);
@@ -587,7 +578,7 @@ steps:
     expect(wire).toMatchObject({
       source: 'workflow:diff/',
       target: 'port:1.source',
-      colour: PALETTE.file,
+      colour: WORKFLOW_PALETTE.file,
     });
     // The file's box names it, so its wire is not labelled again.
     expect(

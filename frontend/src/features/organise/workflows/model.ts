@@ -1,9 +1,9 @@
-import { isRecord, NumberText } from '../forms/yaml-doc';
+import { isRecord } from '../forms/values';
 
 /**
- * A workflow as the editor reads its `workflow.yaml` (SIMPLER-CORE.md section
- * 7): the inputs it declares, the steps in order with what each port is
- * given, and what one run gives, its outputs. The reading is
+ * A workflow as the editor reads its `workflow.yaml` values (SIMPLER-CORE.md
+ * section 7): the inputs it declares, the steps in order with what each port
+ * is given, and what one run gives, its outputs. The reading is
  * forgiving, since the page draws a draft with problems as well as a good
  * one: a key of the wrong shape is skipped and the check says why, never the
  * reader.
@@ -36,7 +36,7 @@ export type Ref =
 export type WithValue =
   | { kind: 'wire'; ref: Ref }
   | { kind: 'text'; text: string; refs: Ref[] }
-  | { kind: 'literal'; value: string | NumberText | boolean }
+  | { kind: 'literal'; value: string | number | boolean }
   | { kind: 'mapping'; entries: { name: string; value: WithValue }[] }
   | { kind: 'list'; items: WithValue[] }
   | { kind: 'invalid'; raw: unknown };
@@ -120,7 +120,7 @@ export function wholeRef(text: string): Ref | null {
 }
 
 /** Every reference written into `text`, or null when a `${{ }}` is not one. */
-export function refsIn(text: string): Ref[] | null {
+function refsIn(text: string): Ref[] | null {
   const found: Ref[] = [];
   for (const match of text.matchAll(ANY)) {
     const ref = parseRef(match[1] ?? '');
@@ -131,27 +131,9 @@ export function refsIn(text: string): Ref[] | null {
   return found;
 }
 
-/**
- * Why a `${{ }}` in `text` is not a reference, in the forge's words, or null
- * when every one is.
- */
-export function refProblem(text: string): string | null {
-  const found = [...text.matchAll(ANY)];
-  for (const match of found) {
-    const expression = match[1] ?? '';
-    if (parseRef(expression) === null)
-      return `Unicon cannot read \${{ ${expression} }}. Write \${{ inputs.<id> }}, \${{ workflow.<path> }} or \${{ steps.<id>.<output> }}.`;
-  }
-  if (text.split('${{').length - 1 !== found.length)
-    return 'A ${{ is not closed with }}, or has a brace inside it. Close each one, and remove any brace inside.';
-  return null;
-}
-
 /** What a port is given, read from the value in the file. */
 function withValue(raw: unknown): WithValue {
-  if (typeof raw === 'number')
-    return { kind: 'literal', value: new NumberText(String(raw)) };
-  if (raw instanceof NumberText || typeof raw === 'boolean')
+  if (typeof raw === 'number' || typeof raw === 'boolean')
     return { kind: 'literal', value: raw };
   if (Array.isArray(raw))
     return { kind: 'list', items: raw.map((item) => withValue(item)) };
@@ -259,7 +241,7 @@ function stepOf(raw: unknown): Step {
   };
 }
 
-/** The workflow a parsed `workflow.yaml` holds, as far as it can be read. */
+/** The workflow `workflow.yaml`'s values hold, as far as they can be read. */
 export function readWorkflow(file: unknown): Workflow {
   const top = isRecord(file) ? file : {};
   const inputs = isRecord(top.inputs) ? top.inputs : {};

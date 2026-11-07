@@ -1,15 +1,9 @@
+import { Group } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { PageTitle } from './PageTitle';
 import classes from './Page.module.css';
 
-/**
- * A page's frame, with its header: its parts one under the other, as wide as
- * the room beside the sidebar, so every page's right edge is in the same
- * place. A page that wants a narrow column, such as a form, narrows its form,
- * not itself. A few pages (Account, Sign in, Home, Invites, an entrant's task
- * and leaderboards) draw the same frame themselves, from `.page` and
- * `PageTitle`, with links of their own above the title.
- */
+/** A page's frame: its parts one under the other, full width. A form narrows itself, not the page. */
 export function Page({ children, label }: { children: ReactNode; label?: string }) {
   return (
     <div className={classes.page} aria-label={label}>
@@ -39,7 +33,7 @@ export function PageHeader({
     <header className={classes.header}>
       <div className={classes.heading}>
         <PageTitle>{title}</PageTitle>
-        {meta !== undefined && <div className={classes.meta}>{meta}</div>}
+        {meta !== undefined && <Group gap="8px 16px">{meta}</Group>}
         {children}
       </div>
       {links !== undefined && <div className={classes.links}>{links}</div>}

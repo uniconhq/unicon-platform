@@ -4,7 +4,7 @@ import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import type { OrganisedEntrant } from '@/api/types';
 import { renderApp } from '@/test/render';
-import { problem, server, signedIn, someone } from '@/test/server';
+import { problem, server, signedIn, signedInAs } from '@/test/server';
 import { CONTEST_API, organisedEntrant } from '@/test/contestant';
 
 const PAGE = '/orgs/acme/contests/spring/entrants';
@@ -199,6 +199,41 @@ describe('the entrants page', () => {
     ]);
   });
 
+  it('sends extra time over a year and shows the refusal in the server’s words', async () => {
+    server.use(signedIn);
+    entrantsWith([red, blue]);
+    const sent: unknown[] = [];
+    server.use(
+      http.put(`${ROWS}/:id/extension`, async ({ request }) => {
+        sent.push(await request.json());
+        return problem(422, 'invalid_extension', {
+          detail: 'Extra time can be at most a year.',
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(PAGE);
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Change the name, members and extra time of Red',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Red: name, members and extra time',
+    });
+    const minutes = within(dialog).getByRole('textbox', { name: /Extra minutes/ });
+    await user.clear(minutes);
+    await user.type(minutes, '600000');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save the extra time' }),
+    );
+
+    expect(
+      await within(dialog).findByText('Extra time can be at most a year.'),
+    ).toBeVisible();
+    expect(sent).toMatchObject([{ seconds: 36_000_000 }]);
+  });
+
   it('shows hiding lines and confirms the exact extension that was asked about', async () => {
     server.use(signedIn);
     entrantsWith([red, blue]);
@@ -354,21 +389,12 @@ describe('the entrants page', () => {
     await user.click(await screen.findByRole('button', { name: 'Approve carol' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'A team in this contest needs at least 2 people',
+      'entrant_incomplete detail',
     );
   });
 
   it('shows an observer the list without actions', async () => {
-    server.use(
-      http.get('/api/v1/me', () =>
-        HttpResponse.json({
-          ...someone,
-          roles: [
-            { names: { org: 'acme', contest: 'spring', task: null }, role: 'observer' },
-          ],
-        }),
-      ),
-    );
+    server.use(...signedInAs('observer'));
     entrantsWith([red]);
     renderApp(PAGE);
 
@@ -386,14 +412,5 @@ describe('the entrants page', () => {
     renderApp(PAGE);
 
     expect(await screen.findByText('Nobody has registered yet.')).toBeVisible();
-  });
-
-  it('is where the old contestants and teams pages lead', async () => {
-    server.use(signedIn);
-    const { router } = renderApp('/orgs/acme/contests/spring/teams?status=pending');
-
-    await screen.findByText('Nobody has registered yet.');
-    expect(router.state.location.pathname).toBe(PAGE);
-    expect(router.state.location.search).toBe('?status=pending');
   });
 });

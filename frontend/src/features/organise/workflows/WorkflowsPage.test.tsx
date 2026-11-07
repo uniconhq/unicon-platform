@@ -5,25 +5,28 @@ import { http, HttpResponse } from 'msw';
 import type { TreeEntry } from '@/api/types';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
-import { CLASSIC, PRIMITIVES, WORKFLOW_API, workflowBackend } from '@/test/workflows';
+import {
+  CLASSIC,
+  PRIMITIVES,
+  WORKFLOW_API,
+  versionOf,
+  workflowBackend,
+  workflowBox,
+  workflowItem,
+} from '@/test/workflows';
+import { openEditor } from '@/test/workflow-editor';
 import { INPUTS_SHOWN_KEY } from './inputs-shown';
 
 const LISTED = [
-  {
-    owner: 'acme',
-    name: 'graders',
-    visibility: 'private',
-    versions: ['v1'],
-    editable: true,
-  },
-  { owner: 'kenny', name: 'tuned', visibility: 'shared', versions: [], editable: true },
-  {
+  workflowItem({ owner: 'acme', name: 'graders' }),
+  workflowItem({ visibility: 'shared', versions: [] }),
+  workflowItem({
     owner: 'unicon',
     name: 'classic',
     visibility: 'public',
     versions: ['v1', 'v2'],
     editable: false,
-  },
+  }),
 ];
 
 const listed = http.get('/api/v1/workflows', () => HttpResponse.json(LISTED));
@@ -118,9 +121,9 @@ describe('a workflow one may only read', () => {
   );
   const version = (text: string) =>
     http.get('/api/v1/workflows/unicon/classic/versions/:version', () =>
-      HttpResponse.json({ content: text }),
+      HttpResponse.json(versionOf(text)),
     );
-  const check = (problems: { path: string; message: string }[] = []) =>
+  const check = (problems: { path: (string | number)[]; message: string }[] = []) =>
     http.post('/api/v1/workflows/check', () => HttpResponse.json({ problems }));
   /** unicon/classic@v1 as the format before 2026-10-07 wrote it, cut short. */
   const OLD_FORMAT = [
@@ -194,27 +197,6 @@ describe('a workflow one may only read', () => {
     expect(await within(run).findByText(/^file or folder · /)).toBeInTheDocument();
   });
 
-  it('opens a box of a version in the editor’s drawer, every field locked and nothing to remove', async () => {
-    server.use(signedIn, page(['v1', 'v2']), primitives, version(CLASSIC), check());
-    const user = userEvent.setup();
-    renderApp('/workflows/unicon/classic');
-
-    const run = await screen.findByRole('group', { name: 'Step run' });
-    await user.click(within(run).getByRole('button', { name: /^run/ }));
-    const drawer = await screen.findByRole('complementary', { name: 'Step run' });
-    const name = within(drawer).getByRole('textbox', { name: 'Name' });
-    expect(name).toHaveValue('run');
-    expect(name).toBeDisabled();
-    const stdin = within(drawer).getByRole('combobox', { name: /^stdin/ });
-    expect(stdin).toHaveDisplayValue('input from the inputs');
-    expect(stdin).toBeDisabled();
-    expect(within(drawer).queryByRole('button', { name: /^Remove/ })).toBeNull();
-    expect(within(drawer).getByText('What it gives')).toBeInTheDocument();
-
-    await user.click(within(drawer).getByRole('button', { name: /Close/ }));
-    expect(screen.queryByRole('complementary', { name: 'Step run' })).toBeNull();
-  });
-
   it('says what a version and the workflows it uses do, and zooms into a box from its Open', async () => {
     const outer = [
       'description: Builds a solution.',
@@ -227,7 +209,7 @@ describe('a workflow one may only read', () => {
       '  Compiles the code.',
       '  Gives its log.',
       'steps:',
-      '  - {id: solution, use: unicon/exec@v3}',
+      '  - {id: solution, use: unicon/exec@v4}',
       '',
     ].join('\n');
     const said = /^Compiles the code\.\s+Gives its log\.$/;
@@ -237,16 +219,12 @@ describe('a workflow one may only read', () => {
       primitives,
       check(),
       http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
-        HttpResponse.json({
-          inputs: [],
-          outputs: [],
-          newer_version: null,
-          description: 'Compiles the code.\nGives its log.\n',
-          run: true,
-        }),
+        HttpResponse.json(
+          workflowBox({ description: 'Compiles the code.\nGives its log.\n' }),
+        ),
       ),
       http.get('/api/v1/workflows/:owner/:name/versions/:version', ({ params }) =>
-        HttpResponse.json({ content: params.name === 'build' ? inner : outer }),
+        HttpResponse.json(versionOf(params.name === 'build' ? inner : outer)),
       ),
     );
     const user = userEvent.setup();
@@ -297,6 +275,10 @@ describe('a workflow one may only read', () => {
     start: null,
     token: null,
     version: null,
+    href:
+      kind === 'file'
+        ? `/-/downloads/workflows/unicon/classic/versions/v1/${path.split('/').map(encodeURIComponent).join('/')}`
+        : null,
   });
 
   it('lists the files of a workflow folder’s box in its drawer, each downloading through the door', async () => {
@@ -369,7 +351,7 @@ describe('a workflow one may only read', () => {
         ),
       ),
       check(),
-      frozen({}),
+      frozen({ data: [entry('data/input.txt', 'file', 4)] }),
     );
     const user = userEvent.setup();
     renderApp('/workflows/unicon/classic');
@@ -394,7 +376,7 @@ describe('a workflow one may only read', () => {
       page(['v1', 'v2']),
       primitives,
       version(OLD_FORMAT),
-      check([{ path: 'outputs', message: reason }]),
+      check([{ path: ['outputs'], message: reason }]),
     );
     renderApp('/workflows/unicon/classic?version=v1');
 
@@ -435,14 +417,15 @@ describe('a workflow one may only read', () => {
       signedIn,
       page(['v1', 'v2']),
       primitives,
-      version('steps: [\n'),
-      check([{ path: '', message: reason }]),
+      http.get('/api/v1/workflows/unicon/classic/versions/:version', () =>
+        HttpResponse.json({ content: 'steps: [\n', values: null, unreadable: reason }),
+      ),
+      check(),
     );
     renderApp('/workflows/unicon/classic?version=v1');
 
     const state = await screen.findByRole('alert');
-    expect(state).toHaveTextContent('This version cannot be opened, because:');
-    expect(state).toHaveTextContent(`Overall: ${reason}`);
+    expect(state).toHaveTextContent(`This version cannot be opened, because:${reason}`);
   });
 
   it('offers no copy action on a version', async () => {
@@ -457,8 +440,7 @@ describe('a workflow one may only read', () => {
 
 describe('a workflow one may edit', () => {
   it('offers no way to combine it with others for now', async () => {
-    server.use(signedIn, ...workflowBackend(CLASSIC).handlers);
-    renderApp('/workflows/kenny/tuned');
+    openEditor();
 
     await screen.findByRole('group', { name: 'Step run' });
     expect(screen.queryByRole('form', { name: 'Combine workflows' })).toBeNull();
@@ -467,10 +449,7 @@ describe('a workflow one may edit', () => {
 
 describe('who reads a workflow', () => {
   it('applies who reads it as it is chosen, asking before it takes it from people', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp('/workflows/kenny/tuned');
+    const { user, backend } = openEditor();
 
     await user.click(await screen.findByRole('button', { name: 'Share' }));
     const panel = await screen.findByRole('region', { name: 'Who can see it' });

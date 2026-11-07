@@ -1,18 +1,20 @@
 import { apiClient } from '@/api/client';
+import type { Values } from '../forms/values';
 
 /**
- * The forge's check of a definition as a version would be checked, without
- * writing anything: every problem at its YAML path, none when the text would
- * make a version. Each text is checked once, since the answer for the same
- * text does not change while the page is open.
+ * The forge's check of a draft's values as a version would be checked,
+ * without writing anything: every problem at its path in the values, none
+ * when they would make a version. Each answer is kept, as it doesn't change
+ * while the page is open; a call for values since edited is cancelled.
  */
-export function checkQuery(text: string, paths?: readonly string[]) {
+export function checkQuery(values: Values, paths?: readonly string[]) {
   const ordered = paths === undefined ? undefined : [...paths].sort();
   return {
-    queryKey: ['workflow-check', text, ordered],
-    queryFn: async () => {
+    queryKey: ['workflow-check', values, ordered],
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const { data } = await apiClient.POST('/api/v1/workflows/check', {
-        body: { content: text, ...(ordered === undefined ? {} : { paths: ordered }) },
+        body: { values, ...(ordered === undefined ? {} : { paths: ordered }) },
+        signal,
       });
       return data?.problems ?? [];
     },

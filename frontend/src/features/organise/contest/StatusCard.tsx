@@ -5,14 +5,13 @@ import { $api, queryView } from '@/api/query';
 import type { TaskStanding } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
-import { Chip } from '@/ui/Chip';
-import { Modal } from '@/ui/Modal';
+import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { PageLink } from '@/ui/PageLink';
 import { RadioGroup } from '@/ui/RadioGroup';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useMe } from '@/session';
-import { STANDING_WORD, standingOf, type ContestStanding } from '@/lib/contest-state';
+import { Group } from '@/ui/layout';
+import { standingOf } from '@/lib/contest-state';
 import { contestPath, taskPath } from '@/lib/organiser-paths';
 import { contestSectionPath, taskCardPath } from '@/lib/sections';
 import { formatDateTime, serverNow } from '@/lib/time';
@@ -22,8 +21,9 @@ import { definitionErrorsOf } from '../files/refusals';
 import type { ContestValues } from '../forms/contest-values';
 import { isoOf } from '../forms/times';
 import { DEFAULT_WAYS, registrationSentence } from '../forms/ways';
-import { writeAt } from '../forms/yaml-doc';
-import { holdsAt } from '../roles';
+import type { SettingsBody } from '../forms/settings-hooks';
+import { writeAt } from '../forms/values';
+import { usePlaceMay } from '../may';
 import { FieldBox } from './ContestFile';
 import { contestPlaceOf, useOpenedField } from './opened';
 import { useContestChange } from './save';
@@ -31,6 +31,7 @@ import { useContestSettings } from './settings';
 import { labelOf, useTaskTitles } from './task-entry';
 import { VISIBILITY_CHOICES, visibilitySentence } from './words';
 import shared from '../organise.module.css';
+import type { ProblemPath } from '../problem-path';
 import classes from './contest.module.css';
 
 const STANDINGS = '/api/v1/orgs/{org}/contests/{contest}/organise/tasks';
@@ -52,26 +53,6 @@ function dated(values: ContestValues) {
     start: isoOf(values.start) ?? '',
     end: isoOf(values.end) ?? '',
   } as const;
-}
-
-/** The one sentence under the contest's state. */
-function standingSentence(
-  standing: ContestStanding,
-  values: ContestValues,
-  now: Date,
-): string {
-  switch (standing) {
-    case 'draft':
-      return 'Only its organisers can see it.';
-    case 'live':
-      return now.getTime() < Date.parse(values.start)
-        ? `${visibilitySentence(values.visibility)} It starts ${when(values.start)}.`
-        : `${visibilitySentence(values.visibility)} It is live, and ends ${when(values.end)}.`;
-    case 'finished':
-      return `It ended ${when(values.end)}. Archive it once nothing more needs doing.`;
-    case 'archived':
-      return 'Its tasks can still be read, and they take no submissions.';
-  }
 }
 
 type Check = {
@@ -216,8 +197,9 @@ type Ask = 'open' | 'draft' | 'archive' | 'visibility' | null;
 function ownRefusals(error: ApiError) {
   const errors = definitionErrorsOf(error);
   if (errors.length === 0) return null;
-  if (!errors.every((each) => each.path === 'state' || each.path === 'visibility'))
-    return null;
+  const own = (path: ProblemPath) =>
+    path.length === 1 && (path[0] === 'state' || path[0] === 'visibility');
+  if (!errors.every((each) => own(each.path))) return null;
   return (
     <>
       {errors.map((each) => (
@@ -228,13 +210,9 @@ function ownRefusals(error: ApiError) {
 }
 
 /**
- * Where the contest stands, at the top of its page: one word and a sentence,
- * who sees it, and while it is a draft what opening it needs, each item a
- * link to where it is fixed. An admin opens it with one button, once every
- * item it needs holds, after a confirmation that says what will happen;
- * takes it back to draft until it starts; archives it once it has ended;
- * and changes who sees it. A refusal says why, the forge's own sentence
- * included, such as a contest that started in the meantime.
+ * Who sees the contest, what opening it needs while it is a draft, and an
+ * admin's buttons. Its state is the page header's badge. Going back to draft
+ * after the start is the forge's to refuse, so the button stays while live.
  */
 export function StatusCard({ org, contest }: { org: string; contest: string }) {
   const settings = useContestSettings(org, contest);
@@ -251,16 +229,16 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
     contest,
     tasks.state === 'ready' ? tasks.data.map((standing) => standing.task.name) : [],
   );
-  const admin = holdsAt(useMe().roles, { kind: 'contest', org, contest }, 'admin');
+  const admin = usePlaceMay({ kind: 'contest', org, contest }).edit_admin_settings;
   const { apply, write, pending } = useContestChange(org, contest);
   const [asking, setAsking] = useState<Ask>(null);
-  const [refused, setRefused] = useState<Outcome | null>(null);
+  const [refused, setRefused] = useState<Outcome<SettingsBody> | null>(null);
   const [visibility, setVisibility] = useState('');
   const { field } = useOpenedField(settings.state === 'ready');
 
   const run = async (change: Parameters<typeof apply>[0]) => {
     setRefused(null);
-    const outcome = await apply(change);
+    const outcome = await apply(change, { retry: true });
     setAsking(null);
     if (outcome.kind === 'refused') setRefused(outcome);
   };
@@ -283,7 +261,6 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
               ? checksOf(org, contest, values, tasks.data, titles)
               : [];
           const blocked = checks.some((check) => !check.ok && check.warning !== true);
-          const started = Date.parse(values.start) <= now.getTime();
           const actions: ReactNode[] = [];
           if (admin && standing === 'draft') {
             actions.push(
@@ -298,7 +275,7 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
               </FieldBox>,
             );
           }
-          if (admin && standing === 'live' && !started) {
+          if (admin && standing === 'live') {
             actions.push(
               <FieldBox key="draft" name="state">
                 <Button variant="secondary" onClick={() => setAsking('draft')}>
@@ -318,23 +295,9 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
           }
           return (
             <>
-              <ReadOnlyAt place={{ kind: 'contest', org, contest }} role="admin" />
-              <div className={classes.statusHead}>
-                <Chip
-                  tone={
-                    standing === 'live'
-                      ? 'live'
-                      : standing === 'draft'
-                        ? 'warn'
-                        : 'quiet'
-                  }
-                >
-                  {STANDING_WORD[standing]}
-                </Chip>
-                <BodyText>{standingSentence(standing, values, now)}</BodyText>
-              </div>
-              <div className={classes.statusHead}>
-                <BodyText tone="secondary">
+              <ReadOnlyAt place={{ kind: 'contest', org, contest }} allowed={admin} />
+              <Group gap="8px 12px">
+                <BodyText>
                   Who sees it:{' '}
                   {VISIBILITY_CHOICES.find((one) => one.value === values.visibility)
                     ?.label ?? 'Not set'}
@@ -354,7 +317,7 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                     </Button>
                   </FieldBox>
                 )}
-              </div>
+              </Group>
               {standing === 'draft' && (
                 <Loaded view={tasks} compact>
                   {() => (
@@ -369,13 +332,7 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                   )}
                 </Loaded>
               )}
-              {standing === 'live' && started && (
-                <BodyText tone="secondary">
-                  It has started, so it can no longer go back to draft. Its end can
-                  still be moved in Settings.
-                </BodyText>
-              )}
-              {actions.length > 0 && <div className={shared.actions}>{actions}</div>}
+              {actions.length > 0 && <Group gap="xs">{actions}</Group>}
               {refused?.kind === 'refused' &&
               refused.error.code === 'confirmation_required' ? (
                 <SaveOutcome
@@ -393,128 +350,92 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                   <div className={shared.panel} role="alert">
                     {ownRefusals(refused.error) ?? (
                       <>
-                        <ErrorBlock error={refused.error} compact />
+                        <ErrorBlock
+                          error={refused.error}
+                          compact
+                          heading="Couldn’t save"
+                        />
                         <DefinitionErrors
                           errors={definitionErrorsOf(refused.error)}
-                          placeOf={contestPlaceOf(org, contest, refused.body.content)}
+                          placeOf={contestPlaceOf(org, contest, refused.body.values)}
                         />
                       </>
                     )}
                   </div>
                 )
               )}
-              <Modal
+              <ConfirmDialog
                 opened={asking === 'open'}
                 onClose={() => setAsking(null)}
                 title="Open the contest?"
+                confirm="Open the contest"
+                loading={pending}
+                onConfirm={() =>
+                  void run((fresh) => writeAt(fresh, ['state'], 'published'))
+                }
               >
-                <div className={shared.stack}>
-                  {openingSentences(values, now).map((sentence) => (
-                    <BodyText key={sentence}>{sentence}</BodyText>
-                  ))}
-                  <div className={shared.actions}>
-                    <Button
-                      loading={pending}
-                      onClick={() =>
-                        void run((doc) => writeAt(doc, ['state'], 'published'))
-                      }
-                    >
-                      Open the contest
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAsking(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              </Modal>
-              <Modal
+                {openingSentences(values, now).map((sentence) => (
+                  <BodyText key={sentence}>{sentence}</BodyText>
+                ))}
+              </ConfirmDialog>
+              <ConfirmDialog
                 opened={asking === 'draft'}
                 onClose={() => setAsking(null)}
                 title="Put the contest back to draft?"
+                confirm="Back to draft"
+                variant="danger"
+                loading={pending}
+                onConfirm={() =>
+                  void run((fresh) => writeAt(fresh, ['state'], 'draft'))
+                }
               >
-                <div className={shared.stack}>
-                  <BodyText>
-                    Only its organisers see it until it is opened again: entrants can no
-                    longer reach it, and nobody new can register. Those already
-                    registered stay registered.
-                  </BodyText>
-                  <BodyText tone="secondary">
-                    Once the contest starts, it can no longer go back to draft.
-                  </BodyText>
-                  <div className={shared.actions}>
-                    <Button
-                      variant="danger"
-                      loading={pending}
-                      onClick={() =>
-                        void run((doc) => writeAt(doc, ['state'], 'draft'))
-                      }
-                    >
-                      Back to draft
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAsking(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              </Modal>
-              <Modal
+                <BodyText>
+                  Only its organisers see it until it is opened again: entrants can no
+                  longer reach it, and nobody new can register. Those already registered
+                  stay registered.
+                </BodyText>
+                <BodyText tone="secondary">
+                  Once the contest starts, it can no longer go back to draft.
+                </BodyText>
+              </ConfirmDialog>
+              <ConfirmDialog
                 opened={asking === 'archive'}
                 onClose={() => setAsking(null)}
                 title="Archive the contest?"
+                confirm="Archive"
+                variant="danger"
+                loading={pending}
+                onConfirm={() =>
+                  void run((fresh) => writeAt(fresh, ['state'], 'archived'))
+                }
               >
-                <div className={shared.stack}>
-                  <BodyText>
-                    Nobody can submit to its tasks any more, though they can still be
-                    read. Its entrants and their results stay as they are.
-                  </BodyText>
-                  <div className={shared.actions}>
-                    <Button
-                      variant="danger"
-                      loading={pending}
-                      onClick={() =>
-                        void run((doc) => writeAt(doc, ['state'], 'archived'))
-                      }
-                    >
-                      Archive
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAsking(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              </Modal>
-              <Modal
+                <BodyText>
+                  Nobody can submit to its tasks any more, though they can still be
+                  read. Its entrants and their results stay as they are.
+                </BodyText>
+              </ConfirmDialog>
+              <ConfirmDialog
                 opened={asking === 'visibility'}
                 onClose={() => setAsking(null)}
                 title="Who sees it"
+                confirm="Save"
+                loading={pending}
+                disabled={visibility === values.visibility || visibility === ''}
+                onConfirm={() =>
+                  void run((fresh) => writeAt(fresh, ['visibility'], visibility))
+                }
               >
-                <div className={shared.stack}>
-                  <RadioGroup
-                    label="Who sees the contest"
-                    value={visibility}
-                    options={VISIBILITY_CHOICES}
-                    onChange={setVisibility}
-                  />
-                  <BodyText tone="secondary">
-                    Who may enter is set separately, under How people enter: a contest
-                    can be seen by anyone and still entered only by invite.
-                  </BodyText>
-                  <div className={shared.actions}>
-                    <Button
-                      loading={pending}
-                      disabled={visibility === values.visibility || visibility === ''}
-                      onClick={() =>
-                        void run((doc) => writeAt(doc, ['visibility'], visibility))
-                      }
-                    >
-                      Save
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAsking(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              </Modal>
+                <RadioGroup
+                  label="Who sees the contest"
+                  value={visibility}
+                  options={VISIBILITY_CHOICES}
+                  onChange={setVisibility}
+                />
+                <BodyText tone="secondary">
+                  Who may enter is set separately, under How people enter: a contest can
+                  be seen by anyone and still entered only by invite.
+                </BodyText>
+              </ConfirmDialog>
             </>
           );
         }}

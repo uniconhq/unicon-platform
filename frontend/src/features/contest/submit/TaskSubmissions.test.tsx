@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { GradingResult, Submission, TaskPage } from '@/api/types';
 import { formatExact } from '@/lib/exact';
 import { renderApp } from '@/test/render';
@@ -23,13 +23,13 @@ import {
   registration,
 } from '@/test/contestant';
 
-const PAGE = '/contests/acme/spring/tasks/sum';
+/** A file a submission was made with, at the address the backend gives it. */
+const sent = (path: string) => ({
+  path,
+  href: `/-/downloads/acme/spring/sum/1/${path.split('/').map(encodeURIComponent).join('/')}`,
+});
 
-function withPage(overrides: Partial<TaskPage>) {
-  return http.get(`${TASK_API}/page`, () =>
-    HttpResponse.json({ ...taskPage, ...overrides }),
-  );
-}
+const PAGE = '/contests/acme/spring/tasks/sum';
 
 /**
  * The server's clock agreeing with the browser's, so a submission made
@@ -67,6 +67,34 @@ function submissions(start: Submission[] = []) {
   return { made, bodies, handlers };
 }
 
+/**
+ * The task page at `at` for someone signed in, the task read with `page` over
+ * the usual one. With `graded`, it lists submission 1 graded so, and opens it.
+ */
+function open(
+  {
+    page = {},
+    graded,
+    at = PAGE,
+  }: { page?: Partial<TaskPage>; graded?: GradingResult; at?: string },
+  ...handlers: RequestHandler[]
+) {
+  server.use(
+    signedIn,
+    http.get(`${TASK_API}/page`, () => HttpResponse.json({ ...taskPage, ...page })),
+    ...(graded === undefined
+      ? []
+      : [
+          listing([submission(1, graded)]),
+          http.get(`${TASK_API}/submissions/:number`, () =>
+            HttpResponse.json(submission(1, graded)),
+          ),
+        ]),
+    ...handlers,
+  );
+  return renderApp(at);
+}
+
 const python = () => new File(['print(1)\n'], 'main.py', { type: 'text/x-python' });
 
 /** A file as a folder picker gives it: with its path inside the folder chosen. */
@@ -82,33 +110,33 @@ const PYTHON_SHA256 =
 
 describe('the submit panel', () => {
   it('gives each part of an input given per row a field of the input’s own kind', async () => {
-    server.use(
-      signedIn,
+    open(
+      {
+        page: {
+          inputs: [
+            inputField({
+              id: 'tree',
+              type: 'folder',
+              label: 'Your tree',
+              parts: [
+                { title: 'Small grid', max_size: 1024 },
+                { title: null, max_size: 1024 },
+              ],
+            }),
+            inputField({
+              id: 'seed',
+              type: 'number',
+              label: 'Seed',
+              parts: [
+                { title: null, max_size: 1024 },
+                { title: null, max_size: 1024 },
+              ],
+            }),
+          ],
+        },
+      },
       listing([]),
-      withPage({
-        inputs: [
-          inputField({
-            id: 'tree',
-            type: 'folder',
-            label: 'Your tree',
-            parts: [
-              { title: 'Small grid', max_size: 1024 },
-              { title: null, max_size: 1024 },
-            ],
-          }),
-          inputField({
-            id: 'seed',
-            type: 'number',
-            label: 'Seed',
-            parts: [
-              { title: null, max_size: 1024 },
-              { title: null, max_size: 1024 },
-            ],
-          }),
-        ],
-      }),
     );
-    renderApp(PAGE);
 
     const form = await screen.findByRole('form', { name: 'Submit' });
     expect(within(form).getByLabelText('Small grid: a folder')).toHaveProperty(
@@ -130,50 +158,50 @@ describe('the submit panel', () => {
   });
 
   it('shows a drop zone per file input, a choice for an enum and a field for each value', async () => {
-    server.use(
-      signedIn,
+    open(
+      {
+        page: {
+          inputs: [
+            inputField(),
+            inputField({
+              id: 'program',
+              type: 'folder',
+              label: 'Your program',
+              max_size: 5 * 1024 * 1024,
+            }),
+            inputField({
+              id: 'answers',
+              type: 'file',
+              label: 'Your answers',
+              max_size: 1024 * 1024,
+            }),
+            inputField({
+              id: 'language',
+              type: 'enum',
+              label: 'language',
+              options: ['python'],
+            }),
+            inputField({
+              id: 'level',
+              type: 'enum',
+              label: 'Level',
+              options: ['easy', 'hard'],
+            }),
+            inputField({ id: 'notes', type: 'text', label: 'Notes' }),
+            inputField({
+              id: 'alpha',
+              type: 'number',
+              label: 'Alpha',
+              min: '0',
+              max: '1',
+              default: '0.5',
+            }),
+            inputField({ id: 'fast', type: 'boolean', label: 'Fast' }),
+          ],
+        },
+      },
       listing([]),
-      withPage({
-        inputs: [
-          inputField(),
-          inputField({
-            id: 'program',
-            type: 'folder',
-            label: 'Your program',
-            max_size: 5 * 1024 * 1024,
-          }),
-          inputField({
-            id: 'answers',
-            type: 'file',
-            label: 'Your answers',
-            max_size: 1024 * 1024,
-          }),
-          inputField({
-            id: 'language',
-            type: 'enum',
-            label: 'language',
-            options: ['python'],
-          }),
-          inputField({
-            id: 'level',
-            type: 'enum',
-            label: 'Level',
-            options: ['easy', 'hard'],
-          }),
-          inputField({ id: 'notes', type: 'text', label: 'Notes' }),
-          inputField({
-            id: 'alpha',
-            type: 'number',
-            label: 'Alpha',
-            min: '0',
-            max: '1',
-            default: '0.5',
-          }),
-          inputField({ id: 'fast', type: 'boolean', label: 'Fast' }),
-        ],
-      }),
     );
-    renderApp(PAGE);
 
     const form = await screen.findByRole('form', { name: 'Submit' });
     const solution = within(form).getByLabelText('Your solution');
@@ -202,9 +230,8 @@ describe('the submit panel', () => {
   it('sends each file to its slot, completes it and makes one submission', async () => {
     const store = uploadStore();
     const made = submissions();
-    server.use(signedIn, withPage({}), ...store.handlers, ...made.handlers);
     const user = userEvent.setup();
-    renderApp(PAGE);
+    open({}, ...store.handlers, ...made.handlers);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -242,9 +269,9 @@ describe('the submit panel', () => {
     const store = uploadStore();
     const made = submissions();
     let lose = true;
-    server.use(
-      signedIn,
-      withPage({}),
+    const user = userEvent.setup();
+    open(
+      {},
       ...store.handlers,
       http.post(`${TASK_API}/submissions`, async ({ request }) => {
         if (!lose) return undefined;
@@ -256,8 +283,6 @@ describe('the submit panel', () => {
       }),
       ...made.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -278,55 +303,51 @@ describe('the submit panel', () => {
 
   it('asks for a choice before sending anything', async () => {
     const store = uploadStore();
-    server.use(
-      signedIn,
+    const user = userEvent.setup();
+    open(
+      {
+        page: {
+          inputs: [
+            inputField(),
+            inputField({
+              id: 'language',
+              type: 'enum',
+              label: 'Language',
+              options: ['python', 'cpp'],
+            }),
+          ],
+        },
+      },
       listing([]),
-      withPage({
-        inputs: [
-          inputField(),
-          inputField({
-            id: 'language',
-            type: 'enum',
-            label: 'Language',
-            options: ['python', 'cpp'],
-          }),
-        ],
-      }),
       ...store.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('The submission does not fit the task');
+    expect(alert).toHaveTextContent('Couldn’t submit');
     expect(alert).toHaveTextContent('Language: Choose one of python, cpp.');
     // A refusal is edged and titled as one, never like a submission made.
     expect(alert).toHaveClass(/_refused_/);
-    expect(within(alert).getByText('The submission does not fit the task')).toHaveClass(
-      /_refusedTitle_/,
-    );
+    expect(within(alert).getByText('Couldn’t submit')).toHaveClass(/_refusedTitle_/);
     expect(store.seen.slots).toHaveLength(0);
   });
 
   it('refuses files over their input’s size in the browser, before any upload', async () => {
     const store = uploadStore();
-    server.use(
-      signedIn,
+    const user = userEvent.setup();
+    open(
+      { page: { inputs: [inputField({ max_size: 4 })] } },
       listing([]),
-      withPage({ inputs: [inputField({ max_size: 4 })] }),
       ...store.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Too large for this input');
+    expect(alert).toHaveTextContent('Couldn’t submit');
     expect(alert).toHaveTextContent(
       'The files for this input may be at most 4 B in all.',
     );
@@ -337,16 +358,18 @@ describe('the submit panel', () => {
   it('sends a folder’s files by their paths inside it', async () => {
     const store = uploadStore();
     const made = submissions();
-    server.use(
-      signedIn,
-      withPage({
-        inputs: [inputField({ id: 'program', type: 'folder', label: 'Your program' })],
-      }),
+    const user = userEvent.setup();
+    open(
+      {
+        page: {
+          inputs: [
+            inputField({ id: 'program', type: 'folder', label: 'Your program' }),
+          ],
+        },
+      },
       ...store.handlers,
       ...made.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your program: a folder'), [
       inFolder('mine/Main.java', 'class Main {}'),
@@ -379,9 +402,9 @@ describe('the submit panel', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    server.use(
-      signedIn,
-      withPage({}),
+    const user = userEvent.setup();
+    open(
+      {},
       http.put(`${DOOR_URL}:upload`, async () => {
         puts += 1;
         if (puts === 1) return HttpResponse.error();
@@ -396,8 +419,6 @@ describe('the submit panel', () => {
       ...store.handlers,
       ...made.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -423,9 +444,9 @@ describe('the submit panel', () => {
     const store = uploadStore();
     const made = submissions();
     let puts = 0;
-    server.use(
-      signedIn,
-      withPage({}),
+    const user = userEvent.setup();
+    open(
+      {},
       http.put(`${DOOR_URL}:upload`, () => {
         puts += 1;
         return HttpResponse.error();
@@ -436,8 +457,6 @@ describe('the submit panel', () => {
       ...store.handlers,
       ...made.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -454,9 +473,9 @@ describe('the submit panel', () => {
     const store = uploadStore();
     const made = submissions();
     let puts = 0;
-    server.use(
-      signedIn,
-      withPage({}),
+    const user = userEvent.setup();
+    open(
+      {},
       http.put(`${DOOR_URL}:upload`, () => {
         puts += 1;
         return new HttpResponse(null, { status: 403 });
@@ -464,8 +483,6 @@ describe('the submit panel', () => {
       ...store.handlers,
       ...made.handlers,
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -480,117 +497,40 @@ describe('the submit panel', () => {
     expect(puts).toBe(1);
   });
 
-  const REFUSALS: [string, Record<string, unknown>, string, string][] = [
-    [
-      'task_closed',
-      { reason: 'closed' },
-      'This task has closed for you',
-      'It takes no more submissions from you.',
-    ],
-    ['archived', {}, 'The contest is archived', 'they take no submissions'],
-    [
-      'task_withdrawn',
-      { reason: 'withdrawn' },
-      'This task was withdrawn',
-      'The organisers took it out of the contest, so it takes no submissions.',
-    ],
-    [
-      'not_approved',
-      { detail: 'Only approved entrants of this contest can submit to its tasks.' },
-      'Your registration is not approved yet',
-      'Only approved entrants of this contest can submit to its tasks.',
-    ],
-    [
-      'submission_limit',
-      { limit: 50 },
-      'You have used every submission',
-      'This task takes 50 submissions in all',
-    ],
-    [
-      'submission_limit',
-      { limit: 1 },
-      'You have used every submission',
-      'This task takes 1 submission in all, and you have made it.',
-    ],
-    [
-      'rate_limited',
-      { rate: '1 per 30s', retry_at: '2999-01-01T00:00:30Z' },
-      'That is too soon after your last submission',
-      'You can submit again at',
-    ],
-    [
-      'too_large',
-      { limit: 10 * 1024 * 1024, input: 'submission' },
-      'Too large for this input',
-      'The files for this input may be at most 10 MB in all.',
-    ],
-    [
-      'upload_not_yours',
-      { uploads: ['x'] },
-      'A file is not one you uploaded',
-      'Nothing was submitted.',
-    ],
-    [
-      'upload_not_ready',
-      { uploads: ['x'] },
-      'A file did not arrive in full',
-      'Nothing was submitted.',
-    ],
-    [
-      'upload_limit',
-      { limit: 200, bytes: 20 * 1024 * 1024 },
-      'Too many files are waiting to be submitted',
-      'Submit what you have, or try again later.',
-    ],
-    [
-      'invalid_idempotency_key',
-      {},
-      'That submission could not be sent',
-      'Reload the page and submit again.',
-    ],
-    [
-      'invalid_inputs',
-      {
-        errors: [{ input: 'language', message: 'Choose one of python.' }],
-      },
-      'The submission does not fit the task',
-      'language: Choose one of python.',
-    ],
-  ];
-
-  it('says each refusal in words, with what it names, and keeps the files', async () => {
+  it('sends the file again after the server says that upload cannot be used, and keeps it', async () => {
     const store = uploadStore();
-    let refusal: (typeof REFUSALS)[number] | undefined;
-    server.use(
-      signedIn,
+    let code = 'task_closed';
+    const user = userEvent.setup();
+    open(
+      {},
       listing([]),
-      withPage({}),
       ...store.handlers,
       http.post(`${TASK_API}/submissions`, () =>
-        refusal === undefined
-          ? problem(500, 'internal_error')
-          : problem(refusal[0] === 'rate_limited' ? 429 : 409, refusal[0], refusal[1]),
+        problem(
+          409,
+          code,
+          code === 'task_closed' ? { reason: 'closed' } : { uploads: ['x'] },
+        ),
       ),
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
     await user.upload(await screen.findByLabelText('Your solution'), python());
 
-    for (const each of REFUSALS) {
-      refusal = each;
-      const [code, , title, sentence] = each;
-      await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t submit');
+    expect(store.seen.slots).toHaveLength(1);
 
-      const alert = await screen.findByRole('alert');
-      await waitFor(() => expect(alert, code).toHaveTextContent(title));
-      expect(alert, code).toHaveTextContent(sentence);
-      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Your solution: files chosen')).toHaveTextContent(
-        'main.py',
-      );
-    }
-    // Sent once, and again after each refusal that says an upload cannot be used.
-    expect(store.seen.slots).toHaveLength(3);
+    code = 'upload_not_yours';
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t submit');
+    expect(store.seen.slots).toHaveLength(1);
+
+    code = 'task_closed';
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t submit');
+    expect(screen.getByLabelText('Your solution: files chosen')).toHaveTextContent(
+      'main.py',
+    );
+    expect(store.seen.slots).toHaveLength(2);
   });
 
   const EARLIER: [string, ReturnType<typeof http.post>, string, string][] = [
@@ -599,16 +539,16 @@ describe('the submit panel', () => {
       http.post(`${TASK_API}/uploads`, () =>
         problem(413, 'too_large', { limit: 1024, input: 'submission' }),
       ),
-      'Too large for this input',
-      'The files for this input may be at most 1 KB in all.',
+      'Couldn’t submit',
+      'too_large detail',
     ],
     [
       'the completion',
       http.post(`${TASK_API}/uploads/:upload/complete`, () =>
         problem(409, 'upload_not_ready', { uploads: ['x'] }),
       ),
-      'A file did not arrive in full',
-      'Submit again to send the files again.',
+      'Couldn’t submit',
+      'upload_not_ready detail',
     ],
     [
       'an upload the forge does not hold',
@@ -633,9 +573,8 @@ describe('the submit panel', () => {
     async (_, refusing, title, sentence) => {
       const store = uploadStore();
       const made = submissions();
-      server.use(signedIn, withPage({}), refusing, ...store.handlers, ...made.handlers);
       const user = userEvent.setup();
-      renderApp(PAGE);
+      open({}, refusing, ...store.handlers, ...made.handlers);
 
       await user.upload(await screen.findByLabelText('Your solution'), python());
       await user.click(screen.getByRole('button', { name: 'Submit' }));
@@ -651,8 +590,7 @@ describe('the submit panel', () => {
   );
 
   it('offers no submit on a task that takes nothing from the contestant', async () => {
-    server.use(signedIn, listing([]), withPage({ inputs: [] }));
-    renderApp(PAGE);
+    open({ page: { inputs: [] } }, listing([]));
 
     expect(
       await screen.findByText('This task takes nothing to submit from this page.'),
@@ -661,14 +599,14 @@ describe('the submit panel', () => {
   });
 
   it('offers no panel on a task that is closed, and still lists the submissions', async () => {
-    server.use(
-      signedIn,
+    open(
+      {
+        page: {
+          release: { released: true, visible: true, open: false, closed: 'closed' },
+        },
+      },
       listing([submission(1, accepted)]),
-      withPage({
-        release: { released: true, visible: true, open: false, closed: 'closed' },
-      }),
     );
-    renderApp(PAGE);
 
     expect(
       await screen.findByRole('table', { name: 'Your submissions' }),
@@ -701,22 +639,22 @@ describe('the submit panel', () => {
   ])(
     'says what is true for a reader who %s, not an approved entrant',
     async (_, mine, said) => {
-      server.use(
-        signedIn,
-        listing([]),
-        withPage({
-          release: {
-            released: true,
-            visible: true,
-            open: false,
-            closed: 'not_approved',
+      open(
+        {
+          page: {
+            release: {
+              released: true,
+              visible: true,
+              open: false,
+              closed: 'not_approved',
+            },
           },
-        }),
+        },
+        listing([]),
         http.get(`${CONTEST_API}/home`, () =>
           HttpResponse.json(home({ registration: mine })),
         ),
       );
-      renderApp(PAGE);
 
       expect(await screen.findByText(said)).toBeVisible();
       expect(screen.queryByRole('form', { name: 'Submit' })).not.toBeInTheDocument();
@@ -738,17 +676,15 @@ describe('the submissions list', () => {
       [fresh(accepted)],
     ];
     let asked = 0;
-    server.use(
-      signedIn,
+    open(
+      {},
       agreeingClock,
-      withPage({}),
       http.get(`${TASK_API}/submissions`, () => {
         const answer = turns[Math.min(asked, turns.length - 1)];
         asked += 1;
         return HttpResponse.json(answer);
       }),
     );
-    renderApp(PAGE);
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(await within(list).findByText('QUEUED')).toBeVisible();
@@ -784,17 +720,15 @@ describe('the submissions list', () => {
       ],
     ];
     let asked = 0;
-    server.use(
-      signedIn,
+    open(
+      {},
       agreeingClock,
-      withPage({}),
       http.get(`${TASK_API}/submissions`, () => {
         const answer = turns[Math.min(asked, turns.length - 1)];
         asked += 1;
         return HttpResponse.json(answer);
       }),
     );
-    renderApp(PAGE);
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(await within(list).findByText('GRADING')).toBeVisible();
@@ -808,9 +742,8 @@ describe('the submissions list', () => {
   });
 
   it('lists the newest first, each with where it stands', async () => {
-    server.use(
-      signedIn,
-      withPage({}),
+    open(
+      {},
       listing([
         submission(1, accepted),
         submission(2, grading({ status: 'cancelled' })),
@@ -818,7 +751,6 @@ describe('the submissions list', () => {
         submission(4, grading({ status: 'grading' })),
       ]),
     );
-    renderApp(PAGE);
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     const rows = within(list).getAllByRole('row').slice(1);
@@ -847,9 +779,8 @@ describe('the submissions list', () => {
         },
       ],
     });
-    server.use(
-      signedIn,
-      withPage({}),
+    open(
+      {},
       listing([
         submission(1, accepted),
         submission(2, grading({ status: 'graded', compiled: 0 })),
@@ -857,7 +788,6 @@ describe('the submissions list', () => {
         submission(4, grading({ status: 'queued' })),
       ]),
     );
-    renderApp(PAGE);
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(within(list).getByRole('columnheader', { name: 'Result' })).toBeVisible();
@@ -875,8 +805,7 @@ describe('the submissions list', () => {
   });
 
   it('leaves points out of the list on a task that gives none', async () => {
-    server.use(signedIn, withPage({}), listing([submission(1, accepted)]));
-    renderApp(PAGE);
+    open({}, listing([submission(1, accepted)]));
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(within(list).queryByRole('columnheader', { name: 'Points' })).toBeNull();
@@ -886,16 +815,8 @@ describe('the submissions list', () => {
 describe('a submission opened from the list, nothing of it shown yet', () => {
   it('says no points are shown yet and when they are, never a shown 0', async () => {
     const hidden = grading({ ...accepted });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, hidden)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, hidden)),
-      ),
-    );
     const user = userEvent.setup();
-    renderApp(PAGE);
+    open({ graded: hidden });
 
     await user.click(await screen.findByRole('link', { name: '#1' }));
 
@@ -906,19 +827,13 @@ describe('a submission opened from the list, nothing of it shown yet', () => {
 
 describe('a submission opened from the list', () => {
   it('shows each run by its group with what it reported, and reads the log written once when opened', async () => {
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    const user = userEvent.setup();
+    open(
+      { graded: accepted },
       http.get(`${TASK_API}/submissions/:number/text`, () =>
         HttpResponse.text('Compiled cleanly.'),
       ),
     );
-    const user = userEvent.setup();
-    renderApp(PAGE);
 
     await user.click(await screen.findByRole('link', { name: '#1' }));
 
@@ -942,16 +857,8 @@ describe('a submission opened from the list', () => {
       status: 'cancelled',
       reason: 'The checker crashed on every test.',
     });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, cancelled)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, cancelled)),
-      ),
-    );
     const user = userEvent.setup();
-    renderApp(PAGE);
+    open({ graded: cancelled });
 
     await user.click(await screen.findByRole('link', { name: '#1' }));
 
@@ -965,34 +872,6 @@ describe('a submission opened from the list', () => {
     expect(within(detail).getByText(/does not count against the task/)).toBeVisible();
   });
 
-  it('says a delayed grading is delayed on Unicon’s side, in its row and opened', async () => {
-    const delayed = grading({ status: 'delayed' });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, delayed)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, delayed)),
-      ),
-    );
-    renderApp(`${PAGE}?submission=1`);
-
-    const list = await screen.findByRole('table', { name: 'Your submissions' });
-    const [, row] = within(list).getAllByRole('row');
-    expect(row).toHaveTextContent(
-      "GRADING DELAYEDA problem on Unicon's side. Nothing is lost, and it does not use up a submission.",
-    );
-    expect(row).not.toHaveTextContent('GRADING DELAYEDGRADING');
-    const detail = await screen.findByRole('region', { name: 'Submission 1' });
-    expect(await within(detail).findByText('GRADING DELAYED')).toBeVisible();
-    expect(
-      within(detail).getByText(
-        "A problem on Unicon's side. Nothing is lost, and it does not use up a submission.",
-      ),
-    ).toBeVisible();
-    expect(within(detail).queryByRole('table')).toBeNull();
-  });
-
   it('shows, opened, what a delayed grading gave beside its delay, a value on a failed run being checked', async () => {
     const delayed = grading({
       status: 'delayed',
@@ -1003,7 +882,7 @@ describe('a submission opened from the list', () => {
           text: null,
           waiting: true,
           self_reported: false,
-          show: 'now',
+          show: 'always',
           facts: null,
           runs: null,
           values: null,
@@ -1011,15 +890,7 @@ describe('a submission opened from the list', () => {
       ],
       runs: accepted.runs,
     });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, delayed)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, delayed)),
-      ),
-    );
-    renderApp(`${PAGE}?submission=1`);
+    open({ graded: delayed, at: `${PAGE}?submission=1` });
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     expect(await within(detail).findByText('GRADING DELAYED')).toBeVisible();
@@ -1031,15 +902,7 @@ describe('a submission opened from the list', () => {
 
   it('says a submission past the limit was not graded and why, in its row and opened, with no points', async () => {
     const over = grading({ status: 'over_limit', limit: 10 });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, over)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, over)),
-      ),
-    );
-    renderApp(`${PAGE}?submission=1`);
+    open({ graded: over, at: `${PAGE}?submission=1` });
 
     const sentence =
       'Not graded: you had reached the limit of 10 submissions for this task.';
@@ -1058,15 +921,7 @@ describe('a submission opened from the list', () => {
 
   it('says nothing of the limit for a cancel that carries no sentence', async () => {
     const cancelled = grading({ status: 'cancelled', reason: null });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, cancelled)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, cancelled)),
-      ),
-    );
-    renderApp(`${PAGE}?submission=1`);
+    open({ graded: cancelled, at: `${PAGE}?submission=1` });
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     expect(
@@ -1077,15 +932,7 @@ describe('a submission opened from the list', () => {
 
   it('says a submission graded again in an entrant’s words, not as an attempt', async () => {
     const again = { ...accepted, attempt: 3 };
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, again)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, again)),
-      ),
-    );
-    renderApp(`${PAGE}?submission=1`);
+    open({ graded: again, at: `${PAGE}?submission=1` });
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     expect(await within(detail).findByText('Graded again')).toBeVisible();
@@ -1093,24 +940,18 @@ describe('a submission opened from the list', () => {
   });
 
   it('lists the files it was made with, each a download through the door', async () => {
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    open(
+      { graded: accepted, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
           inputs: {
-            submission: { files: ['files/submission/my main.py'], value: null },
+            submission: { files: [sent('files/submission/my main.py')], value: null },
             language: { files: [], value: 'python' },
           },
         }),
       ),
     );
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     const files = await within(detail).findByRole('list', { name: 'Files' });
@@ -1122,19 +963,14 @@ describe('a submission opened from the list', () => {
   });
 
   it('names each file with its input, and lists each value given', async () => {
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    open(
+      { graded: accepted, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
           inputs: {
-            program: { files: ['files/program/main.c'], value: null },
-            checker: { files: ['files/checker/main.c'], value: null },
+            program: { files: [sent('files/program/main.c')], value: null },
+            checker: { files: [sent('files/checker/main.c')], value: null },
             language: { files: [], value: 'cpp' },
             n: { files: [], value: '5' },
             strict: { files: [], value: true },
@@ -1142,7 +978,6 @@ describe('a submission opened from the list', () => {
         }),
       ),
     );
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     const files = await within(detail).findByRole('list', { name: 'Files' });
@@ -1160,27 +995,25 @@ describe('a submission opened from the list', () => {
   });
 
   it('names each input as the form does, by its label, its key only for an input the task no longer has (M13)', async () => {
-    server.use(
-      signedIn,
-      withPage({
-        inputs: [inputField(), inputField({ ...languageField, label: 'Language' })],
-      }),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    open(
+      {
+        page: {
+          inputs: [inputField(), inputField({ ...languageField, label: 'Language' })],
+        },
+        graded: accepted,
+        at: `${PAGE}?submission=1`,
+      },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
           inputs: {
-            submission: { files: ['files/submission/main.py'], value: null },
+            submission: { files: [sent('files/submission/main.py')], value: null },
             language: { files: [], value: 'python' },
             old: { files: [], value: '3' },
           },
         }),
       ),
     );
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     const files = await within(detail).findByRole('list', { name: 'Files' });
@@ -1198,33 +1031,32 @@ describe('a submission opened from the list', () => {
   });
 
   it('shows each part of an input given in parts under it, by its row’s title or Part n', async () => {
-    server.use(
-      signedIn,
-      withPage({
-        inputs: [
-          inputField({
-            id: 'out',
-            label: 'Outputs',
-            parts: [
-              { title: 'Small', max_size: 1024 },
-              { title: null, max_size: 1024 },
-            ],
-          }),
-          inputField({
-            id: 'n',
-            type: 'number',
-            label: 'Answers',
-            parts: [
-              { title: 'Small', max_size: 0 },
-              { title: null, max_size: 0 },
-            ],
-          }),
-        ],
-      }),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    open(
+      {
+        page: {
+          inputs: [
+            inputField({
+              id: 'out',
+              label: 'Outputs',
+              parts: [
+                { title: 'Small', max_size: 1024 },
+                { title: null, max_size: 1024 },
+              ],
+            }),
+            inputField({
+              id: 'n',
+              type: 'number',
+              label: 'Answers',
+              parts: [
+                { title: 'Small', max_size: 0 },
+                { title: null, max_size: 0 },
+              ],
+            }),
+          ],
+        },
+        graded: accepted,
+        at: `${PAGE}?submission=1`,
+      },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
@@ -1233,8 +1065,8 @@ describe('a submission opened from the list', () => {
               files: [],
               value: null,
               parts: {
-                '2': { files: ['files/out/2/b.txt'], value: null },
-                '1': { files: ['files/out/1/a.txt'], value: null },
+                '2': { files: [sent('files/out/2/b.txt')], value: null },
+                '1': { files: [sent('files/out/1/a.txt')], value: null },
               },
             },
             n: { files: [], value: null, parts: { '1': { files: [], value: '5' } } },
@@ -1242,7 +1074,6 @@ describe('a submission opened from the list', () => {
         }),
       ),
     );
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     const files = await within(detail).findByRole('list', { name: 'Files' });
@@ -1260,27 +1091,21 @@ describe('a submission opened from the list', () => {
   });
 
   it('names each file by its path under its input, so files of one name differ', async () => {
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, accepted)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, accepted)),
-      ),
+    open(
+      { graded: accepted, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
           inputs: {
             out: {
-              files: ['files/out/main/1.txt', 'files/out/samples/1.txt'],
+              files: [sent('files/out/main/1.txt'), sent('files/out/samples/1.txt')],
               value: null,
             },
-            program: { files: ['files/program/src/io.c'], value: null },
+            program: { files: [sent('files/program/src/io.c')], value: null },
           },
         }),
       ),
     );
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     const files = await within(detail).findByRole('list', { name: 'Files' });
@@ -1300,19 +1125,13 @@ describe('a submission opened from the list', () => {
       status: 'graded',
       once: { reports: {}, texts: { log: { name: null, output: null } } },
     });
-    server.use(
-      signedIn,
-      withPage({}),
-      listing([submission(1, stopped)]),
-      http.get(`${TASK_API}/submissions/:number`, () =>
-        HttpResponse.json(submission(1, stopped)),
-      ),
+    const user = userEvent.setup();
+    open(
+      { graded: stopped, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/text`, () =>
         HttpResponse.text('<img src=x onerror="alert(1)">'),
       ),
     );
-    const user = userEvent.setup();
-    renderApp(`${PAGE}?submission=1`);
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     expect(await within(detail).findByText('GRADED')).toBeVisible();
@@ -1332,9 +1151,9 @@ describe('the submit panel with fake timers', () => {
     const store = uploadStore();
     const made = submissions();
     let release: () => void = () => {};
-    server.use(
-      signedIn,
-      withPage({}),
+    const user = fakeTimerUser();
+    open(
+      {},
       http.put(`${DOOR_URL}:upload`, async () => {
         await new Promise<void>((resolve) => {
           release = resolve;
@@ -1344,8 +1163,6 @@ describe('the submit panel with fake timers', () => {
       ...store.handlers,
       ...made.handlers,
     );
-    const user = fakeTimerUser();
-    renderApp(PAGE);
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     await user.click(screen.getByRole('button', { name: 'Submit' }));

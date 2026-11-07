@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import { useTaskParams } from '@/lib/route-params';
+import { usePlaceMay } from '../may';
 import { ReadOnlyAt } from '../ReadOnlyAt';
 import classes from './task.module.css';
+import { Group } from '@/ui/layout';
 
 /**
  * One card that builds the task, on the task's page: a heading band with its
@@ -23,6 +25,7 @@ export function BuildCard({
   children: ReactNode;
 }) {
   const place = { kind: 'task' as const, ...useTaskParams() };
+  const may = usePlaceMay(place);
   return (
     <section id={id} className={classes.card} aria-label={title} data-card={id}>
       <header className={classes.band}>
@@ -30,14 +33,18 @@ export function BuildCard({
           <h2 className={classes.cardTitle}>{title}</h2>
           <p className={classes.cardLine}>{line}</p>
         </div>
-        <div className={classes.aside}>
+        <Group gap={8}>
           {' '}
           <ReadOnlyAt
             place={place}
-            role={id === 'tests' || id === 'statement' ? 'admin' : 'manager'}
+            allowed={
+              id === 'tests' || id === 'statement'
+                ? may.edit_admin_settings
+                : may.manage
+            }
           />
           {aside}
-        </div>
+        </Group>
       </header>
       <div className={classes.cardBody}>{children}</div>
     </section>

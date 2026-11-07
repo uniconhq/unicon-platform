@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
+import { queryView } from '@/api/query';
 import { toApiError } from '@/api/problem';
 import type { FileContent, TreeEntry, WriteFile } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
@@ -9,7 +10,8 @@ import { Button } from '@/ui/Button';
 import { Markdown } from '@/ui/Markdown';
 import { CodeEditor } from '@/ui/CodeEditor';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
-import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
+import { Loaded } from '@/ui/feedback/Loaded';
+import { Group } from '@/ui/layout';
 import type { TaskWhere } from '@/lib/task-pictures';
 import { SaveOutcome, type Outcome } from '../files/SaveOutcome';
 import { KeptText, TextConflict } from '../files/TextConflict';
@@ -20,17 +22,11 @@ import { placeOfIn } from '../task/places';
 import { fileChanges, type PlannedChange } from '../task/staged';
 import { AddPicture } from './AddPicture';
 import { StatementPictures } from './StatementPictures';
-import shared from '../organise.module.css';
 import { useFileWrite, useOwnFile } from './file-hooks';
-import {
-  picturesNamed,
-  showingPictures,
-  type StagedPicture,
-} from './statement-pictures';
+import { picturesNamed, type StagedPicture } from './statement-pictures';
 import classes from './forms.module.css';
 
 const PATH = 'statement.md';
-const SETTINGS = 'task.yaml';
 
 type TaskPlace = Extract<Place, { kind: 'task' }>;
 type AddedPicture = Extract<StagedPicture, { kind: 'add' }>;
@@ -51,36 +47,12 @@ function usePublicFiles(place: Place): TreeEntry[] | null {
 }
 
 /**
- * The task's settings with `show` listing each new picture now, read past
- * the query cache, as one change of the save; none when `show` lists them
- * already, or the settings are an upload or cannot be read.
- */
-async function settingsShowing(
-  task: TaskPlace,
-  names: string[],
-): Promise<PlannedChange[]> {
-  if (names.length === 0) return [];
-  const { data } = await apiClient.GET(
-    '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/files/{path}',
-    {
-      params: {
-        path: { org: task.org, contest: task.contest, task: task.task, path: SETTINGS },
-      },
-    },
-  );
-  if (data === undefined || data.upload !== null || data.encoding !== 'utf-8')
-    return [];
-  const text = showingPictures(data.content, names);
-  return text === null ? [] : [{ path: SETTINGS, token: data.token, text }];
-}
-
-/**
  * The statement and every picture staged with it as one save of the task
  * (`POST <task>/save`), a larger picture through the upload door, answered
- * as any save of the task is. A new picture the task's `show` does not list
- * now is listed in the same save, so entrants see it once it publishes. A
- * picture already sent for the same path is not sent again, so a save sent
- * again after its question uploads nothing new.
+ * as any save of the task is. A picture under `public/` is served beside
+ * the statement, so `show` need not name it. A picture already sent for the
+ * same path is not sent again, so a save sent again after its question
+ * uploads nothing new.
  */
 async function saveWithPictures(
   task: TaskPlace,
@@ -88,9 +60,6 @@ async function saveWithPictures(
   pictures: StagedPicture[],
   uploads: Map<string, { file: File; id: string }>,
 ): Promise<Outcome> {
-  const added = pictures.flatMap((picture) =>
-    picture.kind === 'add' ? [picture.name] : [],
-  );
   const planned: PlannedChange[] = [
     { path: PATH, token: body.token, text: body.content ?? '' },
     ...pictures.map((picture): PlannedChange => {
@@ -111,7 +80,6 @@ async function saveWithPictures(
         picture.kind === 'add' && `public/${picture.name}` === path,
     )?.file;
   try {
-    planned.push(...(await settingsShowing(task, added)));
     const changes = await fileChanges(planned, (path) => {
       const file = fileAt(path);
       if (file === undefined) throw new Error(`Nothing was chosen for ${path}.`);
@@ -229,95 +197,95 @@ export function StatementEditor({
     }
   };
 
-  if (query.isPending) return <PageSkeleton rows={6} />;
-  if (query.data === undefined) {
-    return (
-      <ErrorBlock
-        error={toApiError(query.error)}
-        onRetry={() => void query.refetch()}
-      />
-    );
-  }
-
-  if (query.data.upload) {
-    return (
-      <UploadedFile
-        place={place}
-        path={PATH}
-        upload={query.data.upload}
-        token={query.data.token}
-      />
-    );
-  }
-
   return (
-    <div className={classes.form}>
-      <Source
-        key={query.data.token}
-        file={query.data}
-        task={
-          place.kind === 'task'
-            ? { org: place.org, contest: place.contest, task: place.task }
-            : null
+    <Loaded view={queryView(query)} rows={6}>
+      {(file) => {
+        if (file.upload) {
+          return (
+            <UploadedFile
+              place={place}
+              path={PATH}
+              upload={file.upload}
+              token={file.token}
+            />
+          );
         }
-        admin={admin}
-        busy={saving}
-        asking={
-          outcome?.kind === 'refused' && outcome.error.code === 'confirmation_required'
-        }
-        saved={saved}
-        through={outcome !== null && outcome.kind !== 'refused'}
-        pictures={pictures}
-        onDirty={onDirty}
-        onPictures={(change) =>
-          setPictures((before) => {
-            const after = change(before);
-            letGo(before.filter((picture) => !after.includes(picture)));
-            return after;
-          })
-        }
-        onSave={(content, token) =>
-          void send({
-            content,
-            encoding: 'utf-8',
-            token,
-            confirm: false,
-            keep_as_draft: false,
-          })
-        }
-      />
-      {kept !== null && (
-        <KeptText text={kept} language="markdown" onDone={() => setKept(null)} />
-      )}
-      {conflict !== null && (
-        <TextConflict
-          place={place}
-          path={PATH}
-          what="the statement"
-          mine={conflict.content ?? ''}
-          language="markdown"
-          busy={saving}
-          onTakeTheirs={() => {
-            setKept(conflict.content ?? '');
-            setConflict(null);
-            void query.refetch();
-          }}
-          onOverwrite={(theirs) => void send({ ...conflict, token: theirs.token })}
-        />
-      )}
-      {outcome !== null && (
-        <SaveOutcome
-          outcome={outcome}
-          onConfirm={(body, asked) => void send({ ...body, confirm: true, asked })}
-          onKeepAsDraft={(body) => void send({ ...body, keep_as_draft: true })}
-          onReload={() => {
-            setOutcome(null);
-            void query.refetch();
-          }}
-          placeOf={placeOfIn(place)}
-        />
-      )}
-    </div>
+        return (
+          <div className={classes.form}>
+            <Source
+              key={file.token}
+              file={file}
+              task={
+                place.kind === 'task'
+                  ? { org: place.org, contest: place.contest, task: place.task }
+                  : null
+              }
+              admin={admin}
+              busy={saving}
+              asking={
+                outcome?.kind === 'refused' &&
+                outcome.error.code === 'confirmation_required'
+              }
+              saved={saved}
+              through={outcome !== null && outcome.kind !== 'refused'}
+              pictures={pictures}
+              onDirty={onDirty}
+              onPictures={(change) =>
+                setPictures((before) => {
+                  const after = change(before);
+                  letGo(before.filter((picture) => !after.includes(picture)));
+                  return after;
+                })
+              }
+              onSave={(content, token) =>
+                void send({
+                  content,
+                  encoding: 'utf-8',
+                  token,
+                  confirm: false,
+                  keep_as_draft: false,
+                })
+              }
+            />
+            {kept !== null && (
+              <KeptText text={kept} language="markdown" onDone={() => setKept(null)} />
+            )}
+            {conflict !== null && (
+              <TextConflict
+                place={place}
+                path={PATH}
+                what="the statement"
+                mine={conflict.content ?? ''}
+                language="markdown"
+                busy={saving}
+                onTakeTheirs={() => {
+                  setKept(conflict.content ?? '');
+                  setConflict(null);
+                  void query.refetch();
+                }}
+                onOverwrite={(theirs) =>
+                  void send({ ...conflict, token: theirs.token })
+                }
+              />
+            )}
+            {outcome !== null && (
+              <SaveOutcome
+                outcome={outcome}
+                onConfirm={(body, asked) =>
+                  void send({ ...body, confirm: true, asked })
+                }
+                onKeepAsDraft={(body) => void send({ ...body, keep_as_draft: true })}
+                onReload={() => {
+                  setOutcome(null);
+                  void query.refetch();
+                }}
+                placeOf={placeOfIn(place)}
+              />
+            )}
+          </div>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -452,9 +420,16 @@ function Source({
               onUndo={undo}
             />
           )}
-          {removing !== null && <ErrorBlock error={toApiError(removing)} compact />}
-          {admin && (
+          {removing !== null && (
+            <ErrorBlock
+              error={toApiError(removing)}
+              compact
+              heading="Couldn’t remove"
+            />
+          )}
+          {admin && task !== null && (
             <AddPicture
+              task={task}
               taken={taken}
               disabled={held || saved === null}
               onStaged={({ name, file: chosen, line }) => {
@@ -475,7 +450,7 @@ function Source({
         </>
       )}
       {admin && (
-        <div className={shared.actions}>
+        <Group gap="xs">
           <Button
             loading={busy}
             disabled={!changed || asking}
@@ -487,7 +462,7 @@ function Source({
             Save statement
           </Button>
           {changed && <UnsavedNote />}
-        </div>
+        </Group>
       )}
     </>
   );

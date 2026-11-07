@@ -1,7 +1,7 @@
 name: Java Sum
-workflow: unicon/classic@v5
+workflow: unicon/classic@v6
 environment:
-  java: {version: "21"}
+  java: {version: "25"}
 inputs:
   code: entrant
   language: {entrant: {options: [java], default: java}}
@@ -15,5 +15,9 @@ scoring:
   values:
     points: {block: mul, of: [100, {block: sum, over: {runs: all}, of: {run: [all, score]}}]}
   show:
-    now: [points, all, log]
+    always:
+      values: [points]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, passed, score, time_ms, memory_kb, label, message]}
 submissions: {rate: {count: 10, per: 60}}

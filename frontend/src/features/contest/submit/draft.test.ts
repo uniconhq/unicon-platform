@@ -93,7 +93,7 @@ describe('the checks before anything is sent', () => {
     expect(checkDraft(inputs, full)).toBeNull();
   });
 
-  it('names every input that is empty, unchosen or out of range', () => {
+  it('names every input that is empty or unchosen, leaving a number’s bounds to the server', () => {
     const refused = checkDraft(inputs, {
       submission: { kind: 'files', files: [] },
       program: { kind: 'files', files: [] },
@@ -104,7 +104,6 @@ describe('the checks before anything is sent', () => {
     expect(refused?.extensions['errors']).toEqual([
       { input: 'submission', message: 'This input needs a file.' },
       { input: 'program', message: 'This input needs at least one file.' },
-      { input: 'alpha', message: 'This must be at most 1.' },
       { input: 'language', message: 'Choose one of c, cpp.' },
     ]);
   });
@@ -112,31 +111,7 @@ describe('the checks before anything is sent', () => {
   it('asks for a number', () => {
     const refused = checkDraft([alpha], { alpha: { kind: 'text', text: ' ' } });
     expect(refused?.extensions['errors']).toEqual([
-      { input: 'alpha', message: 'Give a number in plain digits, such as 2.5.' },
-    ]);
-  });
-
-  it('takes a number only as plain decimal digits', () => {
-    for (const text of ['1e3', '0x10', 'NaN', '.5', '+1', '1 000']) {
-      const refused = checkDraft([alpha], { alpha: { kind: 'text', text } });
-      expect(refused?.extensions['errors'], text).toEqual([
-        {
-          input: 'alpha',
-          message: 'Give a number in plain digits, such as 2.5.',
-        },
-      ]);
-    }
-  });
-
-  it('checks a number against bounds of 30 digits exactly', () => {
-    const ratio = inputField({ id: 'ratio', type: 'number', max: THIRTY });
-    const at = checkDraft([ratio], { ratio: { kind: 'text', text: THIRTY } });
-    const past = checkDraft([ratio], {
-      ratio: { kind: 'text', text: `${THIRTY.slice(0, -1)}2` },
-    });
-    expect(at).toBeNull();
-    expect(past?.extensions['errors']).toEqual([
-      { input: 'ratio', message: `This must be at most ${THIRTY}.` },
+      { input: 'alpha', message: 'Give a number.' },
     ]);
   });
 
@@ -267,7 +242,7 @@ describe('what a submit sends', () => {
     });
   });
 
-  it('gives each part of a number input its own value, checked as the input is', () => {
+  it('gives each part of a number input its own value', () => {
     const seed = inputField({
       id: 'seed',
       type: 'number',
@@ -288,18 +263,6 @@ describe('what a submit sends', () => {
         ],
       },
     });
-    const typed: Draft = {
-      seed: {
-        kind: 'parts',
-        parts: [
-          { kind: 'text', text: ' 4 ' },
-          { kind: 'text', text: '12' },
-        ],
-      },
-    };
-    expect(checkDraft([seed], typed)?.extensions['errors']).toEqual([
-      { input: 'seed', message: 'Part 2: This must be at most 9.' },
-    ]);
     const fixed: Draft = {
       seed: {
         kind: 'parts',

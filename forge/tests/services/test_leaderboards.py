@@ -2,12 +2,12 @@
 10.2, the leaderboards note's 6.3): a visitor and an entrant read a leaderboard
 for everyone with each row's values as that row's entrant is shown them,
 and only their own row of the gradebook; a withdrawn task's columns are
-listed to no entrant, and a header tells a task's bounds only once it is
-released; the hold keeps every row but the viewer's own as it stood at
-its `from`, counting the rest held, until its `until` or a manager of the
-contest ends it early, asked first, the end kept with who and when, a
-hold written again with a later `from` holding afresh; and the contest
-home shows an entrant their own row of each leaderboard they read.
+listed to no entrant, and only staff are told a header's bounds; the hold
+keeps every row but the viewer's own as it stood at its `from`, counting
+the rest held, until its `until` or a manager of the contest ends it
+early, asked first, the end kept with who and when, a hold written again
+with a later `from` holding afresh; and the contest home shows an entrant
+their own row of each leaderboard they read.
 """
 
 import uuid
@@ -15,7 +15,6 @@ from datetime import UTC, datetime
 from fractions import Fraction
 from typing import Any
 
-from forge.db.tables import Grading
 from forge.domain.grading import GradingStatus
 from forge.domain.leaderboards import Counted, LeaderboardCell, LeaderboardView, LeaderboardViewRow
 from forge.domain.roles import Scope
@@ -26,8 +25,7 @@ from forge.testing import FakeClock
 from tests.services.conftest import SPRING, Acme, signed_in, upload, write_contest
 from tests.services.test_examples import BASE, _judged, _task, _workflows
 from tests.services.test_pipelines import (
-    ACCEPTED_EARLY,
-    ACCEPTED_LATE,
+    ACCEPTED,
     AFTER_CLOSE,
     BEFORE_CLOSE,
     LIVE,
@@ -37,6 +35,7 @@ from tests.services.test_pipelines import (
     _staff,
     _submit,
 )
+from tests.services.test_run_task_saves import TASKS
 from tests.services.test_steps import CODE, Islands
 
 CONTEST = Scope("acme", "spring")
@@ -78,10 +77,10 @@ def at(hour: int, minute: int) -> datetime:
 
 
 async def _graded(setup: Setup) -> None:
-    """Every early row still running ended with every run accepted."""
-    for row in await _rows(setup, "early"):
+    """Every row still running ended with every run accepted."""
+    for row in await _rows(setup, "grading"):
         if row.status is not GradingStatus.DONE:
-            await _ended(setup, row, ACCEPTED_EARLY, ACCEPTED_LATE)
+            await _ended(setup, row, ACCEPTED)
 
 
 async def _entrant(setup: Setup, acme: Acme, islands: Islands, user: int) -> Any:
@@ -170,6 +169,30 @@ async def test_everyone_reads_each_row_as_its_own_entrant_is_shown_it(
     assert [cell.number for cell in after.rows[1].cells] == [1, 100, 1]
 
 
+async def test_a_column_shows_a_value_to_no_entrant_whose_show_lists_it_under_no_values(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    # Every run's score is shown after the deadline, but total is listed
+    # under no moment's values, so only staff read it on a leaderboard,
+    # even after the close; sample_score, listed always, reads at once.
+    unlisted = TASKS["islands"][0].replace("values: [st1, st2, total]", "values: [st1, st2]")
+    clock.set(at(13, 0))
+    islands = await _checked(setup, acme, unlisted, contest=OPEN)
+    first = await _entrant(setup, acme, islands, 20)
+    staff = await _staff(setup, acme)
+    clock.set(AFTER_CLOSE)
+
+    for viewer in (None, first):
+        standings = await _standings(setup, viewer)
+        assert [(cell.column, cell.number) for cell in standings.rows[0].cells] == [
+            ("sample", Fraction(1)),
+            ("total", None),
+            ("tries", Fraction(1)),
+        ]
+    staffs = await _standings(setup, staff)
+    assert [cell.number for cell in staffs.rows[0].cells] == [1, 100, 1]
+
+
 async def test_a_withdrawn_tasks_columns_are_listed_to_no_entrant_and_read_nothing(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
@@ -191,11 +214,9 @@ async def test_a_withdrawn_tasks_columns_are_listed_to_no_entrant_and_read_nothi
     assert [cell.number for cell in staffs.rows[0].cells] == [0, 0, 0]
 
 
-async def test_a_header_gives_anyone_but_staff_only_the_bounds_of_what_they_are_shown(
+async def test_only_staff_are_told_a_headers_bounds_and_that_they_are_staff(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 126: total is shown after the close, so before it only staff
-    # read its bounds; sample's read what is shown now.
     clock.set(at(13, 0))
     islands = await _checked(setup, acme, contest=OPEN)
     entrant = await _entrant(setup, acme, islands, 20)
@@ -204,17 +225,44 @@ async def test_a_header_gives_anyone_but_staff_only_the_bounds_of_what_they_are_
     def bounds(leaderboard: LeaderboardView) -> list[tuple[str, Fraction | None, Fraction | None]]:
         return [(each.name, each.at_least, each.at_most) for each in leaderboard.headers]
 
-    clock.set(BEFORE_CLOSE)
-    assert bounds(await _standings(setup, None)) == [
-        ("sample", 0, 1),
-        ("total", None, None),
-        ("tries", 0, 50),
-    ]
-    assert bounds(await _standings(setup, entrant)) == bounds(await _standings(setup, None))
-    total = ("total", Fraction(0), Fraction(100))
-    assert bounds(await _standings(setup, staff))[1] == total
-    clock.set(AFTER_CLOSE)
-    assert bounds(await _standings(setup, None))[1] == total
+    none = [("sample", None, None), ("total", None, None), ("tries", None, None)]
+    for moment in (BEFORE_CLOSE, AFTER_CLOSE):
+        clock.set(moment)
+        for viewer in (None, entrant):
+            seen = await _standings(setup, viewer)
+            assert (bounds(seen), seen.staff) == (none, False)
+        staffs = await _standings(setup, staff)
+        assert bounds(staffs) == [
+            ("sample", 0, 1),
+            ("total", Fraction(0), Fraction(100)),
+            ("tries", 0, 50),
+        ]
+        assert staffs.staff
+
+
+MARKED = OPEN.replace(
+    "      tries: {block: count, over: {results: islands}}\n",
+    "      tries: {block: count, over: {results: islands}}\n"
+    "      marked: {block: max, over: {results: islands}, of: {value: [islands, marked]}}\n",
+).replace("display: [sample, total, tries]", "display: [sample, total, tries, marked]")
+"""The standings with a column that reads a fact, bounded whatever the task's values."""
+
+
+async def test_only_staff_are_told_the_bounds_of_a_column_over_a_fact(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    islands = await _checked(setup, acme, contest=MARKED)
+    entrant = await _entrant(setup, acme, islands, 20)
+    staff = await _staff(setup, acme)
+
+    def marked(leaderboard: LeaderboardView) -> tuple[Fraction | None, Fraction | None]:
+        (header,) = [each for each in leaderboard.headers if each.name == "marked"]
+        return header.at_least, header.at_most
+
+    for viewer in (None, entrant):
+        assert marked(await _standings(setup, viewer)) == (None, None)
+    assert marked(await _standings(setup, staff)) == (Fraction(0), Fraction(1))
 
 
 MIXED = """\
@@ -239,18 +287,16 @@ leaderboards:
 released at 13:00."""
 
 
-async def test_a_task_not_yet_released_gives_a_header_no_bounds_but_to_staff(
+async def test_staff_are_told_the_bounds_of_a_task_not_yet_released(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 126: neither b's submissions.max nor its values' bounds are
-    # told before its release, so a column reading it has none.
     clock.set(at(12, 0))
     await _workflows(acme)
     await write_contest(acme.fake, BASE + MIXED)
     shown = _judged(
         "Task",
         "    score: {block: max, over: {runs: all}, of: {run: [all, score]}}\n",
-        "    now: [score, all]\n",
+        "    always:\n      values: [score]\n      runs: [{of: all, fields: [verdict, score]}]\n",
     )
     await _task(setup, acme, "a", shown)
     await _task(setup, acme, "b", shown)
@@ -261,10 +307,10 @@ async def test_a_task_not_yet_released_gives_a_header_no_bounds_but_to_staff(
         return [(each.name, each.at_least, each.at_most) for each in leaderboard.headers]
 
     every = [("tries", Fraction(0), Fraction(100)), ("best", Fraction(0), Fraction(2))]
-    assert await bounds(None) == [("tries", None, None), ("best", None, None)]
     assert await bounds(staff) == every
     clock.set(at(13, 0))
-    assert await bounds(None) == every
+    assert await bounds(staff) == every
+    assert await bounds(None) == [("tries", None, None), ("best", None, None)]
 
 
 async def _held_contest(setup: Setup, acme: Acme, clock: FakeClock, contest: str) -> Any:
@@ -336,31 +382,7 @@ RANKED = OPEN.replace("sort: [{sample: desc}, {tries: asc}]", "sort: [{total: de
 close."""
 
 
-async def _late_running(setup: Setup, row: Grading) -> None:
-    """A late row of the early row `row`, still running."""
-    async with setup.unit_of_work() as ctx:
-        early = await ctx.db.get(Grading, row.id)
-        assert early is not None
-        ctx.db.add(
-            Grading(
-                task_id=early.task_id,
-                workspace_id=early.workspace_id,
-                submission_id=early.submission_id,
-                submission_number=early.submission_number,
-                submission_version=early.submission_version,
-                submitted_at=early.submitted_at,
-                publication_id=early.publication_id,
-                pipeline="late",
-                early_id=early.id,
-                regrade_id=early.regrade_id,
-                attempt=1,
-                status=GradingStatus.RUNNING,
-                queued_at=ctx.now,
-            )
-        )
-
-
-async def test_a_value_whose_late_runs_still_run_after_the_reveal_waits_for_every_viewer(
+async def test_a_value_whose_row_still_runs_after_the_reveal_waits_for_every_viewer(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(at(13, 0))
@@ -369,10 +391,8 @@ async def test_a_value_whose_late_runs_still_run_after_the_reveal_waits_for_ever
     for user in (20, 21):
         acme.fake.add_user(user, f"entrant{user}")
         sessions.append(await _submit(setup, acme, islands, user=user))
-    done, running = await _rows(setup, "early")
-    await _ended(setup, done, ACCEPTED_EARLY, ACCEPTED_LATE)
-    await _ended(setup, running, ACCEPTED_EARLY, None)
-    await _late_running(setup, running)
+    done, running = await _rows(setup, "grading")
+    await _ended(setup, done, ACCEPTED)
     clock.set(AFTER_CLOSE)
 
     visitor = await _standings(setup, None)
@@ -380,7 +400,7 @@ async def test_a_value_whose_late_runs_still_run_after_the_reveal_waits_for_ever
     graded, grading = staff.rows
     own = await _standings(setup, sessions[[20, 21].index(int(grading.name[-2:]))])
 
-    # The grading row's total still waits on its late runs, so the latest
+    # The grading row's total still waits on its runs, so the latest
     # pick passes over its submission and the total falls back to 0, as
     # staff read it; it is hidden from nobody, so the leaderboard keeps its
     # places.

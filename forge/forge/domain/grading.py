@@ -78,7 +78,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from forge.domain.errors import InvalidReason
-from forge.domain.ids import AgentId, OrgId, SubmissionId, VersionId
+from forge.domain.ids import AgentId, OrgId, RunId, SubmissionId, VersionId
 
 STEP_INFO = b"unicon-grading-step"
 
@@ -91,6 +91,9 @@ carries beside its pool's, so only a machine of the shape phase 4.1 picked
 takes it: Woodpecker's labels pick a machine for a whole pipeline."""
 SIZE_LABEL = "size"
 """The label naming the slot a task's pipeline needs, `size:<slot>`."""
+CHECKOUT = "submission"
+"""The workspace folder the entrant's checkout goes in, beside ours, so
+nothing they commit lands in a step's folder (#646)."""
 
 RUN_TIMEOUT = timedelta(minutes=30)
 CHECKOUT_ALLOWANCE = timedelta(minutes=4)
@@ -181,6 +184,17 @@ class GradingStatus(StrEnum):
     CANCELLED = "cancelled"
     SYSTEM_ERROR = "system_error"
     OVER_LIMIT = "over_limit"
+
+
+STATUS_WORDS = {
+    GradingStatus.QUEUED: "is waiting to start",
+    GradingStatus.DISPATCHED: "is starting",
+    GradingStatus.RUNNING: "is being graded",
+    GradingStatus.DONE: "has finished",
+    GradingStatus.CANCELLED: "is already cancelled",
+    GradingStatus.SYSTEM_ERROR: "failed with a system error",
+    GradingStatus.OVER_LIMIT: "was over the submission limit",
+}
 
 
 UNFINISHED = (GradingStatus.QUEUED, GradingStatus.DISPATCHED, GradingStatus.RUNNING)
@@ -326,14 +340,13 @@ class InboundAnswer:
 @dataclass(frozen=True, slots=True)
 class PipelineRun:
     """One pipeline of a task's grading (phase 4.9), in the platform's
-    words: the grading's row and which of its pipelines, `save`, `early` or
-    `late`, the org on whose dispatch repository it runs, the commit the
-    publication froze, the submission with the version its files went in
-    with, none for a save, and the label of the machines that may take it.
+    words: the grading's row, the org on whose dispatch repository it runs,
+    the commit the publication froze, the submission with the version its
+    files went in with, none for a save, and the label of the machines that
+    may take it.
     """
 
     grading: uuid.UUID
-    pipeline: str
     org: OrgId
     publication_version: VersionId
     submission: SubmissionId | None
@@ -344,16 +357,14 @@ class PipelineRun:
 @dataclass(frozen=True, slots=True)
 class PipelineStepSpec:
     """One Woodpecker step of a pipeline: its name, its image by digest, its
-    settings, the steps it waits for, whether it takes the org's cache,
-    the user its container runs as, none for a step that runs as its image
-    says, and whether it runs whatever the steps it waits for ended with,
-    as the report step does.
+    settings, whether it takes the org's cache, the user its container runs
+    as, none for a step that runs as its image says, and whether it runs
+    whatever the steps before it ended with, as the report step does.
     """
 
     name: str
     image: str
     settings: Mapping[str, Any]
-    depends_on: tuple[str, ...] = ()
     cache: bool = False
     user: int | None = None
     always: bool = False
@@ -374,10 +385,13 @@ class PipelineSpec:
     clones: bool
 
 
-PipelineLookup = Callable[[str | None, OrgId], Awaitable[tuple[PipelineRun, PipelineSpec]]]
+PipelineLookup = Callable[
+    [str | None, OrgId, RunId | None], Awaitable[tuple[PipelineRun, PipelineSpec]]
+]
 """How an implementation whose CI asks what a pipeline is finds it: by the
-grading id the pipeline names, as it was given, and the org whose dispatch
-repository the CI asks about. It answers only for a grading whose pipeline
+grading id the pipeline names, as it was given, the org whose dispatch
+repository the CI asks about, and the run the CI names, if any: on a
+restart, the run restarted. It answers only for a grading whose pipeline
 is being started, and refuses anything else, so what runs comes from the
 platform's records and never from the request."""
 

@@ -239,7 +239,6 @@ async def test_a_refresh_of_a_state_that_names_no_account_is_refused(
 
 PIPELINE = PipelineRun(
     grading=GRADING,
-    pipeline="early",
     org=OrgId("acme"),
     publication_version=VersionId(TASK_COMMIT),
     submission=SubmissionId(f"acme/spring/@{U8}/sum#2"),
@@ -248,7 +247,6 @@ PIPELINE = PipelineRun(
 )
 PIPELINE_VARIABLES = {
     "UNICON_GRADING_ID": str(GRADING),
-    "UNICON_PIPELINE": "early",
     "UNICON_PUBLICATION_COMMIT": TASK_COMMIT,
     "UNICON_COMPUTE": "pool:platform",
     "UNICON_SUBMISSION_REPO": f"acme/spring.sum.{U8}.sub",
@@ -261,14 +259,11 @@ PIPELINE_SPEC = PipelineSpec(
     clone_image=CLONE,
     steps=(
         PipelineStepSpec("compile", LINK, {"data_url": "u1", "data_token": "t1"}, user=10007),
-        PipelineStepSpec(
-            "solution", EXEC, {"data_url": "u2", "data_token": "t2"}, ("compile",), cache=True
-        ),
+        PipelineStepSpec("solution", EXEC, {"data_url": "u2", "data_token": "t2"}, cache=True),
         PipelineStepSpec(
             "report",
             BASE,
             {"mode": "report", "data_url": "u3", "data_token": "t3"},
-            ("compile", "solution"),
             user=10007,
             always=True,
         ),
@@ -278,28 +273,31 @@ PIPELINE_SPEC = PipelineSpec(
 )
 
 
-def _dispatch_body(variables: dict[str, str]) -> bytes:
+def _dispatch_body(variables: dict[str, str], number: int = 7) -> bytes:
     return json.dumps(
         {
             "repo": {
+                "id": 6,
                 "owner": "acme",
                 "name": "unicon-dispatch",
                 "full_name": "acme/unicon-dispatch",
                 "clone_url": "http://forgejo:3000/acme/unicon-dispatch.git",
             },
-            "pipeline": {"event": "manual", "number": 7, "variables": variables},
+            "pipeline": {"event": "manual", "number": number, "variables": variables},
         }
     ).encode()
 
 
 def _pipelines(
     run: PipelineRun = PIPELINE,
-    seen: list[tuple[str | None, OrgId]] | None = None,
+    seen: list[tuple[str | None, OrgId, RunId | None]] | None = None,
     spec: PipelineSpec = PIPELINE_SPEC,
 ) -> PipelineLookup:
-    async def lookup(grading: str | None, org: OrgId) -> tuple[PipelineRun, PipelineSpec]:
+    async def lookup(
+        grading: str | None, org: OrgId, asked: RunId | None
+    ) -> tuple[PipelineRun, PipelineSpec]:
         if seen is not None:
-            seen.append((grading, org))
+            seen.append((grading, org, asked))
         return run, spec
 
     return lookup
@@ -315,10 +313,14 @@ async def test_a_signed_request_is_answered_for_the_pipeline_it_asks_about(
     key = Ed25519PrivateKey.generate()
     recorder.on("GET", "/api/signature/public-key", _pem_answer(key))
 
-    seen: list[tuple[str | None, OrgId]] = []
+    seen: list[tuple[str | None, OrgId, RunId | None]] = []
     await woodpecker.grading.answer(_signed(key, _asked()), _pipelines(seen=seen), now=NOW)
+    await woodpecker.grading.answer(
+        _signed(key, _dispatch_body(PIPELINE_VARIABLES, number=0)), _pipelines(seen=seen), now=NOW
+    )
 
-    assert seen == [(str(GRADING), "acme")]
+    # A restart names the old pipeline; a pipeline with no number names none.
+    assert seen == [(str(GRADING), "acme", RunId("6/7")), (str(GRADING), "acme", None)]
     assert recorder.headers("GET", "/api/signature/public-key") == ["Bearer ci-admin"]
 
 
@@ -445,7 +447,9 @@ async def test_what_the_platform_refuses_is_refused_and_nothing_is_answered(
     key = Ed25519PrivateKey.generate()
     recorder.on("GET", "/api/signature/public-key", _pem_answer(key))
 
-    async def refused(grading: str | None, org: OrgId) -> tuple[PipelineRun, PipelineSpec]:
+    async def refused(
+        grading: str | None, org: OrgId, asked: RunId | None
+    ) -> tuple[PipelineRun, PipelineSpec]:
         raise CiRequestRefused("not this one")
 
     with pytest.raises(CiRequestRefused):
@@ -457,7 +461,7 @@ async def test_a_request_that_does_not_verify_is_never_looked_up(
 ) -> None:
     key, other = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
     recorder.on("GET", "/api/signature/public-key", _pem_answer(key))
-    seen: list[tuple[str | None, OrgId]] = []
+    seen: list[tuple[str | None, OrgId, RunId | None]] = []
 
     with pytest.raises(Forbidden):
         await woodpecker.grading.answer(_signed(other, _asked()), _pipelines(seen=seen), now=NOW)
@@ -513,9 +517,10 @@ async def test_the_dispatch_repository_is_activated_trusted_for_volumes_alone(
 async def test_a_pipeline_is_answered_with_its_checkout_and_each_step_a_plugin(
     woodpecker: WoodpeckerCi, recorder: Recorder
 ) -> None:
+    """#630: no step carries `depends_on`, so they run in their order."""
     key = Ed25519PrivateKey.generate()
     recorder.on("GET", "/api/signature/public-key", _pem_answer(key))
-    seen: list[tuple[str | None, OrgId]] = []
+    seen: list[tuple[str | None, OrgId, RunId | None]] = []
 
     answer = await woodpecker.grading.answer(
         _signed(key, _dispatch_body(PIPELINE_VARIABLES)),
@@ -527,7 +532,7 @@ async def test_a_pipeline_is_answered_with_its_checkout_and_each_step_a_plugin(
     )
 
     assert answer == again and answer.content_type == "application/json"
-    assert seen == [(str(GRADING), "acme")]
+    assert seen == [(str(GRADING), "acme", RunId("6/7"))]
     [config] = json.loads(answer.body)["configs"]
     assert yaml.safe_load(config["data"]) == {
         "when": [{"event": "manual"}],
@@ -541,6 +546,7 @@ async def test_a_pipeline_is_answered_with_its_checkout_and_each_step_a_plugin(
                     "sha": SUBMISSION_COMMIT,
                     "ref": "refs/tags/submission/2",
                     "lfs": False,
+                    "path": "submission",
                 },
             }
         ],
@@ -550,25 +556,36 @@ async def test_a_pipeline_is_answered_with_its_checkout_and_each_step_a_plugin(
                 "image": LINK,
                 "settings": {"data_url": "u1", "data_token": "t1"},
                 "backend_options": {"docker": {"user": "10007:10007"}},
-                "depends_on": [],
             },
             {
                 "name": "solution",
                 "image": EXEC,
                 "settings": {"data_url": "u2", "data_token": "t2"},
-                "volumes": ["unicon-cache-acme:/cache"],
-                "depends_on": ["compile"],
+                "volumes": ["/var/lib/unicon/cache/acme:/cache"],
             },
             {
                 "name": "report",
                 "image": BASE,
                 "settings": {"mode": "report", "data_url": "u3", "data_token": "t3"},
                 "backend_options": {"docker": {"user": "10007:10007"}},
-                "depends_on": ["compile", "solution"],
                 "when": [{"status": ["success", "failure"]}],
             },
         ],
     }
+
+
+@pytest.mark.parametrize("org", ["acme", "a.b_c-9"])
+def test_the_cache_is_the_orgs_folder_on_the_machines_cache_disk(org: str) -> None:
+    """Every slot's Docker daemon on a machine mounts the one cache disk, so
+    a step's cache is the org's host folder on it, never a named volume,
+    which would be a cache of one daemon's own."""
+    assert grading.cache_mount(org) == f"/var/lib/unicon/cache/{org}:/cache"
+
+
+@pytest.mark.parametrize("org", ["..", ".", "a/b", "../acme", "", "-acme", "a:b"])
+def test_an_org_that_names_no_cache_folder_is_rejected(org: str) -> None:
+    with pytest.raises(Rejected, match="names no cache folder"):
+        grading.cache_mount(org)
 
 
 async def test_a_save_pipeline_checks_nothing_out(
@@ -576,7 +593,7 @@ async def test_a_save_pipeline_checks_nothing_out(
 ) -> None:
     key = Ed25519PrivateKey.generate()
     recorder.on("GET", "/api/signature/public-key", _pem_answer(key))
-    save = replace(PIPELINE, pipeline="save", submission=None, submission_version=None)
+    save = replace(PIPELINE, submission=None, submission_version=None)
 
     answer = await woodpecker.grading.answer(
         _signed(key, _dispatch_body(grading.pipeline_variables(save))),
@@ -607,7 +624,7 @@ async def test_a_pipeline_whose_steps_read_no_entrant_input_checks_nothing_out(
 @pytest.mark.parametrize(
     "variables",
     [
-        pytest.param({**PIPELINE_VARIABLES, "UNICON_PIPELINE": "late"}, id="another-pipeline"),
+        pytest.param({**PIPELINE_VARIABLES, "UNICON_COMPUTE": "pool:other"}, id="another-value"),
         pytest.param({**PIPELINE_VARIABLES, "CI_DEBUG": "1"}, id="one-added"),
         pytest.param(
             {k: v for k, v in PIPELINE_VARIABLES.items() if k != "UNICON_COMPUTE"},

@@ -1,17 +1,23 @@
 import { http, HttpResponse } from 'msw';
+import type { components } from '@/api/schema';
 import type {
   FileContent,
   ListedContest,
-  Named,
+  ListedTask,
   Outcome,
   Publication,
   RunsResult,
   SaveEffect,
+  Settings,
+  WriteSettings,
   TaskStanding,
   TaskState,
   TreeEntry,
 } from '@/api/types';
-import { problem } from './server';
+import { PICTURES, listedContest, listedContests, taskMay } from './may';
+import { problem, signedInAs } from './server';
+
+type Published = components['schemas']['Published'];
 
 /**
  * The organiser's world for the tests: the acme org, its contests, the spring
@@ -28,19 +34,20 @@ export const TASK_API = `${CONTEST_API}/tasks/:task`;
 /** The org's contests as the list gives them, both drafts in October 2026. */
 export const contests: ListedContest[] = [
   {
-    name: 'autumn',
-    state: 'draft',
+    ...listedContests()[0]!,
     start: '2026-10-20T09:00:00Z',
     end: '2026-10-20T14:00:00Z',
   },
   {
-    name: 'spring',
-    state: 'draft',
+    ...listedContests()[1]!,
     start: '2026-10-01T09:00:00Z',
     end: '2026-10-01T14:00:00Z',
   },
 ];
-const tasks: Named[] = [{ name: 'sort' }, { name: 'sum' }];
+const tasks: ListedTask[] = [
+  { name: 'sort', may_manage: true },
+  { name: 'sum', may_manage: true },
+];
 
 export const contestList = http.get(`${ORG_API}/contests`, () =>
   HttpResponse.json(contests),
@@ -48,6 +55,40 @@ export const contestList = http.get(`${ORG_API}/contests`, () =>
 export const taskList = http.get(`${CONTEST_API}/tasks`, () =>
   HttpResponse.json(tasks),
 );
+
+/**
+ * Signed in as someone holding a role only at spring's sum: refused the
+ * org's contests, spring and its tasks, with `me` naming the two.
+ */
+export const onlyAtSum = [
+  http.get(`${ORG_API}/contests`, () => problem(403, 'forbidden')),
+  http.get(CONTEST_API, () => problem(403, 'forbidden')),
+  http.get(`${CONTEST_API}/organise/tasks`, () => problem(403, 'forbidden')),
+  http.get(`${CONTEST_API}/tasks`, () => problem(403, 'forbidden')),
+  ...signedInAs(null, {
+    roles: [
+      { names: { org: 'acme', contest: 'spring', task: 'sum' }, role: 'manager' },
+    ],
+    orgs: ['acme'],
+    contests: [{ org: 'acme', contest: 'spring', task: null }],
+    tasks: [{ org: 'acme', contest: 'spring', task: 'sum' }],
+  }),
+];
+
+/**
+ * Signed in as a manager only at spring: refused the org's contests, and
+ * told a manager's flags by spring's own read.
+ */
+export const onlyAtSpring = [
+  http.get(`${ORG_API}/contests`, () => problem(403, 'forbidden')),
+  http.get(CONTEST_API, () => HttpResponse.json(listedContest('spring', 'manager'))),
+  ...signedInAs(null, {
+    roles: [{ names: { org: 'acme', contest: 'spring', task: null }, role: 'manager' }],
+    orgs: ['acme'],
+    contests: [{ org: 'acme', contest: 'spring', task: null }],
+    tasks: [],
+  }),
+];
 
 // Making one
 
@@ -81,6 +122,21 @@ export const unchanged: SaveEffect = {
   scores: ['No score changes.'],
   reading: ['Nothing entrants read changes.'],
 };
+
+/** A task save's answer once it publishes: publication 3, moving nobody's result. */
+export function published(overrides: Partial<Published> = {}): Published {
+  return {
+    number: 3,
+    grading_changed: false,
+    changes: [],
+    notes: [],
+    regraded: 0,
+    effect: unchanged,
+    check: null,
+    regrade: null,
+    ...overrides,
+  };
+}
 
 /**
  * A finished grading's result: a run for each verdict, in order, and the
@@ -138,6 +194,7 @@ export const publishedTask: TaskState = {
   head_statement_written: true,
   toolchains: {},
   results: { history: [], released: false },
+  may: taskMay('admin'),
 };
 
 export const draftTask: TaskState = {
@@ -146,7 +203,7 @@ export const draftTask: TaskState = {
   draft: true,
   errors: [
     {
-      path: 'inputs.setter[0].value',
+      path: ['inputs', 'setter', 0, 'value'],
       message: 'There is no file under data/hidden/ in the task.',
     },
   ],
@@ -154,9 +211,12 @@ export const draftTask: TaskState = {
   head_statement_written: true,
   toolchains: {},
   results: { history: [], released: false },
+  may: taskMay('admin'),
 };
 
-export const taskState = http.get(TASK_API, () => HttpResponse.json(publishedTask));
+export const taskState = http.get(TASK_API, () =>
+  HttpResponse.json({ ...publishedTask, pictures: PICTURES }),
+);
 export const publicationList = http.get(`${TASK_API}/publications`, () =>
   HttpResponse.json(publications),
 );
@@ -203,123 +263,108 @@ export const standingList = http.get(`${CONTEST_API}/organise/tasks`, () =>
 
 // Repo files
 
+/** Where the download door serves the sum task's files. */
+const DOWNLOADS = '/-/downloads/acme/spring/sum';
+
 /** The commit every listed file was last changed at. */
 const LISTED_AT = '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432';
+
+/** The commit every file read was last changed at. */
+const SAVED_AT = '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d';
+
+/** One entry of a folder as `GET <place>/tree?path=` lists it: a file, nothing else said. */
+export function treeEntry(
+  overrides: Pick<TreeEntry, 'path'> & Partial<TreeEntry>,
+): TreeEntry {
+  return {
+    kind: 'file',
+    size: null,
+    upload: null,
+    start: null,
+    token: null,
+    version: null,
+    href: null,
+    ...overrides,
+  };
+}
+
+/** A file as `GET <place>/files/<path>` answers it: text, read at `SAVED_AT`. */
+export function fileContent(
+  overrides: Pick<FileContent, 'path' | 'content' | 'token'> & Partial<FileContent>,
+): FileContent {
+  return {
+    encoding: 'utf-8',
+    upload: null,
+    version: SAVED_AT,
+    href: null,
+    ...overrides,
+  };
+}
+
+/** A file of the sum task as listed, with its link at the download door. */
+const listed = (path: string, size: number) =>
+  treeEntry({
+    path,
+    size,
+    version: LISTED_AT,
+    href: `${DOWNLOADS}/versions/${LISTED_AT}/${path}`,
+  });
 
 /** Folder by folder, as `GET <place>/tree?path=` answers. */
 const taskTree: Record<string, TreeEntry[]> = {
   '': [
-    {
-      path: 'task.yaml',
-      kind: 'file',
-      size: 120,
-      upload: null,
-      start: null,
-      token: null,
-      version: LISTED_AT,
-    },
-    {
-      path: 'data',
-      kind: 'directory',
-      size: null,
-      upload: null,
-      start: null,
-      token: null,
-      version: null,
-    },
-    {
-      path: 'statement.md',
-      kind: 'file',
-      size: 40,
-      upload: null,
-      start: null,
-      token: null,
-      version: LISTED_AT,
-    },
+    listed('task.yaml', 120),
+    treeEntry({ path: 'data', kind: 'directory' }),
+    listed('statement.md', 40),
   ],
-  data: [
-    {
-      path: 'data/testcases',
-      kind: 'directory',
-      size: null,
-      upload: null,
-      start: null,
-      token: null,
-      version: null,
-    },
-  ],
+  data: [treeEntry({ path: 'data/testcases', kind: 'directory' })],
   'data/testcases': [
-    {
-      path: 'data/testcases/1.in',
-      kind: 'file',
-      size: 4,
-      upload: null,
-      start: null,
-      token: null,
-      version: LISTED_AT,
-    },
-    {
-      path: 'data/testcases/logo.png',
-      kind: 'file',
-      size: 11,
-      upload: null,
-      start: null,
-      token: null,
-      version: LISTED_AT,
-    },
+    listed('data/testcases/1.in', 4),
+    listed('data/testcases/logo.png', 11),
   ],
 };
 
 const contestTree: Record<string, TreeEntry[]> = {
-  '': [
-    {
-      path: 'contest.yaml',
-      kind: 'file',
-      size: 80,
-      upload: null,
-      start: null,
-      token: null,
-      version: LISTED_AT,
-    },
-  ],
+  '': [treeEntry({ path: 'contest.yaml', size: 80, version: LISTED_AT })],
 };
 
+/** A file of the sum task as read, with its link at the download door. */
+const saved = (
+  path: string,
+  content: string,
+  token: string,
+  more: Partial<FileContent> = {},
+) =>
+  fileContent({
+    path,
+    content,
+    token,
+    href: `${DOWNLOADS}/versions/${SAVED_AT}/${path}`,
+    ...more,
+  });
+
 export const files: Record<string, FileContent> = {
-  'task.yaml': {
-    path: 'task.yaml',
-    encoding: 'utf-8',
-    content: 'name: sum\nworkflow: unicon/classic@v2\n',
-    token: 'token-task-yaml',
-    upload: null,
-    version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-  },
-  'statement.md': {
-    path: 'statement.md',
-    encoding: 'utf-8',
-    content: 'Write the sum of two numbers.\n',
-    token: 'token-statement',
-    upload: null,
-    version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-  },
-  'data/testcases/1.in': {
-    path: 'data/testcases/1.in',
-    encoding: 'utf-8',
-    content: '1 2\n',
-    token: 'token-1-in',
-    upload: null,
-    version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-  },
-  'data/testcases/logo.png': {
-    path: 'data/testcases/logo.png',
-    encoding: 'base64',
-    content: 'iVBORw0KGgoA//4=',
-    token: 'token-logo',
-    upload: null,
-    version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-  },
-  'contest.yaml': {
+  'task.yaml': saved(
+    'task.yaml',
+    'name: sum\nworkflow: unicon/classic@v6\n',
+    'token-task-yaml',
+  ),
+  'statement.md': saved(
+    'statement.md',
+    'Write the sum of two numbers.\n',
+    'token-statement',
+  ),
+  'data/testcases/1.in': saved('data/testcases/1.in', '1 2\n', 'token-1-in'),
+  'data/testcases/logo.png': saved(
+    'data/testcases/logo.png',
+    'iVBORw0KGgoA//4=',
+    'token-logo',
+    {
+      encoding: 'base64',
+    },
+  ),
+  'contest.yaml': fileContent({
     path: 'contest.yaml',
-    encoding: 'utf-8',
     content: [
       'name: Spring',
       'start: 2026-10-01T09:00:00Z',
@@ -332,9 +377,7 @@ export const files: Record<string, FileContent> = {
       '',
     ].join('\n'),
     token: 'token-contest-yaml',
-    upload: null,
-    version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-  },
+  }),
 };
 
 function treeAnswer(tree: Record<string, TreeEntry[]>) {
@@ -357,10 +400,88 @@ function fileAnswer({ params }: { params: Record<string, unknown> }) {
     : HttpResponse.json(file);
 }
 
-/** Both repos' trees and files, read-only; a test adds the writes it needs. */
+/** Settings as the server answers them for a form, read at `token`. */
+export function settingsOf(
+  values: Record<string, unknown> | null,
+  token: string | null = 'token-contest-yaml',
+): Settings {
+  return {
+    values,
+    unreadable: values === null ? 'The file does not hold named settings.' : null,
+    token,
+    version: SAVED_AT,
+  };
+}
+
+/** The contest's settings as values: `contest.yaml` above. */
+export const contestValues = {
+  name: 'Spring',
+  start: '2026-10-01T09:00:00Z',
+  end: '2026-10-15T09:00:00Z',
+  state: 'draft',
+  visibility: 'signed-in',
+  tasks: [{ id: 'sort' }, { id: 'sum' }],
+};
+
+/**
+ * The contest's settings, read and saved as values, holding `current`. Each
+ * save is taken and the settings become its values, except that with
+ * `conflictWith` the first is refused as a conflict and the settings become
+ * those instead, as if someone else had saved them; a save with a token since
+ * saved over is refused so too. Each save taken answers `notes`. `sent` holds
+ * each save's body, and `elsewhere` is someone else saving `values`. Its
+ * handlers go before `repoFiles`.
+ */
+export function contestSettings({
+  current = contestValues,
+  conflictWith,
+  notes = [],
+}: {
+  current?: Record<string, unknown> | null;
+  conflictWith?: Record<string, unknown>;
+  notes?: string[];
+} = {}) {
+  let settings = settingsOf(current, 'token-1');
+  let conflicted = conflictWith === undefined;
+  const sent: WriteSettings[] = [];
+  const handlers = [
+    http.get(`${CONTEST_API}/settings`, () => HttpResponse.json(settings)),
+    http.put(`${CONTEST_API}/settings`, async ({ request }) => {
+      const body = (await request.json()) as WriteSettings;
+      sent.push(body);
+      if (!conflicted && conflictWith !== undefined) {
+        conflicted = true;
+        settings = settingsOf(conflictWith, 'token-2');
+        return problem(409, 'conflict');
+      }
+      if (body.token !== settings.token) return problem(409, 'conflict');
+      const token = `token-${String(sent.length + 2)}`;
+      settings = settingsOf(body.values, token);
+      return HttpResponse.json({ version: `version-${token}`, notes });
+    }),
+  ];
+  const elsewhere = (values: Record<string, unknown>) => {
+    settings = settingsOf(values, 'token-elsewhere');
+  };
+  return { handlers, sent, elsewhere };
+}
+
+/** Both repos' trees, files and settings, read-only; a test adds the writes it needs. */
 export const repoFiles = [
   http.get(`${CONTEST_API}/tree`, treeAnswer(contestTree)),
   http.get(`${TASK_API}/tree`, treeAnswer(taskTree)),
   http.get(`${CONTEST_API}/files/:path`, fileAnswer),
   http.get(`${TASK_API}/files/:path`, fileAnswer),
+  http.get(`${CONTEST_API}/settings`, () =>
+    HttpResponse.json(settingsOf(contestValues)),
+  ),
+  // Each task's settings give it its own name as its title.
+  http.get(`${TASK_API}/settings`, ({ params }) =>
+    HttpResponse.json(
+      settingsOf(
+        { name: String(params['task']), workflow: 'unicon/classic@v6' },
+        'token-task-yaml',
+      ),
+    ),
+  ),
 ];

@@ -3,7 +3,6 @@ import { useIsFetching, useQueries } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
 import { $api } from '@/api/query';
 import type { Visibility, WorkflowBox } from '@/api/types';
-import { exactJS, parseYaml } from '../forms/yaml-doc';
 import type { StepPorts } from './layout';
 import { readWorkflow, type Workflow } from './model';
 import type { PrimitiveInfo } from './primitives';
@@ -16,7 +15,13 @@ export type BoxDecl = {
   run: boolean;
   newer: string | null;
   description: string | null;
-  inputs: { name: string; type: string; optional: boolean; options: string[] | null }[];
+  inputs: {
+    name: string;
+    type: string;
+    optional: boolean;
+    options: string[] | null;
+    accepts: string[];
+  }[];
   outputs: { name: string; type: string | null }[];
 };
 
@@ -52,16 +57,26 @@ function declOf(box: WorkflowBox): BoxDecl {
       type: input.type,
       optional: input.optional,
       options: input.options,
+      accepts: input.accepts,
     })),
     outputs: box.outputs.map((output) => ({ name: output.name, type: output.type })),
   };
 }
 
-export function boxOptions(use: UseRef) {
+/**
+ * A version as a box. Given a task's repeated inputs, each output also says
+ * whether it is given once for every run of that task.
+ */
+export function boxOptions(use: UseRef, repeated?: readonly string[]) {
   return $api.queryOptions(
     'get',
     '/api/v1/workflows/{owner}/{name}/versions/{version}/box',
-    { params: { path: use } },
+    {
+      params: {
+        path: use,
+        ...(repeated === undefined ? {} : { query: { repeated: [...repeated] } }),
+      },
+    },
   );
 }
 
@@ -123,12 +138,6 @@ export function useReadingBoxes(): boolean {
   );
 }
 
-/** A version's file read as a workflow, forgiving one with problems. */
-export function workflowFrom(content: string): Workflow {
-  const parsed = parseYaml(content);
-  return readWorkflow('error' in parsed ? null : exactJS(parsed.doc));
-}
-
 /** The boxes of the run workflows a workflow's steps use, as they are read. */
 export function useStepBoxes(
   workflow: Workflow | null,
@@ -171,7 +180,7 @@ export async function framesFor(
       { params: { path: use } },
     );
     if (data === undefined) break;
-    current = workflowFrom(data.content);
+    current = readWorkflow(data.values);
   }
   return frames;
 }

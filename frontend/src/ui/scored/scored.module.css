@@ -4,13 +4,6 @@
   gap: 12px;
 }
 
-.run {
-  display: flex;
-  gap: 8px 14px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-
 .metrics {
   display: flex;
   align-items: baseline;
@@ -48,4 +41,11 @@
   line-height: 1.5;
   color: var(--unicon-text-body);
   white-space: pre;
+}
+
+/* The files of a shown input, each a download, wrapping at any width. */
+.files {
+  margin: 0;
+  padding-left: var(--mantine-spacing-lg);
+  overflow-wrap: anywhere;
 }

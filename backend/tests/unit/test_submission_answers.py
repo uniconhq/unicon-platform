@@ -17,6 +17,7 @@ from forge.api.submissions import SubmittedFiles as SubmittedFilesRecord
 from forge.api.types import TaskId
 
 from unicon.api.door import attachment
+from unicon.api.downloads import submitted
 from unicon.schemas.submissions import OrganisedResult, SubmittedFiles
 from unicon.schemas.submissions import Result as ResultAnswer
 
@@ -40,6 +41,7 @@ def test_a_grading_being_run_carries_its_status_alone() -> None:
         "run_values": [],
         "once": {"reports": {}, "texts": {}},
         "compiled": None,
+        "inputs": {},
     }
 
 
@@ -60,7 +62,7 @@ def test_a_grading_carries_each_run_with_exact_numbers_its_texts_and_reveal() ->
         "group": "sample_tests",
         "place": 1,
         "tuples": [
-            {"title": "Small grid", "key": {"input": "samples/1.in"}},
+            {"title": "Small grid", "key": {"input": {"file": "samples/1.in"}}},
             {"title": None, "key": {"seed": 2}},
         ],
         "verdict": "accepted",
@@ -84,8 +86,9 @@ def test_a_grading_carries_each_run_with_exact_numbers_its_texts_and_reveal() ->
             "place": 1,
             "id": None,
             "dropped": False,
+            "labelled": None,
             "tuples": [
-                {"title": "Small grid", "key": {"input": "samples/1.in"}},
+                {"title": "Small grid", "key": {"input": {"file": "samples/1.in"}}},
                 {"title": None, "key": {"seed": 2}},
             ],
             "verdict": "accepted",
@@ -99,6 +102,33 @@ def test_a_grading_carries_each_run_with_exact_numbers_its_texts_and_reveal() ->
             "message": {"output": None, "name": None},
         }
     ]
+
+
+def test_a_run_is_served_with_only_the_fields_its_entry_names() -> None:
+    # #566: a run entry names its fields, so a run may show neither its
+    # verdict nor `passed`, and `first_not_passed` tells where its run is.
+    run = {
+        "group": "first_not_passed",
+        "place": 1,
+        "labelled": {"group": "sample_tests", "place": 2},
+        "tuples": [{"title": None, "key": {"input": {"file": "samples/2.in"}}}],
+        "reports": [],
+        "texts": {},
+    }
+    result = Result(
+        GRADING,
+        1,
+        SubmissionState.GRADED,
+        runs=(run,),
+        inputs={"time_limit": 2, "header": {"file": "include/grid.h"}},
+    )
+
+    answer = ResultAnswer.model_validate(result, from_attributes=True).model_dump(mode="json")
+
+    [served] = answer["runs"]
+    assert (served["verdict"], served["passed"], served["reports"]) == (None, None, [])
+    assert served["labelled"] == {"group": "sample_tests", "place": 2}
+    assert answer["inputs"] == {"time_limit": 2, "header": {"file": "include/grid.h"}}
 
 
 def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
@@ -119,9 +149,9 @@ def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
         GradingStatus.DONE,
         runs=(run, {**run, "place": 2, "id": "9", "dropped": True}),
         run_values=(
-            ValueShown("score", Fraction(1, 3), False, True, "now", ("3",), ("tests",), ()),
+            ValueShown("score", Fraction(1, 3), False, True, "always", ("3",), ("tests",), ()),
             ValueShown("late", None, True, False),
-            ValueShown("first_failed", None, False, False, "now", (), (), (), "WA"),
+            ValueShown("first_failed", None, False, False, "always", (), (), (), "WA"),
         ),
         once={"reports": {"setup_ms": 40}, "texts": {"log": log}},
         compiled=1,
@@ -137,7 +167,7 @@ def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
             "text": None,
             "waiting": False,
             "self_reported": True,
-            "show": "now",
+            "show": "always",
             "runs": ["3"],
             "values": ["tests"],
             "facts": [],
@@ -159,7 +189,7 @@ def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
             "text": "WA",
             "waiting": False,
             "self_reported": False,
-            "show": "now",
+            "show": "always",
             "runs": [],
             "values": [],
             "facts": [],
@@ -202,12 +232,14 @@ def test_numbers_are_served_as_exact_decimals_and_text_stays_text() -> None:
     assert (label["number"], label["text"]) == (None, "12.5")
 
 
-def test_a_submissions_inputs_are_read_leniently() -> None:
+def test_a_submissions_inputs_are_read_leniently_each_file_with_its_address() -> None:
+    at = "/-/downloads/acme/spring/sum/3"
     record = SubmittedFilesRecord(
         TaskId("acme/spring/sum"),
         3,
         {
-            "code": {"files": ["files/code/main.py", 7]},
+            # An address in the file itself is never served as one.
+            "code": {"files": ["files/code/main.py", 7, {"path": "x", "href": "https://x.test"}]},
             "language": {"value": "python"},
             "alpha": {"value": 0.5},
             "ratio": {"value": Decimal("0.123456789012345678901234567891")},
@@ -219,12 +251,17 @@ def test_a_submissions_inputs_are_read_leniently() -> None:
         },
     )
 
-    answer = SubmittedFiles.model_validate(record, from_attributes=True).model_dump(mode="json")
+    addressed = SubmittedFilesRecord(record.task, record.number, submitted(record.inputs, at))
+    answer = SubmittedFiles.model_validate(addressed, from_attributes=True).model_dump(mode="json")
 
     assert answer == {
         "number": 3,
         "inputs": {
-            "code": {"files": ["files/code/main.py"], "value": None, "parts": None},
+            "code": {
+                "files": [{"path": "files/code/main.py", "href": f"{at}/files/code/main.py"}],
+                "value": None,
+                "parts": None,
+            },
             "language": {"files": [], "value": "python", "parts": None},
             "alpha": {"files": [], "value": "0.5", "parts": None},
             "ratio": {"files": [], "value": "0.123456789012345678901234567891", "parts": None},
@@ -234,7 +271,12 @@ def test_a_submissions_inputs_are_read_leniently() -> None:
                 "files": [],
                 "value": None,
                 "parts": {
-                    "1": {"files": ["files/route/1/a.txt"], "value": None},
+                    "1": {
+                        "files": [
+                            {"path": "files/route/1/a.txt", "href": f"{at}/files/route/1/a.txt"}
+                        ],
+                        "value": None,
+                    },
                     "3": {"files": [], "value": "7"},
                 },
             },

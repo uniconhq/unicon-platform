@@ -11,6 +11,7 @@ import {
   publishedTask,
   repoFiles,
   unchanged,
+  published,
 } from '@/test/organiser';
 
 const WRITE = `${TASK_API}/files/:path`;
@@ -77,10 +78,16 @@ async function editAndSave() {
   await changeStatementAndSave();
 }
 
-/** Goes to one of the task's pages from the sidebar, as an organiser does. */
+/** Goes to one of the task's pages by the breadcrumb, as an organiser does. */
 async function goTo(section: string) {
-  const sidebar = screen.getByRole('group', { name: 'Task' });
-  await userEvent.click(within(sidebar).getByRole('link', { name: section }));
+  const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
+  const crumb = within(trail).queryByRole('link', { name: section });
+  if (crumb !== null) {
+    await userEvent.click(crumb);
+    return;
+  }
+  await userEvent.click(within(trail).getByRole('button', { name: 'sum menu' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: section }));
 }
 
 /**
@@ -111,14 +118,14 @@ async function toPublications() {
 describe('saving a task file', () => {
   it('shows the publication and what it does, then refetches the task', async () => {
     const { reads, sent } = taskBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: true,
-        changes: ['The time limit changes.'],
-        notes: [],
-        regraded: 4,
-        effect: REGRADED,
-      }),
+      HttpResponse.json(
+        published({
+          grading_changed: true,
+          changes: ['The time limit changes.'],
+          regraded: 4,
+          effect: REGRADED,
+        }),
+      ),
     );
 
     const before = await readThenEditAndSave(reads);
@@ -152,16 +159,7 @@ describe('saving a task file', () => {
   });
 
   it('says when a publication moves nobody’s result, in the same parts and never that grading is unchanged', async () => {
-    taskBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: false,
-        changes: [],
-        notes: [],
-        regraded: 0,
-        effect: unchanged,
-      }),
-    );
+    taskBackend(() => HttpResponse.json(published()));
 
     await editAndSave();
 
@@ -178,21 +176,19 @@ describe('saving a task file', () => {
 
   it('says what a first publication does: nothing runs again, and entrants read it from its release', async () => {
     taskBackend(() =>
-      HttpResponse.json({
-        number: 1,
-        grading_changed: false,
-        changes: [],
-        notes: [],
-        regraded: 0,
-        effect: {
-          ...unchanged,
-          runs_again: [
-            "No submission runs again: this is the task's first publication.",
-          ],
-          scores: ['Points: main is worth up to 100.'],
-          reading: ['Entrants read the task from its release.'],
-        },
-      }),
+      HttpResponse.json(
+        published({
+          number: 1,
+          effect: {
+            ...unchanged,
+            runs_again: [
+              "No submission runs again: this is the task's first publication.",
+            ],
+            scores: ['Points: main is worth up to 100.'],
+            reading: ['Entrants read the task from its release.'],
+          },
+        }),
+      ),
     );
 
     await editAndSave();
@@ -210,17 +206,18 @@ describe('saving a task file', () => {
 
   it('shows the notes a publication makes under a label that says what they are', async () => {
     taskBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: true,
-        changes: ['The time limit changes.'],
-        notes: [
-          'sum shows its hidden results on 15 October 2026, 09:00.',
-          'The leaderboard Practice ranks by points but counts none from sum.',
-        ],
-        regraded: 4,
-        effect: REGRADED,
-      }),
+      HttpResponse.json(
+        published({
+          grading_changed: true,
+          changes: ['The time limit changes.'],
+          notes: [
+            'sum shows its hidden results on 15 October 2026, 09:00.',
+            'The leaderboard Practice ranks by points but counts none from sum.',
+          ],
+          regraded: 4,
+          effect: REGRADED,
+        }),
+      ),
     );
 
     await editAndSave();
@@ -236,16 +233,7 @@ describe('saving a task file', () => {
   });
 
   it('says nothing of notes when a publication has none', async () => {
-    taskBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: false,
-        changes: [],
-        notes: [],
-        regraded: 0,
-        effect: unchanged,
-      }),
-    );
+    taskBackend(() => HttpResponse.json(published()));
 
     await editAndSave();
 
@@ -286,14 +274,14 @@ describe('saving a task file', () => {
         .json()
         .then((body) =>
           (body as { confirm: boolean }).confirm
-            ? HttpResponse.json({
-                number: 3,
-                grading_changed: true,
-                changes: ['The time limit changes.'],
-                notes: [],
-                regraded: 4,
-                effect: REGRADED,
-              })
+            ? HttpResponse.json(
+                published({
+                  grading_changed: true,
+                  changes: ['The time limit changes.'],
+                  regraded: 4,
+                  effect: REGRADED,
+                }),
+              )
             : problem(409, 'confirmation_required', {
                 detail:
                   'The contest is running, so this save asks before it publishes. Publish it, or keep it as a draft.',

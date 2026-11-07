@@ -1,8 +1,9 @@
 import { $api, queryView } from '@/api/query';
 import { useLiveConnected } from '@/live';
 import { GradingsList } from '../gradings/GradingsList';
+import { usePlaceMay } from '../may';
 import { readAgainIn } from '../gradings/feed';
-import classes from '../gradings/feed.module.css';
+import { Stack } from '@/ui/layout';
 
 type TaskPath = { org: string; contest: string; task: string };
 
@@ -15,6 +16,7 @@ type TaskPath = { org: string; contest: string; task: string };
  */
 export function GradingsSection({ path }: { path: TaskPath }) {
   const live = useLiveConnected();
+  const may = usePlaceMay({ kind: 'task', ...path });
   const view = queryView(
     $api.useQuery(
       'get',
@@ -24,14 +26,14 @@ export function GradingsSection({ path }: { path: TaskPath }) {
     ),
   );
   return (
-    <div className={classes.stack}>
+    <Stack gap="sm">
       <GradingsList
         path={path}
         view={view}
         showTask={false}
-        rejudge={{ task: path.task, button: 'Rejudge' }}
+        rejudge={may.manage ? { task: path.task, button: 'Rejudge' } : null}
         empty="Nothing has been graded yet."
       />
-    </div>
+    </Stack>
   );
 }

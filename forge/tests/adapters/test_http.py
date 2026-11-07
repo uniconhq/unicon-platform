@@ -4,6 +4,9 @@ server, turns every refusal into one of the five errors, and signs each
 identity its own way. Over a real connection pool it keeps eight calls in
 flight, the ninth waiting its turn and `Unavailable` once the pool timeout
 passes, and every response, a stream's included, gives its connection back.
+A prefix read asks for a range and stops at it, whether the server answers
+the range or the whole body. What an adapter's refusal says is for the log:
+a person is told its code's fixed sentence.
 """
 
 import asyncio
@@ -17,8 +20,16 @@ import pytest
 from forge.adapters.ci.woodpecker.ci_state import WoodpeckerState, written
 from forge.adapters.ci.woodpecker.http import CI_ADMIN, WoodpeckerAuth
 from forge.adapters.git.forgejo.http import ForgejoAuth, Http, new_client
-from forge.adapters.http import CONCURRENT_CALLS
-from forge.domain.errors import Conflict, Forbidden, NotFound, Rejected, Unavailable
+from forge.adapters.http import CONCURRENT_CALLS, segment
+from forge.domain.errors import (
+    ADAPTER_SAID,
+    Conflict,
+    Forbidden,
+    NotFound,
+    Rejected,
+    Unavailable,
+    said,
+)
 from forge.domain.identity import PLATFORM, AsOrgAccount, AsUser, Credential
 
 ACME = AsOrgAccount(
@@ -169,6 +180,37 @@ def test_an_org_accounts_credentials_are_never_printed() -> None:
     assert "token-acme" not in repr(ACME)
 
 
+@pytest.mark.parametrize(
+    ("answer", "read"),
+    [
+        (httpx.Response(206, content=b"x" * 100), b"x" * 100),
+        (httpx.Response(200, content=b"x" * 4096), b"x" * 100),
+        (httpx.Response(200, content=b""), b""),
+    ],
+)
+async def test_a_prefix_read_asks_for_a_range_and_takes_the_range_or_the_whole_body(
+    answer: httpx.Response, read: bytes
+) -> None:
+    seen: list[httpx.Request] = []
+    http = _client([answer], seen)
+
+    assert await http.read_prefix(PLATFORM, "/file", params={"ref": "c"}, size=100) == read
+    assert seen[0].headers["Range"] == "bytes=0-99"
+    assert seen[0].headers["Authorization"] == "token admin"
+
+
+@pytest.mark.parametrize(
+    ("status", "error"), [(404, NotFound), (403, Forbidden), (416, Rejected), (502, Unavailable)]
+)
+async def test_a_refused_prefix_read_is_one_of_the_five_errors(
+    status: int, error: type[Exception]
+) -> None:
+    http = _client([httpx.Response(status, json={"message": "no"})], [])
+
+    with pytest.raises(error):
+        await http.read_prefix(PLATFORM, "/file", params=None, size=100)
+
+
 async def test_a_list_is_read_until_a_short_page() -> None:
     pages: list[Any] = [[{"n": index} for index in range(50)], [{"n": 50}]]
     seen: list[httpx.Request] = []
@@ -283,3 +325,30 @@ async def test_a_capped_read_gives_its_connection_back_whether_it_fits_or_not(
     server.release.set()
     assert (await http.call(PLATFORM, "GET", "/held")).text == "ok"
     await http.aclose()
+
+
+async def test_a_prefix_read_gives_its_connection_back_when_it_stops_short(
+    server: Server,
+) -> None:
+    http = _pooled(server, pool=0.5)
+
+    for _ in range(CONCURRENT_CALLS + 2):
+        assert await http.read_prefix(PLATFORM, "/large", params=None, size=100) == b"x" * 100
+
+    server.release.set()
+    assert (await http.call(PLATFORM, "GET", "/held")).text == "ok"
+    await http.aclose()
+
+
+def test_a_person_is_told_an_adapters_refusal_in_its_codes_fixed_words() -> None:
+    with pytest.raises(NotFound) as raised:
+        segment("..")
+    assert "'..'" in raised.value.detail
+    assert said(raised.value) == ADAPTER_SAID["not_found"]
+
+
+def test_a_refusal_raised_outside_an_adapter_is_told_as_it_was_written() -> None:
+    with pytest.raises(NotFound) as raised:
+        raise NotFound("There is no such file.")
+    assert said(raised.value) == "There is no such file."
+    assert said(Conflict("The name 'x' is taken.")) == "The name 'x' is taken."

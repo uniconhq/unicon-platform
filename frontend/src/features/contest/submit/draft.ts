@@ -1,7 +1,7 @@
 import { ApiError } from '@/api/problem';
 import type { InputField, SubmittedInput } from '@/api/types';
-import { compareDecimal } from '@/lib/exact';
 import { partTitle, partsOf } from '@/lib/submitted';
+import { formatLimit } from '@/lib/size';
 
 /**
  * What the panel holds for one field: the files of a file or folder input;
@@ -32,12 +32,6 @@ export type UploadFile = {
 
 /** Everything in the panel, by input id. Replaced whole on every change. */
 export type Draft = Readonly<Record<string, Entry>>;
-
-/** The most a text input takes, in bytes of UTF-8, as forge counts it. */
-const TEXT_MAX = 64 * 1024;
-
-/** A number as a contestant gives it: plain decimal digits, as the forge takes one. */
-const PLAIN_DECIMAL = /^-?[0-9]+(\.[0-9]+)?$/;
 
 function takesFiles(input: InputField): boolean {
   return input.type === 'file' || input.type === 'folder';
@@ -191,25 +185,14 @@ function oneProblem(input: InputField, entry: OneEntry): string | null {
     case 'text':
       break;
   }
-  if (input.type === 'text') {
-    return new TextEncoder().encode(entry.text).length > TEXT_MAX
-      ? `This must be at most ${TEXT_MAX} bytes.`
-      : null;
-  }
-  const trimmed = entry.text.trim();
-  if (!PLAIN_DECIMAL.test(trimmed))
-    return 'Give a number in plain digits, such as 2.5.';
-  if (input.min !== null && compareDecimal(trimmed, input.min) < 0)
-    return `This must be at least ${input.min}.`;
-  if (input.max !== null && compareDecimal(trimmed, input.max) > 0)
-    return `This must be at most ${input.max}.`;
-  return null;
+  if (input.type === 'text') return null;
+  return entry.text.trim() === '' ? 'Give a number.' : null;
 }
 
 /**
  * The refusals the browser can tell before anything is sent, as the same
  * errors the server would answer, so the panel says them the same way: an
- * input left empty, an option not chosen or a number out of range, as
+ * input left empty or an option not chosen, as
  * `invalid_inputs`; and an input whose files together are larger than it
  * takes, as `too_large`. The object store gives no usable error for a file
  * over its limit, so the sizes are checked here, before any upload starts.
@@ -226,6 +209,7 @@ export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null 
       code: 'invalid_inputs',
       status: 0,
       title: 'The submission does not fit the task',
+      detail: 'Nothing was submitted. Fix what is listed and submit again.',
       extensions: { errors: problems },
     });
   }
@@ -244,6 +228,7 @@ export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null 
             code: 'too_large',
             status: 0,
             title: 'Too large for this input',
+            detail: `This part may be at most ${formatLimit(part.max_size)}.`,
             extensions: { limit: part.max_size, input: input.id, part: index + 1 },
           });
         }
@@ -257,6 +242,7 @@ export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null 
         code: 'too_large',
         status: 0,
         title: 'Too large for this input',
+        detail: `The files for this input may be at most ${formatLimit(input.max_size)} in all.`,
         extensions: { limit: input.max_size, input: input.id },
       });
     }

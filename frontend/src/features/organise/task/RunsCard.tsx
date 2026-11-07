@@ -15,7 +15,6 @@ import { FieldBox } from '../contest/ContestFile';
 import { FIELD_PARAM } from '../contest/places';
 import {
   emptyTuple,
-  runCount,
   settled,
   withoutInput,
   type AxisValues,
@@ -27,6 +26,7 @@ import type { StagedInput } from './input-files';
 import { useNamed } from './named-file';
 import { runName } from './scoring-model';
 import { cellPath, pairRunFiles } from './run-files';
+import tableClasses from '@/ui/table.module.css';
 import classes from './task.module.css';
 
 function fieldName(table: number, row: number, name: string) {
@@ -44,6 +44,7 @@ export function RunsCard({
   place,
   declared,
   axes,
+  count,
   staged,
   disabled,
   onChange,
@@ -54,6 +55,8 @@ export function RunsCard({
   place: TaskPlace;
   declared: readonly DeclaredInput[];
   axes: AxisValues[];
+  /** How many runs the axes make, as the server counts them; null until it answers. */
+  count: number | null;
   staged: StagedInput[];
   disabled: boolean;
   onChange: (axes: AxisValues[]) => void;
@@ -69,13 +72,12 @@ export function RunsCard({
     ) ?? [];
   const pairing =
     first === undefined ? null : pairRunFiles(pending, first, fileColumns);
-  const count = runCount(axes);
   const shown = axes.filter((axis) => axis.inputs.length > 0);
   const setAxis = (table: number, axis: AxisValues) =>
     onChange(axes.map((item, index) => (index === table ? axis : item)));
   const table = (axis: AxisValues, index: number) => (
     <div key={index}>
-      <div className={classes.runTableFrame}>
+      <div className={tableClasses.scroll}>
         <table
           className={classes.runTable}
           aria-label={index === 0 ? 'Runs' : `Table ${String(index + 1)}`}
@@ -179,11 +181,13 @@ export function RunsCard({
             Add a row
           </Button>
         )}
-        <BodyText>
-          {index === 0 && shown.length > 1
-            ? `${shown.map((axis, at) => `${String(axis.tuples.length)}${at > 0 ? '' : axis.tuples.length === 1 ? ' row' : ' rows'}`).join(' × ')} = ${String(count)} ${count === 1 ? 'run' : 'runs'}`
-            : `This makes ${String(index === 0 ? count : axis.tuples.length)} ${count === 1 ? 'run' : 'runs'}.`}
-        </BodyText>
+        {count !== null && (
+          <BodyText>
+            {index === 0 && shown.length > 1
+              ? `${shown.map((axis, at) => `${String(axis.tuples.length)}${at > 0 ? '' : axis.tuples.length === 1 ? ' row' : ' rows'}`).join(' × ')} = ${String(count)} ${count === 1 ? 'run' : 'runs'}`
+              : `This makes ${String(index === 0 ? count : axis.tuples.length)} ${count === 1 ? 'run' : 'runs'}.`}
+          </BodyText>
+        )}
       </div>
     </div>
   );
@@ -422,7 +426,7 @@ function RunsRow({
           <TextInput
             label={`Maximum size of row ${String(row + 1)}`}
             value={tuple.maxSize}
-            placeholder="10MB"
+            placeholder="Default"
             disabled={disabled}
             onChange={(maxSize) => onChange({ ...tuple, maxSize })}
             autoFocus
@@ -520,8 +524,9 @@ function RunCell({
       <div className={classes.runCell}>
         {cell.entrant ? (
           <span>
-            The entrant gives it · up to{' '}
-            {(limit || '10MB').replace(/([0-9])\s*([A-Za-z]+)/, '$1 $2')}
+            The entrant gives it
+            {limit !== '' &&
+              ` · up to ${limit.replace(/([0-9])\s*([A-Za-z]+)/, '$1 $2')}`}
           </span>
         ) : file ? (
           cell.value === '' ? (
@@ -574,7 +579,7 @@ function RunCell({
               path={cell.value}
               size={named.size}
               upload={named.upload}
-              listedAt={named.version}
+              href={named.href}
             />
           ))}
       </Modal>

@@ -3,6 +3,7 @@ import type { TaskStanding } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { RadioGroup } from '@/ui/RadioGroup';
+import { Group } from '@/ui/layout';
 import { NumberField, TimeField } from '../forms/fields';
 import {
   readContest,
@@ -10,12 +11,11 @@ import {
   type ContestValues,
   type TaskEntryValues,
 } from '../forms/contest-values';
-import type { FormProps } from '../forms/DefinitionFile';
-import { numberProblem } from '../forms/yaml-doc';
+import { numberProblem } from '../forms/values';
+import type { ValuesFormProps } from '../forms/ValuesForm';
 import { ContestFile, FieldBox } from './ContestFile';
 import { useOpenedField } from './opened';
 import { markedBoardCovers } from './timeline';
-import shared from '../organise.module.css';
 import forms from '../forms/forms.module.css';
 
 /**
@@ -43,14 +43,14 @@ export function TaskTimelineForm({
 }
 
 function EntryForm({
-  doc,
+  values: settings,
   busy,
   onSave,
   admin,
   standing,
   label,
-}: FormProps & { admin: boolean; standing: TaskStanding; label: string }) {
-  const [read] = useState(() => readContest(doc));
+}: ValuesFormProps & { admin: boolean; standing: TaskStanding; label: string }) {
+  const [read] = useState(() => readContest(settings));
   const index = read.values.tasks.findIndex((entry) => entry.id === standing.task.name);
   const [entry, setEntry] = useState<TaskEntryValues | undefined>(
     read.values.tasks[index],
@@ -76,7 +76,7 @@ function EntryForm({
     tasks: read.values.tasks.map((old, at) => (at === index ? entry : old)),
   };
   const changed = JSON.stringify(after) !== JSON.stringify(read.values);
-  const problems = [numberProblem(entry.marks, true)].filter(
+  const problems = [numberProblem(entry.marks)].filter(
     (problem) => problem !== undefined,
   );
 
@@ -160,17 +160,16 @@ function EntryForm({
             label="Submissions each entrant may mark"
             value={entry.marks}
             onChange={(value) => set({ marks: value })}
-            placeholder="1"
+            placeholder="Default"
             hint="For the leaderboards that read only the submissions each entrant marks."
-            whole
           />
         </FieldBox>
       )}
-      <div className={shared.actions}>
+      <Group gap="xs">
         <Button type="submit" loading={busy} disabled={!changed || problems.length > 0}>
           Save
         </Button>
-      </div>
+      </Group>
     </form>
   );
 }

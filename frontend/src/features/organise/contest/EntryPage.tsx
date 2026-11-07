@@ -4,27 +4,26 @@ import { UnsavedNote } from '@/ui/UnsavedNote';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
 import { Checkbox } from '@/ui/Checkbox';
-import { Modal } from '@/ui/Modal';
+import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { PageLink } from '@/ui/PageLink';
 import { RadioGroup } from '@/ui/RadioGroup';
 import { TextInput } from '@/ui/TextInput';
-import { useMe } from '@/session';
+import { Group, Stack } from '@/ui/layout';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_SECTIONS, contestSectionPath, sectionOf } from '@/lib/sections';
 import { readContest, writeContest, type ContestValues } from '../forms/contest-values';
-import type { FormProps } from '../forms/DefinitionFile';
 import { Fieldset, NumberField, TimeField } from '../forms/fields';
 import {
   approvesAtOnce,
   DEFAULT_WAYS,
   newSignup,
   registrationSentence,
-  wayProblems,
   type WayValues,
 } from '../forms/ways';
-import { numberProblem } from '../forms/yaml-doc';
+import { numberProblem } from '../forms/values';
+import type { ValuesFormProps } from '../forms/ValuesForm';
 import { InvitesSection } from '../invites/InvitesSection';
-import { holdsAtContest } from '../roles';
+import { usePlaceMay } from '../may';
 import { SectionPage } from '../SectionPage';
 import { ContestFile, FieldBox } from './ContestFile';
 import { useOpenedField } from './opened';
@@ -73,9 +72,9 @@ const APPROVAL = [
   { value: 'manual', label: 'An organiser approves each one' },
 ];
 
-/** What is wrong with the ways as typed, a ticked condition left empty among it. */
+/** A ticked condition left empty, which the settings have no place for. */
 function problemsOf(ways: WayValues[], ticks: Ticks[]): string[] {
-  const empty = ways.flatMap((way, at) => {
+  return ways.flatMap((way, at) => {
     if (way.kind !== 'signup') return [];
     const tick = ticks[at] ?? ticksOf(way);
     return [
@@ -89,7 +88,6 @@ function problemsOf(ways: WayValues[], ticks: Ticks[]): string[] {
         : []),
     ];
   });
-  return [...wayProblems(ways), ...empty];
 }
 
 /**
@@ -153,7 +151,7 @@ function WayCard({
                 place={{ kind: 'contest', org, contest }}
                 audience="contestants"
                 manages={manages}
-                administers={false}
+                giveAdmin={false}
               />
             ) : (
               <BodyText tone="secondary">
@@ -234,7 +232,7 @@ function WayCard({
             </>
           )}
           {!disabled && (
-            <div className={shared.actions}>
+            <Group gap="xs">
               <Button
                 size="xs"
                 variant="danger"
@@ -243,33 +241,23 @@ function WayCard({
               >
                 Remove this way
               </Button>
-            </div>
+            </Group>
           )}
-          <Modal
+          <ConfirmDialog
             opened={asking}
             onClose={() => setAsking(false)}
             title={`Remove ${title}?`}
+            confirm="Remove"
+            variant="danger"
+            onConfirm={() => {
+              setAsking(false);
+              onRemove();
+            }}
           >
-            <div className={shared.stack}>
-              <BodyText>
-                Nobody new comes in this way once it is saved. Those already in stay.
-              </BodyText>
-              <div className={shared.actions}>
-                <Button
-                  variant="danger"
-                  onClick={() => {
-                    setAsking(false);
-                    onRemove();
-                  }}
-                >
-                  Remove
-                </Button>
-                <Button variant="secondary" onClick={() => setAsking(false)}>
-                  Cancel
-                </Button>
-              </div>
-            </div>
-          </Modal>
+            <BodyText>
+              Nobody new comes in this way once it is saved. Those already in stay.
+            </BodyText>
+          </ConfirmDialog>
         </Fieldset>
       </FieldBox>
     </li>
@@ -284,15 +272,20 @@ function WayCard({
  * see is warned of, since nobody can find it to sign up.
  */
 function EntryForm({
-  doc,
+  values: settings,
   busy,
   onSave,
   admin,
   org,
   contest,
   manages,
-}: FormProps & { admin: boolean; org: string; contest: string; manages: boolean }) {
-  const [read] = useState(() => readContest(doc));
+}: ValuesFormProps & {
+  admin: boolean;
+  org: string;
+  contest: string;
+  manages: boolean;
+}) {
+  const [read] = useState(() => readContest(settings));
   const [values, setValues] = useState<ContestValues>(read.values);
   const [ticks, setTicks] = useState<Ticks[]>(() =>
     (read.values.ways ?? []).map(ticksOf),
@@ -308,7 +301,7 @@ function EntryForm({
   const ways = values.ways;
   const changed = JSON.stringify(values) !== JSON.stringify(read.values);
   const problems = [
-    numberProblem(values.capacity, true),
+    numberProblem(values.capacity),
     ...(ways === null ? [] : problemsOf(ways, ticks)),
   ].filter((problem) => problem !== undefined);
   const savedInvite = (read.values.ways ?? []).some((way) => way.kind === 'invite');
@@ -355,7 +348,7 @@ function EntryForm({
             </BodyText>
             <div className={classes.starters} role="group" aria-label="Start from">
               {STARTERS.map((starter) => (
-                <div key={starter.label} className={classes.starter}>
+                <Stack key={starter.label} gap={6} align="flex-start">
                   <Button
                     variant="secondary"
                     disabled={locked}
@@ -375,7 +368,7 @@ function EntryForm({
                     {starter.label}
                   </Button>
                   <BodyText tone="secondary">{starter.says}</BodyText>
-                </div>
+                </Stack>
               ))}
             </div>
           </div>
@@ -424,7 +417,7 @@ function EntryForm({
           </ol>
         )}
         {ways !== null && !locked && (
-          <div className={shared.actions}>
+          <Group gap="xs">
             <Button
               size="xs"
               variant="secondary"
@@ -457,7 +450,7 @@ function EntryForm({
                 Add invites
               </Button>
             )}
-          </div>
+          </Group>
         )}
       </Fieldset>
 
@@ -523,9 +516,8 @@ function EntryForm({
             label="Most entrants"
             value={values.capacity}
             onChange={(capacity) => set('capacity', capacity)}
-            placeholder="No limit"
+            placeholder="Default"
             hint="Entrants waiting for approval count towards it."
-            whole
             disabled={locked}
           />
         </FieldBox>
@@ -539,7 +531,7 @@ function EntryForm({
         </ul>
       )}
       {!locked && (
-        <div className={shared.actions}>
+        <Group gap="xs">
           <Button
             loading={busy}
             disabled={locked || !changed || problems.length > 0}
@@ -550,7 +542,7 @@ function EntryForm({
             Save how people enter
           </Button>
           {changed && <UnsavedNote />}
-        </div>
+        </Group>
       )}
     </div>
   );
@@ -559,11 +551,12 @@ function EntryForm({
 /** How people enter the contest, with the link to who has. */
 export function ContestEntryPage() {
   const { org, contest } = useContestParams();
-  const manages = holdsAtContest(useMe().roles, org, contest, 'manager');
+  const may = usePlaceMay({ kind: 'contest', org, contest });
+  const manages = may.manage;
   return (
     <SectionPage
       place={{ kind: 'contest', org, contest }}
-      role="admin"
+      allowed={may.edit_admin_settings}
       section={sectionOf(CONTEST_SECTIONS, 'entry')}
       links={
         <>

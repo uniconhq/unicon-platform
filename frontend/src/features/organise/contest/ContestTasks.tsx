@@ -1,27 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { isMap, isSeq } from 'yaml';
-import { $api, queryView } from '@/api/query';
+import { $api, isRefused, queryView } from '@/api/query';
 import type { TaskStanding } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { IconButton } from '@/ui/IconButton';
 import { Chip } from '@/ui/Chip';
-import { Modal } from '@/ui/Modal';
+import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { ListCard, type ListRow } from '@/ui/ListCard';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
-import { useMe } from '@/session';
 import { taskPath } from '@/lib/organiser-paths';
 import { formatDateTime, serverNow } from '@/lib/time';
+import { useNamedTasks } from '@/session';
 import { CreateButton } from '../Create';
 import { DefinitionErrors } from '../DefinitionErrors';
 import { definitionErrorsOf } from '../files/refusals';
 import { SaveOutcome, type Outcome } from '../files/SaveOutcome';
-import { holdsAtContest, tasksReached } from '../roles';
+import { settingsQuery } from '../files/place';
+import { usePlaceMay } from '../may';
 import type { ContestValues } from '../forms/contest-values';
-import type { Doc } from '../forms/yaml-doc';
+import type { SettingsBody } from '../forms/settings-hooks';
+import { isRecord, type Values } from '../forms/values';
 import { contestPlaceOf } from './opened';
 import { FIELD_PARAM, ITEM_PARAM, viewFilePath } from './places';
 import { useContestChange } from './save';
@@ -30,8 +31,8 @@ import { EntryLine, TaskEntryDialog } from './TaskEntry';
 import { STANDINGS, entrySentence, labelOf, useTaskTitles } from './task-entry';
 import { FIRST_KIND, STARTER, startOn, type Kind } from '../task/new-task';
 import { TaskKind } from '../task/TaskKind';
-import shared from '../organise.module.css';
 import { PageLink } from '@/ui/PageLink';
+import { Group } from '@/ui/layout';
 import { taskCardPath } from '@/lib/sections';
 import classes from './contest.module.css';
 
@@ -126,7 +127,7 @@ function rowOf(
     ),
     action:
       changing === null || (!changing.movable && !standing.withdrawn) ? undefined : (
-        <div className={classes.moves}>
+        <Group gap={4} align="stretch" wrap="nowrap">
           {standing.withdrawn && (
             <Button
               size="xs"
@@ -153,7 +154,7 @@ function rowOf(
               />
             </>
           )}
-        </div>
+        </Group>
       ),
   };
 }
@@ -161,18 +162,17 @@ function rowOf(
 /**
  * Move the entry of task `id` by one place in the contest's list, found by
  * its id in the settings as read, so a list someone else changed since the
- * page read it, or a retry on a newer version, still moves this task. At
- * either end of the list it stays.
+ * page read it still moves this task. At either end of the list it stays.
  */
 function moved(id: string, by: -1 | 1) {
-  return (doc: Doc) => {
-    const list = doc.get('tasks', true);
-    if (!isSeq(list)) return;
-    const from = list.items.findIndex((item) => isMap(item) && item.get('id') === id);
+  return (values: Values) => {
+    const list: unknown = values['tasks'];
+    if (!Array.isArray(list)) return;
+    const items = list as unknown[];
+    const from = items.findIndex((item) => isRecord(item) && item['id'] === id);
     const to = from + by;
-    if (from < 0 || to < 0 || to >= list.items.length) return;
-    const [item] = list.items.splice(from, 1);
-    if (item !== undefined) list.items.splice(to, 0, item);
+    if (from < 0 || to < 0 || to >= items.length) return;
+    items.splice(to, 0, ...items.splice(from, 1));
   };
 }
 
@@ -188,15 +188,13 @@ function moved(id: string, by: -1 | 1) {
  * of a task does then (#449). "New task" sits at the
  * bottom for a manager, which also adds it to the contest's tasks. A link to
  * a task's place in the contest (`?part=tasks&item=` its place in the list)
- * opens its dialog. Listing needs the observer role at the contest;
- * someone who holds a role only at one of its tasks is refused the list, so
- * the refusal comes with the tasks their own roles reach. A `contest.yaml`
+ * opens its dialog. The rows need the observer role at the contest;
+ * someone refused them sees, by name, the tasks `me` names. A `contest.yaml`
  * that does not pass validation shows its errors and lists the tasks by
  * name alone, so the way to each still works while it is mended.
  */
 export function ContestTasks({ org, contest }: { org: string; contest: string }) {
-  const roles = useMe().roles;
-  const manages = holdsAtContest(roles, org, contest, 'manager');
+  const manages = usePlaceMay({ kind: 'contest', org, contest }).manage;
   const settings = useContestSettings(org, contest);
   const values = settings.state === 'ready' ? settings.data : null;
   const [search, setSearch] = useSearchParams();
@@ -242,24 +240,44 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
     view.state === 'ready' ? view.data.map((standing) => standing.task.name) : [],
   );
   const unreadable = view.state === 'error' && view.error.code === 'invalid_definition';
+  const refused = isRefused(view);
+  const named = useNamedTasks(org, contest);
   const names = queryView(
-    $api.useQuery('get', TASKS, { params: { path } }, { enabled: unreadable }),
+    $api.useQuery(
+      'get',
+      TASKS,
+      { params: { path } },
+      { enabled: view.state === 'error' && !refused },
+    ),
   );
   const queryClient = useQueryClient();
   const change = useContestChange(org, contest);
-  const [moveRefused, setMoveRefused] = useState<Outcome | null>(null);
+  const [moveRefused, setMoveRefused] = useState<Outcome<SettingsBody> | null>(null);
+  // A move someone else's save beat: the list is read again to move from.
+  const [moveBeaten, setMoveBeaten] = useState(false);
   /** A move asked about, while the contest has started. */
   const [asked, setAsked] = useState<Asked | null>(null);
   const started =
     values !== null &&
     values.state === 'published' &&
     Date.parse(values.start) <= serverNow().getTime();
+  const moveAnswered = async (outcome: Outcome<SettingsBody>) => {
+    const beaten = outcome.kind === 'refused' && outcome.error.code === 'conflict';
+    setMoveBeaten(beaten);
+    setMoveRefused(outcome.kind === 'refused' && !beaten ? outcome : null);
+    await queryClient.invalidateQueries({ queryKey: standingsKey });
+    if (beaten) {
+      await queryClient.invalidateQueries({
+        queryKey: settingsQuery({ kind: 'contest', org, contest }).queryKey,
+      });
+    }
+  };
   const move = async (task: string, by: -1 | 1) => {
     setMoveRefused(null);
+    setMoveBeaten(false);
     setAsked(null);
-    const outcome = await change.apply(moved(task, by));
-    if (outcome.kind === 'refused') setMoveRefused(outcome);
-    await queryClient.invalidateQueries({ queryKey: standingsKey });
+    // A move is relative, so it is not made again on someone else's change.
+    await moveAnswered(await change.apply(moved(task, by), { retry: false }));
   };
   const create = $api.useMutation('post', TASKS, {
     onSuccess: () =>
@@ -320,12 +338,10 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
             titles,
           ),
         )
-      : unreadable
-        ? names.state === 'ready'
+      : refused
+        ? byName(named)
+        : names.state === 'ready'
           ? byName(names.data.map((task) => task.name))
-          : []
-        : view.state === 'error'
-          ? byName(tasksReached(roles, org, contest))
           : [];
 
   const notice =
@@ -333,15 +349,18 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
       <SaveOutcome
         outcome={moveRefused}
         onConfirm={(body, asked) => {
-          void change
-            .write({ ...body, confirm: true, asked })
-            .then((answer) =>
-              setMoveRefused(answer.kind === 'refused' ? answer : null),
-            );
+          void change.write({ ...body, confirm: true, asked }).then(moveAnswered);
         }}
         onCancel={() => setMoveRefused(null)}
         onReload={() => setMoveRefused(null)}
       />
+    ) : moveBeaten ? (
+      <div className={classes.panel} role="alert">
+        <BodyText>
+          The tasks changed since this page read them, so nothing was moved. The list
+          now shows them as they are. Move the task again if you still want to.
+        </BodyText>
+      </div>
     ) : startFailed !== null ? (
       <div className={classes.panel} role="alert">
         <BodyText>
@@ -397,35 +416,25 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
 
   return (
     <div ref={card}>
-      <Modal
+      <ConfirmDialog
         opened={asked !== null}
         onClose={() => setAsked(null)}
         title={
           asked === null ? '' : `Move ${asked.label} ${asked.by < 0 ? 'up' : 'down'}?`
         }
+        confirm={asked === null ? '' : asked.by < 0 ? 'Move it up' : 'Move it down'}
+        loading={change.pending}
+        onConfirm={() => asked !== null && void move(asked.task, asked.by)}
       >
         {asked !== null && (
-          <div className={shared.stack}>
-            <BodyText>
-              The contest has started, so entrants see this at once: {asked.label}{' '}
-              becomes {asked.otherLetter}, and {asked.other} becomes {asked.letter}. The
-              leaderboards, the contest’s page and every announcement or question that
-              names a task by its letter go by the new letters.
-            </BodyText>
-            <div className={shared.actions}>
-              <Button
-                loading={change.pending}
-                onClick={() => void move(asked.task, asked.by)}
-              >
-                {asked.by < 0 ? 'Move it up' : 'Move it down'}
-              </Button>
-              <Button variant="secondary" onClick={() => setAsked(null)}>
-                Cancel
-              </Button>
-            </div>
-          </div>
+          <BodyText>
+            The contest has started, so entrants see this at once: {asked.label} becomes{' '}
+            {asked.otherLetter}, and {asked.other} becomes {asked.letter}. The
+            leaderboards, the contest’s page and every announcement or question that
+            names a task by its letter go by the new letters.
+          </BodyText>
         )}
-      </Modal>
+      </ConfirmDialog>
       <TaskEntryDialog
         org={org}
         contest={contest}

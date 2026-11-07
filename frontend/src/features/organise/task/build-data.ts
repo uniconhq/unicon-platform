@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { $api } from '@/api/query';
-import type { DeclaredInput, FileContent, WorkflowForm } from '@/api/types';
+import type { DeclaredInput, WorkflowForm } from '@/api/types';
 import { EDITED } from '@/live';
 import type { Place } from '../files/place';
-import { exactJS, isRecord, parseYaml, topMap, type Doc } from '../forms/yaml-doc';
+import { isRecord } from '../forms/values';
 import { readWorkflow } from '../workflows/model';
 
 export type TaskPlace = Extract<Place, { kind: 'task' }>;
@@ -32,16 +32,6 @@ export function inputTitle(
     : `${title} (${input.unit})`;
 }
 
-/** The settings file as a document the cards can show, or why it is not one. */
-export function readSettings(file: FileContent): { doc: Doc } | { error: string } {
-  if (file.encoding !== 'utf-8') return { error: 'The file is not text.' };
-  const parsed = parseYaml(file.content);
-  if ('error' in parsed) return parsed;
-  return topMap(parsed.doc) === 'not-a-mapping'
-    ? { error: 'The file does not hold a list of settings.' }
-    : parsed;
-}
-
 /** A workflow named as a task names it, `owner/name@version`, split; null when it is not one. */
 export function refParts(
   ref: string,
@@ -52,13 +42,10 @@ export function refParts(
   return { owner, name, version };
 }
 
-/** A version's `workflow.yaml` as what a task's form is made of, or null when it does not read. */
-export function declaredOf(text: string): Declared | null {
-  const parsed = parseYaml(text);
-  if ('error' in parsed) return null;
-  const raw = exactJS(parsed.doc);
-  if (!isRecord(raw)) return null;
-  const workflow = readWorkflow(raw);
+/** A version's values as what a task's form is made of, or null when it does not read. */
+export function declaredOf(values: unknown): Declared | null {
+  if (!isRecord(values)) return null;
+  const workflow = readWorkflow(values);
   return {
     inputs: workflow.inputs.map((input) => ({
       id: input.id,
@@ -106,7 +93,7 @@ function builtFrom<T extends { queryKey: readonly unknown[] }>(options: T) {
   return { ...options, queryKey: [...options.queryKey, 'build'], meta: EDITED };
 }
 
-/** One version's `workflow.yaml`, which never changes once made. */
+/** One version's `workflow.yaml`, as text and values, which never changes once made. */
 export function useWorkflowVersion(ref: string | null) {
   const parts = ref === null ? null : refParts(ref);
   return $api.useQuery(

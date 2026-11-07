@@ -29,13 +29,14 @@ from tests.integration.conftest import (
     publish,
     read,
     run_contest,
+    run_pipelines,
     sign_in,
     sign_in_as,
 )
 
 MISSING = [
     {
-        "path": "repeat[0].tuples[0][1]",
+        "path": ["repeat", 0, "tuples", 0, 1],
         "message": "The task has no file tests/2.ans. Add it, or give another file.",
     }
 ]
@@ -219,6 +220,8 @@ async def test_a_file_written_or_rolled_back_while_the_contest_runs_asks_and_is_
         {"encoding": "utf-8", "content": "Now add.\n", "token": statement["token"]},
     )
     assert (written.status_code, written.json()["number"]) == (200, 2), written.text
+    # #625: the publication takes over once its save's steps are run.
+    await run_pipelines(client, pipelines=("save",))
     current = await read(client, f"{TASK}/files/statement.md")
     rolled = await _written_as_asked(
         client,
@@ -244,14 +247,13 @@ async def test_a_change_to_the_statement_or_what_is_shown_while_the_contest_runs
     assert asked.json()["runs_again"] == [
         "No submission runs again: the tests and how they run are the same."
     ]
-    shown = await _edit(client, "task.yaml", "now: [score, all, public/]\n", SHOWN)
+    shown = await _edit(client, "task.yaml", STARTER_RUNS, f"{STARTER_RUNS}{SHOWN}")
     assert (await _save(client, shown)).json()["reading"] == [
-        "Entrants can read tests/ from the reveal."
+        "Entrants now read input of all after the deadline.",
+        "Entrants now read answer of all after the deadline.",
     ]
     # Saved as the latest publication holds it, nothing new: no question.
-    same = await _edit(
-        client, "task.yaml", "now: [score, all, public/]", "now: [score, all, public/]"
-    )
+    same = await _edit(client, "task.yaml", STARTER_RUNS, STARTER_RUNS)
     assert (await _save(client, same)).status_code == 200
 
 
@@ -296,8 +298,11 @@ async def _token(client: httpx.AsyncClient, path: str) -> str:
     return token
 
 
-SHOWN = "now: [score, all, public/]\n    after_close: [tests/]\n"
-"""The starter's `show` with its tests shown once the task closes."""
+STARTER_RUNS = "      runs:\n        - {of: all, fields: [verdict, passed]}\n"
+"""The starter's run entry, the last lines of its `show`."""
+SHOWN = "    after_deadline:\n      runs:\n        - {of: all, fields: [input, answer]}\n"
+"""The starter's `show` with each run's input and answer shown once the task
+closes."""
 TUPLES = "      - [tests/1.in, tests/1.ans]\n"
 """The starter's one test, as its `repeat` lists it."""
 
@@ -313,6 +318,8 @@ async def test_a_save_removes_a_test_and_its_publication_names_the_removal(
         _change("tests/2.ans", "2\n", None),
     )
     assert added.json()["number"] == 2, added.text
+    # #625: the publication takes over once its save's steps are run.
+    await run_pipelines(client, pipelines=("save",))
 
     removed = await _save(
         client,
@@ -363,7 +370,9 @@ async def test_removing_every_test_keeps_the_save_as_a_draft(
     )
 
     assert kept.status_code == 200, kept.text
-    assert kept.json()["errors"] == [{"path": "repeat[0].tuples", "message": "Give at least one."}]
+    assert kept.json()["errors"] == [
+        {"path": ["repeat", 0, "tuples"], "message": "Give at least one."}
+    ]
     assert len((await client.get(f"{TASK}/publications")).json()) == 1
 
 
@@ -454,7 +463,7 @@ async def test_a_scheduled_tasks_rollback_to_the_starter_statement_stays_a_draft
     )
     assert rolled.status_code == 200, rolled.text
     assert rolled.json()["errors"] == [
-        {"path": "statement.md", "message": "A · sum: its statement is not written yet."}
+        {"path": ["statement.md"], "message": "A · sum: its statement is not written yet."}
     ]
     assert "number" not in rolled.json()
     assert len((await client.get(f"{TASK}/publications")).json()) == 1

@@ -1,11 +1,11 @@
 """A task's plan (SIMPLER-CORE.md 11.1 to 11.4, 15.4 and 15.5): islands
 reads step by step as written; each step is placed by what it reads; a
-grading is an early and a late pipeline, never mixed; taint follows a
-hidden file into the steps that run the entrant's code beside it, and the
-save refuses or notes what is shown during the contest over such runs; each
-container holds the files it copies; what a save changes is said; and
-each check is graded at the save by copies of the graded steps, its files
-never a change in how the task grades.
+grading is one pipeline, its shown runs first; taint follows a hidden file
+into the steps that run the entrant's code beside it, and the save refuses
+or notes what is shown during the contest over such runs; each container
+holds the files it copies; what a save changes is said; and each check is
+graded at the save by copies of the graded steps, its files never a change
+in how the task grades.
 """
 
 import hashlib
@@ -34,17 +34,17 @@ from forge.domain.run_plan import (
     RunPlan,
     RunPlanCheck,
     files_named,
+    once_steps,
     order_problems,
     plan_runs,
     run_plan_changes,
-    side_by_side,
     slot_of,
     steps_run_again,
 )
 from forge.domain.run_task import check_run_task
 from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
 from forge.domain.workflow_definition import parse_run_workflow
-from forge.domain.yaml_models import load_yaml, one_line
+from forge.domain.yaml_models import load_yaml, one_line, path_text
 from forge.testing import PLACEHOLDER_DIGEST
 from tests.conftest import sibling
 from tests.test_program_manifest import primitive
@@ -53,6 +53,8 @@ from tests.test_run_task import (
     CARTPOLE_FILES,
     CARTPOLE_TASK,
     ISLANDS,
+    ISLANDS_AFTER,
+    ISLANDS_ALWAYS,
     ISLANDS_PATHS,
     JUDGE_MANIFEST,
     JUDGED,
@@ -121,7 +123,7 @@ compile error not declared the same for every item."""
 @pytest.fixture(scope="module")
 def primitives() -> dict[str, PrimitiveDeclaration]:
     return {
-        "unicon/exec@v3": mirrored("exec"),
+        "unicon/exec@v4": mirrored("exec"),
         "acme/link@v1": LINK,
         "acme/judge@v1": JUDGE,
         "acme/linkc@v1": LINKC,
@@ -203,26 +205,25 @@ def refused(found: RunPlanCheck) -> dict[str, list[str]]:
     assert found.plan is None
     problems: dict[str, list[str]] = {}
     for problem in found.problems:
-        problems.setdefault(problem["path"], []).append(problem["message"])
+        problems.setdefault(path_text(problem["path"]), []).append(problem["message"])
     return problems
 
 
 def islands(
     primitives: Mapping[str, PrimitiveDeclaration], task: str = ISLANDS, **kw: Any
 ) -> RunPlanCheck:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     return planned(primitives, task, workflow, files, ISLANDS_PATHS, **kw)
 
 
-def laid_out(plan: RunPlan) -> dict[str, list[tuple[str, tuple[str, ...] | None, tuple[str, ...]]]]:
-    """Each pipeline's Woodpecker steps: name, runs and what each waits for."""
+def laid_out(plan: RunPlan) -> dict[str, list[tuple[str, tuple[str, ...] | None]]]:
+    """Each pipeline's Woodpecker steps in the order they run: name and runs."""
     return {
-        kind: [(step.name, step.runs, step.depends_on) for step in steps]
-        for kind, steps in plan.pipelines.items()
+        kind: [(step.name, step.runs) for step in steps] for kind, steps in plan.pipelines.items()
     }
 
 
-def held(plan: RunPlan, name: str, kind: str = "late") -> PipelineStep:
+def held(plan: RunPlan, name: str, kind: str = "grading") -> PipelineStep:
     return next(step for step in plan.pipeline(kind) if step.name == name)  # type: ignore[arg-type]
 
 
@@ -278,14 +279,10 @@ def test_islands_reads_as_written_step_by_step(primitives: dict[str, PrimitiveDe
         "build-compare": "save_once",
     }
     assert laid_out(plan) == {
-        "save": [("build-compare", None, ())],
-        "early": [
-            ("solution", ("r1", "r2"), ()),
-            ("compare", ("r1", "r2"), ("solution",)),
-        ],
-        "late": [
-            ("solution", ("r3", "r4"), ()),
-            ("compare", ("r3", "r4"), ("solution",)),
+        "save": [("build-compare", None)],
+        "grading": [
+            ("solution", ("r1", "r2", "r3", "r4")),
+            ("compare", ("r1", "r2", "r3", "r4")),
         ],
     }
     assert plan.steps["build-compare"].inputs == {
@@ -365,21 +362,20 @@ def test_islands_reads_as_written_step_by_step(primitives: dict[str, PrimitiveDe
 def test_a_classic_task_builds_its_checker_at_the_save_and_grades_with_two_steps(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """unicon/classic@v5's diff script is the task's own, so the save builds
+    """unicon/classic@v6's diff script is the task's own, so the save builds
     it, and a source of it that does not compile refuses the publication;
     each grading pipeline holds the entrant's solution, compiled with its
     runs, and compare."""
     plan = ok(islands(primitives))
 
     assert [step.name for step in plan.pipeline("save")] == ["build-compare"]
-    for kind in ("early", "late"):
-        assert [step.name for step in plan.pipeline(kind)] == ["solution", "compare"]
+    assert [step.name for step in plan.pipeline("grading")] == ["solution", "compare"]
 
 
 def test_a_workflow_step_named_as_a_build_the_planner_adds_is_refused(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     workflow = workflow.replace("id: solution", "id: build-compare").replace(
         "steps.solution.", "steps.build-compare."
     )
@@ -400,7 +396,7 @@ def test_a_value_named_as_a_build_of_a_workflow_step_is_refused_naming_that_buil
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     text = MEAN.replace("    mean: {block: exec", "    compare: {block: exec").replace(
-        "total, all, mean]", "total, all, compare]"
+        "total, mean]", "total, compare]"
     )
 
     problems = refused(mean(primitives, text))
@@ -411,12 +407,13 @@ def test_a_value_named_as_a_build_of_a_workflow_step_is_refused_naming_that_buil
     ]
 
 
-def test_a_step_done_at_the_save_is_not_built_again(
+def test_a_step_reading_only_the_tasks_files_runs_in_each_grading_and_is_built_at_the_save(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """compare reads only the task's own files here, so it runs at the
-    save, where a source of it that does not compile refuses the save."""
-    workflow, files = deployed("unicon/classic@v5")
+    """compare reads only the task's own files here. Only the planner's own
+    steps run at the save (#655), so compare runs in each grading, and its
+    build at the save refuses a source that does not compile."""
+    workflow, files = deployed("unicon/classic@v6")
     workflow = workflow.replace(
         "        output: ${{ steps.solution.output }}\n", "        output: ${{ inputs.answer }}\n"
     )
@@ -431,7 +428,8 @@ def test_a_step_done_at_the_save_is_not_built_again(
         )
     )
 
-    assert {step.step for step in plan.pipeline("save")} == {"compare"}
+    assert plan.steps["compare"].class_ == "grading_per_run"
+    assert {step.step for step in plan.pipeline("save")} == {"build-compare"}
 
 
 def test_a_step_that_tells_its_compile_once_given_a_language_per_run_is_refused(
@@ -459,15 +457,14 @@ def test_a_step_takes_the_time_it_compiles_in_once_whatever_runs_it_holds(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(islands(primitives))
-    once = primitives["unicon/exec@v3"].forms["one"].limits
+    once = primitives["unicon/exec@v4"].forms["one"].limits
     assert once is not None and once.once_time_ms == 40000
 
-    # Two runs of 3 s each, 2 * (3 * 2000 + 3000) ms, and the compile once;
+    # Four runs of 3 s each, 4 * (3 * 2000 + 3000) ms, and the compile once;
     # the build at the save runs nothing but its 1 s and the compile.
-    for kind in ("early", "late"):
-        compare = held(plan, "compare", kind)
-        assert compare.limits.time_ms == 2 * (3 * 2000 + 3000) + 40000
-        assert compare.limits.cpu_ms == 2 * (3 * 2000 + 3000)
+    compare = held(plan, "compare")
+    assert compare.limits.time_ms == 4 * (3 * 2000 + 3000) + 40000
+    assert compare.limits.cpu_ms == 4 * (3 * 2000 + 3000)
     assert held(plan, "build-compare", "save").limits.time_ms == 1000 + 40000
 
 
@@ -498,20 +495,18 @@ def test_a_batch_sums_its_runs_time_and_holds_the_most_of_the_rest(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(islands(primitives))
-    solution = held(plan, "solution", "early")
+    solution = held(plan, "solution")
 
-    # Each run: 2 s gives 2 * 2000 + 3000 ms, and the step compiles once
-    # before them, in exec's 40 s, which its CPU time does not count. 256 MB
-    # gives 512 MB, less than the 1136 MB exec's container holds with its
-    # compile box, with the entrant's program, which it compiles into at
-    # most 32 MB, on top.
-    assert (solution.limits.time_ms, solution.limits.cpu_ms) == (14000 + 40000, 14000)
-    assert solution.limits.memory_mb == 1136 + 32
-    assert plan.items_of(solution) == [
-        ("r1", (plan.steps["solution"].items or {})["r1"].inputs),
-        ("r2", (plan.steps["solution"].items or {})["r2"].inputs),
-    ]
-    assert held(plan, "build-compare", "save").limits.memory_mb == 1136
+    # Each of the four runs: 2 s gives 2 * 2000 + 3000 ms, and the step
+    # compiles once before them, in exec's 40 s, which its CPU time does not
+    # count. 256 MB gives 512 MB, less than the 1648 MB exec's container
+    # holds with its compile box, with the entrant's program, which it
+    # compiles into at most 32 MB, on top.
+    assert (solution.limits.time_ms, solution.limits.cpu_ms) == (28000 + 40000, 28000)
+    assert solution.limits.memory_mb == 1648 + 32
+    items = plan.steps["solution"].items or {}
+    assert plan.items_of(solution) == [(run, items[run].inputs) for run in ("r1", "r2", "r3", "r4")]
+    assert held(plan, "build-compare", "save").limits.memory_mb == 1648
 
 
 def test_each_container_holds_the_files_it_copies(
@@ -519,11 +514,9 @@ def test_each_container_holds_the_files_it_copies(
 ) -> None:
     plan = ok(islands(primitives, sizes={"tests/3.ans": 300 * 1024 * 1024}))
 
-    # Exec's 1136 MB, with the compiled diff script, up to 32 MB, the
-    # solution's output, up to 64 MB, and the 300 MB answer on top; the
-    # samples' runs copy the small answers.
-    assert held(plan, "compare").limits.memory_mb == 1136 + 32 + 64 + 300
-    assert held(plan, "compare", "early").limits.memory_mb == 1136 + 32 + 64 + 1
+    # Exec's 1648 MB, with the compiled diff script, up to 32 MB, the
+    # solution's output, up to 64 MB, and the largest answer, 300 MB, on top.
+    assert held(plan, "compare").limits.memory_mb == 1648 + 32 + 64 + 300
 
 
 def test_an_entrant_file_is_copied_at_the_most_its_input_may_hold(
@@ -537,17 +530,20 @@ def test_an_entrant_file_is_copied_at_the_most_its_input_may_hold(
     )
     larger = ok(planned(primitives, task, CARTPOLE, CARTPOLE_FILES, frozenset({"task.yaml"})))
 
-    # The box's 1024 MB and exec's room, with the compiled runner, up to
-    # 32 MB, and the weights, up to 10 MB, or 500 MB, on top.
+    # Exec's 1648 MB, more than the box's 1024 MB and exec's room of 256 MB,
+    # with the compiled runner, up to 32 MB, and the weights, up to 10 MB,
+    # or 500 MB, on top.
     assert plan.entrant["weights"].max_size == DEFAULT_MAX_SIZE
-    assert held(plan, "episode", "early").limits.memory_mb == 1024 + 256 + 32 + 10
-    assert held(larger, "episode", "early").limits.memory_mb == 1024 + 256 + 32 + 500
+    assert held(plan, "episode").limits.memory_mb == 1648 + 32 + 10
+    assert held(larger, "episode").limits.memory_mb == 1648 + 32 + 500
 
 
 def test_linked_programs_need_a_box_each(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    task = JUDGED_TASK.replace("show: {now: [moves]}", "show: {after_close: [moves]}")
+    task = JUDGED_TASK.replace(
+        "    always:\n      values: [moves]\n", "    after_deadline:\n      values: [moves]\n"
+    )
     plan = ok(
         planned(
             primitives,
@@ -560,10 +556,10 @@ def test_linked_programs_need_a_box_each(
     )
 
     assert plan.steps["game"].boxes == 2
-    # Exec's 1136 MB, more than both programs' 256 MB and the programs
-    # form's room of 512 MB, with both compiled programs, each up to 32 MB,
+    # Exec's 1648 MB, more than both programs' 256 MB and the programs
+    # form's room of 1024 MB, with both compiled programs, each up to 32 MB,
     # on top.
-    assert held(plan, "game").limits.memory_mb == 1136 + 32 + 32
+    assert held(plan, "game").limits.memory_mb == 1648 + 32 + 32
     assert plan.steps["game"].inputs == {
         "programs": {
             "programs": {
@@ -593,14 +589,14 @@ def test_what_a_step_reads_is_listed_for_its_pipeline(
 
     read = plan.files_read(held(plan, "compare"))
 
-    assert read.task == {"tests/3.ans", "tests/4.ans"}
+    assert read.task == {"samples/1.ans", "samples/2.ans", "tests/3.ans", "tests/4.ans"}
     assert read.workflow == {"diff/diff.py", "diff/program.yaml"}
     assert read.outputs == {("solution", "output")}
     assert plan.files_read(held(plan, "build-compare", "save")).workflow == {
         "diff/diff.py",
         "diff/program.yaml",
     }
-    assert plan.files_read(held(plan, "solution", "early")).entrant == {
+    assert plan.files_read(held(plan, "solution")).entrant == {
         ("code", None),
         ("language", None),
     }
@@ -609,14 +605,14 @@ def test_what_a_step_reads_is_listed_for_its_pipeline(
 # The three tasks
 
 
-def test_cartpole_is_one_early_pipeline(primitives: dict[str, PrimitiveDeclaration]) -> None:
+def test_cartpole_is_one_grading_pipeline(primitives: dict[str, PrimitiveDeclaration]) -> None:
     plan = ok(
         planned(primitives, CARTPOLE_TASK, CARTPOLE, CARTPOLE_FILES, frozenset({"task.yaml"}))
     )
 
     assert laid_out(plan) == {
-        "save": [("build-episode", None, ())],
-        "early": [("episode", ("r1", "r2", "r3", "r4", "r5", "r6"), ())],
+        "save": [("build-episode", None)],
+        "grading": [("episode", ("r1", "r2", "r3", "r4", "r5", "r6"))],
     }
     episode = plan.steps["episode"]
     assert episode.self_reported is True
@@ -690,8 +686,8 @@ def test_tour_gives_each_run_its_own_part(primitives: dict[str, PrimitiveDeclara
         {"input": "parts/1.in", "route": {"part": 1}},
         {"input": "parts/2.in", "route": {"part": 2}},
     ]
-    assert set(plan.pipelines) == {"save", "early"}
-    assert plan.files_read(held(plan, "check", "early")).entrant == {("route", 1), ("route", 2)}
+    assert set(plan.pipelines) == {"save", "grading"}
+    assert plan.files_read(held(plan, "check")).entrant == {("route", 1), ("route", 2)}
 
 
 def task_manifest_tour(primitives: dict[str, PrimitiveDeclaration]) -> RunPlan:
@@ -823,7 +819,7 @@ inputs:
   seed: number
 steps:
   - id: generate
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ workflow.gen/ }}
       language: python
@@ -831,7 +827,7 @@ steps:
       time_limit: 1
       memory_limit: 64
   - id: solution
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -854,21 +850,22 @@ scoring:
   values:
     total: {block: sum, over: {runs: all}, of: {run: [all, time_ms]}}
   show:
-    after_close: [total]
+    after_deadline:
+      values: [total]
 """
 
 
-def test_a_generator_reading_a_repeated_input_runs_at_the_save_once_per_run(
+def test_a_generator_reading_a_repeated_input_runs_in_each_grading_once_per_run(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(
         planned(primitives, GENERATED_TASK, GENERATED, GENERATED_FILES, frozenset({"task.yaml"}))
     )
 
-    assert plan.steps["generate"].class_ == "save_per_run"
+    assert plan.steps["generate"].class_ == "grading_per_run"
     assert laid_out(plan) == {
-        "save": [("generate", ("r1", "r2"), ())],
-        "late": [("solution", ("r1", "r2"), ())],
+        "save": [("build-generate", None)],
+        "grading": [("generate", ("r1", "r2")), ("solution", ("r1", "r2"))],
     }
     assert (plan.steps["generate"].items or {})["r2"].inputs["args"] == {"value": "--seed 2"}
 
@@ -881,7 +878,7 @@ def test_a_step_reading_one_done_more_often_is_refused_naming_both() -> None:
 
     assert problems == [
         {
-            "path": "workflow",
+            "path": ("workflow",),
             "message": "The step compile runs once per grading, and reads solution, which runs "
             "once per run of each grading, so compile would run before what it reads exists.",
         }
@@ -894,10 +891,10 @@ inputs:
   input: file
 steps:
   - id: selftest
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with: {source: "${{ inputs.code }}", language: python, time_limit: 1, memory_limit: 64}
   - id: warmup
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -905,7 +902,7 @@ steps:
       time_limit: 1
       memory_limit: 64
   - id: solution
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -928,12 +925,14 @@ scoring:
   groups:
     shown: {input: [samples/1.in]}
   show:
-    now: [shown, samples/]
-    after_close: [all]
+    always:
+      runs: [{of: shown, fields: [input, verdict, passed, time_ms]}]
+    after_deadline:
+      runs: [{of: all, fields: [verdict, passed, time_ms]}]
 """
 
 
-def test_a_once_step_read_only_by_a_once_step_an_early_run_reads_is_early(
+def test_once_steps_run_before_the_runs_that_read_them(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(
@@ -947,85 +946,96 @@ def test_a_once_step_read_only_by_a_once_step_an_early_run_reads_is_early(
     )
 
     assert laid_out(plan) == {
-        "early": [
-            ("selftest", None, ()),
-            ("warmup", None, ("selftest",)),
-            ("solution", ("r1",), ("warmup",)),
+        "grading": [
+            ("selftest", None),
+            ("warmup", None),
+            ("solution", ("r1", "r2")),
         ],
-        "late": [("solution", ("r2",), ())],
     }
 
 
 # Pipelines
 
 
-def test_a_batch_never_mixes_early_and_late_runs_nor_reads_a_late_runs_file(
+def test_a_grading_runs_the_runs_shown_during_the_contest_first(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    plan = ok(islands(primitives))
-    early = {run.id for run in plan.runs if run.early}
-    late_only = {"tests/3.in", "tests/3.ans", "tests/4.in", "tests/4.ans"}
+    """The hidden test comes first in the task, but the shown sample is
+    graded first (#649)."""
+    task = SELF_TESTED_TASK.replace("[samples/1.in, tests/2.in]", "[tests/2.in, samples/1.in]")
 
-    for step in plan.pipeline("early"):
-        assert set(step.runs or ()) <= early
-        assert not plan.files_read(step).task & late_only
-    for step in plan.pipeline("late"):
-        assert not set(step.runs or ()) & early
+    plan = ok(
+        planned(
+            primitives,
+            task,
+            SELF_TESTED,
+            {"workflow.yaml": SELF_TESTED.encode()},
+            frozenset({"task.yaml", "samples/1.in", "tests/2.in"}),
+        )
+    )
+
+    assert [(run.id, run.early) for run in plan.runs] == [("r1", False), ("r2", True)]
+    assert held(plan, "solution").runs == ("r2", "r1")
 
 
-def test_compiled_shown_now_with_no_early_run_is_refused_and_with_one_is_early(
+def test_compiled_shown_now_is_refused_nothing_with_or_without_a_shown_run(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """The entrant's code compiles in solution, once for each batch of runs,
-    so `compiled` is known as soon as the early runs are graded, and with no
-    early run, only once the hidden runs have run."""
-    alone = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    now: [built]\n",
-    ).replace("  values:\n", "  values:\n    built: {fact: compiled}\n")
+    """The entrant's code compiles in solution, once before its runs, so
+    `compiled` is known whatever runs are shown (#656)."""
+    alone = ISLANDS.replace(ISLANDS_ALWAYS, "    always:\n      values: [built]\n").replace(
+        "  values:\n", "  values:\n    built: {fact: compiled}\n"
+    )
     with_samples = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    now: [built, sample_score, sample_time, sample_tests, samples/]\n",
+        "values: [sample_score, sample_time]", "values: [built, sample_score, sample_time]"
     ).replace("  values:\n", "  values:\n    built: {fact: compiled}\n")
 
-    assert refused(islands(primitives, alone)) == {
-        "scoring.show.now[0]": [
-            "built cannot be shown as soon as a grading ends: it reads `compiled`, but "
-            "`solution`, which compiles the entrant's code, does so with the runs, and no run is "
-            "graded during the contest, so `compiled` is known only once the hidden runs have "
-            "run. Show built after_close instead."
-        ]
-    }
+    ok(islands(primitives, alone))
     plan = ok(islands(primitives, with_samples))
     assert laid_out(plan) == laid_out(ok(islands(primitives)))
 
 
-def test_nothing_shown_during_the_contest_is_one_late_pipeline(
+def test_nothing_shown_during_the_contest_is_one_grading_pipeline(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     text = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n"
-        "    after_close: [st1, st2, total, all]\n",
-        "    after_close: [sample_score, sample_time, sample_tests, samples/,\n"
-        "      st1, st2, total, all]\n",
+        ISLANDS_ALWAYS + ISLANDS_AFTER,
+        "    after_deadline:\n"
+        "      values: [sample_score, sample_time, st1, st2, total]\n"
+        "      runs: [{of: all, fields: [input, answer, verdict, passed, score, time_ms]}]\n",
     )
 
     plan = ok(islands(primitives, text))
 
-    assert set(plan.pipelines) == {"save", "late"}
-    assert [step.name for step in plan.pipeline("late")] == ["solution", "compare"]
+    assert set(plan.pipelines) == {"save", "grading"}
+    assert [step.name for step in plan.pipeline("grading")] == ["solution", "compare"]
 
 
 def test_a_report_given_once_may_be_listed_and_one_given_for_each_run_is_refused(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     # log is solution's compile log, the same for every run of a batch.
-    ok(islands(primitives, ISLANDS.replace("samples/]", "samples/, log]")))
+    listed = "      values: [sample_score, sample_time]\n"
+    ok(islands(primitives, ISLANDS.replace(listed, listed + "      outputs: [log]\n")))
 
-    assert refused(islands(primitives, ISLANDS.replace("samples/]", "samples/, time_ms]"))) == {
-        "scoring.show.now[4]": [
-            "time_ms is reported for each run, so it is shown with the runs of the groups show "
-            "lists. Remove it."
+    assert refused(
+        islands(primitives, ISLANDS.replace(listed, listed + "      outputs: [time_ms]\n"))
+    ) == {
+        "scoring.show.always.outputs[0]": [
+            "time_ms is given for each run, so show it among a run's fields."
+        ]
+    }
+    assert refused(
+        islands(
+            primitives,
+            ISLANDS.replace(
+                "{of: all, fields: [verdict, passed, score, time_ms]}",
+                "{of: all, fields: [verdict, passed, log]}",
+            ),
+        )
+    ) == {
+        "scoring.show.after_deadline.runs[0].fields[2]": [
+            "log is given once for every run, so show it under outputs."
         ]
     }
 
@@ -1063,13 +1073,25 @@ scoring:
   values:
     fast: {block: max, over: {runs: shown}, of: {run: [shown, score]}}
   show:
-    now: [shown, samples/]
-    after_close: [fast, all]
+    always:
+      runs: [{of: shown, fields: [input, verdict, passed, score]}]
+    after_deadline:
+      values: [fast]
+      runs: [{of: all, fields: [verdict, passed, score]}]
 """
 LINKED_PATHS = frozenset({"task.yaml", "grader/grader.h", "samples/1.in", "tests/2.in"})
+LINKED_SHOW = """\
+    always:
+      runs: [{of: shown, fields: [input, verdict, passed, score]}]
+    after_deadline:
+      values: [fast]
+      runs: [{of: all, fields: [verdict, passed, score]}]
+"""
 LINKED_LATE = LINKED_TASK.replace(
-    "    now: [shown, samples/]\n    after_close: [fast, all]\n",
-    "    after_close: [shown, samples/, fast, all]\n",
+    LINKED_SHOW,
+    "    after_deadline:\n"
+    "      values: [fast]\n"
+    "      runs: [{of: all, fields: [input, verdict, passed, score]}]\n",
 )
 WORDS = "every run reads `compile`, which runs the entrant's code beside `grader/`"
 
@@ -1078,25 +1100,95 @@ def linked(primitives: Mapping[str, PrimitiveDeclaration], task: str = LINKED_TA
     return planned(primitives, task, LINKED, {"workflow.yaml": LINKED.encode()}, LINKED_PATHS)
 
 
-def test_a_hidden_grader_with_a_group_shown_now_is_refused_with_its_words(
+def test_the_steps_done_once_are_classed_as_the_planner_classes_them(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    plan = ok(linked(primitives, LINKED_LATE))
+    steps = parse_run_workflow(LINKED).steps
+
+    assert (
+        once_steps(steps, plan.runs[0].key)
+        == {step.id for step in steps if plan.steps[step.id].once}
+        == {"compile"}
+    )
+    # An entrant's input given in parts differs per run, as a repeated one
+    # does, so a step reading it is done for each run.
+    tour = parse_run_workflow(TOUR).steps
+    assert once_steps(tour, ()) == {"check"}
+    assert once_steps(tour, ("route",)) == set()
+
+
+def test_a_hidden_grader_with_a_run_entry_shown_always_is_refused_with_its_words(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     problems = refused(linked(primitives))
 
-    assert list(problems) == ["scoring.show.now[0]"]
-    assert WORDS in problems["scoring.show.now[0]"][0]
+    assert list(problems) == ["scoring.show.always.runs[0]"]
+    assert WORDS in problems["scoring.show.always.runs[0]"][0]
 
 
-def test_a_hidden_grader_with_nothing_shown_now_saves_as_one_late_pipeline(
+def test_a_header_input_shown_always_taints_nothing_and_a_hidden_test_file_still_does(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    """grader/ is a setting the task gives every run: shown under `inputs`,
+    it is no secret for the entrant's code to signal about, while
+    tests/2.in, which no run entry shows during the contest, still taints
+    the run that reads it, as a note on what shows that run."""
+    shown = LINKED_TASK.replace("    always:\n", "    always:\n      inputs: [grader]\n")
+
+    plan = ok(linked(primitives, shown))
+
+    assert plan.steps["compile"].tainted is None
+    assert [run.id for run in plan.runs if run.early] == ["r1"]
+    assert plan.notes == ()
+    hidden = shown.replace(
+        "tuples: [samples/1.in, tests/2.in]", "tuples: [tests/2.in, tests/3.in]"
+    ).replace("shown: {input: [samples/1.in]}", "shown: {input: [tests/2.in]}")
+    unlisted = hidden.replace(
+        "fields: [input, verdict, passed, score]", "fields: [verdict, passed, score]"
+    )
+    paths = frozenset({"task.yaml", "grader/grader.h", "tests/2.in", "tests/3.in"})
+    flow = {"workflow.yaml": LINKED.encode()}
+
+    tainted = ok(planned(primitives, unlisted, LINKED, flow, paths))
+
+    assert tainted.steps["compile"].tainted is None
+    assert [note.split(",")[1] for note in tainted.notes] == [
+        " such as `run` beside `tests/2.in` in the run r1"
+    ]
+    # The same run entry showing the input it reads is no secret either.
+    assert ok(planned(primitives, hidden, LINKED, flow, paths)).notes == ()
+
+
+@pytest.mark.parametrize("fields", ["input, verdict", "input"])
+def test_a_run_entry_of_first_not_passed_showing_the_input_still_hides_it(
+    primitives: dict[str, PrimitiveDeclaration], fields: str
+) -> None:
+    shown = LINKED_TASK.replace("    always:\n", "    always:\n      inputs: [grader]\n").replace(
+        "{of: shown, fields: [input, verdict, passed, score]}",
+        f"{{of: first_not_passed, fields: [{fields}]}}",
+    )
+
+    plan = ok(linked(primitives, shown))
+
+    # Which run it shows is not known before the grading, so even the
+    # sample's input it would show is hidden; and its pick tells a result,
+    # whatever fields it shows.
+    assert [note.split(",")[1] for note in plan.notes] == [
+        " such as `run` beside `samples/1.in` in the run r1"
+    ]
+
+
+def test_a_hidden_grader_with_nothing_shown_during_the_contest_saves_as_one_pipeline(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(linked(primitives, LINKED_LATE))
 
     assert laid_out(plan) == {
-        "late": [
-            ("compile", None, ()),
-            ("run.r1", ("r1",), ("compile",)),
-            ("run.r2", ("r2",), ("compile",)),
+        "grading": [
+            ("compile", None),
+            ("run.r1", ("r1",)),
+            ("run.r2", ("r2",)),
         ]
     }
     assert plan.steps["compile"].tainted == {"beside": {"task": "grader/"}}
@@ -1108,38 +1200,46 @@ def test_a_hidden_grader_with_nothing_shown_now_saves_as_one_late_pipeline(
     }
 
 
-def test_on_release_makes_no_run_early_but_is_refused_as_if_shown(
+def test_after_release_makes_no_run_early_but_is_refused_as_if_shown(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     task = LINKED_TASK.replace(
-        "    now: [shown, samples/]\n    after_close: [fast, all]\n",
-        "    now: [samples/]\n    after_close: [all]\n    on_release: [shown]\n",
+        LINKED_SHOW,
+        "    always:\n"
+        "      runs: [{of: shown, fields: [input]}]\n"
+        "    after_deadline:\n"
+        "      runs: [{of: all, fields: [verdict, passed, score]}]\n"
+        "    after_release:\n"
+        "      runs: [{of: shown, fields: [verdict, passed, score]}]\n",
     )
 
     problems = refused(linked(primitives, task))
 
-    assert list(problems) == ["scoring.show.on_release[0]"]
-    assert WORDS in problems["scoring.show.on_release[0]"][0]
+    assert list(problems) == ["scoring.show.after_release.runs[0]"]
+    assert WORDS in problems["scoring.show.after_release.runs[0]"][0]
 
 
-def test_on_release_is_noted_over_runs_with_their_own_hidden_input(
+def test_after_release_is_noted_over_runs_with_their_own_hidden_input(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     text = ISLANDS.replace(
-        "    after_close: [st1, st2, total, all]\n",
-        "    after_close: [st2, all]\n    on_release: [st1]\n",
+        ISLANDS_AFTER,
+        "    after_deadline:\n"
+        "      values: [st2]\n"
+        "      runs: [{of: all, fields: [verdict, passed, score, time_ms]}]\n"
+        "    after_release:\n"
+        "      values: [st1]\n",
     )
 
     plan = ok(islands(primitives, text))
 
     assert [run.id for run in plan.runs if run.early] == ["r1", "r2"]
-    assert held(plan, "solution").runs == ("r3", "r4")
     assert plan.notes == (
         "st1 reads runs whose own steps run the entrant's code beside what entrants are not "
         "shown during the contest, such as `solution` beside `tests/3.in` in the run r3, so "
         "the entrant's code can signal a little about it through what st1 shows.",
-        "all, shown at the reveal, holds runs st1 reads, so entrants see those runs before a "
-        "release shows st1.",
+        "all, shown after the deadline, holds runs st1 reads, so entrants see those runs "
+        "before a release shows st1.",
     )
 
 
@@ -1174,7 +1274,9 @@ scoring:
   values:
     total: {block: sum, over: {runs: all}, of: {run: [all, score]}}
   show:
-    now: [total, samples/]
+    always:
+      values: [total]
+      runs: [{of: all, fields: [input]}]
 """
 SECRET_PATHS = frozenset({"task.yaml", "hidden/key.txt", "samples/1.in"})
 
@@ -1206,7 +1308,7 @@ def test_the_same_file_on_a_port_not_marked_secret_taints(
 
     assert (
         "every run reads `judge`, which runs the entrant's code beside `hidden/key.txt`"
-        in (problems["scoring.show.now[0]"][0])
+        in (problems["scoring.show.always.values[0]"][0])
     )
 
 
@@ -1228,15 +1330,21 @@ def test_the_entrants_code_beside_a_workflow_file_is_tainted(
     assert all(item.tainted is None for item in (tour.steps["check"].items or {}).values())
 
 
-# What `compiled` shown during the contest needs
+# `compiled` shown during the contest
 
 
 BUILT_TASK = LINKED_TASK.replace(
     "    fast: {block: max",
     "    built: {fact: compiled}\n    fast: {block: max",
 ).replace(
-    "    now: [shown, samples/]\n    after_close: [fast, all]\n",
-    "    now: [built, samples/, grader/]\n    after_close: [shown, fast, all]\n",
+    LINKED_SHOW,
+    "    always:\n"
+    "      values: [built]\n"
+    "      inputs: [grader]\n"
+    "      runs: [{of: shown, fields: [input]}]\n"
+    "    after_deadline:\n"
+    "      values: [fast]\n"
+    "      runs: [{of: all, fields: [verdict, passed, score]}]\n",
 )
 LINKC_FLOW = LINKED.replace("acme/link@v1", "acme/linkc@v1")
 LINKC_ONCE = _declared(
@@ -1259,103 +1367,39 @@ def built(
     return planned(primitives, task, workflow, {"workflow.yaml": workflow.encode()}, LINKED_PATHS)
 
 
-def test_compiled_from_a_step_done_once_saying_its_compile_error_is_once_is_early(
+def test_compiled_from_a_step_done_once_saying_its_compile_error_is_once_reads_it(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(built({**primitives, "acme/linkc@v1": LINKC_ONCE}))
 
     assert laid_out(plan) == {
-        "early": [("compile", None, ())],
-        "late": [("run.r1", ("r1",), ()), ("run.r2", ("r2",), ())],
+        "grading": [("compile", None), ("run.r1", ("r1",)), ("run.r2", ("r2",))],
     }
     assert plan.steps["compile"].compiled is True
 
 
-def test_compiled_from_a_compile_beside_a_hidden_file_is_refused(
+def test_compiled_shown_during_the_contest_is_refused_nothing(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """Unlike exec@v3, whose compile box sees only the source, a primitive
-    may compile the entrant's code beside the hidden grader, so its compile
-    error could tell of it: `compiled` reads it neither during the contest
-    nor after."""
+    """Showing `compiled` is the organiser's choice (#656), whether a step
+    compiles beside the hidden grader, no step says its compile error is the
+    same for every item, or it is shown by its name or only after a release.
+    A compile beside the hidden grader is not what `compiled` reads, since
+    its compile error could tell of it."""
     once = {**primitives, "acme/linkc@v1": LINKC_ONCE}
-    task = BUILT_TASK.replace("now: [built, samples/, grader/]", "now: [built]")
-    later = BUILT_TASK.replace("now: [built, samples/, grader/]\n", "")
-
-    assert refused(built(once, task)) == {
-        "scoring.show.now[0]": [
-            "built cannot be shown as soon as a grading ends: it reads `compiled`, from "
-            "`compile`, which runs the entrant's code beside `grader/`, which entrants are not "
-            "shown during the contest, so built could tell them about it. Show built after_close "
-            "instead."
-        ]
-    }
-    assert ok(built(once, later)).steps["compile"].compiled is None
-
-
-def test_compiled_with_no_step_saying_its_compile_error_is_once_is_refused(
-    primitives: dict[str, PrimitiveDeclaration],
-) -> None:
-    """A compile error a step's declaration does not say is the same for
-    every item is not what `compiled` reads, though the step is done once."""
-    for workflow in (LINKC_FLOW, LINKED):
-        assert refused(built(primitives, BUILT_TASK, workflow)) == {
-            "scoring.show.now[0]": [
-                "built cannot be shown as soon as a grading ends: it reads `compiled`, but no "
-                "step compiles the entrant's code, so `compiled` is known only once the whole "
-                "grading ends, its hidden runs too. Show built after_close instead."
-            ]
-        }
-
-
-def test_compiled_under_on_release_is_refused_as_if_shown(
-    primitives: dict[str, PrimitiveDeclaration],
-) -> None:
-    text = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    on_release: [built]\n",
+    beside = BUILT_TASK.replace("      inputs: [grader]\n", "")
+    named = BUILT_TASK.replace("      values: [built]\n", "      outputs: [compiled]\n")
+    released = ISLANDS.replace(
+        ISLANDS_ALWAYS, "    after_release:\n      values: [built]\n"
     ).replace("  values:\n", "  values:\n    built: {fact: compiled}\n")
+    alone = ISLANDS.replace(ISLANDS_ALWAYS, "    always:\n      outputs: [compiled]\n")
 
-    problems = refused(islands(primitives, text))
-
-    assert list(problems) == ["scoring.show.on_release[0]"]
-    assert (
-        "`solution`, which compiles the entrant's code, does so with the runs, and no run is "
-        "graded during the contest" in problems["scoring.show.on_release[0]"][0]
-    )
-
-
-def test_compiled_shown_by_its_name_is_refused_as_a_value_reading_it_is(
-    primitives: dict[str, PrimitiveDeclaration],
-) -> None:
-    alone = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    now: [compiled]\n",
-    )
-    with_samples = ISLANDS.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    now: [compiled, sample_score, sample_time, sample_tests, samples/]\n",
-    )
-
-    assert refused(islands(primitives, alone)) == {
-        "scoring.show.now[0]": [
-            "compiled cannot be shown as soon as a grading ends: `solution`, which compiles the "
-            "entrant's code, does so with the runs, and no run is graded during the contest, so "
-            "`compiled` is known only once the hidden runs have run. Show compiled after_close "
-            "instead."
-        ]
-    }
-    assert laid_out(ok(islands(primitives, with_samples))) == laid_out(ok(islands(primitives)))
-    shown = BUILT_TASK.replace(
-        "now: [built, samples/, grader/]", "now: [compiled, samples/, grader/]"
-    )
-    assert refused(built(primitives, shown, LINKED)) == {
-        "scoring.show.now[0]": [
-            "compiled cannot be shown as soon as a grading ends: no step compiles the entrant's "
-            "code, so `compiled` is known only once the whole grading ends, its hidden runs too. "
-            "Show compiled after_close instead."
-        ]
-    }
+    assert ok(built(once, beside)).steps["compile"].compiled is None
+    for workflow in (LINKC_FLOW, LINKED):
+        assert ok(built(primitives, BUILT_TASK, workflow)).steps["compile"].compiled is None
+    assert ok(built(primitives, named, LINKED)).steps["compile"].compiled is None
+    for text in (released, alone):
+        assert ok(islands(primitives, text)).steps["solution"].compiled is True
 
 
 PER_LANGUAGE = """\
@@ -1387,30 +1431,27 @@ scoring:
   values:
     built: {fact: compiled}
   show:
-    now: [built]
-    after_close: [all]
+    always:
+      values: [built]
+    after_deadline:
+      runs: [{of: all, fields: [verdict, passed, score]}]
 """
 
 
-def test_compiled_from_a_compile_done_per_run_is_refused(
+def test_compiled_from_a_compile_done_per_run_is_refused_nothing(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    found = planned(
-        primitives,
-        PER_LANGUAGE_TASK,
-        PER_LANGUAGE,
-        {"workflow.yaml": PER_LANGUAGE.encode()},
-        frozenset({"task.yaml", "samples/1.in", "tests/2.in"}),
+    plan = ok(
+        planned(
+            primitives,
+            PER_LANGUAGE_TASK,
+            PER_LANGUAGE,
+            {"workflow.yaml": PER_LANGUAGE.encode()},
+            frozenset({"task.yaml", "samples/1.in", "tests/2.in"}),
+        )
     )
 
-    assert refused(found) == {
-        "scoring.show.now[0]": [
-            "built cannot be shown as soon as a grading ends: it reads `compiled`, but "
-            "`compile`, which can give a compile error, runs once per run, so `compiled` is "
-            "known only once every run has run, the hidden ones too. Show built after_close "
-            "instead."
-        ]
-    }
+    assert plan.steps["compile"].compiled is None
 
 
 # What a pipeline may take
@@ -1424,14 +1465,14 @@ inputs:
   input: file
 steps:
   - id: warm
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
       time_limit: ${{ inputs.warm_limit }}
       memory_limit: 64
   - id: solution
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -1453,7 +1494,8 @@ repeat:
     tuples: [tests/1.in, tests/2.in]
 scoring:
   show:
-    after_close: [all]
+    after_deadline:
+      runs: [{of: all, fields: [verdict, passed, time_ms]}]
 """
 
 
@@ -1473,24 +1515,24 @@ def test_a_pipeline_over_the_wall_is_refused_at_what_raises_its_longest_step(
     # which raises a shorter step, is not where to look.
     assert refused(found) == {
         "inputs.time_limit": [
-            "The steps of a grading's late pipeline take 30 minutes, but a pipeline may take at "
-            "most 25. The longest, solution, takes 28."
+            "The steps of a grading take 30 minutes, but a pipeline may take at most 25. The "
+            "longest, solution, takes 28."
         ]
     }
 
 
-def test_the_wall_is_checked_per_pipeline(primitives: dict[str, PrimitiveDeclaration]) -> None:
-    within = ok(islands(primitives, ISLANDS.replace("time_limit: 2", "time_limit: 300")))
-    over = refused(islands(primitives, ISLANDS.replace("time_limit: 2", "time_limit: 400")))
+def test_the_wall_is_checked_over_every_run_of_the_grading(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    within = ok(islands(primitives, ISLANDS.replace("time_limit: 2", "time_limit: 150")))
+    over = refused(islands(primitives, ISLANDS.replace("time_limit: 2", "time_limit: 200")))
 
-    # Each grading pipeline holds two runs of 300 s and a compile, within
-    # the wall, though all four runs together would not be.
-    assert held(within, "solution").limits.time_ms == 2 * (300 * 2000 + 3000) + 40000
+    # The grading holds all four runs of 150 s and a compile, within the
+    # wall; at 200 s the samples' two runs alone would be within it, but the
+    # grading is not.
+    assert held(within, "solution").limits.time_ms == 4 * (150 * 2000 + 3000) + 40000
     assert [message.split(".")[0] for message in over["inputs.time_limit"]] == [
-        "The steps of a grading's early pipeline take 30 minutes, but a pipeline may take at "
-        "most 25",
-        "The steps of a grading's late pipeline take 30 minutes, but a pipeline may take at "
-        "most 25",
+        "The steps of a grading take 31 minutes, but a pipeline may take at most 25",
     ]
 
 
@@ -1501,7 +1543,7 @@ def test_a_step_over_the_machine_is_refused_at_what_gives_its_largest_file(
 
     assert problems == {
         "repeat[0].inputs[1]": [
-            "The step compare needs 18640 MB of memory, with the files it copies in beside its "
+            "The step compare needs 19152 MB of memory, with the files it copies in beside its "
             "programs, the largest `tests/3.ans` at 17408 MB, but no machine this task may run "
             "on has more than 16384."
         ]
@@ -1522,7 +1564,7 @@ steps:
     use: acme/build@v1
     with: {source: "${{ inputs.code }}", language: python}
   - id: first
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -1530,7 +1572,7 @@ steps:
       time_limit: 1
       memory_limit: ${{ inputs.memory }}
   - id: second
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -1538,7 +1580,7 @@ steps:
       time_limit: 1
       memory_limit: 3000
   - id: third
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: ${{ inputs.code }}
       language: python
@@ -1562,7 +1604,8 @@ repeat:
     tuples: [tests/1.in, tests/2.in]
 scoring:
   show:
-    after_close: [all]
+    after_deadline:
+      runs: [{of: all, fields: [verdict, passed, time_ms]}]
 """
 
 
@@ -1581,80 +1624,47 @@ def side_by_side_plan(
     )
 
 
-def test_steps_side_by_side_are_chained_to_fit_the_smallest_slot(
+def test_a_workflows_steps_are_listed_in_plan_order_and_none_waits_for_another(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """Three boxed steps of 3288 MB each and a slot of 8192: the first two
-    run side by side and the third waits for both; the compile and each
-    run of the judge, which run no boxes, run beside nothing."""
+    """#630: three boxed steps of 3288 MB each run one after another in
+    the workflow's order, after the compile and before each run of the
+    judge, so a slot of 8192 holds them, the largest of them alone."""
     plan = ok(side_by_side_plan(primitives))
-    late = plan.pipeline("late")
+    grading = plan.pipeline("grading")
 
-    assert [step.limits.memory_mb for step in late[1:4]] == [3288, 3288, 3288]
+    assert [step.limits.memory_mb for step in grading[1:4]] == [3288, 3288, 3288]
     assert laid_out(plan) == {
-        "late": [
-            ("compile", None, ()),
-            ("first", ("r1", "r2"), ("compile",)),
-            ("second", ("r1", "r2"), ("compile",)),
-            ("third", ("r1", "r2"), ("first", "second")),
-            ("judge.r1", ("r1",), ("compile", "third")),
-            ("judge.r2", ("r2",), ("compile", "judge.r1")),
+        "grading": [
+            ("compile", None),
+            ("first", ("r1", "r2")),
+            ("second", ("r1", "r2")),
+            ("third", ("r1", "r2")),
+            ("judge.r1", ("r1",)),
+            ("judge.r2", ("r2",)),
         ]
     }
-    assert side_by_side(late) == 6576
-    assert slot_of(late, SLOTS.slots) == Slot("small", 2, 8192)
+    assert "depends_on" not in grading[0].model_dump()
+    assert slot_of(grading, SLOTS.slots) == Slot("small", 2, 8192)
 
 
 def test_a_step_too_big_for_the_small_slot_runs_its_pipeline_in_the_big_one(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """The big slot holds all three boxed steps at once, so they wait for
-    nothing but the compile, and the judge's first run waits for all
-    three."""
+    """#630: one step too big for the small slot sends the whole pipeline
+    to the big one, the order staying the same."""
     plan = ok(side_by_side_plan(primitives, memory=20000))
-    late = plan.pipeline("late")
+    grading = plan.pipeline("grading")
 
-    assert [(step.name, step.depends_on) for step in late[1:5]] == [
-        ("first", ("compile",)),
-        ("second", ("compile",)),
-        ("third", ("compile",)),
-        ("judge.r1", ("compile", "first", "second", "third")),
+    assert [step.name for step in grading] == [
+        "compile",
+        "first",
+        "second",
+        "third",
+        "judge.r1",
+        "judge.r2",
     ]
-    assert side_by_side(late) == 20288 + 3288 + 3288
-    assert slot_of(late, SLOTS.slots) == Slot("big", 4, 28672)
-
-
-def test_a_stage_runs_no_more_boxes_than_its_slot_has_cores(
-    primitives: dict[str, PrimitiveDeclaration],
-) -> None:
-    """A slot of one core holds the memory of two boxed steps, but runs one
-    box at a time: each boxed step waits for the one before it."""
-    plan = ok(side_by_side_plan(primitives, machine=run_machine([Slot("small", 1, 8192)])))
-    late = plan.pipeline("late")
-
-    assert [(step.name, step.depends_on) for step in late[1:4]] == [
-        ("first", ("compile",)),
-        ("second", ("first",)),
-        ("third", ("second",)),
-    ]
-    assert side_by_side(late) == 3288
-
-
-def test_without_slots_a_pipeline_is_laid_out_as_wired(
-    primitives: dict[str, PrimitiveDeclaration],
-) -> None:
-    plan = ok(
-        planned(
-            primitives,
-            SIDE_BY_SIDE_TASK,
-            SIDE_BY_SIDE,
-            {"workflow.yaml": SIDE_BY_SIDE.encode()},
-            frozenset({"task.yaml", "tests/1.in", "tests/2.in"}),
-        )
-    )
-
-    assert all(step.depends_on in ((), ("compile",)) for step in plan.pipeline("late"))
-    assert [step.depends_on for step in plan.pipeline("late")][1:4] == [(), (), ()]
+    assert slot_of(grading, SLOTS.slots) == Slot("big", 4, 28672)
 
 
 def test_a_step_bigger_than_the_biggest_slot_is_refused(
@@ -1681,24 +1691,20 @@ def test_a_step_bigger_than_the_biggest_slot_is_refused(
     ]
 
 
-def _step(name: str, memory: int, *waits: str) -> PipelineStep:
+def _step(name: str, memory: int) -> PipelineStep:
     limits = StepLimits(time_ms=1000, cpu_ms=1000, memory_mb=memory, pids=64, output_mb=1, gpus=0)
-    return PipelineStep(name=name, step=name, depends_on=waits, limits=limits)
+    return PipelineStep(name=name, step=name, limits=limits)
 
 
-def test_side_by_side_counts_each_step_with_every_one_it_is_not_ordered_with() -> None:
-    """a and b run together and c after both: at most c alone. d, ordered
-    with none, is counted beside all three, more than can run at once,
-    which the stages the planner makes never leave."""
-    steps = [_step("a", 100), _step("b", 200), _step("c", 400, "a", "b"), _step("d", 50)]
+def test_a_pipelines_slot_is_the_smallest_holding_its_largest_step() -> None:
+    """#630: the steps run one after another, so a slot need hold only the
+    largest of them, not what they add up to."""
+    steps = [_step("a", 100), _step("b", 400), _step("c", 200)]
 
-    assert side_by_side(steps[:3]) == 400
-    assert side_by_side(steps) == 750
-    assert side_by_side([]) == 0
-    assert slot_of(steps[:3], [Slot("tiny", 1, 399), Slot("small", 1, 400)]) == Slot(
-        "small", 1, 400
+    assert slot_of(steps, [Slot("tiny", 1, 399), Slot("small", 1, 400), Slot("big", 2, 800)]) == (
+        Slot("small", 1, 400)
     )
-    assert slot_of(steps[:3], [Slot("tiny", 1, 399)]) is None
+    assert slot_of(steps, [Slot("tiny", 1, 399)]) is None
 
 
 # The schema's versions
@@ -1729,9 +1735,9 @@ def test_a_save_says_what_its_plan_changed(primitives: dict[str, PrimitiveDeclar
     shown = ok(
         islands(
             primitives,
-            ISLANDS.replace(
-                "    after_close: [st1, st2, total, all]\n", "    after_close: [st2, total, all]\n"
-            ).replace("    now: [sample_score,", "    now: [st1, sample_score,"),
+            ISLANDS.replace("values: [st1, st2, total]", "values: [st2, total]").replace(
+                "values: [sample_score,", "values: [st1, sample_score,"
+            ),
         )
     )
 
@@ -1741,7 +1747,7 @@ def test_a_save_says_what_its_plan_changed(primitives: dict[str, PrimitiveDeclar
         "The inputs of the step solution changed.",
     )
     assert run_plan_changes(_snapshot(before), _snapshot(shown)) == (
-        "What is shown during the contest moved, so other runs are graded early.",
+        "What is shown during the contest moved, so other runs are graded first.",
     )
     assert run_plan_changes(
         _snapshot(before, {"tests/3.in": "a"}), _snapshot(before, {"tests/3.in": "b"})
@@ -1750,45 +1756,23 @@ def test_a_save_says_what_its_plan_changed(primitives: dict[str, PrimitiveDeclar
         update={"workflow": before.workflow.model_copy(update={"commit": "d" * 40})}
     )
     assert run_plan_changes(_snapshot(before), _snapshot(moved)) == (
-        "The workflow unicon/classic@v5 moved to another commit.",
+        "The workflow unicon/classic@v6 moved to another commit.",
     )
     assert run_plan_changes(Snapshot(plans={}, data={}), _snapshot(before)) == (
         "The way the task grades changed.",
     )
 
 
-def test_a_save_says_which_steps_a_submission_runs_again(
+def test_a_save_says_a_submission_runs_every_graded_step_again(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
+    # #625: nothing is reused, so a regrade runs every step of the grading
+    # whatever changed; the build at the save is not one.
     before = ok(islands(primitives))
     longer = ok(islands(primitives, ISLANDS.replace("time_limit: 2", "time_limit: 3")))
-    shown = ok(
-        islands(
-            primitives,
-            ISLANDS.replace(
-                "    after_close: [st1, st2, total, all]\n", "    after_close: [st2, total, all]\n"
-            ).replace("    now: [sample_score,", "    now: [st1, sample_score,"),
-        )
-    )
-    other = FileFact(size=1, sha256="d" * 64)
-    answer = before.model_copy(update={"task_files": {**before.task_files, "tests/3.ans": other}})
-    script = before.model_copy(
-        update={
-            "workflow": before.workflow.model_copy(
-                update={"files": {**before.workflow.files, "diff/diff.py": other}}
-            )
-        }
-    )
 
     assert steps_run_again(None, _snapshot(before)) == ()
-    assert steps_run_again(_snapshot(before), _snapshot(before)) == ()
-    # Its output read by compare, the solution runs both again.
     assert steps_run_again(_snapshot(before), _snapshot(longer)) == ("solution", "compare")
-    # Runs moved between the pipelines keep every key.
-    assert steps_run_again(_snapshot(before), _snapshot(shown)) == ()
-    assert steps_run_again(_snapshot(before), _snapshot(answer)) == ("compare",)
-    # The checker is compiled at the save; each submission runs only compare.
-    assert steps_run_again(_snapshot(before), _snapshot(script)) == ("compare",)
     assert steps_run_again(Snapshot(plans={}, data={}), _snapshot(before)) == (
         "solution",
         "compare",
@@ -1799,8 +1783,13 @@ def test_a_save_says_which_steps_a_submission_runs_again(
 
 
 RELEASING = ISLANDS.replace(
-    "after_close: [st1, st2, total, all]",
-    "after_close: [st1, all]\n    on_release: [st2, st2_tests]",
+    ISLANDS_AFTER,
+    "    after_deadline:\n"
+    "      values: [st1]\n"
+    "      runs: [{of: all, fields: [verdict, passed, score, time_ms]}]\n"
+    "    after_release:\n"
+    "      values: [st2]\n"
+    "      runs: [{of: st2_tests, fields: [verdict, passed, score]}]\n",
 )
 
 
@@ -1816,10 +1805,10 @@ def test_the_plan_holds_the_split_a_grading_takes_while_results_are_released(
     assert [run.early for run in released.runs] == [True, True, True, True]
     assert released.released is None
     assert laid_out(released) == {
-        "save": [("build-compare", None, ())],
-        "early": [
-            ("solution", ("r1", "r2", "r3", "r4"), ()),
-            ("compare", ("r1", "r2", "r3", "r4"), ("solution",)),
+        "save": [("build-compare", None)],
+        "grading": [
+            ("solution", ("r1", "r2", "r3", "r4")),
+            ("compare", ("r1", "r2", "r3", "r4")),
         ],
     }
     assert RunPlan.from_bytes(plan.to_bytes()) == plan
@@ -1842,7 +1831,7 @@ def test_a_save_says_when_what_a_release_shows_moved(
 
     assert run_plan_changes(_snapshot(before), _snapshot(after)) == (
         "What a release shows moved, so a grading made while results are released runs other "
-        "runs early.",
+        "runs first.",
     )
     assert run_plan_changes(_snapshot(after), _snapshot(after)) == ()
 
@@ -1853,27 +1842,26 @@ PROGRAM_YAML = "programs/mean/program.yaml"
 
 
 def mean(primitives: Mapping[str, PrimitiveDeclaration], task: str = MEAN) -> RunPlanCheck:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     return planned(
         primitives, task, workflow, files, MEAN_PATHS, manifests={PROGRAM_YAML: MEAN_MANIFEST}
     )
 
 
-def test_a_values_program_compiles_at_the_save_and_runs_late_after_its_groups_runs(
+def test_a_values_program_compiles_at_the_save_and_runs_after_the_workflows_steps(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     plan = ok(mean(primitives))
 
     assert laid_out(plan)["save"] == [
-        ("build-compare", None, ()),
-        ("build-mean", None, ("build-compare",)),
+        ("build-compare", None),
+        ("build-mean", None),
     ]
-    assert laid_out(plan)["late"][-1] == ("exec-mean", None, ("compare",))
-    assert "exec-mean" not in [step.name for step in plan.pipeline("early")]
+    assert laid_out(plan)["grading"][-1] == ("exec-mean", None)
     built, ran = plan.steps["build-mean"], plan.steps["exec-mean"]
     assert (built.class_, built.primitive, built.folders, built.boxes) == (
         "save_once",
-        "unicon/exec@v3",
+        "unicon/exec@v4",
         ("source",),
         1,
     )
@@ -1885,7 +1873,7 @@ def test_a_values_program_compiles_at_the_save_and_runs_late_after_its_groups_ru
     }
     assert (ran.class_, ran.primitive, ran.boxes, ran.folders) == (
         "grading_once",
-        "unicon/exec@v3",
+        "unicon/exec@v4",
         1,
         ("source",),
     )
@@ -1908,36 +1896,36 @@ def test_a_values_program_compiles_at_the_save_and_runs_late_after_its_groups_ru
     assert held(plan, "exec-mean").limits.time_ms == 2 * 2000 + 3000 + 40000
 
 
-def test_a_values_program_runs_early_when_its_value_is_shown_during_the_contest(
+def test_a_values_program_runs_last_when_its_value_is_shown_during_the_contest(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     shown = MEAN.replace(
-        "    now: [sample_score, sample_time, sample_tests, samples/]\n",
-        "    now: [sample_score, sample_time, sample_tests, samples/, mean, all]\n",
-    ).replace("total, all, mean]", "total]")
+        "values: [sample_score, sample_time]", "values: [sample_score, sample_time, mean]"
+    ).replace("total, mean]", "total]")
 
     plan = ok(mean(primitives, shown))
 
-    assert laid_out(plan)["early"][-1] == ("exec-mean", None, ("compare",))
-    assert "late" not in plan.pipelines
+    assert laid_out(plan)["grading"][-1] == ("exec-mean", None)
 
 
-def test_a_values_program_under_on_release_runs_early_only_once_released(
+def test_a_values_program_under_after_release_runs_last_once_released_too(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    released = MEAN.replace("total, all, mean]", "total, all]\n    on_release: [mean]")
+    released = MEAN.replace(
+        "      values: [st1, st2, total, mean]\n", "      values: [st1, st2, total]\n"
+    ).replace(ISLANDS_AFTER, ISLANDS_AFTER + "    after_release:\n      values: [mean]\n")
 
     plan = ok(mean(primitives, released))
 
-    assert laid_out(plan)["late"][-1][0] == "exec-mean"
+    assert laid_out(plan)["grading"][-1][0] == "exec-mean"
     assert plan.released is not None
-    assert plan.released.pipelines["early"][-1].name == "exec-mean"
+    assert plan.released.grading[-1].name == "exec-mean"
 
 
 def test_a_workflow_step_named_as_a_values_program_step_is_refused(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     workflow = workflow.replace("id: compare", "id: build-mean").replace(
         "steps.compare.", "steps.build-mean."
     )
@@ -1982,7 +1970,7 @@ CHECKED_PATHS = ISLANDS_PATHS | {
 def checked(
     primitives: Mapping[str, PrimitiveDeclaration], task: str = CHECKED, **kw: Any
 ) -> RunPlanCheck:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     return planned(primitives, task, workflow, files, CHECKED_PATHS, **kw)
 
 
@@ -1996,13 +1984,10 @@ def test_each_check_is_graded_at_the_save_by_copies_of_the_graded_steps(
     # The diff script is built once for the publication and the checks; each
     # check's copy of solution compiles the check's code with its runs.
     assert laid_out(plan)["save"] == [
-        ("build-compare", None, ()),
-        *[
-            (name, every, (before,))
-            for name, before in zip(copies, ["build-compare", *copies[:-1]], strict=True)
-        ],
+        ("build-compare", None),
+        *[(name, every) for name in copies],
     ]
-    assert laid_out(plan)["early"] == laid_out(ok(islands(primitives)))["early"]
+    assert laid_out(plan)["grading"] == laid_out(ok(islands(primitives)))["grading"]
     assert {name: plan.steps[name].class_ for name in copies[:2]} == {
         "c1-solution": "save_per_run",
         "c1-compare": "save_per_run",
@@ -2055,8 +2040,6 @@ def test_a_file_only_a_check_reads_is_copied_but_never_a_grading_change(
     assert plan.task_paths() == plain.task_paths()
     assert run_plan_changes(_snapshot(plain), _snapshot(plan)) == ()
     assert run_plan_changes(_snapshot(plan), _snapshot(fewer)) == ()
-    assert steps_run_again(_snapshot(plain), _snapshot(plan)) == ()
-    assert steps_run_again(_snapshot(plan), _snapshot(fewer)) == ()
 
 
 def test_a_check_giving_more_than_the_entrant_may_is_refused(
@@ -2087,7 +2070,7 @@ def _long_keyed(stem: str) -> tuple[str, frozenset[str]]:
 def test_checks_that_could_keep_more_than_their_room_of_the_result_are_refused(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     task, paths = _long_keyed("a" * 1000)
     within = planned(primitives, task, workflow, files, paths)
     task, paths = _long_keyed("/".join(["a" * 200] * 20))
@@ -2203,7 +2186,7 @@ def test_a_check_whose_copy_takes_a_step_s_name_is_refused(
     assert {name for name, step in plan.steps.items() if step.check is not None} == {
         "c1-" + "e" * 38
     }
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     renamed = workflow.replace("id: compare", "id: c1-solution").replace(
         "steps.compare.", "steps.c1-solution."
     )
@@ -2253,9 +2236,9 @@ def test_lifting_execs_one_form_plans_the_same_bytes(
     # The steps the planner adds are built with exec's forms, which lifting
     # one of them to the top leaves out, so they are planned with exec as
     # it is.
-    plain = {**primitives, "unicon/exec@v3": unwrapped("exec")}
+    plain = {**primitives, "unicon/exec@v4": unwrapped("exec")}
     programs = {use: primitives[use] for use in PROGRAM_USES}
-    workflow, files = deployed("unicon/classic@v5")
+    workflow, files = deployed("unicon/classic@v6")
     for task, paths, manifests in (
         (ISLANDS, ISLANDS_PATHS, None),
         (MEAN, MEAN_PATHS, {PROGRAM_YAML: MEAN_MANIFEST}),

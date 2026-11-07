@@ -36,17 +36,15 @@ async def test_an_empty_new_workflow_has_no_version_and_one_problem(
     await sign_in_as(client, acme, 8)
     await client.post("/api/v1/workflows", json={"owner": "bob", "name": "empty"}, headers=ORIGIN)
     page = (await client.get("/api/v1/workflows/bob/empty")).json()
+    draft = (await client.get("/api/v1/workflows/bob/empty/draft")).json()
     assert page["versions"] == []
-    assert (
-        page["draft"]["content"]
-        == "# bob/empty, a workflow. The format is SIMPLER-CORE.md 7.\nsteps: []\n"
-    )
+    assert (draft["values"], draft["unreadable"], draft["content"]) == ({"steps": []}, None, None)
     checked = await client.post(
-        "/api/v1/workflows/check", json={"content": page["draft"]["content"]}, headers=ORIGIN
+        "/api/v1/workflows/check", json={"values": draft["values"]}, headers=ORIGIN
     )
     assert checked.json()["problems"] == [
         {
-            "path": "steps",
+            "path": ["steps"],
             "message": "A workflow needs at least one step. Add one from the tray.",
             "step": None,
         }
@@ -56,7 +54,7 @@ async def test_an_empty_new_workflow_has_no_version_and_one_problem(
     )
     assert refused.status_code == 422
     assert refused.json()["errors"] == [
-        {"path": "steps", "message": "A workflow needs at least one step. Add one from the tray."}
+        {"path": ["steps"], "message": "A workflow needs at least one step. Add one from the tray."}
     ]
 
 
@@ -182,22 +180,27 @@ async def test_the_owner_reads_saves_and_versions_a_workflow(
         True,
     )
     assert (body["versions"], body["readers"]) == ([], [])
-    draft = body["draft"]
-    edited = draft["content"] + "# edited\n"
+    draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
+    values = draft["values"]
+    values["steps"][1]["with"]["time_limit"] = 4
     saved = await client.put(
         "/api/v1/workflows/bob/tuned/draft",
-        json={"content": edited, "token": draft["token"]},
+        json={"values": values, "token": draft["token"]},
         headers=ORIGIN,
     )
     assert saved.status_code == 200, saved.text
-    assert saved.json()["content"] == edited
-    stale = await client.put(
-        "/api/v1/workflows/bob/tuned/draft",
-        json={"content": "x", "token": draft["token"]},
-        headers=ORIGIN,
-    )
-    assert stale.status_code == 409
-    assert stale.json()["code"] == "conflict"
+    assert (saved.json()["values"], saved.json()["content"]) == (values, None)
+    assert (await client.get("/api/v1/workflows/bob/tuned/draft")).json() == saved.json()
+    edited = acme.state.repos[("bob", "tuned.workflow")].files["workflow.yaml"].decode()
+    assert "      time_limit: 4\n" in edited
+    for stale_body in ({"values": values}, {"content": "x"}):
+        stale = await client.put(
+            "/api/v1/workflows/bob/tuned/draft",
+            json={**stale_body, "token": draft["token"]},
+            headers=ORIGIN,
+        )
+        assert stale.status_code == 409
+        assert stale.json()["code"] == "conflict"
 
     made = await client.post(
         "/api/v1/workflows/bob/tuned/versions", json={"version": "v1"}, headers=ORIGIN
@@ -205,7 +208,63 @@ async def test_the_owner_reads_saves_and_versions_a_workflow(
     assert made.status_code == 201, made.text
     assert made.json() == {"version": "v1"}
     read = await client.get("/api/v1/workflows/bob/tuned/versions/v1")
-    assert read.json() == {"content": edited}
+    assert read.json() == {"content": edited, "values": values, "unreadable": None}
+
+
+async def test_a_draft_that_does_not_read_answers_why_and_its_text_and_mends_as_text(
+    client: httpx.AsyncClient, acme: FakeForge
+) -> None:
+    await _own(client, acme)
+    draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
+
+    broken = await client.put(
+        "/api/v1/workflows/bob/tuned/draft",
+        json={"content": "steps: [\n", "token": draft["token"]},
+        headers=ORIGIN,
+    )
+    read = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
+    over = await client.put(
+        "/api/v1/workflows/bob/tuned/draft",
+        json={"values": {"steps": []}, "token": read["token"]},
+        headers=ORIGIN,
+    )
+    both = await client.put(
+        "/api/v1/workflows/bob/tuned/draft",
+        json={"values": {"steps": []}, "content": "steps: []\n", "token": read["token"]},
+        headers=ORIGIN,
+    )
+    mended = await client.put(
+        "/api/v1/workflows/bob/tuned/draft",
+        json={"content": "steps: []\n", "token": read["token"]},
+        headers=ORIGIN,
+    )
+
+    assert broken.status_code == 200, broken.text
+    assert (read["values"], read["content"]) == (None, "steps: [\n")
+    assert read["unreadable"]
+    assert read == broken.json()
+    assert over.status_code == 422
+    assert over.json()["code"] == "invalid_definition"
+    assert [error["path"] for error in over.json()["errors"]] == [[]]
+    assert both.status_code == 422
+    assert (mended.json()["values"], mended.json()["unreadable"]) == ({"steps": []}, None)
+
+
+async def test_a_check_takes_a_definitions_values_or_its_text_and_not_both(
+    client: httpx.AsyncClient, acme: FakeForge
+) -> None:
+    await sign_in_as(client, acme, 8)
+    named = {"inputs": {"Bad": {"type": "number"}}, "steps": [{"id": "a", "use": "unicon/exec@v4"}]}
+
+    checked = await client.post("/api/v1/workflows/check", json={"values": named}, headers=ORIGIN)
+    neither = await client.post("/api/v1/workflows/check", json={}, headers=ORIGIN)
+    both = await client.post(
+        "/api/v1/workflows/check", json={"values": named, "content": "x"}, headers=ORIGIN
+    )
+
+    assert checked.status_code == 200, checked.text
+    assert [problem["path"] for problem in checked.json()["problems"]] == [["inputs", "Bad"]]
+    assert (neither.status_code, both.status_code) == (422, 422)
 
 
 async def test_a_version_named_other_than_v_and_a_whole_number_is_refused_at_its_name(
@@ -233,11 +292,12 @@ async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
     await _own(client, acme)
-    draft = (await client.get("/api/v1/workflows/bob/tuned")).json()["draft"]
-    broken = draft["content"].replace("steps.solution.output", "steps.solver.output")
+    draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
+    broken = draft["values"]
+    broken["steps"][1]["with"]["files"]["output"] = "${{ steps.solver.output }}"
     saved = await client.put(
         "/api/v1/workflows/bob/tuned/draft",
-        json={"content": broken, "token": draft["token"]},
+        json={"values": broken, "token": draft["token"]},
         headers=ORIGIN,
     )
     assert saved.status_code == 200, saved.text
@@ -250,7 +310,7 @@ async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
     assert refused.json()["code"] == "invalid_definition"
     assert refused.json()["errors"] == [
         {
-            "path": "steps[1].with.files.output",
+            "path": ["steps", 1, "with", "files", "output"],
             "message": "There is no step called solver before this one.",
         }
     ]
@@ -261,7 +321,7 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
 ) -> None:
     await sign_in_as(client, acme, 8)
     classic = acme.state.repos[("unicon", "classic.workflow")].files["workflow.yaml"].decode()
-    unknown = classic.replace("unicon/exec@v3", "unicon/exec@v9")
+    unknown = classic.replace("unicon/exec@v4", "unicon/exec@v9")
 
     good = await client.post("/api/v1/workflows/check", json={"content": classic}, headers=ORIGIN)
     bad = await client.post("/api/v1/workflows/check", json={"content": unknown}, headers=ORIGIN)
@@ -269,8 +329,8 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
     assert good.json() == {"problems": []}
     assert bad.status_code == 200, bad.text
     assert [problem["path"] for problem in bad.json()["problems"]] == [
-        "steps[0].use",
-        "steps[1].use",
+        ["steps", 0, "use"],
+        ["steps", 1, "use"],
     ]
     assert "cannot open unicon/exec@v9" in bad.json()["problems"][0]["message"]
 
@@ -294,7 +354,8 @@ async def test_a_workflow_is_shared_with_a_person_who_then_reads_it(
     await sign_in_as(client, acme, 7)
     as_ada = await client.get("/api/v1/workflows/bob/tuned")
     assert as_ada.status_code == 200
-    assert (as_ada.json()["editable"], as_ada.json()["draft"]) == (False, None)
+    assert (as_ada.json()["editable"], as_ada.json()["readers"]) == (False, [])
+    assert (await client.get("/api/v1/workflows/bob/tuned/draft")).status_code == 403
     assert (await client.get("/api/v1/workflows/bob/tuned/versions/v1")).status_code == 200
     refused = await client.put(
         "/api/v1/workflows/bob/tuned/draft", json={"content": "x", "token": None}, headers=ORIGIN
@@ -329,12 +390,12 @@ async def test_a_copy_is_a_new_private_workflow(client: httpx.AsyncClient, acme:
 
     copied = await client.post(
         "/api/v1/workflow-copies",
-        json={"source": "unicon/classic@v5", "owner": "bob", "name": "mine"},
+        json={"source": "unicon/classic@v6", "owner": "bob", "name": "mine"},
         headers=ORIGIN,
     )
     gone = await client.post(
         "/api/v1/workflow-combinations",
-        json={"sources": ["unicon/classic@v5"], "owner": "bob", "name": "both"},
+        json={"sources": ["unicon/classic@v6"], "owner": "bob", "name": "both"},
         headers=ORIGIN,
     )
 
@@ -353,10 +414,10 @@ async def test_the_primitives_are_listed_with_their_ports(
 
     assert listed.status_code == 200
     by_ref = {item["ref"]: item for item in listed.json()}
-    assert sorted(by_ref) == ["unicon/exec@v3"]
+    assert sorted(by_ref) == ["unicon/exec@v4"]
     # A primitive given in forms has no ports of its own: each form has its
     # ports and limits.
-    run = by_ref["unicon/exec@v3"]
+    run = by_ref["unicon/exec@v4"]
     assert (run["batch"], run["title"], run["inputs"], run["outputs"]) == (
         True,
         "Run programs",
@@ -380,9 +441,12 @@ async def test_the_primitives_are_listed_with_their_ports(
         "at_most": None,
         "inputs": None,
         "outputs": None,
+        # A file fits a folder port.
+        "accepts": ["file", "folder"],
     }
     assert build["inputs"]["entry"]["optional"] is True
-    assert build["limits"]["memory_mb"] == 1136
+    assert build["outputs"]["outcome"]["accepts"] is None
+    assert build["limits"]["memory_mb"] == 1648
     # The outcome port says what each outcome the step reports means, in
     # the declaration's order, for the step's drawer.
     assert build["outputs"]["outcome"]["outcomes"] == {
@@ -401,7 +465,7 @@ async def test_the_primitives_are_listed_with_their_ports(
         "scale": "2000",
         "add": "3000",
     }
-    assert one["limits"]["memory_mb"] == 1136
+    assert one["limits"]["memory_mb"] == 1648
 
 
 async def test_a_retired_primitive_left_at_the_forge_is_listed_with_why(
@@ -415,12 +479,13 @@ async def test_a_retired_primitive_left_at_the_forge_is_listed_with_why(
     listed = await client.get("/api/v1/primitives")
 
     by_ref = {item["ref"]: item for item in listed.json()}
-    assert sorted(by_ref) == ["unicon/compile@v3", "unicon/exec@v3"]
+    assert sorted(by_ref) == ["unicon/compile@v3", "unicon/exec@v4"]
     retired = by_ref["unicon/compile@v3"]
     assert (retired["inputs"], retired["forms"], retired["problem"]) == (
         {},
         {},
-        "unicon/compile and unicon/exec@v1 and unicon/exec@v2 are retired; use unicon/exec@v3.",
+        "unicon/compile and unicon/exec@v1, unicon/exec@v2 and unicon/exec@v3 are retired; "
+        "use unicon/exec@v4.",
     )
 
 
@@ -454,15 +519,17 @@ async def test_a_version_of_a_save_someone_has_saved_over_is_a_conflict(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
     await _own(client, acme)
-    draft = (await client.get("/api/v1/workflows/bob/tuned")).json()["draft"]
+    draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
+    draft["values"]["description"] = "One."
     first = await client.put(
         "/api/v1/workflows/bob/tuned/draft",
-        json={"content": draft["content"] + "# one\n", "token": draft["token"]},
+        json={"values": draft["values"], "token": draft["token"]},
         headers=ORIGIN,
     )
+    draft["values"]["description"] = "Two."
     await client.put(
         "/api/v1/workflows/bob/tuned/draft",
-        json={"content": draft["content"] + "# two\n", "token": first.json()["token"]},
+        json={"values": draft["values"], "token": first.json()["token"]},
         headers=ORIGIN,
     )
 
@@ -487,7 +554,7 @@ async def test_a_version_of_a_save_someone_has_saved_over_is_a_conflict(
         (
             "POST",
             "/api/v1/workflow-copies",
-            {"source": "unicon/classic@v5", "owner": "bob", "name": "c"},
+            {"source": "unicon/classic@v6", "owner": "bob", "name": "c"},
         ),
     ],
 )
@@ -549,7 +616,7 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
         "/api/v1/workflows", json={"owner": "bob", "name": "held"}, headers=ORIGIN
     )
     assert made.status_code == 201, made.text
-    token = (await client.get("/api/v1/workflows/bob/held")).json()["draft"]["token"]
+    token = (await client.get("/api/v1/workflows/bob/held/draft")).json()["token"]
     token = await _save(client, "held", _HELD, token)
     version = await client.post(
         "/api/v1/workflows/bob/held/versions",
@@ -566,7 +633,11 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
     assert again.status_code == 201, again.text
 
     face = await client.get("/api/v1/workflows/bob/held/versions/v1/box")
-    classic = await client.get("/api/v1/workflows/unicon/classic/versions/v5/box")
+    classic = await client.get("/api/v1/workflows/unicon/classic/versions/v6/box")
+    repeated = await client.get(
+        "/api/v1/workflows/unicon/classic/versions/v6/box",
+        params={"repeated": ["input", "answer"]},
+    )
 
     assert face.status_code == 200, face.text
     assert face.json() == {
@@ -579,6 +650,7 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
                 "optional": False,
                 "title": "Limit",
                 "unit": "seconds",
+                "accepts": ["number"],
             },
             {
                 "name": "note",
@@ -587,6 +659,8 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
                 "optional": True,
                 "title": "Note",
                 "unit": None,
+                # A scalar fits a text port.
+                "accepts": ["text", "number", "boolean", "enum"],
             },
         ],
         "outputs": [
@@ -598,6 +672,7 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
                 "better": "lower",
                 "at_least": "0",
                 "at_most": None,
+                "once": None,
             }
         ],
         "newer_version": "v2",
@@ -618,6 +693,21 @@ async def test_a_box_answers_a_workflow_version_and_one_unread(
         "memory_kb",
         "log",
     ]
+    # Given the inputs a task repeats, each output says whether it is given
+    # once, which `show` lists under `outputs`, or for each run; without
+    # them, only an output whose port says so is known to be once.
+    assert {each["name"]: each["once"] for each in classic.json()["outputs"]} == {
+        "score": None,
+        "time_ms": None,
+        "memory_kb": None,
+        "log": True,
+    }
+    assert {each["name"]: each["once"] for each in repeated.json()["outputs"]} == {
+        "score": False,
+        "time_ms": False,
+        "memory_kb": False,
+        "log": True,
+    }
 
     await sign_in_as(client, acme, 7)
     refused = await client.get("/api/v1/workflows/bob/held/versions/v1/box")
@@ -631,7 +721,7 @@ async def test_checking_a_draft_that_holds_its_own_workflow_names_the_step(
     acme.primitives.add("noop", {"v1": _NOOP.encode()})
     await sign_in_as(client, acme, 8)
     await client.post("/api/v1/workflows", json={"owner": "bob", "name": "held"}, headers=ORIGIN)
-    token = (await client.get("/api/v1/workflows/bob/held")).json()["draft"]["token"]
+    token = (await client.get("/api/v1/workflows/bob/held/draft")).json()["token"]
     token = await _save(client, "held", _HELD, token)
     made = await client.post(
         "/api/v1/workflows/bob/held/versions",
@@ -656,7 +746,7 @@ async def test_checking_a_draft_that_holds_its_own_workflow_names_the_step(
     assert checked.status_code == 200, checked.text
     assert checked.json()["problems"] == [
         {
-            "path": "steps[0].use",
+            "path": ["steps", 0, "use"],
             "message": (
                 "`again` uses bob/held@v1, and bob/held is already on that path, so the "
                 "workflow would hold itself."
@@ -686,6 +776,11 @@ async def test_search_and_withdrawing_a_version_keep_its_content_readable(
         path, json={"reason": "Replace the checker"}, headers={"Origin": "http://elsewhere.test"}
     )
     assert refused.status_code == 403
+    for reason in ("", "x" * 2049):
+        bad = await client.post(path, json={"reason": reason}, headers=ORIGIN)
+        assert bad.status_code == 422
+        assert bad.json()["code"] == "validation_error"
+    assert (await client.get("/api/v1/workflows/bob/tuned")).json()["yanked"] == {}
     stopped = await client.post(path, json={"reason": "Replace the checker"}, headers=ORIGIN)
     assert stopped.status_code == 204, stopped.text
     page = (await client.get("/api/v1/workflows/bob/tuned")).json()

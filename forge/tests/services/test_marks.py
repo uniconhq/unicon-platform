@@ -34,7 +34,7 @@ from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.sessions import Session
 from forge.domain.submission_state import SubmissionState
 from forge.domain.submissions import SubmittedInput
-from forge.domain.yaml_models import InvalidDefinition
+from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
 from forge.services import (
     contest_home,
@@ -124,14 +124,15 @@ async def _save(
     return await prepared(setup, acme.ada, task, result)
 
 
-async def _passed_after_close(setup: Setup, acme: Acme, task: TaskId) -> Published:
+async def _passed_after_deadline(setup: Setup, acme: Acme, task: TaskId) -> Published:
     """sum with a value `passed` it shows once it closes."""
     current = (
         (await _task_yaml(acme, task))
         .replace(b"  values:\n", b"  values:\n" + PASSED)
         .replace(
-            b"    now: [score, all, public/]\n",
-            b"    now: [score, all, public/]\n    after_close: [passed]\n",
+            b"        - {of: all, fields: [verdict, passed]}\n",
+            b"        - {of: all, fields: [verdict, passed]}\n"
+            b"    after_deadline:\n      values: [passed]\n",
         )
     )
     saved = await _save(setup, acme, task, {"task.yaml": current})
@@ -174,26 +175,13 @@ async def ranked(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock) -
     at 12:00, fails its run; the second, at 12:01, passes it.
     """
     await write_contest(acme.fake, contest(LEADERBOARDS))
-    await _passed_after_close(setup, acme, entered.task)
+    await _passed_after_deadline(setup, acme, entered.task)
     first = await _submit(setup, acme, entered, "key-0001-aaaa")
     await _graded(setup, first, RESULT)
     clock.advance(timedelta(minutes=1))
     second = await _submit(setup, acme, entered, "key-0002-bbbb")
     await _graded(setup, second, EVERY_RUN)
     return entered
-
-
-async def test_a_contest_stored_with_the_retired_on_system_error_still_reads_everywhere(
-    setup: Setup, acme: Acme, ranked: Entered
-) -> None:
-    # A form of an earlier release wrote it; nothing took its place.
-    await write_contest(acme.fake, contest(LEADERBOARDS) + "on_system_error: grading\n")
-
-    (task,) = (await contest_home.home(setup, ranked.session, SPRING)).tasks
-
-    assert task.name == "sum"
-    assert (await contest_home.task(setup, ranked.session, ranked.task)).marks == 1
-    assert (await marks.held(setup, ranked.session, ranked.task)).most == 1
 
 
 async def _contestant(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
@@ -276,7 +264,7 @@ async def _write(setup: Setup, acme: Acme, content: str) -> files.Written:
 async def _refused(setup: Setup, acme: Acme, content: str) -> list[tuple[str, str]]:
     with pytest.raises(InvalidDefinition) as refused:
         await _write(setup, acme, content)
-    return [(problem["path"], problem["message"]) for problem in refused.value.errors]
+    return [(path_text(problem["path"]), problem["message"]) for problem in refused.value.errors]
 
 
 async def test_a_tasks_marks_are_not_lowered_below_what_a_row_holds(
@@ -322,7 +310,7 @@ async def test_an_organiser_reads_a_value_its_entrant_is_shown_only_after_the_cl
     seen_values = {value.name: value for value in seen.grading.run_values}
     assert (seen_values["passed"].number, seen_values["passed"].show) == (
         Fraction(0),
-        "after_close",
+        "after_deadline",
     )
     assert [value.name for value in own.grading.run_values] == ["score"]
     assert own.grading.reveal_at == END

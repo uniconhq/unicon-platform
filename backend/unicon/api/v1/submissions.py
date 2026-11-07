@@ -17,9 +17,15 @@ shown, a run's group and place, or neither for what is given once, and
 the text, and only while their result shows it to them; any other is no
 such text. A text is plain text the browser is told not to guess the type
 of and that runs nothing, as a run log is.
+
+A run's input that is a file or a folder, which the caller's result shows
+them now, under `first_not_passed` among others, is fetched the same way,
+by the run's group and place: its route answers with each file's address
+at the download door, which serves it to the submission's owner alone.
 """
 
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Query, Response, status
 from forge.api import submissions, tasks
@@ -27,14 +33,14 @@ from forge.api.submissions import TextAt
 from forge.api.types import ScopeKind
 
 from unicon.api.deps import CurrentSession
+from unicon.api.downloads import INPUTS, RUNS, submitted, task_downloads
 from unicon.api.guard import PREFIX, TaskAtPath
-from unicon.schemas.submissions import Submission, SubmitRequest, SubmittedFiles
+from unicon.api.v1.contest_home import shown_files
+from unicon.schemas.contest_home import ShownInputFiles
+from unicon.schemas.submissions import NUMBER_MAX, Submission, SubmitRequest, SubmittedFiles
 
 CREATED = status.HTTP_201_CREATED
 TASK = PREFIX[ScopeKind.TASK]
-NUMBER_MAX = 2**31 - 1
-"""The largest number a submission can have, the most the database's
-integer holds, so a larger one is refused before forge is asked."""
 
 router = APIRouter(prefix=f"{TASK}/submissions", tags=["submissions"])
 
@@ -112,11 +118,13 @@ async def get_my_submission(
 async def list_my_submission_files(
     session: CurrentSession, scope: TaskAtPath, number: Number
 ) -> submissions.SubmittedFiles:
-    """Each input's files by their paths in the submission, or its value,
-    and each part's the same of an input given in parts; each file
-    downloads through the download door.
+    """Each input's files by their paths in the submission and their
+    addresses at the download door, or its value, and each part's the
+    same of an input given in parts.
     """
-    return await submissions.files(session, tasks.task_id_of(scope), number)
+    found = await submissions.files(session, tasks.task_id_of(scope), number)
+    at = f"{task_downloads(scope)}/{found.number}"
+    return submissions.SubmittedFiles(found.task, found.number, submitted(found.inputs, at))
 
 
 @router.get(
@@ -155,3 +163,38 @@ async def read_my_submission_text(
         session, tasks.task_id_of(scope), number, TextAt(group, place, field, name)
     )
     return Response(content=found, media_type=TEXT, headers=TEXT_HEADERS)
+
+
+@router.get(
+    "/{number}/runs/{group}/{place}/inputs/{name}",
+    operation_id="listMySubmissionRunInputFiles",
+    summary="The files of a run's input one of the caller's own submissions shows them",
+    response_model=ShownInputFiles,
+)
+async def list_my_submission_run_input_files(
+    session: CurrentSession,
+    scope: TaskAtPath,
+    number: Number,
+    group: Annotated[
+        str,
+        Path(
+            max_length=255,
+            description="The run entry's `of`: a group, `all` or `first_not_passed`",
+        ),
+    ],
+    place: Annotated[
+        int, Path(ge=1, le=NUMBER_MAX, description="The run's place under that entry, from 1")
+    ],
+    name: Annotated[str, Path(max_length=255, description="The input's name")],
+) -> ShownInputFiles:
+    """A run's own input that is a file or a folder, which the submission's
+    result shows the caller now, the run named by the entry's `of` it is
+    shown under and its place there, `first_not_passed` and 1 for that
+    row: the file, or each file in the folder, by its address at the
+    download door. A run or an input the result does not show now is
+    `not_found`, the same as one that is not there.
+    """
+    task = tasks.task_id_of(scope)
+    found = await submissions.shown_input(session, task, number, group, place, name, listing=True)
+    at = f"{task_downloads(scope)}/{number}/{RUNS}/{quote(group, safe='')}/{place}"
+    return shown_files(found, f"{at}/{INPUTS}/{quote(name, safe='')}")

@@ -1,5 +1,5 @@
 name: Guess the Number
-workflow: unicon/interactive@v3
+workflow: unicon/interactive@v4
 inputs:
   code: {entrant: {label: Your solution, max_size: 1MB}}
   language: {entrant: {options: [python, cpp], default: python}}
@@ -24,5 +24,9 @@ scoring:
   values:
     solved: {block: min, over: {runs: all}, of: {run: [all, passed]}}
   show:
-    now: [solved, all, log]
+    always:
+      values: [solved]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, passed, time_ms, memory_kb, label, message]}
 submissions: {rate: {count: 10, per: 60}}

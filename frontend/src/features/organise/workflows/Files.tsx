@@ -7,6 +7,7 @@ import { FileDrop } from '@/ui/FileDrop';
 import { Progress } from '@/ui/Progress';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { Group } from '@/ui/layout';
 import { SavedFile, SavedFolder } from '../files/FilePreview';
 import { treeQuery } from '../files/place';
 import { OpenUploads } from '../files/OpenUploads';
@@ -21,7 +22,7 @@ import {
 import { fileType } from './words';
 import classes from './workflows.module.css';
 
-/** The workflow's own file, which View YAML on the bar shows, not the Files drawer. */
+/** The workflow's own file, which the graph changes, not the Files drawer. */
 const WORKFLOW_FILE = ['workflow.yaml'];
 
 /** An upload's progress and what went wrong, under the control that started it. */
@@ -38,7 +39,7 @@ export function UploadProgress({
         />
       )}
       {state.stage === 'storing' && <BodyText>Finishing upload…</BodyText>}
-      {error !== null && <ErrorBlock error={error} compact />}
+      {error !== null && <ErrorBlock error={error} compact heading="Couldn’t upload" />}
     </>
   );
 }
@@ -197,7 +198,7 @@ export function WorkflowFiles({
                 {listed(readers)} {readers.length === 1 ? 'reads' : 'read'}{' '}
                 {selected.path}, and would read nothing once it is removed.
               </BodyText>
-              <div className={classes.actions}>
+              <Group gap={8} align="stretch">
                 <Button
                   size="xs"
                   variant="danger"
@@ -209,7 +210,7 @@ export function WorkflowFiles({
                 <Button size="xs" variant="secondary" onClick={() => setAsking(false)}>
                   Keep it
                 </Button>
-              </div>
+              </Group>
             </div>
           ) : (
             <div>
@@ -283,7 +284,7 @@ export function BoxFiles({ path, staging }: { path: string; staging: Staging }) 
             path={at}
             size={saved.size}
             upload={saved.upload}
-            listedAt={saved.version}
+            href={saved.href}
           />
         ))}
       {folder ? (

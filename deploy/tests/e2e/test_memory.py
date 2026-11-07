@@ -2,7 +2,7 @@
 the same exec step as runs that pass, through a pipeline the forge builds,
 on a grading machine.
 
-An organiser makes an org, a contest and a task on `unicon/classic@v5`
+An organiser makes an org, a contest and a task on `unicon/classic@v6`
 through the API: four runs of an entrant's C program, each reading two
 numbers to add and how many megabytes to hold first. Three hold nothing;
 one holds 512 MB under the task's 64 MB. The entrant submits the program.
@@ -84,7 +84,7 @@ times the task's memory limit."""
 
 TASK = """\
 name: Sum
-workflow: unicon/classic@v5
+workflow: unicon/classic@v6
 inputs:
   code: {entrant: {label: Your solution, max_size: 1MB}}
   language: c
@@ -101,7 +101,10 @@ scoring:
   values:
     passed: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
   show:
-    now: [passed, all, tests/]
+    always:
+      values: [passed]
+      runs:
+        - {of: all, fields: [input, answer, verdict, passed, score, time_ms, memory_kb]}
 submissions: {max: 50, rate: {count: 1, per: 5}}
 """
 
@@ -142,7 +145,7 @@ def test_a_run_over_its_memory_ends_alone(browser: Browser) -> None:
         return None if found is None else str(found)
 
     ended = {
-        run["tuples"][0]["key"]["input"]: (run["verdict"], score_of(run))
+        run["tuples"][0]["key"]["input"]["file"]: (run["verdict"], score_of(run))
         for run in grading["runs"]
     }
     assert ended == {

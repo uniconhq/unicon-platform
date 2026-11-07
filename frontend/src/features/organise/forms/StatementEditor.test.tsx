@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
-import { problem, server, signedIn, someone } from '@/test/server';
+import { problem, server, signedIn, signedInAs } from '@/test/server';
 import {
   TASK_API,
   publicationList,
@@ -12,6 +12,9 @@ import {
   repoFiles,
   taskState,
   unchanged,
+  fileContent,
+  published,
+  treeEntry,
 } from '@/test/organiser';
 import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 
@@ -29,14 +32,14 @@ function statementBackend(
     publicationList,
     http.get(`${TASK_API}/files/:path`, ({ params }) =>
       params['path'] === 'statement.md'
-        ? HttpResponse.json({
-            path: 'statement.md',
-            encoding: 'utf-8',
-            content: STATEMENT,
-            token: 'token-statement',
-            upload,
-            version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-          })
+        ? HttpResponse.json(
+            fileContent({
+              path: 'statement.md',
+              content: STATEMENT,
+              token: 'token-statement',
+              upload,
+            }),
+          )
         : undefined,
     ),
     http.put(`${TASK_API}/files/:path`, async ({ request }) => {
@@ -51,7 +54,7 @@ function statementBackend(
 describe('the statement beside its preview', { timeout: 20_000 }, () => {
   it('shows a statement that is an upload by its size and digest, never as text', async () => {
     statementBackend(() => HttpResponse.json({}), { size: 40, digest: 'c'.repeat(64) });
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     // The statement is a card of the task's whole page, which takes its reads first.
     const shown = await screen.findByRole('region', { name: 'Uploaded statement.md' });
@@ -60,17 +63,8 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
   });
 
   it('lets an admin edit the statement and shows it as contestants will', async () => {
-    const { sent } = statementBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: false,
-        changes: [],
-        notes: [],
-        regraded: 0,
-        effect: unchanged,
-      }),
-    );
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    const { sent } = statementBackend(() => HttpResponse.json(published()));
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     const preview = screen.getByRole('region', { name: 'What entrants see' });
@@ -96,16 +90,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
   });
 
   it('asks before leaving with changes not saved, and leaves at once after the save', async () => {
-    statementBackend(() =>
-      HttpResponse.json({
-        number: 3,
-        grading_changed: false,
-        changes: [],
-        notes: [],
-        regraded: 0,
-        effect: unchanged,
-      }),
-    );
+    statementBackend(() => HttpResponse.json(published()));
     // The statement as saved is read back with its new token.
     let saved: { content: string; token: string } | null = null;
     server.use(
@@ -113,29 +98,22 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
       http.put(`${TASK_API}/files/:path`, async ({ request }) => {
         const body = (await request.json()) as { content: string };
         saved = { content: body.content, token: 'token-saved' };
-        return HttpResponse.json({
-          number: 3,
-          grading_changed: false,
-          changes: [],
-          notes: [],
-          regraded: 0,
-          effect: unchanged,
-        });
+        return HttpResponse.json(published());
       }),
       http.get(`${TASK_API}/files/:path`, ({ params }) =>
         params['path'] === 'statement.md' && saved !== null
-          ? HttpResponse.json({
-              path: 'statement.md',
-              encoding: 'utf-8',
-              ...saved,
-              upload: null,
-              version: '4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e',
-            })
+          ? HttpResponse.json(
+              fileContent({
+                path: 'statement.md',
+                ...saved,
+                version: '4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e',
+              }),
+            )
           : undefined,
       ),
     );
     const away = '/orgs/acme/contests/spring';
-    const { router } = renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    const { router } = renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     const page = router.state.location.pathname;
@@ -158,7 +136,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
 
   it('draws the task’s own pictures in the preview and says how to show one', async () => {
     statementBackend(() => HttpResponse.json({}));
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     const preview = screen.getByRole('region', { name: 'What entrants see' });
@@ -222,26 +200,23 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
           new URL(request.url).searchParams.get('path') === 'public'
             ? HttpResponse.json(
                 // The empty file a task made before kept the folder with (M60).
-                [...pictures, 'public/.gitkeep'].map((path) => ({
-                  path,
-                  kind: 'file',
-                  size: path.endsWith('.gitkeep') ? 0 : 9,
-                  upload: null,
-                })),
+                [...pictures, 'public/.gitkeep'].map((path) =>
+                  treeEntry({ path, size: path.endsWith('.gitkeep') ? 0 : 9 }),
+                ),
               )
             : undefined,
         ),
         http.get(`${TASK_API}/files/:path`, ({ params }) => {
           const path = decodeURIComponent(String(params['path']));
           return pictures.includes(path)
-            ? HttpResponse.json({
-                path,
-                encoding: 'utf-8',
-                content: 'x',
-                token: `token-${path}`,
-                upload: null,
-                version: null,
-              })
+            ? HttpResponse.json(
+                fileContent({
+                  path,
+                  content: 'x',
+                  token: `token-${path}`,
+                  version: null,
+                }),
+              )
             : undefined;
         }),
         http.post(`${TASK_API}/save`, async ({ request }) => {
@@ -249,15 +224,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
           const answer = answers[saves.length - 1];
           return answer !== undefined
             ? answer()
-            : HttpResponse.json({
-                publication: 'p',
-                number: 4,
-                grading_changed: false,
-                changes: [],
-                notes: [],
-                regraded: 0,
-                effect: unchanged,
-              });
+            : HttpResponse.json(published({ number: 4 }));
         }),
       );
       return { sent, saves };
@@ -268,10 +235,10 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
       await user.upload(screen.getByLabelText('Picture'), file);
     }
 
-    it('stages a picture under a name of its own, draws it from its own bytes, and saves it with the statement in one save', async () => {
+    it('stages a picture under a name of its own, draws it from its own bytes, and saves it with the statement in one save, leaving show as it is', async () => {
       const { sent, saves } = picturesBackend();
       const user = userEvent.setup();
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       const source = await screen.findByRole('textbox', { name: 'Statement source' });
       await screen.findByRole('list', { name: 'Pictures' });
 
@@ -319,15 +286,6 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
               encoding: 'base64',
               remove: false,
             },
-            {
-              // The task's show lists no picture, so the save shows them now.
-              path: 'task.yaml',
-              token: 'token-task-yaml',
-              content:
-                'name: sum\nworkflow: unicon/classic@v2\nscoring:\n  show:\n    now: [public/]\n',
-              encoding: 'utf-8',
-              remove: false,
-            },
           ],
           confirm: false,
           keep_as_draft: false,
@@ -349,7 +307,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
           }),
       ]);
       const user = userEvent.setup();
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       await screen.findByRole('textbox', { name: 'Statement source' });
       await screen.findByRole('list', { name: 'Pictures' });
 
@@ -369,7 +327,6 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
       expect(saves[1]?.changes.map((change) => change.path)).toEqual([
         'statement.md',
         'public/tree.gif',
-        'task.yaml',
       ]);
     });
 
@@ -406,7 +363,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
         ),
       );
       const user = userEvent.setup();
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       await screen.findByRole('textbox', { name: 'Statement source' });
       await screen.findByRole('list', { name: 'Pictures' });
 
@@ -435,7 +392,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
       const { saves } = picturesBackend();
       // A file dropped on the box is not held to what its picker offers.
       const user = userEvent.setup({ applyAccept: false });
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       const source = await screen.findByRole('textbox', { name: 'Statement source' });
       await screen.findByRole('list', { name: 'Pictures' });
 
@@ -445,7 +402,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
       );
       expect(
         await screen.findByText(
-          'notes.pdf is not a picture this page can show. Choose a PNG, JPEG, GIF, WebP, AVIF, APNG, BMP, ICO or SVG file.',
+          'notes.pdf is not a picture this page can show. Choose a file ending in .apng, .avif, .bmp, .gif, .ico, .jpeg, .jpg, .png, .svg or .webp.',
         ),
       ).toBeVisible();
 
@@ -466,7 +423,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
     it('lists the pictures, says which the statement does not show, and takes one out with the statement’s save', async () => {
       const { saves } = picturesBackend();
       const user = userEvent.setup();
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       const source = await screen.findByRole('textbox', { name: 'Statement source' });
       fireEvent.change(source, {
         target: { value: `${STATEMENT}\n![diagram](public/my-diagram.png)\n` },
@@ -508,7 +465,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
     it('takes a staged picture back out, with its line, on Undo', async () => {
       const { saves } = picturesBackend();
       const user = userEvent.setup();
-      renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+      renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
       const source = await screen.findByRole('textbox', { name: 'Statement source' });
       await screen.findByRole('list', { name: 'Pictures' });
 
@@ -532,16 +489,9 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
     statementBackend(() => problem(403, 'admin_only', { keys: ['statement.md'] }));
     server.use(
       ...partTransport(`${TASK_API}/organise/part-uploads`),
-      http.get('/api/v1/me', () =>
-        HttpResponse.json({
-          ...someone,
-          roles: [
-            { names: { org: 'acme', contest: 'spring', task: 'sum' }, role: 'manager' },
-          ],
-        }),
-      ),
+      ...signedInAs('manager'),
     );
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     expect(
       await screen.findByRole('textbox', { name: 'Statement source' }),
@@ -578,26 +528,13 @@ describe('the statement while it is being edited', { timeout: 20_000 }, () => {
       http.get(`${TASK_API}/files/:path`, ({ params }) => {
         if (params['path'] !== 'statement.md') return undefined;
         asked.reads += 1;
-        return HttpResponse.json({
-          path: 'statement.md',
-          encoding: 'utf-8',
-          ...stored,
-          upload: null,
-          version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-        });
+        return HttpResponse.json(fileContent({ path: 'statement.md', ...stored }));
       }),
       http.put(`${TASK_API}/files/:path`, async ({ request }) => {
         const body = (await request.json()) as { content: string; token: string };
         sent.push(body);
         return body.token === stored.token
-          ? HttpResponse.json({
-              number: 3,
-              grading_changed: false,
-              changes: [],
-              notes: [],
-              regraded: 0,
-              effect: unchanged,
-            })
+          ? HttpResponse.json(published())
           : problem(409, 'conflict');
       }),
       ...repoFiles,
@@ -607,7 +544,7 @@ describe('the statement while it is being edited', { timeout: 20_000 }, () => {
 
   it('keeps the unsaved text, and does not spin, when the tab comes back', async () => {
     const { stored, asked } = sharedStatement();
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     openStream();
     fireEvent.change(source, { target: { value: MINE } });
@@ -634,7 +571,7 @@ describe('the statement while it is being edited', { timeout: 20_000 }, () => {
 
   it('meets someone else’s save at the save, showing both versions', async () => {
     const { stored, sent } = sharedStatement();
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     openStream();
     fireEvent.change(source, { target: { value: MINE } });
@@ -707,7 +644,7 @@ describe('the statement while it is being edited', { timeout: 20_000 }, () => {
       }),
     );
     const user = userEvent.setup();
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     fireEvent.change(source, { target: { value: MINE } });
 
@@ -744,7 +681,7 @@ describe('the statement while it is being edited', { timeout: 20_000 }, () => {
 
   it('goes on from their version, keeping my text beside it to copy from', async () => {
     const { stored } = sharedStatement();
-    renderApp('/orgs/acme/contests/spring/tasks/sum/statement');
+    renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
     fireEvent.change(source, { target: { value: MINE } });
     stored.content = THEIRS;

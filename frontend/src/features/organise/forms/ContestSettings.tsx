@@ -1,5 +1,4 @@
-import { useMe } from '@/session';
-import { holdsAt } from '../roles';
+import { usePlaceMay } from '../may';
 import { useState } from 'react';
 import { UnsavedNote } from '@/ui/UnsavedNote';
 import { LeaveGuard } from '@/ui/LeaveGuard';
@@ -7,13 +6,13 @@ import { Button } from '@/ui/Button';
 import { RadioGroup } from '@/ui/RadioGroup';
 import { Textarea } from '@/ui/Textarea';
 import { TextInput } from '@/ui/TextInput';
+import { Group } from '@/ui/layout';
 import { ContestFile, FieldBox } from '../contest/ContestFile';
 import { useOpenedField } from '../contest/opened';
-import shared from '../organise.module.css';
 import { readContest, writeContest, type ContestValues } from './contest-values';
-import type { FormProps } from './DefinitionFile';
 import { Fieldset, NumberField, TimeField } from './fields';
-import { numberProblem } from './yaml-doc';
+import { numberProblem } from './values';
+import type { ValuesFormProps } from './ValuesForm';
 import classes from './forms.module.css';
 
 /** Whether the contest is entered in teams, from its most people in one entrant. */
@@ -29,7 +28,7 @@ function teamsOn(values: ContestValues): boolean {
  * cannot change them.
  */
 export function ContestSettings({ org, contest }: { org: string; contest: string }) {
-  const manager = holdsAt(useMe().roles, { kind: 'contest', org, contest }, 'manager');
+  const manager = usePlaceMay({ kind: 'contest', org, contest }).manage;
   return (
     <ContestFile org={org} contest={contest}>
       {(props) => <SettingsForm {...props} manager={manager} />}
@@ -38,14 +37,14 @@ export function ContestSettings({ org, contest }: { org: string; contest: string
 }
 
 function SettingsForm({
-  doc,
+  values: settings,
   busy,
   saved,
   onSave,
   admin,
   manager,
-}: FormProps & { admin: boolean; manager: boolean }) {
-  const [read] = useState(() => readContest(doc));
+}: ValuesFormProps & { admin: boolean; manager: boolean }) {
+  const [read] = useState(() => readContest(settings));
   const [values, setValues] = useState<ContestValues>(read.values);
   useOpenedField(true);
   const set = <K extends keyof ContestValues>(key: K, value: ContestValues[K]) =>
@@ -57,16 +56,9 @@ function SettingsForm({
   // before the settings are read back.
   const [sent, setSent] = useState<ContestValues | null>(null);
   const unsaved = changed && !(saved && sent === values);
-  const fewestTooMany =
-    teams &&
-    values.fewest !== '' &&
-    numberProblem(values.fewest, true) === undefined &&
-    Number(values.fewest) > Number(values.most);
-  const problems = [
-    numberProblem(values.most, true),
-    numberProblem(values.fewest, true),
-    ...(fewestTooMany ? ['The fewest people in a team is more than the most.'] : []),
-  ].filter((problem) => problem !== undefined);
+  const problems = [numberProblem(values.most), numberProblem(values.fewest)].filter(
+    (problem) => problem !== undefined,
+  );
 
   return (
     <form
@@ -168,7 +160,6 @@ function SettingsForm({
                     label="Most people in a team"
                     value={values.most}
                     onChange={(value) => set('most', value)}
-                    whole
                   />
                 </FieldBox>
                 <FieldBox name="fewest">
@@ -176,13 +167,7 @@ function SettingsForm({
                     label="Fewest people in a team"
                     value={values.fewest}
                     onChange={(value) => set('fewest', value)}
-                    placeholder="1, so one person may enter alone"
-                    error={
-                      fewestTooMany
-                        ? 'This is more than the most people in a team.'
-                        : undefined
-                    }
-                    whole
+                    placeholder="Default"
                   />
                 </FieldBox>
               </div>
@@ -206,7 +191,7 @@ function SettingsForm({
         </Fieldset>
 
         {manager && (
-          <div className={shared.actions}>
+          <Group gap="xs">
             <Button
               type="submit"
               loading={busy}
@@ -215,7 +200,7 @@ function SettingsForm({
               Save settings
             </Button>
             {changed && <UnsavedNote />}
-          </div>
+          </Group>
         )}
       </fieldset>
       <LeaveGuard dirty={unsaved} what="Your changes to the settings" />

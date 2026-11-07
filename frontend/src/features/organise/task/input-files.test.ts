@@ -1,23 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import type { DeclaredInput } from '@/api/types';
+import { declared } from '@/test/task-values';
 import { problem, server } from '@/test/server';
-import { TASK_API } from '@/test/organiser';
-import { stageInputFiles } from './input-files';
+import { TASK_API, fileContent, treeEntry } from '@/test/organiser';
+import { stageInputFiles, uploadFits } from './input-files';
 
 const PLACE = { kind: 'task', org: 'acme', contest: 'spring', task: 'sum' } as const;
-
-function declared(id: string, type: string): DeclaredInput {
-  return {
-    id,
-    type,
-    options: null,
-    optional: false,
-    title: null,
-    help: null,
-    unit: null,
-  };
-}
 
 /** A task whose `tests/` and `public/` hold files, each read with its token. */
 function taskWithFiles() {
@@ -31,21 +19,14 @@ function taskWithFiles() {
       const under = files[at];
       return under === undefined
         ? problem(404, 'not_found')
-        : HttpResponse.json(
-            under.map((path) => ({ path, kind: 'file', size: 1, upload: null })),
-          );
+        : HttpResponse.json(under.map((path) => treeEntry({ path, size: 1 })));
     }),
     http.get(`${TASK_API}/files/:path`, ({ params }) => {
       const path = decodeURIComponent(String(params['path']));
       return Object.values(files).flat().includes(path)
-        ? HttpResponse.json({
-            path,
-            encoding: 'utf-8',
-            content: 'x',
-            token: `token-${path}`,
-            upload: null,
-            version: null,
-          })
+        ? HttpResponse.json(
+            fileContent({ path, content: 'x', token: `token-${path}`, version: null }),
+          )
         : problem(404, 'not_found');
     }),
   );
@@ -71,28 +52,26 @@ describe('a file chosen for a setting', () => {
     expect(staged.planned.map((change) => change.path)).toEqual(['checker/checker.py']);
   });
 
-  it('goes under inputs/ for an input named as a folder the format reserves, taking out nothing there', async () => {
+  it('puts a folder’s files under the input’s own folder, by their place inside it', async () => {
     taskWithFiles();
     const folder = await stageInputFiles(
       PLACE,
-      declared('tests', 'folder'),
+      declared('data', 'folder'),
       [inFolder('runner.py', 'run\n')],
-      'tests/',
+      '',
     );
-    expect(folder.value).toBe('inputs/tests/');
-    expect(folder.planned.map((change) => change.path)).toEqual([
-      'inputs/tests/runner.py',
-    ]);
+    expect(folder.value).toBe('data/');
+    expect(folder.planned.map((change) => change.path)).toEqual(['data/runner.py']);
+  });
+});
 
-    const file = await stageInputFiles(
-      PLACE,
-      declared('public', 'file'),
-      [new File(['int main() {}\n'], 'checker.cpp')],
-      'public/diagram.png',
-    );
-    expect(file.value).toBe('inputs/public/checker.cpp');
-    expect(file.planned.map((change) => change.path)).toEqual([
-      'inputs/public/checker.cpp',
-    ]);
+describe('an upload a setting would write', () => {
+  it('is a file right in a file setting’s own folder, and never one for a folder setting', () => {
+    const checker = declared('checker', 'file');
+    expect(uploadFits(checker, 'checker/big.bin')).toBe(true);
+    expect(uploadFits(checker, 'checker/deep/big.bin')).toBe(false);
+    expect(uploadFits(checker, 'checker/')).toBe(false);
+    expect(uploadFits(checker, 'checkers/big.bin')).toBe(false);
+    expect(uploadFits(declared('data', 'folder'), 'data/big.bin')).toBe(false);
   });
 });

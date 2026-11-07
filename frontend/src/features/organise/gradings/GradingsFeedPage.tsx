@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
-import { $api, queryView } from '@/api/query';
+import { $api, isRefused, queryView } from '@/api/query';
 import type { OrganisedEntrant, QueueDepth } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
@@ -12,7 +12,9 @@ import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
+import { Group, Stack } from '@/ui/layout';
 import { useLiveConnected } from '@/live';
+import { useNamedTasks } from '@/session';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_SECTIONS, sectionOf } from '@/lib/sections';
 import { useEntrants } from '../entrants/names';
@@ -40,19 +42,27 @@ const MEANWHILE_MS = 60_000;
 /** How many gradings the feed reads, the backend's own default. */
 const LIMIT = 100;
 
-const USERNAME_MAX = 40;
-
 type ContestPath = { org: string; contest: string };
 
 /**
- * The contest's tasks by name, for the filter. The rows carry each task's
- * letter, so the feed reads nothing else for one.
+ * The contest's tasks by name, for the filter, and those the caller manages,
+ * for Rejudge. The rows carry each task's letter, so the feed reads nothing
+ * else for one. Refused the list, the filter offers the tasks `me` names.
  */
-function useTasks(path: ContestPath) {
-  const query = $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/tasks', {
-    params: { path },
-  });
-  return (query.data ?? []).map((task) => ({ value: task.name, label: task.name }));
+function useTasks(path: ContestPath): { names: string[]; managed: string[] } {
+  const view = queryView(
+    $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/tasks', {
+      params: { path },
+    }),
+  );
+  const named = useNamedTasks(path.org, path.contest);
+  if (view.state === 'ready') {
+    return {
+      names: view.data.map((task) => task.name),
+      managed: view.data.filter((task) => task.may_manage).map((task) => task.name),
+    };
+  }
+  return { names: isRefused(view) ? named : [], managed: [] };
 }
 
 /** The contest's entrants, for the filter, by the name each goes by. */
@@ -88,7 +98,7 @@ function QueueDepthPanel({
     ),
   );
   return (
-    <div className={classes.stack}>
+    <Stack gap="sm">
       <SectionTitle>Waiting to be graded</SectionTitle>
       {view.state === 'loading' && <PageSkeleton rows={1} />}
       {view.state === 'error' && (
@@ -127,7 +137,7 @@ function QueueDepthPanel({
           )}
         </div>
       )}
-    </div>
+    </Stack>
   );
 }
 
@@ -175,7 +185,7 @@ function FilterBar({
   const anySet = Object.values(filters).some((value) => value !== null);
 
   return (
-    <div className={classes.filters}>
+    <Group gap="sm" align="flex-end">
       {regrade ? (
         <Select
           label="What the regrade did"
@@ -236,14 +246,13 @@ function FilterBar({
           }
           value={user}
           onChange={setUser}
-          maxLength={USERNAME_MAX}
         />
         <Button type="submit" variant="secondary">
           Filter
         </Button>
       </form>
       {anySet && <PageLink to="?">Clear filters</PageLink>}
-    </div>
+    </Group>
   );
 }
 
@@ -286,7 +295,7 @@ export function GradingsFeedPage() {
       </Card>
       <RegradeSummaries path={path} />
       <Card>
-        <div className={classes.stack}>
+        <Stack gap="sm">
           <SectionTitle>
             {filters.regrade === null
               ? 'Every grading'
@@ -300,12 +309,19 @@ export function GradingsFeedPage() {
               it. <PageLink to="?">Show every grading</PageLink>
             </BodyText>
           )}
-          <FilterBar filters={filters} tasks={tasks} entrants={entrants} />
+          <FilterBar
+            filters={filters}
+            tasks={tasks.names.map((name) => ({ value: name, label: name }))}
+            entrants={entrants}
+          />
           <GradingsList
             path={path}
             view={view}
             showTask
-            rejudge={{ tasks: tasks.map((task) => task.value), task: filters.task }}
+            rejudge={{
+              tasks: tasks.managed,
+              task: filters.task,
+            }}
             empty={
               filters.regrade !== null
                 ? 'No submission of this regrade matches.'
@@ -321,7 +337,7 @@ export function GradingsFeedPage() {
               )
             }
           />
-        </div>
+        </Stack>
       </Card>
     </SectionPage>
   );

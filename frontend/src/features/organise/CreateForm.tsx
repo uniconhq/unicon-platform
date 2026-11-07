@@ -3,14 +3,14 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { Group } from '@/ui/layout';
 import classes from './organise.module.css';
 
-/** The second line, with the most characters it takes when there is a limit. */
+/** The second line. */
 export type SecondField = {
   label: string;
   description?: string;
   placeholder?: string;
-  maxLength?: number;
 };
 
 /**
@@ -82,17 +82,16 @@ export function CreateForm({
         label={second.label}
         description={second.description}
         placeholder={second.placeholder}
-        maxLength={second.maxLength}
         value={other}
         onChange={setOther}
       />
       {extra}
       {error !== null && error !== undefined && (
         <div className={classes.panel} role="alert">
-          <ErrorBlock error={error} compact />
+          <ErrorBlock error={error} compact heading="Couldn’t create" />
         </div>
       )}
-      <div className={classes.actions}>
+      <Group gap="xs">
         <Button type="submit" loading={pending} disabled={name.trim() === ''}>
           {submitLabel}
         </Button>
@@ -101,7 +100,7 @@ export function CreateForm({
             Cancel
           </Button>
         )}
-      </div>
+      </Group>
     </form>
   );
 }

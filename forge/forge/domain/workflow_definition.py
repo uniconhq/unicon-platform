@@ -64,11 +64,16 @@ RUN_NAMES = ("verdict", "passed")
 """What Unicon gives every run itself: its verdict, and `passed`, 1 when the
 verdict is `accepted`, else 0 (SIMPLER-CORE.md 7.3). A workflow names no
 input or output with one, nor with one of `RESERVED_NAMES`."""
+TASK_FOLDERS = ("tests", "public", "plans")
+"""A task's folders with a meaning of their own. An input's files are kept in
+a folder of its name, so no input takes one of these."""
+TEXT_OUTPUTS = ("label", "message")
+"""The texts a run's steps may give to be shown with its verdict."""
 MAX_USES = 32
 """The most distinct `use:` references one definition holds; each costs a
 read at every check."""
 
-_REF_EXAMPLE = "such as unicon/classic@v5"
+_REF_EXAMPLE = "such as unicon/classic@v6"
 
 
 @dataclass(frozen=True, slots=True)
@@ -444,6 +449,12 @@ class RunWorkflow(Model):
                 )
             elif key in RESERVED_NAMES or key in RUN_NAMES:
                 problems.add(("inputs", key), reserved_message(key))
+            elif key in TASK_FOLDERS:
+                problems.add(
+                    ("inputs", key),
+                    f"{key}/ is a folder of every task with a meaning of its own, and an "
+                    "input's files are kept in a folder of its name. Name the input otherwise.",
+                )
         problems.duplicates([step.id for step in self.steps], ("steps",))
         if len({str(step.use) for step in self.steps}) > MAX_USES:
             problems.add(
@@ -529,11 +540,11 @@ def parse_run_workflow(text: bytes | str) -> RunWorkflow:
 
 
 CLASSIC = Path(__file__).parent / "classic"
-"""A copy of `unicon/classic@v5`'s files, as deploy seeds them."""
+"""A copy of `unicon/classic@v6`'s files, as deploy seeds them."""
 
 
 def classic_files() -> dict[str, bytes]:
-    """`unicon/classic@v5`'s files, by their paths in the workflow."""
+    """`unicon/classic@v6`'s files, by their paths in the workflow."""
     return {
         path.relative_to(CLASSIC).as_posix(): path.read_bytes()
         for path in sorted(CLASSIC.rglob("*"))

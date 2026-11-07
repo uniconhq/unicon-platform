@@ -1,0 +1,130 @@
+/* What a card's box shows inside, which React Flow leaves to the page. */
+
+/* The card's own font, not the workflow box's smaller one, and text that
+ * can be copied, which React Flow's nodes turn off. */
+.face {
+  font: inherit;
+  user-select: text;
+}
+
+.face[data-clickable] {
+  cursor: pointer;
+}
+
+.head {
+  box-sizing: border-box;
+  justify-content: flex-start;
+}
+
+.head[data-compact] {
+  padding: 3px 8px 0;
+  border-bottom: 0;
+}
+.head[data-compact] > span {
+  line-height: 18px;
+}
+.head[data-compact] p {
+  display: block;
+  margin: 0;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* An open box's rows read as a table: a line between rows, the row under
+   the pointer lit, and its kind and when-shown in columns of their own. */
+.resultRow {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  font-size: 11px;
+}
+.resultRow:not([data-heading]) + .resultRow:not([data-heading]) {
+  border-top: 1px solid var(--unicon-border);
+}
+.resultRow:not([data-heading]):hover {
+  background: var(--unicon-hover);
+}
+.resultRow[data-heading] {
+  justify-content: flex-end;
+  padding-bottom: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--unicon-text-secondary);
+}
+.resultMain {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 92px;
+  gap: 8px;
+  align-items: center;
+  height: 20px;
+}
+.resultName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resultRow:not([data-heading]) .resultName {
+  font-weight: 600;
+  color: var(--unicon-text-body);
+}
+.resultRow:not([data-heading]) .resultKind {
+  color: var(--unicon-text-secondary);
+}
+.resultRow:not([data-heading]) .resultWhen {
+  justify-self: start;
+  padding: 0 7px;
+  border-radius: 9px;
+  line-height: 17px;
+  white-space: nowrap;
+  background: var(--unicon-hover);
+  color: var(--unicon-text-body);
+}
+.resultWhen[data-shown='always'] {
+  background: color-mix(in srgb, #5b8def 22%, transparent);
+  color: var(--unicon-text-body);
+  font-weight: 600;
+}
+.resultRow:not([data-heading]) .resultWhen[data-shown='never'] {
+  background: none;
+  padding: 0;
+  color: var(--unicon-text-secondary);
+}
+.resultParts {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 4px;
+  margin-top: 4px;
+  overflow: auto;
+}
+.resultTag {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 5px;
+  border: 1px solid var(--unicon-border);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--unicon-text-secondary);
+  white-space: nowrap;
+}
+.resultDetail {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--unicon-text-secondary);
+}

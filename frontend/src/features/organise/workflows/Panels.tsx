@@ -13,7 +13,7 @@ import { Checkbox } from '@/ui/Checkbox';
 import { FileDrop } from '@/ui/FileDrop';
 import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
-import { NumberText, numberText } from '../forms/yaml-doc';
+import { Stack } from '@/ui/layout';
 import {
   clearPort,
   entryFields,
@@ -36,16 +36,14 @@ import {
   wire,
   type EntryFields,
   type InputFields,
-  workflowOf,
 } from './edit';
+import type { Values } from '../forms/values';
 import { formatUse, parseUse, type BoxDecl } from './boxes';
 import { BoxFiles, UploadProgress } from './Files';
 import { useStagedUpload, type Staging } from './staged-upload';
 import {
   VALUE_TYPES,
   refLabel,
-  refProblem,
-  refsIn,
   refsOf,
   sameRef,
   wholeRef,
@@ -58,15 +56,12 @@ import {
 import type { Pinned } from './pins';
 import { declared, type PrimitiveInfo } from './primitives';
 import {
-  mayBeOptional,
-  newProblem,
+  loopRefusal,
   stepInputs,
   stepOutputs,
   outputType,
   outputSources,
-  outputRefusal,
-  valueRefusal,
-  wireRefusal,
+  type StepInput,
 } from './rules';
 import {
   fileType,
@@ -87,24 +82,16 @@ import classes from './workflows.module.css';
  * a wire and what each port is for (#436), what the author never acts on
  * under Details; the inputs, each offering exactly what the format allows it
  * and what the task's form names it (#434); and the outputs, each with what
- * pages call it and its unit. Every change is an edit of the file
- * in place, handed up as its new text.
+ * pages call it and its unit. Every change is handed up as an edit of the
+ * draft's values.
  */
 
-type Change = (next: string) => void;
+type Change = (edit: (values: Values) => Values) => void;
 
-const HANDLE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
-const OUTPUT_NAME = /^[a-z][a-z0-9_]*$/;
-/**
- * Names Unicon uses itself, as the forge refuses them: what it gives every
- * run, its verdict and `passed`, and the older names it still keeps.
- */
-const RESERVED = ['verdict', 'passed', 'outcome', 'points', 'penalty'];
 const SCALARS = ['text', 'number', 'boolean', 'enum'];
 /** A port's choice of a value written in the drawer, which no reference is written as. */
 const FIXED = 'fixed';
 
-/** Why `name` cannot be an id among `taken`, or null when it can. */
 /** Whether the panels change the file, or show a version, which nothing changes. */
 const Editing = createContext(true);
 
@@ -127,12 +114,8 @@ export function LockedPanel({ children }: { children: ReactNode }) {
   );
 }
 
-function handleProblem(name: string, taken: string[]): string | null {
-  if (!HANDLE.test(name))
-    return 'Use at most 40 lower case letters, digits, hyphens (-) and underscores (_), starting with a letter or a digit.';
-  if (taken.includes(name)) return 'Another one already has that name. Choose another.';
-  return null;
-}
+/** A rename to a name already taken, which would leave the draft unreadable. */
+const TAKEN = 'Another one already has that name. Choose another.';
 
 /** A field that applies its text when it is left or Enter is pressed, refusing with a reason. */
 function CommitField({
@@ -173,10 +156,10 @@ function CommitField({
   );
 }
 
-/** A scalar written as the file would hold it typed into a field. */
-function typed(text: string, type: string): string | NumberText {
-  const number = type === 'number' ? numberText(text) : undefined;
-  return number instanceof NumberText ? number : text;
+/** A value typed into a field: a number for a number port when it reads as one. */
+function typed(text: string, type: string): string | number {
+  const number = text.trim() === '' ? Number.NaN : Number(text);
+  return type === 'number' && Number.isFinite(number) ? number : text;
 }
 
 /** A small heading inside the drawer, over a part of what it holds. */
@@ -195,28 +178,16 @@ function portLine(primitive: PrimitiveInfo, port: string): string | undefined {
 }
 
 /** What one of a step's ports takes, from its primitive or the workflow it runs. */
-type PortShape = {
-  name: string;
-  type: string;
-  options: string[] | null;
-  optional: boolean;
-  line: string | undefined;
-};
+type PortShape = StepInput & { line: string | undefined };
 
 /** A value written for a port that takes a plain value: text, a number, true or false, or one of a list. */
 function PortValue({
-  text,
   workflow,
-  primitives,
-  boxes,
   index,
   shape,
   change,
 }: {
-  text: string;
   workflow: Workflow;
-  primitives: Map<string, PrimitiveInfo>;
-  boxes: ReadonlyMap<string, BoxDecl>;
   index: number;
   shape: PortShape;
   change: Change;
@@ -228,41 +199,26 @@ function PortValue({
     value === undefined
       ? ''
       : value.kind === 'literal'
-        ? value.value instanceof NumberText
-          ? value.value.text
-          : String(value.value)
+        ? String(value.value)
         : value.kind === 'text'
           ? value.text
           : value.kind === 'invalid'
             ? JSON.stringify(value.raw)
             : '';
-  const apply = (raw: string | NumberText | boolean | undefined): string | null => {
+  // Written as given, but for a loop; the check says what else is wrong.
+  const apply = (raw: string | number | boolean | undefined): string | null => {
     if (raw === undefined || raw === '') {
-      change(clearPort(text, index, port));
+      change((values) => clearPort(values, index, port));
       return null;
     }
     const whole = typeof raw === 'string' ? wholeRef(raw) : null;
-    if (whole !== null) {
-      const refused = wireRefusal(workflow, primitives, index, port, whole, boxes);
-      if (refused !== null) return refused;
-      change(wire(text, index, port, whole));
+    if (whole === null) {
+      change((values) => setValue(values, index, port, raw));
       return null;
     }
-    const bad = typeof raw === 'string' ? refProblem(raw) : null;
-    if (bad !== null) return bad;
-    const written = (typeof raw === 'string' ? refsIn(raw) : []) ?? [];
-    const refused = valueRefusal(
-      workflow,
-      primitives,
-      index,
-      port,
-      raw,
-      written,
-      boxes,
-    );
-    if (refused !== null) return refused;
-    change(setValue(text, index, port, raw));
-    return null;
+    const loop = loopRefusal(workflow, index, whole);
+    if (loop === null) change((values) => wire(values, index, port, whole));
+    return loop;
   };
   if (shape.type === 'boolean')
     return (
@@ -290,11 +246,9 @@ function PortValue({
         onChange={(chosen) => apply(chosen === '' ? undefined : chosen)}
       />
     );
-  const insertable = [
-    ...workflow.inputs
-      .filter((input) => SCALARS.includes(input.type) && !input.optional)
-      .map((input) => ({ kind: 'inputs' as const, name: input.id })),
-  ];
+  const insertable = workflow.inputs
+    .filter((input) => shape.accepts.includes(input.type))
+    .map((input) => ({ kind: 'inputs' as const, name: input.id }));
   return (
     <>
       <CommitField
@@ -337,19 +291,13 @@ function PortValue({
  * its parts are changed in the file.
  */
 function PortRow({
-  text,
   workflow,
-  primitives,
-  boxes,
   index,
   shape,
   fitting,
   change,
 }: {
-  text: string;
   workflow: Workflow;
-  primitives: Map<string, PrimitiveInfo>;
-  boxes: ReadonlyMap<string, BoxDecl>;
   index: number;
   shape: PortShape;
   /** The sources the port may be wired from. */
@@ -370,9 +318,7 @@ function PortRow({
       : value !== undefined && value.kind !== 'wire' && !plain
         ? `is given ${
             value.kind === 'literal'
-              ? value.value instanceof NumberText
-                ? value.value.text
-                : String(value.value)
+              ? String(value.value)
               : value.kind === 'text'
                 ? value.text
                 : JSON.stringify(value.raw)
@@ -380,7 +326,7 @@ function PortRow({
         : null;
   if (fixed !== null) {
     return (
-      <div className={classes.portValue}>
+      <Stack gap={4}>
         <BodyText size="sm">
           <strong>{label}</strong> {fixed}
         </BodyText>
@@ -395,13 +341,13 @@ function PortRow({
             <Button
               size="xs"
               variant="secondary"
-              onClick={() => change(clearPort(text, index, port))}
+              onClick={() => change((values) => clearPort(values, index, port))}
             >
               Clear {port}
             </Button>
           </div>
         </EditOnly>
-      </div>
+      </Stack>
     );
   }
   const wired = value?.kind === 'wire' ? value.ref : null;
@@ -425,21 +371,13 @@ function PortRow({
         onChange={(chosen) => {
           setWriting(chosen === FIXED);
           const ref = offered.find((found) => refText(found) === chosen);
-          if (ref !== undefined) change(wire(text, index, port, ref));
+          if (ref !== undefined) change((values) => wire(values, index, port, ref));
           else if (value !== undefined && (chosen !== FIXED || wired !== null))
-            change(clearPort(text, index, port));
+            change((values) => clearPort(values, index, port));
         }}
       />
       {valued && (
-        <PortValue
-          text={text}
-          workflow={workflow}
-          primitives={primitives}
-          boxes={boxes}
-          index={index}
-          shape={shape}
-          change={change}
-        />
+        <PortValue workflow={workflow} index={index} shape={shape} change={change} />
       )}
     </div>
   );
@@ -533,7 +471,6 @@ function Details({
  * and Remove.
  */
 export function StepPanel({
-  text,
   workflow,
   primitives,
   boxes,
@@ -545,7 +482,6 @@ export function StepPanel({
   onRemoved,
   onZoom,
 }: {
-  text: string;
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
   /** The run workflows' boxes, by the reference a step uses. */
@@ -561,7 +497,6 @@ export function StepPanel({
   /** Shows the inside of the workflow the step runs. */
   onZoom: () => void;
 }) {
-  const [versionRefused, setVersionRefused] = useState<string | null>(null);
   const step = workflow.steps[index];
   if (step === undefined) return null;
   const primitive = declared(primitives, step);
@@ -592,12 +527,6 @@ export function StepPanel({
       ...new Set([...Object.keys(step.with), ...shapes.map((shape) => shape.name)]),
     ].flatMap((port) => pinned.ports.get(`${String(index)}.${port}`) ?? []),
   ];
-  /** Writes `written`, unless it breaks a wire the old version kept. */
-  const moveTo = (written: string) => {
-    const broken = newProblem(workflow, workflowOf(written), primitives, boxes);
-    setVersionRefused(broken);
-    if (broken === null) change(written);
-  };
   return (
     <section className={classes.panel} aria-label={`The step ${step.id}`}>
       <CommitField
@@ -605,12 +534,10 @@ export function StepPanel({
         value={step.id}
         description="Other steps read its outputs by this name. Renaming it changes them too."
         apply={(id) => {
-          const problem = handleProblem(
-            id,
-            workflow.steps.filter((_, at) => at !== index).map((other) => other.id),
-          );
-          if (problem === null) change(renameStep(text, index, id));
-          return problem;
+          if (workflow.steps.some((other, at) => at !== index && other.id === id))
+            return TAKEN;
+          change((values) => renameStep(values, index, id));
+          return null;
         }}
       />
       {primitive !== null ? (
@@ -667,7 +594,9 @@ export function StepPanel({
       {problems.length > 0 && (
         <ul className={classes.problems} aria-label="Problems with this step">
           {problems.map((problem) => (
-            <li key={`${problem.path} ${problem.message}`}>{problem.message}</li>
+            <li key={`${problem.path.join('.')} ${problem.message}`}>
+              {problem.message}
+            </li>
           ))}
         </ul>
       )}
@@ -679,26 +608,12 @@ export function StepPanel({
               <Button
                 size="xs"
                 variant="secondary"
-                // Its box is needed to check that every wire and value still fits.
-                disabled={!boxes.has(newerRef)}
-                onClick={() => moveTo(setUse(text, index, newerRef))}
+                onClick={() => change((values) => setUse(values, index, newerRef))}
               >
                 Move to it
               </Button>
             </div>
           </EditOnly>
-          {!boxes.has(newerRef) && (
-            <BodyText size="sm" tone="secondary">
-              {reading
-                ? `Reading ${newer}…`
-                : `${newer} could not be read, so the step cannot move to it yet.`}
-            </BodyText>
-          )}
-          {versionRefused !== null && (
-            <p className={classes.problemText} role="alert">
-              {versionRefused}
-            </p>
-          )}
         </div>
       )}
       {box !== undefined && (
@@ -721,10 +636,7 @@ export function StepPanel({
           {shapes.map((shape) => (
             <PortRow
               key={shape.name}
-              text={text}
               workflow={workflow}
-              primitives={primitives}
-              boxes={boxes}
               index={index}
               shape={shape}
               fitting={fitting(shape.name)}
@@ -759,8 +671,7 @@ export function StepPanel({
             value: found.ref,
             label: found.version,
           }))}
-          error={versionRefused ?? undefined}
-          onChange={(chosen) => moveTo(setUse(text, index, chosen))}
+          onChange={(chosen) => change((values) => setUse(values, index, chosen))}
         />
       )}
       {primitive !== null && (
@@ -772,7 +683,7 @@ export function StepPanel({
             size="xs"
             variant="danger"
             onClick={() => {
-              change(removeStep(text, index));
+              change((values) => removeStep(values, index));
               onRemoved();
             }}
           >
@@ -807,10 +718,7 @@ function formText(text: string): string | null {
 }
 
 function InputRow({
-  text,
   workflow,
-  primitives,
-  boxes,
   input,
   pinned,
   files,
@@ -819,10 +727,7 @@ function InputRow({
   onRenamed,
   onGiven,
 }: {
-  text: string;
   workflow: Workflow;
-  primitives: Map<string, PrimitiveInfo>;
-  boxes: ReadonlyMap<string, BoxDecl>;
   input: InputDecl;
   pinned: Pinned;
   files: Ref[];
@@ -831,7 +736,6 @@ function InputRow({
   onRenamed: (id: string) => void;
   onGiven: (path: string) => void;
 }) {
-  const [refused, setRefused] = useState<string | null>(null);
   const [giving, setGiving] = useState(false);
   const isFile = input.type === 'file' || input.type === 'folder';
   const fields: InputFields = {
@@ -849,10 +753,7 @@ function InputRow({
       merged.options = ['a', 'b'];
     // A unit goes after a number's title on the task's form, and only there (M54).
     if (merged.type !== 'number') merged.unit = null;
-    const written = setInput(text, input.id, merged);
-    const broken = newProblem(workflow, workflowOf(written), primitives, boxes);
-    setRefused(broken);
-    if (broken === null) change(written);
+    change((values) => setInput(values, input.id, merged));
   };
   const problems = pinned.inputs.get(input.id) ?? [];
   const readers = workflow.steps.flatMap((step) =>
@@ -869,15 +770,11 @@ function InputRow({
         value={input.id}
         description="Steps read it by this name. Renaming it changes them too."
         apply={(id) => {
-          const problem = handleProblem(
-            id,
-            sharedNames(workflow).filter((other) => other !== input.id),
-          );
-          if (problem === null) {
-            change(renameInput(text, input.id, id));
-            onRenamed(id);
-          }
-          return problem;
+          if (sharedNames(workflow).some((other) => other !== input.id && other === id))
+            return TAKEN;
+          change((values) => renameInput(values, input.id, id));
+          onRenamed(id);
+          return null;
         }}
       />
       {isFile && (
@@ -904,11 +801,7 @@ function InputRow({
           files={files}
           staging={staging}
           onFile={(path) => {
-            const written = inputToFile(text, input.id, path);
-            const broken = newProblem(workflow, workflowOf(written), primitives, boxes);
-            setRefused(broken);
-            if (broken !== null) return;
-            change(written);
+            change((values) => inputToFile(values, input.id, path));
             onGiven(path);
           }}
         />
@@ -934,13 +827,11 @@ function InputRow({
           }}
         />
       )}
-      {(input.optional || mayBeOptional(workflow, primitives, input.id)) && (
-        <Checkbox
-          label="A task may leave it out"
-          checked={input.optional}
-          onChange={(optional) => update({ optional })}
-        />
-      )}
+      <Checkbox
+        label="A task may leave it out"
+        checked={input.optional}
+        onChange={(optional) => update({ optional })}
+      />
       <div className={classes.formText}>
         <CommitField
           label="Title on the task’s form"
@@ -983,11 +874,6 @@ function InputRow({
           {problem.message}
         </p>
       ))}
-      {refused !== null && (
-        <p className={classes.problemText} role="alert">
-          {refused}
-        </p>
-      )}
       <Part>Read by</Part>
       <BodyText size="sm">
         {readers.length === 0 ? 'Nothing yet' : readers.join(', ')}
@@ -997,7 +883,7 @@ function InputRow({
           <Button
             size="xs"
             variant="danger"
-            onClick={() => change(removeInput(text, input.id))}
+            onClick={() => change((values) => removeInput(values, input.id))}
           >
             Remove the input {input.id}
           </Button>
@@ -1096,10 +982,7 @@ function GiveFromWorkflow({
  * steps read it, and a way to have the task give it instead, as an input.
  */
 export function FilePanel({
-  text,
   workflow,
-  primitives,
-  boxes,
   path,
   files,
   listed,
@@ -1108,10 +991,7 @@ export function FilePanel({
   onMoved,
   onSupplied,
 }: {
-  text: string;
   workflow: Workflow;
-  primitives: Map<string, PrimitiveInfo>;
-  boxes: ReadonlyMap<string, BoxDecl>;
   /** The file or folder of the box selected. */
   path: string;
   /** The workflow's files and folders, saved and staged. */
@@ -1125,14 +1005,6 @@ export function FilePanel({
   /** The file is the input `id` now, which the drawer follows. */
   onSupplied: (id: string) => void;
 }) {
-  const [refused, setRefused] = useState<string | null>(null);
-  /** `written` as the draft, unless it newly breaks a wire, which is said instead. */
-  const apply = (written: string): boolean => {
-    const broken = newProblem(workflow, workflowOf(written), primitives, boxes);
-    setRefused(broken);
-    if (broken === null) change(written);
-    return broken === null;
-  };
   const type = fileType(path);
   const fitting = files.filter((ref) => fileType(ref.name) === type);
   const known = fitting.some((ref) => ref.name === path);
@@ -1157,18 +1029,15 @@ export function FilePanel({
           ...fitting.map((ref) => ({ value: ref.name, label: ref.name })),
         ]}
         onChange={(to) => {
-          if (to !== path && apply(moveFile(text, path, to))) onMoved(to);
+          if (to === path) return;
+          change((values) => moveFile(values, path, to));
+          onMoved(to);
         }}
       />
       {listed && !known && (
         <p className={classes.problemText}>
           {path} is not among this workflow’s files yet. Upload it below, or choose
           another.
-        </p>
-      )}
-      {refused !== null && (
-        <p className={classes.problemText} role="alert">
-          {refused}
         </p>
       )}
       <Part>Read by</Part>
@@ -1182,12 +1051,9 @@ export function FilePanel({
             size="xs"
             variant="secondary"
             onClick={() => {
-              const id = freeName(
-                idOfPath(path),
-                [...sharedNames(workflow), ...RESERVED],
-                '_',
-              );
-              if (apply(fileToInput(text, path, id, type))) onSupplied(id);
+              const id = freeName(idOfPath(path), sharedNames(workflow), '_');
+              change((values) => fileToInput(values, path, id, type));
+              onSupplied(id);
             }}
           >
             Let the task supply it instead
@@ -1199,10 +1065,7 @@ export function FilePanel({
 }
 
 export function InputsPanel({
-  text,
   workflow,
-  primitives,
-  boxes,
   pinned,
   id,
   files,
@@ -1211,10 +1074,7 @@ export function InputsPanel({
   onRenamed,
   onGiven,
 }: {
-  text: string;
   workflow: Workflow;
-  primitives: Map<string, PrimitiveInfo>;
-  boxes: ReadonlyMap<string, BoxDecl>;
   pinned: Pinned;
   /** The input of the box selected. */
   id: string;
@@ -1239,10 +1099,7 @@ export function InputsPanel({
         {shown.map((input) => (
           <InputRow
             key={input.id}
-            text={text}
             workflow={workflow}
-            primitives={primitives}
-            boxes={boxes}
             input={input}
             pinned={pinned}
             files={files}
@@ -1258,7 +1115,6 @@ export function InputsPanel({
 }
 
 function EntryRow({
-  text,
   workflow,
   primitives,
   boxes,
@@ -1266,7 +1122,6 @@ function EntryRow({
   pinned,
   change,
 }: {
-  text: string;
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
   boxes: ReadonlyMap<string, BoxDecl>;
@@ -1274,7 +1129,6 @@ function EntryRow({
   pinned: Pinned;
   change: Change;
 }) {
-  const [refused, setRefused] = useState<string | null>(null);
   const from = entry.from;
   const type = outputType(workflow, primitives, from, boxes);
   const isNumber = type === 'number';
@@ -1287,9 +1141,9 @@ function EntryRow({
   const write = (next: Partial<EntryFields>) => {
     const reads = next.from ?? from;
     if (reads === null) return;
-    change(
+    change((values) =>
       setEntry(
-        text,
+        values,
         entry.name,
         entryFields(entry, outputType(workflow, primitives, reads, boxes), {
           ...next,
@@ -1305,13 +1159,8 @@ function EntryRow({
         value={entry.name}
         description="A task reads it by this name, as a column of its runs."
         apply={(name) => {
-          if (!OUTPUT_NAME.test(name))
-            return "An output's name may use only lower case letters, digits and underscores (_), starting with a letter.";
-          if (RESERVED.includes(name))
-            return `${name} is a name Unicon uses itself, for what it gives every run. Give this output another name.`;
-          if (name !== entry.name && sharedNames(workflow).includes(name))
-            return 'Another one already has that name. Choose another.';
-          change(renameEntry(text, entry.name, name));
+          if (name !== entry.name && sharedNames(workflow).includes(name)) return TAKEN;
+          change((values) => renameEntry(values, entry.name, name));
           return null;
         }}
       />
@@ -1319,14 +1168,10 @@ function EntryRow({
         label="From"
         value={from !== null ? refLabel(from) : ''}
         placeholder="Nothing yet"
-        error={refused ?? undefined}
         options={offered.map((ref) => ({ value: refLabel(ref), label: refWords(ref) }))}
         onChange={(chosen) => {
           const ref = offered.find((found) => refLabel(found) === chosen);
-          if (ref === undefined) return;
-          const refused = outputRefusal(workflow, primitives, ref, boxes);
-          setRefused(refused);
-          if (refused === null) write({ from: ref });
+          if (ref !== undefined) write({ from: ref });
         }}
       />
       <div className={classes.formText}>
@@ -1368,7 +1213,7 @@ function EntryRow({
           <Button
             size="xs"
             variant="danger"
-            onClick={() => change(removeEntry(text, entry.name))}
+            onClick={() => change((values) => removeEntry(values, entry.name))}
           >
             Remove {entry.name} from the outputs
           </Button>
@@ -1379,14 +1224,12 @@ function EntryRow({
 }
 
 export function OutputsPanel({
-  text,
   workflow,
   primitives,
   boxes,
   pinned,
   change,
 }: {
-  text: string;
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
   boxes: ReadonlyMap<string, BoxDecl>;
@@ -1405,7 +1248,6 @@ export function OutputsPanel({
         {workflow.outputs.map((entry) => (
           <EntryRow
             key={entry.name}
-            text={text}
             workflow={workflow}
             primitives={primitives}
             boxes={boxes}
@@ -1436,7 +1278,7 @@ export function OutputsPanel({
                   const ref = sources.find((found) => refLabel(found) === chosen);
                   if (ref === undefined) return;
                   const name = freeName(ref.output, sharedNames(workflow), '_');
-                  change(setEntry(text, name, { from: ref }));
+                  change((values) => setEntry(values, name, { from: ref }));
                   setChosen('');
                 }}
               >

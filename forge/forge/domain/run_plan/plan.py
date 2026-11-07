@@ -25,13 +25,13 @@ from forge.domain.run_plan.models import (
     RunStep,
 )
 from forge.domain.run_plan.plan_checks import cache_problems, order_problems
-from forge.domain.run_plan.planner import _last, _Planner
-from forge.domain.run_plan.records import EXEC_USE, PIPELINES
+from forge.domain.run_plan.planner import _Planner
+from forge.domain.run_plan.records import EXEC_USE
 from forge.domain.run_task import RunTask, key_json
 from forge.domain.run_workflow import RunWorkflowCheck
 from forge.domain.types import FILES
 from forge.domain.workflow_definition import RunWorkflow
-from forge.domain.yaml_models import Path, Problem, path_text
+from forge.domain.yaml_models import Path, Problem
 
 
 def _named(steps: dict[str, RunStep]) -> dict[str, RunStep]:
@@ -90,7 +90,7 @@ def plan_runs(
     problems = [
         *cache_problems(checked),
         *order_problems(planner.classes, planner.reads),
-        *planner.shown_reports(),
+        *planner.shown_outputs(),
         *planner.once_problems(),
     ]
     if any(step.use == EXEC_USE for step in checked.steps.values()):
@@ -102,22 +102,17 @@ def plan_runs(
     if problems:
         return RunPlanCheck(problems, None)
     pipelines = planner.pipelines()
-    on_release = planner.pipelines(released=True)
-    fitted = planner.fit(pipelines)
-    problems = [
-        *fitted,
-        *(problem for problem in planner.fit(on_release) if problem not in fitted),
-        *planner.refusals(),
-    ]
+    # A release reorders the grading's runs alone, which takes the same time.
+    problems = [*planner.fit(pipelines), *planner.refusals()]
     if problems:
         return RunPlanCheck(problems, None)
     early_released = task.early(released=True)
     released = (
         ReleasedSplit(
             early=tuple(run.id for run in task.runs if run.id in early_released),
-            pipelines={kind: on_release[kind] for kind in ("early", "late") if kind in on_release},
+            grading=planner.pipelines(released=True)["grading"],
         )
-        if early_released != task.early() or on_release != pipelines
+        if early_released != task.early()
         else None
     )
     copied, save, refused = _check_copies(
@@ -131,11 +126,7 @@ def plan_runs(
     if refused:
         return RunPlanCheck(refused, None)
     if save:
-        pipelines = {
-            kind: save if kind == "save" else pipelines[kind]
-            for kind in PIPELINES
-            if kind == "save" or kind in pipelines
-        }
+        pipelines = {"save": save, "grading": pipelines["grading"]}
     plan = RunPlan(
         workflow=PinnedWorkflow(
             ref=ref, id=workflow_id, commit=commit, files=dict(sorted(workflow_files.items()))
@@ -164,7 +155,7 @@ def plan_runs(
         return RunPlanCheck(
             [
                 Problem(
-                    path="workflow",
+                    path=("workflow",),
                     message=f"Unicon cannot grade this task with {definition.workflow}: the "
                     f"plan it makes breaks one of the runner's rules ({broken}).",
                 )
@@ -203,7 +194,7 @@ def _check_copies(
         if taken is not None:
             problems.append(
                 Problem(
-                    path=path_text(at),
+                    path=at,
                     message=f"Unicon names this check's copy of a step {taken}, which the "
                     "workflow's step of that name already takes. Remove the check, or rename "
                     "that step.",
@@ -213,16 +204,10 @@ def _check_copies(
         problems += _too_large(task, check, at, task_files)
         for step in order:
             copied[rename[step]] = _copied(steps[step], step, check, rename, task)
-        before = _last(save)
         for each in whole:
-            waits = tuple(copy_of(check.index, name) for name in each.depends_on)
             save.append(
                 each.model_copy(
-                    update={
-                        "name": copy_of(check.index, each.name),
-                        "step": rename[each.step],
-                        "depends_on": waits or before,
-                    }
+                    update={"name": copy_of(check.index, each.name), "step": rename[each.step]}
                 )
             )
     if problems:
@@ -232,7 +217,7 @@ def _check_copies(
     if total > ceiling:
         problems.append(
             Problem(
-                path="checks",
+                path=("checks",),
                 message=f"The save's steps and its checks take {math.ceil(total / 60)} "
                 f"minutes, but a pipeline may take at most {int(ceiling // 60)}. Give fewer "
                 "checks.",
@@ -245,7 +230,7 @@ def _check_copies(
     if room > CHECKS_ROOM:
         problems.append(
             Problem(
-                path="checks",
+                path=("checks",),
                 message=f"A failed check keeps up to {RUNS_KEPT} of its runs in the save's "
                 f"result, so these {len(task.checks)} checks could keep {room} bytes, more than "
                 f"the {CHECKS_ROOM} they may. Give fewer checks.",
@@ -268,7 +253,7 @@ def _too_large(
             if size > most:
                 found.append(
                     Problem(
-                        path=path_text((*at, "submit", name)),
+                        path=(*at, "submit", name),
                         message=f"{path} holds {size} bytes, more than the {most} the entrant "
                         f"may give as {name}.",
                     )

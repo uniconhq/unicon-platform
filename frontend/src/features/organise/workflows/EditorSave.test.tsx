@@ -1,32 +1,47 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
-import userEvent from '@/test/user-event';
-import { renderApp } from '@/test/render';
-import { afterAnswers, server, signedIn } from '@/test/server';
-import { CLASSIC, workflowBackend } from '@/test/workflows';
+import { afterAnswers, server } from '@/test/server';
+import { CLASSIC, valuesOf, versionOf } from '@/test/workflows';
 import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import {
-  EDITOR_PAGE,
+  openEditor,
   part,
   barButton,
-  fileText,
   openMenu,
   outputButton,
   stepPanel,
   portButton,
   toolButton,
   findDialog,
-  findMerge,
   findProblems,
+  savedValues,
 } from '@/test/workflow-editor';
 
-/** The forge's check of a draft whose run step is given its memory as text. */
-const memoryAsText = (content: string) =>
-  content.includes('memory_limit: 9')
+type Values = Record<string, unknown>;
+
+/** The `with` of the run step in a draft's values. */
+const runOf = (values: Values | null): Values =>
+  ((values?.steps as Values[] | undefined)?.[0]?.with ?? {}) as Values;
+
+/** The draft's named outputs. */
+const outputsOf = (values: Values | null): Values => (values?.outputs ?? {}) as Values;
+
+/** The draft as someone else saved it: run's time in seconds. */
+const theirs = (): Values =>
+  valuesOf(
+    CLASSIC.replace(
+      'time_ms: {from: "${{ steps.run.time_ms }}", unit: ms}',
+      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
+    ),
+  );
+
+/** The forge's check of a draft whose run step is given a fixed memory. */
+const memoryAsText = (values: Values) =>
+  runOf(values).memory_limit === 9
     ? [
         {
-          path: 'steps[0].with.memory_limit',
+          path: ['steps', 0, 'with', 'memory_limit'],
           message: 'This takes a number, not text.',
         },
       ]
@@ -34,10 +49,7 @@ const memoryAsText = (content: string) =>
 
 describe('saving and publishing a workflow', () => {
   it('saves a draft with a problem', async () => {
-    const backend = workflowBackend(CLASSIC, { problems: memoryAsText });
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor({ problems: memoryAsText });
 
     await user.click(await portButton(user, 'run', 'memory_limit'));
     await user.click(
@@ -65,18 +77,18 @@ describe('saving and publishing a workflow', () => {
         'All changes saved.',
       ),
     ).toBeInTheDocument();
-    expect(backend.state.draft).toContain('memory_limit: 9');
+    expect(runOf(backend.state.values).memory_limit).toBe(9);
     await findProblems(/One problem to fix/);
   });
 
   it('will not publish a version of a saved draft with a problem', async () => {
-    const backend = workflowBackend(
-      CLASSIC.replace('memory_limit: ${{ inputs.memory_limit }}', 'memory_limit: 9'),
-      { problems: memoryAsText },
-    );
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor({
+      draft: CLASSIC.replace(
+        'memory_limit: ${{ inputs.memory_limit }}',
+        'memory_limit: 9',
+      ),
+      problems: memoryAsText,
+    });
 
     await findProblems(/One problem to fix/);
     await user.click(barButton('Publish version'));
@@ -87,10 +99,7 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('will not publish a saved draft until its check has answered', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor();
 
     await findProblems(/Nothing to fix/);
     server.use(http.post('/api/v1/workflows/check', () => delay('infinite')));
@@ -101,7 +110,9 @@ describe('saving and publishing a workflow', () => {
       }),
     );
     await user.click(barButton('Save'));
-    await waitFor(() => expect(backend.state.draft).toContain('time_ms_2'));
+    await waitFor(() =>
+      expect(outputsOf(backend.state.values)).toHaveProperty('time_ms_2'),
+    );
 
     await user.click(barButton('Publish version'));
     const dialog = await findDialog('Publish v1');
@@ -110,22 +121,18 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('says in the forge’s words why it made no version', async () => {
-    const backend = workflowBackend(CLASSIC, {
+    const { user, backend } = openEditor({
       problems: () => [
         {
-          path: 'steps[1].use',
+          path: ['steps', 1, 'use'],
           message: 'unicon/diff-check@v2 is not a primitive Unicon knows.',
         },
       ],
+      handlers: [
+        // The check passed when it ran; the forge refuses when the version is made.
+        http.post('/api/v1/workflows/check', () => HttpResponse.json({ problems: [] })),
+      ],
     });
-    server.use(
-      // The check passed when it ran; the forge refuses when the version is made.
-      http.post('/api/v1/workflows/check', () => HttpResponse.json({ problems: [] })),
-      signedIn,
-      ...backend.handlers,
-    );
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
 
     await findProblems(/Nothing to fix/);
     await user.click(barButton('Publish version'));
@@ -141,10 +148,7 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('publishes a saved draft that checks as the next version', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor();
 
     await findProblems(/Nothing to fix/);
     await user.click(barButton('Publish version'));
@@ -159,10 +163,7 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('publishes the number after the highest version, whatever else is tagged', async () => {
-    const backend = workflowBackend(CLASSIC, { versions: ['v1', 'beta', 'v9'] });
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor({ versions: ['v1', 'beta', 'v9'] });
 
     await findProblems(/Nothing to fix/);
     await user.click(barButton('Publish version'));
@@ -183,10 +184,7 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('offers the next version once someone else has published the one it offered', async () => {
-    const backend = workflowBackend(CLASSIC, { versions: ['v1'] });
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor({ versions: ['v1'] });
 
     await findProblems(/Nothing to fix/);
     // Someone else publishes v2 after the page was read.
@@ -205,10 +203,7 @@ describe('saving and publishing a workflow', () => {
   });
 
   it('saves changes and then publishes what was saved, from Save and publish', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor();
 
     await findProblems(/Nothing to fix/);
     await user.click(await outputButton(user, 'run', 'time_ms'));
@@ -233,16 +228,13 @@ describe('saving and publishing a workflow', () => {
     expect(await screen.findByRole('status', { name: '' })).toHaveTextContent(
       'v1 is published.',
     );
-    expect(backend.state.draft).toContain('time_ms_2');
+    expect(outputsOf(backend.state.values)).toHaveProperty('time_ms_2');
     expect(backend.state.versions).toEqual(['v1']);
     expect(barButton('Save')).toBeDisabled();
   });
 
   it('publishes nothing when the save before it meets someone else’s, and says so', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+    const { user, backend } = openEditor();
 
     await findProblems(/Nothing to fix/);
     await user.click(await outputButton(user, 'run', 'time_ms'));
@@ -253,7 +245,6 @@ describe('saving and publishing a workflow', () => {
     );
     await findProblems(/Nothing to fix/);
     // Someone else saves the draft after the page was read.
-    backend.state.draft = `${CLASSIC}# theirs\n`;
     backend.state.token = 'theirs';
     await user.click(barButton('Publish version'));
     const dialog = await findDialog('Publish v1');
@@ -263,22 +254,20 @@ describe('saving and publishing a workflow', () => {
     await user.click(both);
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      'The draft was not saved, so nothing was published. Someone else saved the draft meanwhile.',
+      'The draft was not saved, so nothing was published. The workflow kenny/tuned has changed since you opened it.',
     );
     expect(backend.state.versions).toEqual([]);
   });
 
   it('shows the draft or a version from the bar’s switcher', async () => {
-    const backend = workflowBackend(CLASSIC, { versions: ['v1', 'v2'] });
-    server.use(
-      signedIn,
-      ...backend.handlers,
-      http.get('/api/v1/workflows/kenny/tuned/versions/:version', () =>
-        HttpResponse.json({ content: CLASSIC }),
-      ),
-    );
-    const user = userEvent.setup();
-    const { router } = renderApp(EDITOR_PAGE);
+    const { user, router } = openEditor({
+      versions: ['v1', 'v2'],
+      handlers: [
+        http.get('/api/v1/workflows/kenny/tuned/versions/:version', () =>
+          HttpResponse.json(versionOf(CLASSIC)),
+        ),
+      ],
+    });
 
     const showing = await screen.findByRole('combobox', { name: 'Showing' });
     expect(showing).toHaveValue('');
@@ -308,11 +297,8 @@ describe('saving and publishing a workflow', () => {
     ).toBeNull();
   });
 
-  it('opens the merge view on a save over someone else’s, matching steps by id', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
+  it('saves nothing over someone else’s save, and reloads the draft they saved', async () => {
+    const { user, backend } = openEditor();
 
     await user.click(await portButton(user, 'run', 'args'));
     await user.click(
@@ -320,38 +306,40 @@ describe('saving and publishing a workflow', () => {
         name: /^time_limit from the inputs/,
       }),
     );
-    backend.state.draft = CLASSIC.replace(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: ms}',
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-    );
+    backend.state.values = theirs();
     backend.state.token = 'someone-else';
     await user.click(barButton('Save'));
 
-    expect(
-      await screen.findByText('Someone else saved a change since you opened this.'),
-    ).toBeInTheDocument();
-    const fields = part('ul', 'Fields that differ');
-    expect(within(fields).getByText(/steps\[run\]\.with\.args/)).toBeInTheDocument();
+    const refused = await screen.findByRole('alert');
+    expect(refused).toHaveTextContent(
+      'The workflow kenny/tuned has changed since you opened it.',
+    );
+    expect(refused).toHaveTextContent('Nothing was saved.');
+    expect(barButton('Save')).toBeEnabled();
+    await user.click(within(refused).getByRole('button', { name: 'Reload the draft' }));
+
+    // Their draft, with nothing of the change left to save or undo.
+    await waitFor(() => expect(barButton('Save')).toBeDisabled());
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(toolButton('Undo')).toBeDisabled();
+    await user.click(await portButton(user, 'run', 'args'));
     await user.click(
-      within(await findMerge()).getByRole('button', {
-        name: 'Save the merged version',
+      within(await openMenu('The port args of run')).getByRole('menuitem', {
+        name: /^time_limit from the inputs/,
       }),
     );
-    await waitFor(() =>
-      expect(backend.state.draft).toContain('args: ${{ inputs.time_limit }}'),
-    );
-    expect(backend.state.draft).toContain(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-    );
+    const saved = await savedValues(user);
+    expect(outputsOf(saved).time_ms).toEqual({
+      from: '${{ steps.run.time_ms }}',
+      unit: 's',
+    });
+    expect(backend.state.saves.at(-1)?.token).toBe('someone-else');
   });
 
   it('keeps the unsaved draft when the tab comes back after someone else saved, and meets theirs at the save', async () => {
     fakeLiveStream();
     try {
-      const backend = workflowBackend(CLASSIC);
-      server.use(signedIn, ...backend.handlers);
-      const user = userEvent.setup();
-      renderApp(EDITOR_PAGE);
+      const { user, backend } = openEditor();
 
       await user.click(await portButton(user, 'run', 'args'));
       openStream();
@@ -360,10 +348,7 @@ describe('saving and publishing a workflow', () => {
           name: /^time_limit from the inputs/,
         }),
       );
-      backend.state.draft = CLASSIC.replace(
-        'time_ms: {from: "${{ steps.run.time_ms }}", unit: ms}',
-        'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-      );
+      backend.state.values = theirs();
       backend.state.token = 'someone-else';
       await afterAnswers(comeBackToTab);
 
@@ -371,96 +356,20 @@ describe('saving and publishing a workflow', () => {
       expect(
         within(bar).getByText('Not saved yet: leaving this page loses these changes.'),
       ).toBeInTheDocument();
-      expect(await fileText(user)).toContain('args: ${{ inputs.time_limit }}');
       expect(barButton('Save')).not.toHaveAttribute('data-loading');
 
       await user.click(barButton('Save'));
-      expect(
-        await screen.findByText('Someone else saved a change since you opened this.'),
-      ).toBeInTheDocument();
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'The workflow kenny/tuned has changed since you opened it.',
+      );
+      expect(runOf(backend.state.saves[0]?.values ?? null).args).toBe(
+        '${{ inputs.time_limit }}',
+      );
       expect(backend.state.saves).toEqual([
         expect.objectContaining({ token: 'token-1' }),
       ]);
     } finally {
       realLiveStream();
     }
-  });
-
-  it('merges again over a second save by someone else, from the file merged over', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
-
-    await user.click(await portButton(user, 'run', 'args'));
-    await user.click(
-      within(await openMenu('The port args of run')).getByRole('menuitem', {
-        name: /^time_limit from the inputs/,
-      }),
-    );
-    backend.state.draft = CLASSIC.replace(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: ms}',
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-    );
-    backend.state.token = 'someone-else';
-    await user.click(barButton('Save'));
-    await findMerge();
-    backend.state.draft = backend.state.draft.replace(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: min}',
-    );
-    backend.state.token = 'a-third';
-    await user.click(
-      within(await findMerge()).getByRole('button', {
-        name: 'Save the merged version',
-      }),
-    );
-
-    await waitFor(() =>
-      expect(
-        within(part('ul', 'Fields that differ')).getByText(/time_ms\.unit/),
-      ).toBeInTheDocument(),
-    );
-    const fields = part('ul', 'Fields that differ');
-    expect(within(fields).queryByText(/both changed it/)).not.toBeInTheDocument();
-    await user.click(
-      within(await findMerge()).getByRole('button', {
-        name: 'Save the merged version',
-      }),
-    );
-    await waitFor(() => expect(backend.state.token).not.toBe('a-third'));
-    expect(backend.state.draft).toContain('args: ${{ inputs.time_limit }}');
-    expect(backend.state.draft).toContain(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: min}',
-    );
-  });
-
-  it('takes the current file in the merge view as one step undo goes back over', async () => {
-    const backend = workflowBackend(CLASSIC);
-    server.use(signedIn, ...backend.handlers);
-    const user = userEvent.setup();
-    renderApp(EDITOR_PAGE);
-
-    await user.click(await portButton(user, 'run', 'args'));
-    await user.click(
-      within(await openMenu('The port args of run')).getByRole('menuitem', {
-        name: /^time_limit from the inputs/,
-      }),
-    );
-    backend.state.draft = CLASSIC.replace(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: ms}',
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-    );
-    backend.state.token = 'someone-else';
-    await user.click(barButton('Save'));
-    await user.click(
-      within(await findMerge()).getByRole('button', { name: 'Discard my changes' }),
-    );
-
-    expect(await fileText(user)).toContain(
-      'time_ms: {from: "${{ steps.run.time_ms }}", unit: s}',
-    );
-    await user.click(toolButton('Undo'));
-    expect(await fileText(user)).toContain('args: ${{ inputs.time_limit }}');
   });
 });

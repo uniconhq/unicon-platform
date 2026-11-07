@@ -1,20 +1,20 @@
-import { useEffect, useMemo, useReducer, useState, type KeyboardEvent } from 'react';
+import { useMemo, useReducer, useState, type KeyboardEvent } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { $api } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
-import type { SaveChange, WorkflowPage } from '@/api/types';
+import type { SaveChange, WorkflowDraft, WorkflowPage } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { UnsavedNote } from '@/ui/UnsavedNote';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
-import { CodeEditor } from '@/ui/CodeEditor';
 import { LeaveGuard } from '@/ui/LeaveGuard';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { type MenuEntry } from '@/ui/ActionMenu';
-import { MergeView } from '../forms/MergeView';
-import { parseYaml } from '../forms/yaml-doc';
+import { useSettled } from '@/lib/use-settled';
+import type { Values } from '../forms/values';
 import { WorkflowBar } from './Bar';
 import { checkQuery } from './check';
+import { draftQuery } from './draft';
 import { DescriptionField } from './Description';
 import { Drawer, DRAWER_WIDTH } from './Drawer';
 import {
@@ -38,7 +38,6 @@ import {
   setEntry,
   setInput,
   wire,
-  workflowOf,
 } from './edit';
 import {
   sourceAt,
@@ -52,74 +51,64 @@ import { treeQuery, type WorkflowPlace } from '../files/place';
 import { useNotice } from './notice';
 import { WorkflowFiles } from './Files';
 import type { Staging } from './staged-upload';
-import { FileView } from './FileView';
 import { Graph } from './Graph';
 import { Inside } from './Inside';
 import { useInputsShown } from './inputs-shown';
 import { layoutWorkflow, type Box } from './layout';
-import { drawerTitle, linesOf, selectionOf, type Selected } from './lines';
-import { refsOf, type Ref, type ValueType, type Workflow } from './model';
+import { drawerTitle, selectionOf, type Selected } from './lines';
+import { readWorkflow, refsOf, type Ref, type ValueType, type Workflow } from './model';
 import { FilePanel, InputsPanel, OutputsPanel, StepPanel } from './Panels';
 import { pinned as pinProblems, placed, warnings } from './pins';
 import { Problems } from './Problems';
 import { byRef, type PrimitiveInfo } from './primitives';
 import { PublishVersion, type SaveOutcome } from './Publish';
 import {
+  dragRefusal,
   outputType,
   outputSources,
   stepInputs,
   stepOutputs,
-  outputRefusal,
   portFor,
-  wireRefusal,
 } from './rules';
+import { SaveRefusal } from './SaveRefusal';
 import { ShareButton } from './SharePanel';
 import { Tray } from './Tray';
-import { DRAFT_FILE, refWords } from './words';
+import { refWords } from './words';
 import classes from './workflows.module.css';
 
 /**
  * The page a workflow's draft is built on, and the only place one is edited
- * (#377). The graph is drawn from the draft every time, at its actual size;
- * each change is an edit of the YAML document in place, comments and all,
- * kept in the page's history for undo and redo. The bar above says it is the
- * draft and holds Save, "Publish version", Share and "View YAML" (M32); the
- * toolbar under it holds Undo and Redo (M37), and the tray over the graph adds
- * an input, a primitive or a run workflow. The box selected opens, and opens
- * in a drawer on the right. A moment after each change the draft is checked as a version would
- * be, and each problem is said in the banner, linked to its box, and beside
- * its mark on the box (M31). A draft with problems saves; a version of one is
- * refused. A draft whose file cannot be read cannot be drawn, so it is fixed
- * as text, with Save and Undo, until it can be read (M30). A save over someone
- * else's opens the merge view, steps matched by id.
+ * (#377). The graph is drawn from the draft's values every time, at its
+ * actual size; each change is an edit of the values, kept in the page's
+ * history for undo and redo. The bar above says it is the draft and holds
+ * Save, "Publish version" and Share (M32); the toolbar under it holds Undo
+ * and Redo (M37), and the tray over the graph adds an input, a primitive or
+ * a run workflow. The box selected opens in a drawer on the right. A moment
+ * after each change the draft is checked as a version would be, and each
+ * problem is said in the banner, linked to its box, and beside its mark on
+ * the box (M31). A draft with problems saves; a version of one is refused. A
+ * save over someone else's is refused, and the draft is reloaded.
  */
 
-type History = { past: string[]; present: string; future: string[]; typing: boolean };
-type Action =
-  | { kind: 'change'; text: string }
-  | { kind: 'type'; text: string }
-  | { kind: 'undo' }
-  | { kind: 'redo' };
+type History = {
+  past: Values[];
+  present: Values;
+  future: Values[];
+};
+type Action = { kind: 'change'; values: Values } | { kind: 'undo' } | { kind: 'redo' };
+
+function same(a: Values, b: Values): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 function history(state: History, action: Action): History {
   switch (action.kind) {
     case 'change':
-      if (action.text === state.present) return state;
+      if (same(action.values, state.present)) return state;
       return {
         past: [...state.past, state.present],
-        present: action.text,
+        present: action.values,
         future: [],
-        typing: false,
-      };
-    case 'type':
-      // A run of typing is one step back, not a step per key.
-      if (action.text === state.present) return state;
-      if (state.typing) return { ...state, present: action.text, future: [] };
-      return {
-        past: [...state.past, state.present],
-        present: action.text,
-        future: [],
-        typing: true,
       };
     case 'undo': {
       const previous = state.past.at(-1);
@@ -128,45 +117,29 @@ function history(state: History, action: Action): History {
         past: state.past.slice(0, -1),
         present: previous,
         future: [state.present, ...state.future],
-        typing: false,
       };
     }
     case 'redo': {
       const [next, ...rest] = state.future;
       if (next === undefined) return state;
-      return {
-        past: [...state.past, state.present],
-        present: next,
-        future: rest,
-        typing: false,
-      };
+      return { past: [...state.past, state.present], present: next, future: rest };
     }
   }
-}
-
-/** `value`, once it has stayed the same for `delay` milliseconds. */
-function useSettled<T>(value: T, delay: number): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
 }
 
 /**
  * What a version would be refused for, checked a moment after each change.
  * The last answer stays while the next is awaited, so the problems and their
  * marks do not leave and come back on every edit; `checking` says the answer
- * is not yet for the text as it is.
+ * is not yet for the values as they are.
  */
-function useCheck(text: string, paths: readonly string[] | undefined) {
-  const settled = useSettled(text, 400);
+function useCheck(values: Values, paths: readonly string[] | undefined) {
+  const settled = useSettled(values, 400);
   const check = useQuery({
     ...checkQuery(settled, paths),
     placeholderData: keepPreviousData,
   });
-  return { check, checking: settled !== text || check.isPlaceholderData };
+  return { check, checking: settled !== values || check.isPlaceholderData };
 }
 
 /** The key of the box a selection stands on (`layout.ts`), or null for none. */
@@ -220,25 +193,26 @@ const INPUT_NAMES: Record<ValueType, string> = {
 
 export function Editor({
   page,
+  draft,
   primitives,
+  onReload,
 }: {
-  page: WorkflowPage & { draft: NonNullable<WorkflowPage['draft']> };
+  page: WorkflowPage;
+  draft: WorkflowDraft & { values: Values };
   primitives: PrimitiveInfo[];
+  /** Reads the draft again, dropping the changes made here. */
+  onReload: () => void;
 }) {
   const { owner, name } = page;
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(history, {
     past: [],
-    present: page.draft.content,
+    present: draft.values,
     future: [],
-    typing: false,
   });
-  const text = state.present;
-  const [saved, setSaved] = useState({
-    text: page.draft.content,
-    token: page.draft.token,
-  });
-  const [revision, setRevision] = useState(page.draft.revision ?? null);
+  const values = state.present;
+  const [saved, setSaved] = useState({ values: draft.values, token: draft.token });
+  const [revision, setRevision] = useState(draft.revision);
   const [fileChanges, setFileChanges] = useState<SaveChange[]>([]);
   const [uploading, setUploading] = useState(false);
   const filePlace: WorkflowPlace = { kind: 'workflow', owner, name };
@@ -274,22 +248,12 @@ export function Editor({
   const [nonce, setNonce] = useState(0);
   const [dragging, setDragging] = useState<Ref | null>(null);
   const { notice, show: showNotice, clear: clearNotice } = useNotice();
-  const [conflict, setConflict] = useState<{
-    base: string;
-    mine: string;
-    current: string;
-    token: string | null;
-  } | null>(null);
   const [saveError, setSaveError] = useState<ApiError | null>(null);
   const [published, setPublished] = useState<string | null>(null);
   const [stack, setStack] = useState<Frame[]>([]);
 
   const primitiveMap = useMemo(() => byRef(primitives), [primitives]);
-  const parsed = useMemo(() => parseYaml(text), [text]);
-  const unreadable = 'error' in parsed ? parsed.error : null;
-  const [mending, setMending] = useState(unreadable !== null);
-  if (unreadable !== null && !mending) setMending(true);
-  const workflow = useMemo(() => workflowOf(text), [text]);
+  const workflow = useMemo(() => readWorkflow(values), [values]);
   const readable = $api.useQuery('get', '/api/v1/workflows', {}, { retry: false });
   const paletteRefs = useMemo(() => {
     const found: PaletteWorkflow[] = [];
@@ -320,25 +284,7 @@ export function Editor({
     }
     return found;
   }, [paletteRefs, workflow, primitiveMap]);
-  const usedBoxes = useBoxes(boxRefs);
-  // The newer version a step could move to, read so Move to it can be checked
-  // even when the list of workflows has not come.
-  const newerRefs = useMemo(() => {
-    const found = new Map<string, Frame['use']>();
-    for (const step of workflow.steps) {
-      const newer = usedBoxes.get(step.use)?.newer ?? null;
-      const use = parseUse(step.use);
-      if (newer === null || use === null) continue;
-      const ref = { ...use, version: newer };
-      if (!usedBoxes.has(formatUse(ref))) found.set(formatUse(ref), ref);
-    }
-    return [...found.values()];
-  }, [workflow, usedBoxes]);
-  const newerBoxes = useBoxes(newerRefs);
-  const boxMap = useMemo(
-    () => (newerBoxes.size === 0 ? usedBoxes : new Map([...usedBoxes, ...newerBoxes])),
-    [usedBoxes, newerBoxes],
-  );
+  const boxMap = useBoxes(boxRefs);
   const readingBoxes = useReadingBoxes();
   const palette = useMemo(
     () =>
@@ -358,7 +304,7 @@ export function Editor({
     }
     return [...paths].sort();
   }, [savedFiles.data, fileChanges]);
-  const { check, checking } = useCheck(text, checkedPaths);
+  const { check, checking } = useCheck(values, checkedPaths);
   const problems = useMemo(() => check.data ?? [], [check.data]);
   const pins = useMemo(
     () =>
@@ -424,72 +370,45 @@ export function Editor({
     () => (selectedKey === null ? null : { key: selectedKey, nonce }),
     [selectedKey, nonce],
   );
-  const marked = useMemo(() => linesOf(text, selected), [text, selected]);
-  const dirty = text !== saved.text || fileChanges.length > 0 || uploading;
-  const drawing = !mending;
+  const dirty = useMemo(
+    () => !same(values, saved.values) || fileChanges.length > 0 || uploading,
+    [values, saved.values, fileChanges, uploading],
+  );
 
-  const change = (next: string) => {
+  const change = (next: Values) => {
     clearNotice();
     setPublished(null);
-    dispatch({ kind: 'change', text: next });
+    dispatch({ kind: 'change', values: next });
   };
+  const edit = (apply: (current: Values) => Values) => change(apply(values));
 
   const save = $api.useMutation('put', '/api/v1/workflows/{owner}/{name}/draft');
 
-  /** Write `content` over `over`, the file as last read: on a conflict the
-   * merge view compares with what was written over. It says what the draft
-   * was saved as, or why it was not. */
-  const write = async (
-    content: string,
-    over: { text: string; token: string | null },
-  ): Promise<SaveOutcome> => {
+  /** Saves the values as they are now; says what the draft was saved as, or why it was not. */
+  const write = async (): Promise<SaveOutcome> => {
+    const sent = values;
     setSaveError(null);
     try {
       const written = await save.mutateAsync({
         params: { path: { owner, name } },
         body: {
-          content,
-          token: over.token,
+          values: sent,
+          token: saved.token,
           ...(fileChanges.length === 0 ? {} : { changes: fileChanges }),
         },
       });
-      setSaved({ text: written.content, token: written.token });
-      setRevision(written.revision ?? null);
+      setSaved({ values: sent, token: written.token });
+      setRevision(written.revision);
       setFileChanges([]);
+      queryClient.setQueryData(draftQuery(owner, name).queryKey, written);
       await queryClient.invalidateQueries({
         queryKey: $api.queryOptions('get', '/api/v1/workflows/{owner}/{name}/tree', {
           params: { path: { owner, name } },
         }).queryKey,
       });
-      setConflict(null);
-      return { token: written.token, revision: written.revision ?? null };
+      return { token: written.token, revision: written.revision };
     } catch (caught) {
       const error = toApiError(caught);
-      if (error.code === 'conflict') {
-        const fresh = await queryClient.fetchQuery({
-          ...$api.queryOptions('get', '/api/v1/workflows/{owner}/{name}', {
-            params: { path: { owner, name } },
-          }),
-          staleTime: 0,
-        });
-        const current = fresh.draft;
-        if (current !== null) {
-          if (fileChanges.length > 0 && current.content === content) {
-            setSaveError(error);
-            return { refused: error.detail ?? error.message };
-          }
-          setConflict({
-            base: over.text,
-            mine: content,
-            current: current.content,
-            token: current.token,
-          });
-          return {
-            refused:
-              'Someone else saved the draft meanwhile. Close this to merge their changes with yours, then publish.',
-          };
-        }
-      }
       setSaveError(error);
       return { refused: error.detail ?? error.message };
     }
@@ -504,13 +423,20 @@ export function Editor({
       : { kind: 'port', step: target.step, port: picked.port };
   };
 
-  /** Why a wire may not go to `target`; on a closed box, naming the port picked, which it does not show. */
+  /**
+   * Why a wire can't be dropped on `target` while dragging; on a closed box,
+   * naming the port picked, which it does not show. The check says the rest
+   * after the drop.
+   */
   const refusal = (source: Ref, target: Target): string | null => {
     const to = portOf(source, target);
     if (typeof to === 'string') return to;
+    // An output is named after the step output it reads.
     if (to.kind === 'outputs')
-      return outputRefusal(workflow, primitiveMap, source, boxMap);
-    const refused = wireRefusal(
+      return source.kind === 'steps'
+        ? null
+        : 'Only a step’s output goes in the outputs.';
+    const refused = dragRefusal(
       workflow,
       primitiveMap,
       to.step,
@@ -524,7 +450,7 @@ export function Editor({
   };
 
   /** `base` with `source` wired into `target`, a port or the outputs. */
-  const wired = (base: string, source: Ref, target: PortTarget): string => {
+  const wired = (base: Values, source: Ref, target: PortTarget): Values => {
     if (target.kind === 'port') return wire(base, target.step, target.port, source);
     if (source.kind !== 'steps') return base;
     const existing = workflow.outputs.find((entry) => entry.name === target.entry);
@@ -564,7 +490,7 @@ export function Editor({
 
   const connect = (source: Ref, target: Target, box: string, port: string) => {
     const to = accepted(source, target, box, port);
-    if (to !== null) change(wired(text, source, to));
+    if (to !== null) change(wired(values, source, to));
   };
 
   /**
@@ -577,7 +503,7 @@ export function Editor({
     drop: Drop | null,
   ) => {
     if (drop === null) {
-      change(clearPort(text, from.step, from.port));
+      change(clearPort(values, from.step, from.port));
       return;
     }
     const to = accepted(source, drop.target, drop.box, drop.port);
@@ -586,7 +512,7 @@ export function Editor({
       (to.kind === 'port' && to.step === from.step && to.port === from.port)
     )
       return;
-    change(wired(clearPort(text, from.step, from.port), source, to));
+    change(wired(clearPort(values, from.step, from.port), source, to));
   };
 
   /** Shows the inside of the workflow the step at `index` runs. */
@@ -614,9 +540,11 @@ export function Editor({
   const sources = (): Ref[] => [
     ...workflow.inputs.map((input): Ref => ({ kind: 'inputs', name: input.id })),
     ...workflow.steps.flatMap((step) =>
-      stepOutputs(primitiveMap, boxMap, step)
-        .filter((output) => output.type !== 'outcome')
-        .map((output): Ref => ({ kind: 'steps', name: step.id, output: output.name })),
+      stepOutputs(primitiveMap, boxMap, step).map((output): Ref => ({
+        kind: 'steps',
+        name: step.id,
+        output: output.name,
+      })),
     ),
     ...files,
   ];
@@ -678,13 +606,11 @@ export function Editor({
             text: `A new input, of type ${decl.type}, wired here`,
             onSelect: () => {
               const id = freeName(port, sharedNames(workflow), '_');
-              const declaredText = setInput(text, id, {
+              const declared = setInput(values, id, {
                 type: decl.type,
                 options: decl.options,
               });
-              change(
-                wire(declaredText, target.step, port, { kind: 'inputs', name: id }),
-              );
+              change(wire(declared, target.step, port, { kind: 'inputs', name: id }));
             },
           });
         }
@@ -692,7 +618,7 @@ export function Editor({
           entries.push({
             kind: 'item',
             text: value.kind === 'wire' ? 'Remove the wire' : 'Clear the value',
-            onSelect: () => change(clearPort(text, target.step, port)),
+            onSelect: () => change(clearPort(values, target.step, port)),
           });
       } else {
         entries.push({ kind: 'heading', text: 'Read from' });
@@ -714,11 +640,9 @@ export function Editor({
       const source = sourceAt(box, port, workflow);
       if (source === null) return entries;
       if (source.kind === 'steps') {
-        const reported = outputRefusal(workflow, primitiveMap, source, boxMap);
         entries.push({
           kind: 'item',
           text: 'Name it as an output',
-          reason: reported,
           onSelect: () =>
             connect(source, { kind: 'outputs', entry: null }, 'outputs', '+'),
         });
@@ -762,7 +686,6 @@ export function Editor({
     selected === null ? null : selected.kind === 'step' ? (
       <StepPanel
         key={workflow.steps[selected.index]?.id ?? selected.index}
-        text={text}
         workflow={workflow}
         primitives={primitiveMap}
         boxes={boxMap}
@@ -773,7 +696,7 @@ export function Editor({
           const target: Target = { kind: 'port', step: selected.index, port };
           return sources().filter((source) => refusal(source, target) === null);
         }}
-        change={change}
+        change={edit}
         onRemoved={() => {
           select(null);
           setStack([]);
@@ -782,29 +705,23 @@ export function Editor({
       />
     ) : selected.kind === 'input' ? (
       <InputsPanel
-        text={text}
         workflow={workflow}
-        primitives={primitiveMap}
-        boxes={boxMap}
         pinned={pins}
         id={selected.id}
         files={files}
         staging={staging}
-        change={change}
+        change={edit}
         onRenamed={(id) => select({ kind: 'input', id })}
         onGiven={(path) => select({ kind: 'file', path })}
       />
     ) : selected.kind === 'file' ? (
       <FilePanel
-        text={text}
         workflow={workflow}
-        primitives={primitiveMap}
-        boxes={boxMap}
         path={selected.path}
         files={files}
         listed={savedFiles.isSuccess}
         staging={staging}
-        change={change}
+        change={edit}
         onMoved={(path) => select({ kind: 'file', path })}
         onSupplied={(id) => select({ kind: 'input', id })}
       />
@@ -812,12 +729,11 @@ export function Editor({
       <WorkflowFiles key={revision ?? 'draft'} {...staging} workflow={workflow} />
     ) : (
       <OutputsPanel
-        text={text}
         workflow={workflow}
         primitives={primitiveMap}
         boxes={boxMap}
         pinned={pins}
-        change={change}
+        change={edit}
       />
     );
 
@@ -856,11 +772,9 @@ export function Editor({
               >
                 Redo
               </Button>
-              {drawing && (
-                <Button variant="secondary" onClick={() => select({ kind: 'files' })}>
-                  Files
-                </Button>
-              )}
+              <Button variant="secondary" onClick={() => select({ kind: 'files' })}>
+                Files
+              </Button>
               <Checkbox
                 label="Show inputs and files"
                 checked={inputsShown}
@@ -873,7 +787,7 @@ export function Editor({
         <Button
           disabled={!dirty || uploading}
           loading={save.isPending}
-          onClick={() => void write(text, saved)}
+          onClick={() => void write()}
         >
           Save
         </Button>
@@ -886,19 +800,18 @@ export function Editor({
           dirty={dirty}
           problems={check.isSuccess ? problems.length : 0}
           checking={checking || check.isPending}
-          onSave={() => write(text, saved)}
+          onSave={write}
           canSave={!uploading && !save.isPending}
           onPublished={setPublished}
         />
         <ShareButton page={page} />
-        <FileView title={DRAFT_FILE} label={DRAFT_FILE} text={text} marked={marked} />
       </WorkflowBar>
       {published !== null && (
         <p role="status" className={classes.note}>
           {published} is published. Tasks can choose it now.
         </p>
       )}
-      {saveError !== null && <ErrorBlock error={saveError} compact />}
+      {saveError !== null && <SaveRefusal error={saveError} onReload={onReload} />}
       {savedFiles.isError && (
         <ErrorBlock
           error={toApiError(savedFiles.error)}
@@ -906,65 +819,39 @@ export function Editor({
           onRetry={() => void savedFiles.refetch()}
         />
       )}
-      {conflict !== null && (
-        <MergeView
-          key={conflict.token}
-          file="workflow.yaml"
-          admin
-          baseText={conflict.base}
-          mineText={conflict.mine}
-          currentText={conflict.current}
-          busy={save.isPending}
-          onSave={(merged) => {
-            void write(merged, { text: conflict.current, token: conflict.token }).then(
-              (done) => {
-                if (!('refused' in done)) dispatch({ kind: 'change', text: merged });
-              },
-            );
-          }}
-          onDrop={() => {
-            setSaved({ text: conflict.current, token: conflict.token });
-            dispatch({ kind: 'change', text: conflict.current });
-            setConflict(null);
-          }}
-        />
-      )}
-      {(drawing || listed.length > 0) && (
-        // A file that does not read is not "nothing to fix", whatever the check says.
-        <Problems
-          status={check.isError ? 'failed' : check.isPending ? 'pending' : 'done'}
-          checking={checking}
-          failure={checkFailure}
-          placed={drawing ? listed : listed.map((each) => ({ ...each, opens: null }))}
-          onOpen={(item) => {
-            const path = item.problem.step;
-            if (typeof path === 'string' && path.includes('/')) {
-              void framesFor(path, workflow, primitiveMap).then((frames) => {
-                if (frames !== null && frames.length > 0) {
-                  select(null);
-                  setStack(frames);
-                } else if (item.opens !== null) {
-                  setStack([]);
-                  select(item.opens);
-                }
-              });
-              return;
-            }
-            if (item.opens !== null) {
-              // A problem of the draft is shown at the draft, out of any box.
-              setStack([]);
-              select(item.opens);
-            }
-          }}
-        />
-      )}
-      {drawing && stack.length === 0 && (
+      <Problems
+        status={check.isError ? 'failed' : check.isPending ? 'pending' : 'done'}
+        checking={checking}
+        failure={checkFailure}
+        placed={listed}
+        onOpen={(item) => {
+          const path = item.problem.step;
+          if (typeof path === 'string' && path.includes('/')) {
+            void framesFor(path, workflow, primitiveMap).then((frames) => {
+              if (frames !== null && frames.length > 0) {
+                select(null);
+                setStack(frames);
+              } else if (item.opens !== null) {
+                setStack([]);
+                select(item.opens);
+              }
+            });
+            return;
+          }
+          if (item.opens !== null) {
+            // A problem of the draft is shown at the draft, out of any box.
+            setStack([]);
+            select(item.opens);
+          }
+        }}
+      />
+      {stack.length === 0 && (
         <DescriptionField
           value={workflow.description}
-          apply={(said) => change(setDescription(text, said))}
+          apply={(said) => change(setDescription(values, said))}
         />
       )}
-      {drawing && stack.length === 0 && (
+      {stack.length === 0 && (
         <Tray
           exclude={`${page.owner}/${page.name}`}
           primitives={primitives}
@@ -981,7 +868,7 @@ export function Editor({
             // writes with underscores.
             const id = freeName(INPUT_NAMES[type], sharedNames(workflow), '_');
             change(
-              setInput(text, id, {
+              setInput(values, id, {
                 type,
                 options: type === 'enum' ? ['a', 'b'] : null,
               }),
@@ -989,20 +876,20 @@ export function Editor({
             select({ kind: 'input', id });
           }}
           onPrimitive={(primitive) => {
-            const next = addStep(text, primitive);
-            const steps = workflowOf(next).steps;
+            const next = addStep(values, primitive);
+            const steps = readWorkflow(next).steps;
             change(next);
             select({ kind: 'step', index: addedAt(steps) }, steps);
           }}
           onWorkflow={(chosen) => {
-            const next = addUse(text, formatUse(chosen), chosen.name);
-            const steps = workflowOf(next).steps;
+            const next = addUse(values, formatUse(chosen), chosen.name);
+            const steps = readWorkflow(next).steps;
             change(next);
             select({ kind: 'step', index: addedAt(steps) }, steps);
           }}
         />
       )}
-      {drawing && stack.length > 0 ? (
+      {stack.length > 0 ? (
         <Inside
           root={page.name}
           draft={{ workflow, boxes: boxMap, layout }}
@@ -1017,7 +904,7 @@ export function Editor({
           }}
           onDetails={(index) => select({ kind: 'step', index })}
         />
-      ) : drawing ? (
+      ) : (
         <Graph
           layout={layout}
           workflow={workflow}
@@ -1044,42 +931,8 @@ export function Editor({
           reveal={reveal}
           cover={selected === null ? 0 : DRAWER_WIDTH}
         />
-      ) : (
-        <section className={classes.mend} aria-label="Fix the draft">
-          {unreadable !== null ? (
-            <>
-              <BodyText size="md">
-                This draft cannot be drawn, because its file cannot be read. Fix it here
-                and save it; Undo steps back through each change. What is wrong:
-              </BodyText>
-              <pre className={classes.unreadable}>{unreadable}</pre>
-            </>
-          ) : (
-            <BodyText size="md">
-              The file can be read again, so the draft can be drawn.
-            </BodyText>
-          )}
-          <CodeEditor
-            label={DRAFT_FILE}
-            value={text}
-            onChange={(next) => {
-              setPublished(null);
-              dispatch({ kind: 'type', text: next });
-            }}
-            language="yaml"
-            rows={24}
-          />
-          <div>
-            <Button disabled={unreadable !== null} onClick={() => setMending(false)}>
-              Back to the graph
-            </Button>
-          </div>
-        </section>
       )}
-      <Drawer
-        title={drawing ? drawerTitle(selected, workflow) : null}
-        onClose={() => select(null)}
-      >
+      <Drawer title={drawerTitle(selected, workflow)} onClose={() => select(null)}>
         {panel}
       </Drawer>
       <LeaveGuard dirty={dirty} what="Your changes to the draft" search />

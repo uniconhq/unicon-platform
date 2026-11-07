@@ -27,21 +27,18 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { DefinitionProblem } from '@/api/types';
-import { keepEqual } from '@/lib/keep-equal';
+import { useKept } from '@/lib/keep-equal';
 import { ActionMenu, type MenuEntry } from '@/ui/ActionMenu';
 import { Popout } from '@/ui/Popout';
 import {
-  BOX,
-  BOX_PROPERTIES,
   GEOMETRY,
-  PALETTE,
-  rowOf,
+  WORKFLOW_PALETTE,
   rowsTop,
   wirePath,
-  type Box,
-  type Layout,
   type Point,
-} from './layout';
+} from '../flow/graph';
+import { BOX, BOX_PROPERTIES } from '../flow/box';
+import { rowOf, type Box, type Layout } from './layout';
 import type { BoxDecl } from './boxes';
 import {
   sourceAt,
@@ -52,7 +49,6 @@ import {
   type Target,
 } from './ends';
 import { NOTICE_MS } from './notice';
-import { NumberText } from '../forms/yaml-doc';
 import { refsOf, type OutputEntry, type Ref, type Workflow } from './model';
 import type { Pinned, Warning } from './pins';
 import { declared, type PrimitiveInfo } from './primitives';
@@ -69,6 +65,7 @@ import {
   typeWords,
 } from './words';
 import classes from './workflows.module.css';
+import flow from '../flow/box.module.css';
 
 /**
  * The workflow drawn as boxes and wires. React Flow draws them and handles
@@ -234,10 +231,7 @@ function shownValue(seen: Seen, box: Box, port: string): string | null {
       seen.unboxed(value.ref) !== null
       ? null
       : `${refWords(value.ref)}, not drawn`;
-  if (value.kind === 'literal')
-    return value.value instanceof NumberText
-      ? `= ${value.value.text}`
-      : `= ${JSON.stringify(value.value)}`;
+  if (value.kind === 'literal') return `= ${JSON.stringify(value.value)}`;
   if (value.kind === 'text') return `= ${JSON.stringify(value.text)}`;
   if (value.kind === 'mapping' || value.kind === 'list') return null;
   return 'a value no port takes';
@@ -318,11 +312,13 @@ function rowView(
     ...(side === 'left' && primitive !== null ? portMarks(primitive, port) : []),
     ...(entry !== undefined ? entryMarks(entry) : []),
   ];
-  // A file fits a step's folder port, as a folder of one, as the forge has it.
+  const accepts =
+    side === 'left'
+      ? (decl?.accepts ?? boxed?.inputs.find((input) => input.name === port)?.accepts)
+      : undefined;
+  // A folder port the server says takes a file too.
   const typeSaid =
-    side === 'left' && step !== undefined && type === 'folder'
-      ? 'file or folder'
-      : type;
+    type === 'folder' && accepts?.includes('file') ? 'file or folder' : type;
   const said = [typeSaid, ...marks, value ?? fedBy(seen, box, port, side, entry)]
     .filter((part) => part !== null)
     .join(' · ');
@@ -481,27 +477,12 @@ function boxData(seen: Seen, box: Box): BoxData {
   };
 }
 
-/**
- * `items`, each one equal to one given last time, by its id, given as that
- * one; the list itself kept when nothing in it changed. What was given is
- * held as state, set while drawing only when it changed, as React allows.
- */
-function useKept<T extends { id: string }>(items: T[]): T[] {
-  const [last, setLast] = useState(items);
-  const before = new Map(last.map((item) => [item.id, item]));
-  const kept = items.map((item) => keepEqual(before.get(item.id), item));
-  const same =
-    kept.length === last.length && kept.every((item, at) => item === last[at]);
-  if (!same) setLast(kept);
-  return same ? last : kept;
-}
-
 /** A problem's mark, read out as its message, with the message beside it. */
 function ProblemMark({ problem }: { problem: DefinitionProblem }) {
   return (
     <>
       <span
-        className={classes.problem}
+        className={flow.problem}
         role="note"
         aria-label={problem.message}
         title={problem.message}
@@ -601,16 +582,16 @@ const Head = memo(function Head({
   return (
     <button
       type="button"
-      className={`${classes.header} ${classes.headButton} nodrag nopan`}
+      className={`${flow.header} ${classes.headButton} nodrag nopan`}
       aria-expanded={open}
       onClick={() => actions.select(box)}
     >
-      <span className={classes.titleLine}>
-        <span className={classes.title}>{head.title}</span>
+      <span className={flow.titleLine}>
+        <span className={flow.title}>{head.title}</span>
         {head.pill !== null && <span className={classes.pill}>{head.pill}</span>}
       </span>
       {(head.what !== null || head.ref !== null) && (
-        <span className={classes.primitiveLine}>
+        <span className={flow.titleLine}>
           {head.what !== null && (
             <span className={classes.primitiveTitle}>{head.what}</span>
           )}
@@ -618,7 +599,7 @@ const Head = memo(function Head({
         </span>
       )}
       {head.description !== null && head.description !== '' && (
-        <span className={classes.description} title={head.description}>
+        <span className={flow.description} title={head.description}>
           {head.description}
         </span>
       )}
@@ -637,7 +618,7 @@ function WarningLine({ warning, rows }: { warning: Warning; rows: RowView[] }) {
     rows.some((row) => row.problems.includes(warning.problem));
   return (
     <p
-      className={`${classes.line} ${classes.headProblem}`}
+      className={`${flow.line} ${flow.headProblem}`}
       aria-hidden={repeated || undefined}
     >
       {warning.kind === 'problem' ? (
@@ -661,7 +642,7 @@ function Pin({ side, colour, live }: { side: Side; colour: string; live: boolean
       type={side === 'left' ? 'target' : 'source'}
       position={side === 'left' ? Position.Left : Position.Right}
       id={`${side === 'left' ? 'in' : 'out'}:*`}
-      className={classes.pin}
+      className={flow.pin}
       style={{ top: BOX.pin, background: colour }}
       isConnectable={live}
       isConnectableStart={live && side === 'right'}
@@ -700,8 +681,8 @@ function FedTab({ fed, box }: { fed: Fed[]; box: string }) {
       className={`${classes.fedTab} nodrag nopan`}
       style={{
         background: fed.some((each) => each.kind === 'input')
-          ? PALETTE.input
-          : PALETTE.file,
+          ? WORKFLOW_PALETTE.input
+          : WORKFLOW_PALETTE.file,
       }}
       button={inputsWords(fed.length)}
       position="left"
@@ -734,7 +715,7 @@ function FedTab({ fed, box }: { fed: Fed[]; box: string }) {
                   onClickCapture={close}
                 >
                   <div
-                    className={classes.box}
+                    className={flow.box}
                     data-kind={each.kind}
                     style={{ borderColor: each.colour }}
                     role="group"
@@ -789,19 +770,19 @@ const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
       {data.stacked && (
         <>
           <span
-            className={classes.ear}
+            className={flow.ear}
             style={{ top: 0, left: 16, right: 16, borderColor: data.colour }}
             aria-hidden
           />
           <span
-            className={classes.ear}
+            className={flow.ear}
             style={{ top: 6, left: 8, right: 8, borderColor: data.colour }}
             aria-hidden
           />
         </>
       )}
       <div
-        className={classes.box}
+        className={flow.box}
         data-kind={data.kind}
         data-open={data.open || undefined}
         data-selected={data.selected || undefined}
@@ -823,7 +804,7 @@ const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
           <WarningLine warning={data.warning} rows={data.rows} />
         )}
         {data.needs !== null && (
-          <p className={`${classes.line} ${classes.detail}`}>{data.needs}</p>
+          <p className={`${flow.line} ${flow.detail}`}>{data.needs}</p>
         )}
         {!data.open && data.pins.left && (
           <Pin side="left" colour={data.colour} live={!actions.readOnly} />
@@ -1377,7 +1358,7 @@ export function Graph({
           data-more-left={more.left ? '' : undefined}
           data-more-right={more.right ? '' : undefined}
         >
-          <div className={classes.frame} ref={frame} style={BOX_PROPERTIES}>
+          <div className={flow.frame} ref={frame} style={BOX_PROPERTIES}>
             <div
               className={classes.canvas}
               style={{
@@ -1397,6 +1378,8 @@ export function Graph({
                 minZoom={1}
                 maxZoom={1}
                 panOnDrag={false}
+                // The frame scrolls; the graph never pans, on Space or a drag.
+                panActivationKeyCode={null}
                 panOnScroll={false}
                 zoomOnScroll={false}
                 zoomOnPinch={false}

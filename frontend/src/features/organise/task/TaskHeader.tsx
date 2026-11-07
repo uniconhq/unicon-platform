@@ -6,25 +6,64 @@ import { Button } from '@/ui/Button';
 import { Chip } from '@/ui/Chip';
 import { PageLink } from '@/ui/PageLink';
 import { Loaded } from '@/ui/feedback/Loaded';
+import { Group, Stack } from '@/ui/layout';
 import { taskCardPath } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
 import { DefinitionErrors } from '../DefinitionErrors';
 import { TaskInContest } from '../contest/TaskEntry';
-import { fileQuery } from '../files/place';
-import { readTask, runCount } from '../forms/task-values';
-import {
-  inputTitle,
-  readSettings,
-  taskPath,
-  useWorkflowForm,
-  type TaskPlace,
-} from './build-data';
+import { settingsQuery } from '../files/place';
+import { readTask } from '../forms/task-values';
+import { useDraftRuns } from './draft-runs';
+import type { Values } from '../forms/values';
+import { inputTitle, taskPath, useWorkflowForm, type TaskPlace } from './build-data';
 import type { TaskSave } from './build-save';
 import { taskPlaceOf } from './places';
 import { publishedLine, savedBy } from './published';
 import classes from './task.module.css';
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
+
+/** What pages call each language a task's toolchain is prepared for. */
+const LANGUAGE_NAMES: Record<string, string> = {
+  c: 'C',
+  cpp: 'C++',
+  java: 'Java',
+  kotlin: 'Kotlin',
+  python: 'Python',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  csharp: 'C#',
+  rust: 'Rust',
+  r: 'R',
+  ruby: 'Ruby',
+};
+
+/**
+ * A toolchain's package as people know it, before its version: the
+ * compiler or runtime by its own name, and none where the language's name
+ * already says it, as "Python: 3.14.3".
+ */
+const TOOL_NAMES: Record<string, string> = {
+  gcc: 'gcc ',
+  gxx: 'gcc ',
+  openjdk: 'OpenJDK ',
+  nodejs: 'Node.js ',
+  dotnet: '.NET ',
+  python: '',
+  kotlin: '',
+  typescript: '',
+  rust: '',
+  'r-base': '',
+  ruby: '',
+};
+
+/** A toolchain as it was picked, "gxx 14.3.0", in the words above: "gcc 14.3.0". */
+function pickedWords(picked: string): string {
+  const space = picked.indexOf(' ');
+  if (space < 0) return picked;
+  const tool = TOOL_NAMES[picked.slice(0, space)];
+  return tool === undefined ? picked : `${tool}${picked.slice(space + 1)}`;
+}
 
 /** Where the task's files stand, in a word beside its name. */
 function StateChip({ state }: { state: TaskState }) {
@@ -43,45 +82,33 @@ type Card = 'workflow' | 'inputs' | 'runs' | 'statement';
 
 type Item = { card: Card; ok: boolean; text: string };
 
-const under = (state: TaskState, ...tops: string[]) =>
-  state.errors.some((error) =>
-    tops.some(
-      (top) =>
-        error.path === top ||
-        error.path.startsWith(`${top}.`) ||
-        error.path.startsWith(`${top}/`),
-    ),
-  );
+const under = (state: TaskState, top: string) =>
+  state.errors.some((error) => error.path[0] === top);
 
 /**
  * Each part of the task, ticked when it is done or saying what it is
  * missing, in the order its cards build it: its statement, its workflow, its
  * inputs and its runs (M11).
  */
+/** The saved settings as the cards read them. */
+function savedTask(form: WorkflowForm | null, settings: Values | null) {
+  const declared = form?.problem === null ? form.inputs : null;
+  return settings === null ? null : readTask(settings, declared).values;
+}
+
 function readiness(
   state: TaskState,
   form: WorkflowForm | null,
-  settings: string | null,
+  settings: Values | null,
+  runs: number | null,
 ): Item[] {
   // The forge says whether the statement saved is written: not blank, and not
   // the one a new task starts with (M57).
   const written = state.head_statement_written;
-  const read =
-    settings === null
-      ? null
-      : readSettings({
-          path: 'task.yaml',
-          encoding: 'utf-8',
-          content: settings,
-          token: '',
-          upload: null,
-          version: null,
-        });
   const declared = form?.problem === null ? form.inputs : null;
   // Read against the inputs declared, so one only a run gives, in `repeat`
   // and not `inputs`, is read as given each run.
-  const values =
-    read === null || 'error' in read ? null : readTask(read.doc, declared).values;
+  const values = settings === null ? null : readTask(settings, declared).values;
   const needed = (declared ?? []).filter((input) => !input.optional);
   // An input the entrant gives, or one each run gives, needs no value here.
   const missing = needed.find((input) => {
@@ -89,7 +116,6 @@ function readiness(
     if (given?.give === 'entrant' || given?.give === 'per-run') return false;
     return (given?.value.trim() ?? '') === '';
   });
-  const axes = (values?.axes ?? []).filter((axis) => axis.inputs.length > 0);
   return [
     {
       card: 'statement',
@@ -121,7 +147,9 @@ function readiness(
       ok: !under(state, 'repeat'),
       text: under(state, 'repeat')
         ? 'Runs: see the problems below'
-        : `Runs: ${String(runCount(axes))}`,
+        : runs === null
+          ? 'Runs'
+          : `Runs: ${String(runs)}`,
     },
   ];
 }
@@ -180,7 +208,7 @@ function NextStep({
     );
   }
   return (
-    <div className={classes.statusLine}>
+    <Group gap="6px 10px">
       <BodyText>
         {state.latest === null
           ? 'The task is saved and has no problems, but it is not published yet.'
@@ -197,7 +225,7 @@ function NextStep({
           Publish it
         </Button>
       )}
-    </div>
+    </Group>
   );
 }
 
@@ -221,16 +249,21 @@ export function TaskStanding({
   const state = queryView($api.useQuery('get', TASK, { params: { path } }));
   const history = $api.useQuery('get', `${TASK}/history`, { params: { path } });
   const form = useWorkflowForm(place);
-  const settings = useQuery({ ...fileQuery(place, 'task.yaml'), retry: false });
+  const settings = useQuery({ ...settingsQuery(place), retry: false });
+  const saved = savedTask(
+    form.isError ? null : (form.data ?? null),
+    settings.data?.values ?? null,
+  );
+  const runs = useDraftRuns(place, saved?.axes ?? [], saved?.inputs ?? []).runs;
   const changes: FileChange[] | undefined = history.data;
   const last = changes?.[0];
 
   return (
     <Loaded view={state} rows={2}>
       {(task) => (
-        <div className={classes.status} aria-label="Where the task stands">
+        <Stack gap={6} aria-label="Where the task stands">
           <TaskInContest org={place.org} contest={place.contest} task={place.task} />
-          <div className={classes.statusLine}>
+          <Group gap="6px 10px">
             <StateChip state={task} />
             {last !== undefined && (
               <BodyText tone="secondary">
@@ -238,7 +271,7 @@ export function TaskStanding({
                 {last.author === null ? '' : ` by ${last.author}`}
               </BodyText>
             )}
-          </div>
+          </Group>
           {/* Only once both are read, so it never says what they lack meanwhile. */}
           {!form.isPending && !settings.isPending && (
             <Ready
@@ -246,7 +279,8 @@ export function TaskStanding({
               items={readiness(
                 task,
                 form.isError ? null : (form.data ?? null),
-                settings.data?.encoding === 'utf-8' ? settings.data.content : null,
+                settings.data?.values ?? null,
+                runs?.count ?? null,
               )}
             />
           )}
@@ -258,14 +292,7 @@ export function TaskStanding({
           </BodyText>
           {Object.entries(task.toolchains ?? {}).map(([language, toolchain]) => (
             <BodyText key={language} tone="secondary">
-              {{ c: 'C', cpp: 'C++', java: 'Java', python: 'Python' }[language] ??
-                language}
-              :{' '}
-              {toolchain.picked
-                .replace(/^gxx /, 'gcc ')
-                .replace(/^python /, '')
-                .replace(/^openjdk /, 'OpenJDK ')}{' '}
-              (
+              {LANGUAGE_NAMES[language] ?? language}: {pickedWords(toolchain.picked)} (
               {toolchain.version === null
                 ? 'newest when first prepared'
                 : `named ${toolchain.version}`}
@@ -292,7 +319,7 @@ export function TaskStanding({
             </ul>
           )}
           <NextStep place={place} state={task} saving={saving} manager={manager} />
-        </div>
+        </Stack>
       )}
     </Loaded>
   );

@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Mapping
 
 from forge.domain.content import Edit
-from forge.domain.definitions import STATEMENT_FILE
+from forge.domain.definitions import PUBLIC_FOLDER, STATEMENT_FILE
 from forge.domain.environment import Environment, EnvironmentLock
 from forge.domain.environment_plan import languages_of
 from forge.domain.errors import Conflict, Rejected
@@ -12,7 +12,7 @@ from forge.domain.publication_record import Check, Publication, write_note
 from forge.domain.regrades import RegradeCause
 from forge.domain.roles import Role, contest_id_of, holds, task_scope
 from forge.domain.run_plan import RELEASE_MOVED, pin_moved, run_plan_changes, steps_run_again
-from forge.domain.run_task import file_time, self_reported_question
+from forge.domain.run_task import self_reported_question
 from forge.domain.save_effect import ReadChanges
 from forge.domain.yaml_models import Problem
 from forge.log import get_logger
@@ -107,7 +107,7 @@ async def save(
     newest = made[-1] if made else None
     previous = await at(ctx, PLATFORM, task, latest.version) if latest is not None else None
     changed: tuple[str, ...] = ()
-    rerun: tuple[str, ...] | None = None
+    rerun: tuple[str, ...] = ()
     pinned = False
     read = ReadChanges()
     anew = True
@@ -128,10 +128,9 @@ async def save(
             # again for it (stage 5 section 6 item 44).
             changed = tuple(each for each in changed if each != RELEASE_MOVED)
         rerun = steps_run_again(before, after)
-        scoring = checked.definition.scoring
         read = ReadChanges(
             statement=STATEMENT_FILE in differ,
-            public=any(file_time(scoring, path) is not None for path in differ),
+            public=any(path.startswith(PUBLIC_FOLDER) for path in differ),
         )
         anew = bool(differ) or any(
             before.plans.get(path) != content for path, content in checked.plan_files().items()
@@ -179,7 +178,7 @@ async def save(
         assert environment is not None
         version = await _write(ctx, organiser, task, head, written, {}, said)
         if await _landed_under(ctx, as_, task, head, version, written):
-            return _draft(organiser, task, version, (Problem(path="", message=LANDED_UNDER),), ())
+            return _draft(organiser, task, version, (Problem(path=(), message=LANDED_UNDER),), ())
 
         async def publish(later: Context, lock: EnvironmentLock, locked: VersionId) -> Published:
             await timelines.hold_rules(later, contest_id_of(scope))
@@ -243,7 +242,7 @@ async def save(
     version = await _write(ctx, organiser, task, head, written, plans, said)
     touched = {*written, *plans}
     if version != head.version and await _landed_under(ctx, as_, task, head, version, touched):
-        return _draft(organiser, task, version, (Problem(path="", message=LANDED_UNDER),), ())
+        return _draft(organiser, task, version, (Problem(path=(), message=LANDED_UNDER),), ())
     return await _publish(
         ctx, organiser, task, checked, version, latest, newest, changed, rerun, read
     )
@@ -258,7 +257,7 @@ async def _publish(
     latest: Publication | None,
     newest: Publication | None,
     changed: tuple[str, ...],
-    rerun: tuple[str, ...] | None,
+    rerun: tuple[str, ...],
     read: ReadChanges,
 ) -> Published:
     assert checked.definition is not None
@@ -377,8 +376,8 @@ async def _publish(
 
 def _regrades(changed: tuple[str, ...], checked: Checked) -> bool:
     """Whether the save grades the task's submissions again now: when what
-    it grades changed, the store running again only what changed by key
-    (SIMPLER-CORE.md 11.6); but not for a task whose plan holds steps done
+    it grades changed, every step of each grading running again (#625); but
+    not for a task whose plan holds steps done
     at the save, which grades them again once its save row
     lets it take over (`pipelines`).
     """

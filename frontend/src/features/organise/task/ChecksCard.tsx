@@ -3,16 +3,17 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
+import { Group } from '@/ui/layout';
 import { FieldBox } from '../contest/ContestFile';
 import { BuildCard, CardPart } from './BuildCard';
 import {
   entrantInputs,
-  checkProblem,
   freshKey,
   perRunEntrant,
-  runsOf,
   type CheckDraft,
 } from './scoring-model';
+import { useDraftRuns } from './draft-runs';
+import type { TaskPlace } from './build-data';
 import classes from './task.module.css';
 
 const VERDICTS = [
@@ -30,15 +31,17 @@ const VERDICTS = [
  * it should get. A task with none saves as any other.
  */
 export function ChecksCard({
+  place,
   values,
   disabled,
   onChange,
 }: {
+  place: TaskPlace;
   values: TaskValues;
   disabled: boolean;
   onChange: (checks: CheckDraft[]) => void;
 }) {
-  const rows = runsOf(values.axes);
+  const rows = useDraftRuns(place, values.axes, values.inputs).runs?.runs ?? [];
   const once = entrantInputs(values.inputs);
   const perRun = perRunEntrant(values.inputs, values.axes);
   const set = (checks: CheckDraft[]) => onChange(checks);
@@ -108,7 +111,7 @@ export function ChecksCard({
               />
             </FieldBox>
             {check.values.map((expected, at) => (
-              <div key={`${expected.name}:${String(at)}`} className={classes.valueHead}>
+              <Group key={`${expected.name}:${String(at)}`} gap={8} align="end">
                 <Select
                   label="Value"
                   value={expected.name}
@@ -136,14 +139,9 @@ export function ChecksCard({
                     })
                   }
                 />
-              </div>
+              </Group>
             ))}
           </div>
-          {checkProblem(check, index) !== undefined && (
-            <div role="alert">
-              <BodyText>{checkProblem(check, index)}</BodyText>
-            </div>
-          )}
           {!disabled && (
             <div className={classes.ownWidth}>
               <Button

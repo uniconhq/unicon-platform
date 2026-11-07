@@ -6,14 +6,14 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Modal } from '@/ui/Modal';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { Group } from '@/ui/layout';
 import { useMe } from '@/session';
 import { workflowPath } from '@/lib/organiser-paths';
-import { workflowOwners } from '../roles';
 import { OwnerAndName } from './OwnerAndName';
 import classes from './workflows.module.css';
 
 function NewWorkflowForm({ onCancel }: { onCancel: () => void }) {
-  const [owner, setOwner] = useState(workflowOwners(useMe())[0] ?? '');
+  const [owner, setOwner] = useState(useMe().workflow_owners[0] ?? '');
   const [name, setName] = useState('');
   const [error, setError] = useState<ApiError | null>(null);
   const navigate = useNavigate();
@@ -36,15 +36,15 @@ function NewWorkflowForm({ onCancel }: { onCancel: () => void }) {
         It starts empty. Add its steps from the tray: primitives, or other workflows as
         boxes.
       </BodyText>
-      {error !== null && <ErrorBlock error={error} compact />}
-      <div className={classes.actions}>
+      {error !== null && <ErrorBlock error={error} compact heading="Couldn’t create" />}
+      <Group gap={8} align="stretch">
         <Button type="submit" loading={create.isPending} disabled={name.trim() === ''}>
           Create workflow
         </Button>
         <Button variant="secondary" onClick={onCancel}>
           Cancel
         </Button>
-      </div>
+      </Group>
     </form>
   );
 }

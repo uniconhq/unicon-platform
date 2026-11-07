@@ -1,4 +1,7 @@
 import { http, HttpResponse } from 'msw';
+import { parse } from 'yaml';
+import type { components } from '@/api/schema';
+import type { BoxOutput, WorkflowBox, WorkflowDraft, WorkflowItem } from '@/api/types';
 import type { PrimitiveInfo, PortDecl } from '@/features/organise/workflows/primitives';
 import { problem } from './server';
 
@@ -11,27 +14,26 @@ import { problem } from './server';
  * each port do (#436), as each primitive's own `primitive.yaml` says them.
  *
  * `CLASSIC` is one run of a task judged by comparing output with an answer,
- * in the shape of deploy's unicon/classic@v5 but not a copy of it: its `run`
+ * in the shape of deploy's unicon/classic@v6 but not a copy of it: its `run`
  * step compiles the submission and runs it on the run's input under the
  * task's limits, and its `check` step compares the output with the run's
  * answer with diff-check, where deploy's compares with a diff script run by
- * exec given a manifest. `FOLDER` is the same with a folder of sources.
- * `CLASSIC_V5` is deploy's workflow.yaml for unicon/classic@v5 as it is.
+ * exec given a manifest.
  */
 export const CLASSIC = `# One run of a task judged by comparing output with an answer, in the
-# shape of unicon/classic@v5: compile the submission and run it on the
+# shape of unicon/classic@v6: compile the submission and run it on the
 # run's input under the task's limits, then compare its output with the
 # run's answer. The format is SIMPLER-CORE.md section 7.
 inputs:
   submission: file
-  language: {type: enum, options: [c, cpp, java, python]}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby]}
   time_limit: number
   memory_limit: number
   input: file
   answer: file
 steps:
   - id: run
-    use: unicon/exec@v3
+    use: unicon/exec@v4
     with:
       source: \${{ inputs.submission }}
       language: \${{ inputs.language }}
@@ -49,80 +51,46 @@ outputs:
   log: \${{ steps.run.log }}
 `;
 
-/** One run of a program of several files, started from the entry point the entrant names. */
-export const FOLDER = `# A program of several files: compile the entrant's folder of sources,
-# starting from the entry point they name, and run it on the run's input
-# under the task's limits, then compare its output with the run's answer.
-inputs:
-  program: folder
-  language: {type: enum, options: [c, cpp, java, python]}
-  entry: text
-  time_limit: number
-  memory_limit: number
-  input: file
-  answer: file
-steps:
-  - id: run
-    use: unicon/exec@v3
-    with:
-      source: \${{ inputs.program }}
-      entry: \${{ inputs.entry }}
-      language: \${{ inputs.language }}
-      stdin: \${{ inputs.input }}
-      time_limit: \${{ inputs.time_limit }}
-      memory_limit: \${{ inputs.memory_limit }}
-  - id: check
-    use: unicon/diff-check@v2
-    with: {actual: "\${{ steps.run.output }}", expected: "\${{ inputs.answer }}"}
-outputs:
-  time_ms: {from: "\${{ steps.run.time_ms }}", unit: ms}
-  memory_kb: {from: "\${{ steps.run.memory_kb }}", unit: KB}
-  log: \${{ steps.run.log }}
-`;
+type Values = Record<string, unknown>;
 
-/** deploy's workflows/classic/v5/workflow.yaml, unicon/classic@v5 as deploy seeds it. */
-export const CLASSIC_V5 = `# unicon/classic@v5, workflow.yaml: one run of an entrant's program on one
-# input, its output compared word by word with the answer by the diff
-# script beside this file. The format is SIMPLER-CORE.md 7.
-inputs:
-  code: {type: folder, title: Solution}
-  language: {type: enum, options: [c, cpp, java, python], title: Language}
-  input: {type: file, title: Input}
-  answer: {type: file, title: Answer}
-  time_limit: {type: number, title: Time limit, unit: seconds}
-  memory_limit: {type: number, title: Memory limit, unit: MB}
+/** A `workflow.yaml` as the server reads it into values, or why it does not read. */
+function draftOf(text: string): { values: Values } | { unreadable: string } {
+  try {
+    const data: unknown = parse(text, { version: '1.2', schema: 'core' }) ?? {};
+    return typeof data === 'object' && data !== null && !Array.isArray(data)
+      ? { values: data as Values }
+      : { unreadable: 'The file does not hold named settings.' };
+  } catch (error) {
+    return { unreadable: error instanceof Error ? error.message : String(error) };
+  }
+}
 
-steps:
-  - id: solution
-    use: unicon/exec@v3
-    with:
-      source: \${{ inputs.code }}
-      language: \${{ inputs.language }}
-      stdin: \${{ inputs.input }}
-      time_limit: \${{ inputs.time_limit }}
-      memory_limit: \${{ inputs.memory_limit }}
-  - id: compare
-    use: unicon/exec@v3
-    with:
-      source: \${{ workflow.diff/ }}
-      language: python
-      manifest: \${{ workflow.diff/program.yaml }}
-      time_limit: 3
-      memory_limit: 256
-      files:
-        output: \${{ steps.solution.output }}
-        answer: \${{ inputs.answer }}
+/** A `workflow.yaml`'s values, for a test whose text reads. */
+export function valuesOf(text: string): Values {
+  const read = draftOf(text);
+  if ('unreadable' in read) throw new Error(read.unreadable);
+  return read.values;
+}
 
-outputs:
-  score: \${{ steps.compare.score }}
-  time_ms: {from: "\${{ steps.solution.time_ms }}", title: Run time, unit: ms}
-  memory_kb: {from: "\${{ steps.solution.memory_kb }}", title: Memory used, unit: KB}
-  log: {from: "\${{ steps.solution.log }}", title: Compile log}
-`;
+/** A version's file as the server answers it: its text and its values. */
+export function versionOf(text: string) {
+  const read = draftOf(text);
+  return 'values' in read
+    ? { content: text, values: read.values, unreadable: null }
+    : { content: text, values: null, unreadable: read.unreadable };
+}
+
+/** The types the server says a wire into an input port of `type` may carry. */
+export function acceptsOf(type: string): string[] {
+  if (type === 'text') return ['text', 'number', 'boolean', 'enum'];
+  if (type === 'folder') return ['file', 'folder'];
+  return ['named_files', 'programs', 'links'].includes(type) ? [] : [type];
+}
 
 function port(type: string, more: Partial<PortDecl> = {}): PortDecl {
   return {
     type,
+    accepts: acceptsOf(type),
     options: null,
     optional: false,
     runs: null,
@@ -174,7 +142,20 @@ const SOURCE = {
     description: "The program's source files, with their layout.",
   }),
   language: port('enum', {
-    options: ['c', 'cpp', 'java', 'python', 'ipynb'],
+    options: [
+      'c',
+      'cpp',
+      'java',
+      'kotlin',
+      'python',
+      'ipynb',
+      'javascript',
+      'typescript',
+      'csharp',
+      'rust',
+      'r',
+      'ruby',
+    ],
     description: 'The language the source is written in; ipynb is a Jupyter notebook.',
   }),
   entry: port('text', {
@@ -224,7 +205,7 @@ const ARGS = port('text', {
  * `source` and `language` alone is drawn as the one form.
  */
 const EXEC: PrimitiveInfo = {
-  ref: 'unicon/exec@v3',
+  ref: 'unicon/exec@v4',
   name: 'exec',
   title: 'Run programs',
   description:
@@ -492,36 +473,106 @@ export const PRIMITIVES: PrimitiveInfo[] = [
     },
     problem: null,
   },
-  retired('exec', 'unicon/compile and unicon/exec@v1 are retired; use unicon/exec@v3.'),
+  retired(
+    'exec',
+    'unicon/compile and unicon/exec@v1 to v3 are retired; use unicon/exec@v4.',
+  ),
   EXEC,
 ];
 
 export const WORKFLOW_API = '/api/v1/workflows/kenny/tuned';
 
+/** A workflow as the lists give it: kenny/tuned at v1, private, kenny's to edit. */
+export function workflowItem(overrides: Partial<WorkflowItem> = {}): WorkflowItem {
+  return {
+    owner: 'kenny',
+    name: 'tuned',
+    description: '',
+    visibility: 'private',
+    versions: ['v1'],
+    editable: true,
+    yanked: {},
+    ...overrides,
+  };
+}
+
+/** A run workflow's box as `GET .../versions/<version>/box` answers: no ports, nothing newer. */
+export function workflowBox(overrides: Partial<WorkflowBox> = {}): WorkflowBox {
+  return {
+    inputs: [],
+    outputs: [],
+    newer_version: null,
+    description: null,
+    run: true,
+    ...overrides,
+  };
+}
+
+/** A box's port that takes or gives a file, nothing more said of it. */
+export function filePort(name: string): components['schemas']['BoxInput'] & BoxOutput {
+  return {
+    name,
+    type: 'file',
+    title: null,
+    unit: null,
+    at_least: null,
+    at_most: null,
+    better: null,
+    optional: false,
+    options: null,
+    accepts: ['file'],
+    once: null,
+  };
+}
+
+/** What a save of the draft sends. */
+type DraftSave = {
+  values?: Values;
+  content?: string;
+  token: string | null;
+  changes?: unknown[];
+};
+
 /**
  * The backend of a workflow page for kenny/tuned, which kenny may edit: its
- * draft held here, written by each save, the version check answering with
- * `problems` for whatever it is sent, and every save and version asked for
- * kept for the test to read.
+ * draft, given as text and held as values, written by each save, the
+ * version check answering with `problems` for whatever values it is sent,
+ * and every save and version asked for kept for the test to read.
  */
 export function workflowBackend(
   draft: string,
   options: {
     problems?: (
-      content: string,
-    ) => { path: string; message: string; step?: string | null }[];
+      values: Values,
+    ) => { path: (string | number)[]; message: string; step?: string | null }[];
     versions?: string[];
   } = {},
 ) {
   const state = {
-    draft,
+    /** The draft as text, as it was last given whole. */
+    text: draft,
+    /** The draft's values, or null while its text does not read. */
+    values: null as Values | null,
     token: 'token-1',
-    saves: [] as { content: string; token: string | null }[],
+    saves: [] as DraftSave[],
     versions: [...(options.versions ?? [])],
     visibility: 'private' as 'private' | 'shared' | 'public',
     readers: [] as string[],
     /** How many times the version check has answered. */
     checks: 0,
+  };
+  const read = draftOf(draft);
+  state.values = 'values' in read ? read.values : null;
+  const answer = (): WorkflowDraft => {
+    const unreadable =
+      state.values === null ? (draftOf(state.text) as { unreadable: string }) : null;
+    return {
+      values: state.values,
+      unreadable: unreadable?.unreadable ?? null,
+      content: state.values === null ? state.text : null,
+      token: state.token,
+      revision: null,
+    };
   };
   // As the forge reads it back: a private workflow is shared once someone is
   // on its list, and private while nobody is, whatever was last chosen.
@@ -537,52 +588,49 @@ export function workflowBackend(
     visibility: shown(),
     versions: state.versions,
     editable: true,
-    draft: { content: state.draft, token: state.token },
     readers: state.readers,
   });
   const handlers = [
     http.get(`${WORKFLOW_API}/tree`, () => HttpResponse.json([])),
     http.get(WORKFLOW_API, () => HttpResponse.json(page())),
+    http.get(`${WORKFLOW_API}/draft`, () => HttpResponse.json(answer())),
     http.get('/api/v1/workflows', () =>
       HttpResponse.json([
-        {
-          owner: 'kenny',
-          name: 'tuned',
-          visibility: shown(),
-          versions: state.versions,
-          editable: true,
-        },
-        {
+        workflowItem({ visibility: shown(), versions: state.versions }),
+        workflowItem({
           owner: 'unicon',
           name: 'classic',
           visibility: 'public',
-          versions: ['v5'],
+          versions: ['v6'],
           editable: false,
-        },
+        }),
       ]),
     ),
     http.get('/api/v1/primitives', () => HttpResponse.json(PRIMITIVES)),
     http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
-      HttpResponse.json({
-        inputs: [],
-        outputs: [],
-        newer_version: null,
-        description: null,
-        run: false,
-      }),
+      HttpResponse.json(workflowBox({ run: false })),
     ),
     http.post('/api/v1/workflows/check', async ({ request }) => {
-      const { content } = (await request.json()) as { content: string };
+      const { values } = (await request.json()) as { values: Values };
       state.checks += 1;
-      return HttpResponse.json({ problems: options.problems?.(content) ?? [] });
+      return HttpResponse.json({ problems: options.problems?.(values) ?? [] });
     }),
     http.put(`${WORKFLOW_API}/draft`, async ({ request }) => {
-      const body = (await request.json()) as { content: string; token: string | null };
+      const body = (await request.json()) as DraftSave;
       state.saves.push(body);
-      if (body.token !== state.token) return problem(409, 'conflict');
-      state.draft = body.content;
+      if (body.token !== state.token)
+        return problem(409, 'conflict', {
+          detail:
+            'The workflow kenny/tuned has changed since you opened it. Reload it, then make your changes again.',
+        });
+      if (body.values !== undefined) state.values = body.values;
+      else {
+        state.text = body.content ?? '';
+        const read = draftOf(state.text);
+        state.values = 'values' in read ? read.values : null;
+      }
       state.token = `token-${String(state.saves.length + 1)}`;
-      return HttpResponse.json({ content: state.draft, token: state.token });
+      return HttpResponse.json(answer());
     }),
     http.post(`${WORKFLOW_API}/versions`, async ({ request }) => {
       const { version } = (await request.json()) as { version: string };
@@ -590,7 +638,8 @@ export function workflowBackend(
         return problem(422, 'invalid_name', {
           detail: `'${version}' cannot name a version: a version is v and a whole number from 1, with no leading zero, such as v1, v2 or v10`,
         });
-      const found = options.problems?.(state.draft) ?? [];
+      const found =
+        state.values === null ? [] : (options.problems?.(state.values) ?? []);
       if (found.length > 0)
         return problem(422, 'invalid_definition', { errors: found });
       if (state.versions.includes(version))

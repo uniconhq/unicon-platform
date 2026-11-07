@@ -4,40 +4,11 @@ import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import type { Announcement, Clarification } from '@/api/types';
 import { renderApp } from '@/test/render';
-import { server, signedIn } from '@/test/server';
+import { announcement, question, server, signedIn } from '@/test/server';
 import { organisedEntrant } from '@/test/contestant';
+import { settingsOf } from '@/test/organiser';
 
 const CONTEST_API = '/api/v1/orgs/:org/contests/:contest';
-
-function announcement(overrides: Partial<Announcement> = {}): Announcement {
-  return {
-    where: { org: 'acme', contest: 'spring', task: null },
-    number: 1,
-    title: 'Welcome',
-    body: 'Good luck.',
-    posted_at: '2026-09-12T09:00:00Z',
-    closed: false,
-    answers_question: false,
-    answers: null,
-    ...overrides,
-  };
-}
-
-function question(overrides: Partial<Clarification> = {}): Clarification {
-  return {
-    contest: { org: 'acme', contest: 'spring', task: null },
-    asker: '20',
-    number: 1,
-    task: null,
-    title: 'Input size?',
-    body: 'How big is n?',
-    asked_at: '2026-09-12T09:10:00Z',
-    answered: false,
-    closed: false,
-    messages: [],
-    ...overrides,
-  };
-}
 
 describe("a contest's announcements, for its organisers", () => {
   it('posts, edits and closes, keeping a closed one readable and offering no delete', async () => {
@@ -450,17 +421,8 @@ describe("a contest's questions, for its organisers", () => {
   it('says which task a question is about by its title, as the task’s settings give it', async () => {
     questionRoutes([question({ task: 'sum' })], `${CONTEST_API}/clarifications`);
     server.use(
-      http.get(`${CONTEST_API}/tasks/:task/files/:path`, ({ params }) =>
-        params['path'] === 'task.yaml'
-          ? HttpResponse.json({
-              path: 'task.yaml',
-              encoding: 'utf-8',
-              content: 'name: Sum of two\n',
-              token: 'token-task-yaml',
-              upload: null,
-              version: 'v1',
-            })
-          : undefined,
+      http.get(`${CONTEST_API}/tasks/:task/settings`, () =>
+        HttpResponse.json(settingsOf({ name: 'Sum of two' }, 'token-task-yaml')),
       ),
     );
     renderApp('/orgs/acme/contests/spring/questions');

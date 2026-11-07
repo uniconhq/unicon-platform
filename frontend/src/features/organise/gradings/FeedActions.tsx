@@ -1,19 +1,17 @@
-import { isApiError, toApiError } from '@/api/problem';
-import type { FeedEntry, GradingStatus, Rejudged } from '@/api/types';
+import type { FeedEntry, Rejudged } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
-import { Modal } from '@/ui/Modal';
+import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { PageLink } from '@/ui/PageLink';
-import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { submissionsWords } from '@/ui/scored/scored-text';
+import { Group } from '@/ui/layout';
 import { contestSectionPath } from '@/lib/sections';
-import { STATUS, UNFINISHED, submitterOf } from './feed';
+import { UNFINISHED, submitterOf } from './feed';
 import { regradeSearch } from './regrades';
 import type { Asking } from './use-grading-actions';
 import shared from '../organise.module.css';
-import classes from './feed.module.css';
 
 /** The most characters the sentence a cancel gives its entrant may run to. */
 const REASON_MAX = 500;
@@ -37,7 +35,7 @@ export function AttemptActions({
 }) {
   const { status } = entry.grading;
   return (
-    <div className={classes.actions}>
+    <Group gap={6} align="stretch">
       {!UNFINISHED.has(status) && status !== 'cancelled' && (
         <Button
           size="xs"
@@ -46,16 +44,6 @@ export function AttemptActions({
           onClick={() => onAsk({ kind: 'retry', task, entry })}
         >
           Retry
-        </Button>
-      )}
-      {!UNFINISHED.has(status) && status !== 'cancelled' && (
-        <Button
-          size="xs"
-          variant="secondary"
-          label={`Regrade ${name} from scratch`}
-          onClick={() => onAsk({ kind: 'from-scratch', task, entry })}
-        >
-          Regrade from scratch
         </Button>
       )}
       {status === 'system_error' && (
@@ -68,7 +56,7 @@ export function AttemptActions({
           Cancel
         </Button>
       )}
-    </div>
+    </Group>
   );
 }
 
@@ -94,8 +82,6 @@ function titleOf(asking: Asking): string {
   }
   const number = String(asking.entry.grading.submission_number);
   if (asking.kind === 'retry') return `Grade submission ${number} again?`;
-  if (asking.kind === 'from-scratch')
-    return `Regrade submission ${number} from scratch?`;
   return endsAttempt(asking)
     ? `Keep submission ${number}’s earlier result?`
     : `Cancel submission ${number}?`;
@@ -105,7 +91,6 @@ function titleOf(asking: Asking): string {
 function confirmOf(asking: Asking): string {
   if (asking.kind === 'rejudge') return 'Rejudge';
   if (asking.kind === 'retry') return 'Grade it again';
-  if (asking.kind === 'from-scratch') return 'Regrade from scratch';
   return endsAttempt(asking) ? 'Keep the earlier result' : 'Cancel the submission';
 }
 
@@ -137,10 +122,7 @@ function Consequence({ asking }: { asking: Asking }) {
   const { grading } = asking.entry;
   const entrant = entrantOf(asking.entry);
   const submission = `${submitterOf(asking.entry.by)}'s submission ${String(grading.submission_number)}`;
-  if (
-    (asking.kind === 'retry' || asking.kind === 'from-scratch') &&
-    grading.retry_limit !== null
-  ) {
+  if (asking.kind === 'retry' && grading.retry_limit !== null) {
     return (
       <OverLimitRetry
         asking={asking}
@@ -149,13 +131,6 @@ function Consequence({ asking }: { asking: Asking }) {
       />
     );
   }
-  if (asking.kind === 'from-scratch')
-    return (
-      <BodyText>
-        Runs every test again, reusing nothing, and replaces this submission's stored
-        times.
-      </BodyText>
-    );
   if (asking.kind === 'retry') {
     const standing = grading.status === 'done' || grading.last_good !== null;
     return (
@@ -214,7 +189,7 @@ function OverLimitRetry({
   submission,
   limit,
 }: {
-  asking: Extract<Asking, { kind: 'retry' | 'from-scratch' }>;
+  asking: Extract<Asking, { kind: 'retry' }>;
   submission: string;
   limit: number;
 }) {
@@ -237,91 +212,17 @@ function OverLimitRetry({
   );
 }
 
-type Words = Partial<Record<string, { title: string; fallback: string }>>;
-
-/**
- * Why a cancel or a retry was refused, in the dialog's own words, the
- * backend's sentence in place of the fallback when it gives one.
- */
-const CANCEL_REFUSED: Words = {
-  invalid_reason: {
-    title: 'That sentence will not do',
-    fallback: `Give the entrant a sentence of 1 to ${String(REASON_MAX)} characters.`,
-  },
-  wrong_status: {
-    title: 'It no longer reads as failed on Unicon’s side',
-    fallback: 'Only a grading that failed on Unicon’s side can be cancelled.',
-  },
-  conflict: {
-    title: 'A later attempt is there',
-    fallback: 'Only the latest attempt of a submission can be cancelled.',
-  },
+const REFUSED_HEADING: Record<Asking['kind'], string> = {
+  cancel: 'Couldn’t cancel',
+  retry: 'Couldn’t retry',
+  rejudge: 'Couldn’t rejudge',
 };
-
-const RETRY_REFUSED: Words = {
-  wrong_status: {
-    title: 'It cannot be retried',
-    fallback:
-      'Only a finished grading can be retried, and never a submission the organisers cancelled.',
-  },
-  conflict: {
-    title: 'Not the attempt to retry',
-    fallback:
-      'Only the latest attempt of a submission can be retried, once no attempt of it is being graded.',
-  },
-};
-
-const REFUSED: Record<Asking['kind'], Words> = {
-  cancel: CANCEL_REFUSED,
-  retry: RETRY_REFUSED,
-  'from-scratch': RETRY_REFUSED,
-  rejudge: {},
-};
-
-/** A status a refusal names, in the feed's words when it is one of them. */
-function statusNow(status: string): string {
-  return Object.hasOwn(STATUS, status) ? STATUS[status as GradingStatus] : status;
-}
-
-/** A refusal in the dialog. A rejudge with nothing published to grade against says so. */
-function Refusal({ asking, error }: { asking: Asking; error: unknown }) {
-  if (asking.kind === 'rejudge' && isApiError(error) && error.code === 'not_found') {
-    return (
-      <div role="alert">
-        <BodyText tone="secondary">Nothing to rejudge against</BodyText>
-        <BodyText tone="secondary">
-          The task has not been published yet. Its first save without problems publishes
-          it.
-        </BodyText>
-      </div>
-    );
-  }
-  const refused = toApiError(error);
-  const words = REFUSED[asking.kind][refused.code];
-  if (words !== undefined) {
-    const current = refused.extensions['current'];
-    return (
-      <div role="alert">
-        <BodyText tone="secondary">{words.title}</BodyText>
-        <BodyText tone="secondary">{refused.detail ?? words.fallback}</BodyText>
-        {refused.code === 'wrong_status' && typeof current === 'string' && (
-          <BodyText tone="secondary">Its status now: {statusNow(current)}.</BodyText>
-        )}
-      </div>
-    );
-  }
-  return (
-    <div role="alert">
-      <ErrorBlock error={error} compact />
-    </div>
-  );
-}
 
 /**
  * The confirmation for whatever is being asked, which keeps a refusal and
  * closes once the change has gone through.
  */
-export function ConfirmDialog({
+export function AskingDialog({
   asking,
   pending,
   error,
@@ -337,13 +238,24 @@ export function ConfirmDialog({
   onClose: () => void;
 }) {
   return (
-    <Modal
+    <ConfirmDialog
       opened={asking !== null}
       onClose={onClose}
       title={asking === null ? '' : titleOf(asking)}
+      confirm={asking === null ? '' : confirmOf(asking)}
+      cancel="Not now"
+      variant={asking?.kind === 'cancel' ? 'danger' : 'primary'}
+      loading={pending}
+      disabled={
+        (asking?.kind === 'cancel' && asking.reason.trim() === '') ||
+        (asking?.kind === 'rejudge' && asking.task === '')
+      }
+      error={error}
+      refused={asking === null ? undefined : REFUSED_HEADING[asking.kind]}
+      onConfirm={onConfirm}
     >
       {asking !== null && (
-        <div className={shared.stack}>
+        <>
           {asking.kind === 'rejudge' && asking.choose !== undefined && (
             <Select
               label="Task"
@@ -375,30 +287,12 @@ export function ConfirmDialog({
               }
               value={asking.reason}
               onChange={(reason) => onChange({ ...asking, reason })}
-              maxLength={REASON_MAX}
               required
             />
           )}
-          {error !== null && <Refusal asking={asking} error={error} />}
-          <div className={classes.actions}>
-            <Button
-              variant={asking.kind === 'cancel' ? 'danger' : 'primary'}
-              loading={pending}
-              disabled={
-                (asking.kind === 'cancel' && asking.reason.trim() === '') ||
-                (asking.kind === 'rejudge' && asking.task === '')
-              }
-              onClick={onConfirm}
-            >
-              {confirmOf(asking)}
-            </Button>
-            <Button variant="secondary" onClick={onClose}>
-              Not now
-            </Button>
-          </div>
-        </div>
+        </>
       )}
-    </Modal>
+    </ConfirmDialog>
   );
 }
 

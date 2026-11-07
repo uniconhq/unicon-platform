@@ -4,89 +4,61 @@ import {
   newSignup,
   readWays,
   registrationSentence,
-  wayProblems,
   writeWays,
   type WayValues,
 } from './ways';
-import { parseYaml, writeOver } from './yaml-doc';
-
-function docOf(text: string) {
-  const parsed = parseYaml(text);
-  if ('error' in parsed) throw new Error(parsed.error);
-  return parsed.doc;
-}
 
 describe('the ways into a contest', () => {
   it('reads each way, none written as null, and a list it cannot show as unreadable', () => {
-    expect(readWays(docOf('name: x\n'))).toBeNull();
+    expect(readWays({ name: 'x' })).toBeNull();
     expect(
-      readWays(
-        docOf(
-          'registration:\n  ways:\n    - invite: {approval: manual}\n    - signup: {name: NUS, domains: [u.nus.edu, nus.edu.sg], code: c}\n',
-        ),
-      ),
+      readWays({
+        registration: {
+          ways: [
+            { invite: { approval: 'manual' } },
+            {
+              signup: { name: 'NUS', domains: ['u.nus.edu', 'nus.edu.sg'], code: 'c' },
+            },
+          ],
+        },
+      }),
     ).toEqual([
       { kind: 'invite', approval: 'manual' },
       newSignup({ name: 'NUS', domains: 'u.nus.edu, nus.edu.sg', code: 'c' }),
     ]);
-    expect(readWays(docOf('registration:\n  ways: open\n'))).toBe('unreadable');
-    expect(readWays(docOf('registration:\n  ways:\n    - door: {}\n'))).toBe(
-      'unreadable',
-    );
+    expect(readWays({ registration: { ways: 'open' } })).toBe('unreadable');
+    expect(readWays({ registration: { ways: [{ door: {} }] } })).toBe('unreadable');
   });
 
   it('writes the ways it changed with only what is set, and none back to the default', () => {
-    const text = 'name: x\nregistration:\n  capacity: 5\n';
-    const doc = docOf(text);
-    writeWays(doc, null, [
+    const values = { name: 'x', registration: { capacity: 5 } };
+    writeWays(values, null, [
       { kind: 'invite', approval: '' },
-      newSignup({ domains: '@U.nus.edu  u.nus.edu', approval: 'auto' }),
+      newSignup({ domains: 'u.nus.edu  comp.nus.edu', approval: 'auto' }),
     ]);
-    expect(writeOver(text, doc)).toBe(
-      'name: x\nregistration:\n  capacity: 5\n  ways:\n    - invite: {}\n    - signup:\n        domains:\n          - u.nus.edu\n        approval: auto\n',
-    );
-    writeWays(doc, [], null);
-    expect(writeOver(text, doc)).toBe('name: x\nregistration:\n  capacity: 5\n');
+    expect(values).toEqual({
+      name: 'x',
+      registration: {
+        capacity: 5,
+        ways: [
+          { invite: {} },
+          { signup: { domains: ['u.nus.edu', 'comp.nus.edu'], approval: 'auto' } },
+        ],
+      },
+    });
+    writeWays(values, [], null);
+    expect(values).toEqual({ name: 'x', registration: { capacity: 5 } });
+    const only = { registration: { ways: [{ invite: {} }] } };
+    writeWays(only, [{ kind: 'invite', approval: '' }], null);
+    expect(only).toEqual({});
   });
 
-  it('takes domains one each, lower case, without an @', () => {
-    expect(domainsOf(' @U.NUS.edu, u.nus.edu;comp.nus.edu.sg ')).toEqual([
+  it('takes the domains as typed, split at spaces, commas and semicolons', () => {
+    expect(domainsOf(' @U.NUS.edu, u.nus.edu;u.nus.edu ')).toEqual([
+      '@U.NUS.edu',
       'u.nus.edu',
-      'comp.nus.edu.sg',
+      'u.nus.edu',
     ]);
-  });
-
-  it('says what will not do: two invite ways, two sign-ups of one name, a domain that is none', () => {
-    expect(
-      wayProblems([
-        { kind: 'invite', approval: '' },
-        { kind: 'invite', approval: '' },
-        newSignup({ name: 'A' }),
-        newSignup({ name: 'a', domains: 'nus' }),
-      ]),
-    ).toEqual([
-      'There is already a way in by invite, and a contest has at most one.',
-      'Two sign-ups have the same name.',
-      '“nus” is not a domain. Write one such as u.nus.edu, or *.nus.edu.sg to take nus.edu.sg and every domain under it.',
-    ]);
-  });
-
-  it('takes a domain and every domain under it as the forge does, *. as the whole first part', () => {
-    const problems = (domains: string) => wayProblems([newSignup({ domains })]);
-    expect(problems('*.nus.edu.sg, u.nus.edu, a-b.c9.org')).toEqual([]);
-    expect(problems('*.sg')).toEqual([
-      '“*.sg” is not a domain. Write one such as u.nus.edu, or *.nus.edu.sg to take nus.edu.sg and every domain under it.',
-    ]);
-    for (const domain of [
-      '*nus.edu.sg',
-      'a.*.edu',
-      '*.*.edu.sg',
-      '-a.edu',
-      'a-.edu',
-      'a..edu',
-    ]) {
-      expect(problems(domain)).toHaveLength(1);
-    }
   });
 
   /** Who one way lets in, as the registration sentence starts. */

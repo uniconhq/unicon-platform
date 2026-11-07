@@ -8,7 +8,7 @@ import { Button } from '@/ui/Button';
 import { Modal } from '@/ui/Modal';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
-import { SavedFolder, VersionFile } from '../files/FilePreview';
+import { ListedVersionFile, SavedFolder } from '../files/FilePreview';
 import type { VersionPlace } from '../files/place';
 import type { BoxDecl } from './boxes';
 import { Drawer } from './Drawer';
@@ -36,7 +36,6 @@ export function VersionDrawer({
   owner,
   name,
   version,
-  text,
   workflow,
   primitives,
   boxes,
@@ -46,7 +45,6 @@ export function VersionDrawer({
   owner: string;
   name: string;
   version: string;
-  text: string;
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
   boxes: ReadonlyMap<string, BoxDecl>;
@@ -60,7 +58,7 @@ export function VersionDrawer({
     onBusy: NOTHING,
     disabled: true,
   };
-  const shared = { text, workflow, primitives, boxes, change: NOTHING };
+  const shared = { workflow, primitives, boxes, change: NOTHING };
   const place: VersionPlace = { kind: 'version', owner, name, version };
   const panel =
     selected === null ? null : selected.kind === 'step' ? (
@@ -114,7 +112,7 @@ export function VersionDrawer({
         path={selected.path.replace(/\/$/, '')}
       />
     ) : (
-      <VersionFile key={selected.path} place={place} path={selected.path} size={null} />
+      <ListedVersionFile key={selected.path} place={place} path={selected.path} />
     );
   return (
     <Drawer title={drawerTitle(selected, workflow)} onClose={onClose}>
@@ -176,14 +174,9 @@ export function StopNewUse({ page, version }: { page: WorkflowPage; version: str
           {mark ? (
             <BodyText>{mark.reason}</BodyText>
           ) : (
-            <TextInput
-              label="Reason"
-              value={reason}
-              onChange={setReason}
-              maxLength={2048}
-            />
+            <TextInput label="Reason" value={reason} onChange={setReason} />
           )}
-          {error && <ErrorBlock error={error} />}
+          {error && <ErrorBlock error={error} heading="Couldn’t change it" />}
           <Button
             loading={busy}
             disabled={!mark && reason.trim() === ''}
