@@ -68,7 +68,8 @@ async function stub(page: Page) {
         problem: null,
         workflow: null,
         yanked: null,
-        text_values: null,
+        text_values: [],
+        limits: { max: 50, count: 1, per: 30 },
       } satisfies Schemas['WorkflowForm']);
     }
     if (path === '/api/v1/orgs/acme/contests') return forbidden(route);

@@ -70,7 +70,7 @@ export function openEditor({
   return { user, backend, ...renderApp(EDITOR_PAGE) };
 }
 
-/** A button on the bar, which holds Save, Publish version and Share. */
+/** A button on the bar, which holds Save and Publish version. */
 export function barButton(name: string): HTMLElement {
   return within(part('[role="toolbar"]', 'The workflow')).getByRole('button', { name });
 }
@@ -95,8 +95,8 @@ export async function savedValues(user: UserEvent): Promise<Record<string, unkno
   await waitFor(() => {
     if (backend.state.saves.length === before) throw new Error('Nothing was saved.');
   });
-  const sent = backend.state.saves.at(-1)?.values;
-  if (sent === undefined) throw new Error('The save sent no values.');
+  const sent = backend.state.saves.at(-1)?.request;
+  if (sent === undefined) throw new Error('The save sent no request.');
   return sent;
 }
 

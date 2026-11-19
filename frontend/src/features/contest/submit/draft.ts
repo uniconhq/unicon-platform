@@ -16,13 +16,13 @@ export type OneEntry =
 
 /**
  * What the panel holds for one input: one field, or, for an input given
- * once per row, one field of the input's own kind for each part.
+ * in parts, one field of the input's own kind for each part.
  */
 export type Entry = OneEntry | { kind: 'parts'; parts: OneEntry[] };
 
 /**
  * One file about to be uploaded, and the part it belongs to when the input
- * is given once per row. Parts are numbered from 1, as the slot asks.
+ * is given in parts. Parts are numbered from 1, as the slot asks.
  */
 export type UploadFile = {
   input: InputField;

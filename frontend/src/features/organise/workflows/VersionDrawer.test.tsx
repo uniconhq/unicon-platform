@@ -6,18 +6,16 @@ import { http, HttpResponse } from 'msw';
 import userEvent from '@/test/user-event';
 import { renderWithProviders } from '@/test/render';
 import { server } from '@/test/server';
-import type { WorkflowPage } from '@/api/types';
+import type { WorkflowItem } from '@/api/types';
 import { StopNewUse } from './VersionDrawer';
 
-const page: WorkflowPage = {
+const page: WorkflowItem = {
   owner: 'judgekit',
   name: 'special',
   description: 'A checker.',
   editable: true,
-  visibility: 'public',
   versions: ['v1'],
   yanked: {},
-  readers: [],
 };
 
 describe('stopping new use', () => {

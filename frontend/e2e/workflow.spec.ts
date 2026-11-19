@@ -237,10 +237,8 @@ async function stubWorkflowApi(page: Page) {
     json(route, {
       owner: 'kenny',
       name: 'tuned',
-      visibility: 'private',
       versions: [],
       editable: true,
-      readers: [],
     }),
   );
   await serveDraft(page, CLASSIC);
@@ -255,13 +253,11 @@ async function serveDraft(page: Page, text: string) {
   await page.route('**/api/v1/workflows/kenny/tuned/draft', (route) => {
     if (route.request().method() !== 'PUT')
       return route.fulfill({ json: workflowDraftOf(text, 'token-1') });
-    const { values } = route.request().postDataJSON() as { values: Values };
+    const { request } = route.request().postDataJSON() as { request: Values };
     saves += 1;
     return route.fulfill({
       json: {
-        values,
-        unreadable: null,
-        content: null,
+        request,
         token: `token-${String(saves + 1)}`,
         revision: null,
       } satisfies Schemas['WorkflowDraft'],
@@ -319,8 +315,8 @@ async function written(page: Page): Promise<string> {
     (request) => request.method() === 'PUT' && request.url().endsWith('/draft'),
   );
   await saveButton(page).click();
-  const { values } = (await sent).postDataJSON() as { values: Values };
-  return portLines(values);
+  const { request } = (await sent).postDataJSON() as { request: Values };
+  return portLines(request);
 }
 
 /**
@@ -422,10 +418,8 @@ test('a version’s box opens in the editor’s drawer, clear of the box, with e
       body: JSON.stringify({
         owner: 'kenny',
         name: 'tuned',
-        visibility: 'private',
         versions: ['v1'],
         editable: false,
-        readers: [],
       }),
     }),
   );
@@ -442,7 +436,7 @@ test('a version’s box opens in the editor’s drawer, clear of the box, with e
 
   const drawer = page.getByRole('complementary', { name: 'Step check' });
   await expect(drawer).toBeVisible();
-  await expect(drawer.getByRole('textbox', { name: 'Name' })).toBeDisabled();
+  await expect(drawer.getByRole('textbox', { name: 'Key' })).toBeDisabled();
   await expect(drawer.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
   await expect(async () => {
     const ofBox = await check.boundingBox();
@@ -480,10 +474,22 @@ test('every wire meets a handle of its boxes, open, closed and with a problem li
   }
 });
 
+/** The draft with run's optional args given, so its port is drawn. */
+async function stubGivenArgs(page: Page) {
+  await serveDraft(
+    page,
+    CLASSIC.replace(
+      '      stdin: ${{ inputs.input }}\n',
+      '      stdin: ${{ inputs.input }}\n      args: x\n',
+    ),
+  );
+}
+
 test('a wire dragged onto a port edits the file, and a refused one says why', async ({
   page,
 }) => {
   await stubWorkflowApi(page);
+  await stubGivenArgs(page);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/workflows/kenny/tuned');
   await expect(page.getByRole('group', { name: 'Step run' })).toBeVisible();
@@ -578,12 +584,12 @@ test('an optional output dropped on a required port is written, and the check sa
   const sentence =
     'That output may be missing, so it can be given only to an optional port.';
   await page.route('**/api/v1/workflows/check', async (route) => {
-    const { values } = route.request().postDataJSON() as { values: Values };
+    const { request } = route.request().postDataJSON() as { request: Values };
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        problems: portLines(values).includes('expected: ${{ steps.run.output }}')
+        problems: portLines(request).includes('expected: ${{ steps.run.output }}')
           ? [{ path: ['steps', 2, 'with', 'expected'], message: sentence, step: null }]
           : [],
       }),
@@ -706,6 +712,7 @@ test('a lifted wire moves to the port it is dropped on, or clears its port on no
   page,
 }) => {
   await stubWorkflowApi(page);
+  await stubGivenArgs(page);
   await page.setViewportSize({ width: 1600, height: 1400 });
   await page.goto('/workflows/kenny/tuned');
   const run = page.getByRole('group', { name: 'Step run' });
@@ -880,7 +887,7 @@ test('the frame shades an edge with more of the graph past it, and a selected bo
   await expect.poll(slid).toBe(0);
   const name = page
     .getByRole('complementary', { name: 'Step check' })
-    .getByRole('textbox', { name: 'Name' });
+    .getByRole('textbox', { name: 'Key' });
   await name.fill('verdict');
   await name.press('Enter');
   await expect(page.getByRole('group', { name: 'Step verdict' })).toBeVisible();
@@ -973,14 +980,12 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
       {
         owner: 'kenny',
         name: 'inner',
-        visibility: 'private',
         versions: ['v1'],
         editable: true,
       },
       {
         owner: 'kenny',
         name: 'deep',
-        visibility: 'private',
         versions: ['v1'],
         editable: true,
       },
@@ -997,10 +1002,8 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
     json(route, {
       owner: 'kenny',
       name: 'tuned',
-      visibility: 'private',
       versions: [],
       editable: true,
-      readers: [],
     }),
   );
   await serveDraft(page, draft);

@@ -564,19 +564,6 @@
         "title": "BoxOutput",
         "type": "object"
       },
-      "CallbackAnswer": {
-        "description": "Where the grading stands once its run's report is taken.",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/GradingStatus"
-          }
-        },
-        "required": [
-          "status"
-        ],
-        "title": "CallbackAnswer",
-        "type": "object"
-      },
       "CancelRequest": {
         "description": "Why staff end the submission, a sentence its contestant reads.",
         "properties": {
@@ -793,19 +780,8 @@
         "type": "string"
       },
       "CheckDefinition": {
-        "description": "A `workflow.yaml` to check as a version would be, writing nothing:\nits `values`, or its text in `content`, one of the two. `owner` and\n`name`, when both are given, name the workflow this is a draft of, so a\ndraft that would hold that workflow is refused.",
+        "description": "A workflow request to check as a version would be, writing nothing.\n`owner` and `name`, when both are given, name the workflow this is a\ndraft of, so a draft that would hold that workflow is refused.",
         "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
-          },
           "name": {
             "anyOf": [
               {
@@ -844,19 +820,15 @@
             ],
             "title": "Paths"
           },
-          "values": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Values"
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
           }
         },
+        "required": [
+          "request"
+        ],
         "title": "CheckDefinition",
         "type": "object"
       },
@@ -1419,6 +1391,33 @@
         "title": "DeclaredInput",
         "type": "object"
       },
+      "DefaultLimits": {
+        "description": "The submission limits a task has when its `task.yaml` sets none: at\nmost `max` in all, and at most `count` in any `per` seconds.",
+        "properties": {
+          "count": {
+            "default": 1,
+            "title": "Count",
+            "type": "integer"
+          },
+          "max": {
+            "default": 50,
+            "title": "Max",
+            "type": "integer"
+          },
+          "per": {
+            "default": 30,
+            "title": "Per",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max",
+          "count",
+          "per"
+        ],
+        "title": "DefaultLimits",
+        "type": "object"
+      },
       "DefinitionError": {
         "description": "One thing wrong with a definition file: where, as its keys and list\nindices, such as `[\"tasks\", 1, \"due\"]`, empty for the file as a whole\nand one file path for a file, and a sentence a form shows there.",
         "properties": {
@@ -1449,7 +1448,7 @@
         "type": "object"
       },
       "DefinitionProblem": {
-        "description": "One problem: where in `workflow.yaml`, as its keys and list indices,\nsuch as `[\"steps\", 1, \"with\", \"binary\"]`, empty for the file as a whole,\nand what is wrong there. `step` is the flat step a problem inside a box\nbelongs to, when the path can only name the box; none otherwise.",
+        "description": "One problem: where in the request, as its keys and list indices,\nsuch as `[\"steps\", 1, \"with\", \"binary\"]`, empty for the file as a whole,\nand what is wrong there. `step` is the flat step a problem inside a box\nbelongs to, when the path can only name the box; none otherwise.",
         "properties": {
           "message": {
             "title": "Message",
@@ -1517,77 +1516,6 @@
           "held_back"
         ],
         "title": "Draft",
-        "type": "object"
-      },
-      "DraftRun": {
-        "description": "One run of a draft: the titles of its tuples and the values the task\ngives it, by input; a value the entrant gives is left out.",
-        "properties": {
-          "cells": {
-            "additionalProperties": true,
-            "title": "Cells",
-            "type": "object"
-          },
-          "titles": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Titles",
-            "type": "array"
-          }
-        },
-        "required": [
-          "titles",
-          "cells"
-        ],
-        "title": "DraftRun",
-        "type": "object"
-      },
-      "DraftRuns": {
-        "description": "The runs a draft's `repeat` makes, the first axis outermost, none\nwhen there would be more than a task may have; their `count`; and each\naxis's own tuples as runs, in the draft's order.",
-        "properties": {
-          "axes": {
-            "items": {
-              "items": {
-                "$ref": "#/components/schemas/DraftRun"
-              },
-              "type": "array"
-            },
-            "title": "Axes",
-            "type": "array"
-          },
-          "count": {
-            "title": "Count",
-            "type": "integer"
-          },
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/DraftRun"
-            },
-            "title": "Runs",
-            "type": "array"
-          }
-        },
-        "required": [
-          "runs",
-          "count",
-          "axes"
-        ],
-        "title": "DraftRuns",
-        "type": "object"
-      },
-      "DraftRunsRequest": {
-        "description": "A task's draft `repeat`, as its settings' values give it.",
-        "properties": {
-          "repeat": {
-            "items": {},
-            "title": "Repeat",
-            "type": "array"
-          }
-        },
-        "required": [
-          "repeat"
-        ],
-        "title": "DraftRunsRequest",
         "type": "object"
       },
       "EnterMarkRequest": {
@@ -1979,7 +1907,7 @@
         "type": "object"
       },
       "FileChange": {
-        "description": "One file of a save, with the token it was read with: typed as\n`content`, uploaded for this path as `upload`, `task.yaml` given as its\nform's `values` (as `Settings` gives them), or removed with `remove:\ntrue`, exactly one of the four. The token is null for a file the save\ncreates, and a removal always carries one. Removing a folder, such as a\ntest, is removing each file under it, named one by one.",
+        "description": "One file of a save, with the token it was read with: typed as\n`content`, uploaded for this path as `upload`, or removed with `remove:\ntrue`, exactly one of the three. The token is null for a file the save\ncreates, and a removal always carries one. Removing a folder, such as a\ntest, is removing each file under it, named one by one.",
         "properties": {
           "content": {
             "anyOf": [
@@ -2032,18 +1960,6 @@
               }
             ],
             "title": "Upload"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Values"
           }
         },
         "required": [
@@ -2207,18 +2123,6 @@
               }
             ]
           },
-          "deadline_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deadline At"
-          },
           "dispatched_at": {
             "anyOf": [
               {
@@ -2379,7 +2283,6 @@
           "dispatched_at",
           "started_at",
           "finished_at",
-          "deadline_at",
           "automatic",
           "last_good",
           "limit",
@@ -2391,7 +2294,7 @@
         "type": "object"
       },
       "GradingStatus": {
-        "description": "Where one grading stands. `queued` waits for its run to be started,\nwhich happens as soon as the request that made it commits; `dispatched`\nis held by the CI, waiting for a machine or checking out; `running` has\nhad a step ask for its job. It ends `done` with a result,\n`system_error`, a grading that failed for a reason of the platform's,\nnever a grade: its run could not be started, or did not report before\nits deadline; `cancelled`, by staff ending one in `system_error`, or\nby a rejudge replacing one still being graded; or `over_limit`, made to\ngrade a delayed submission again and ended at once, run by nothing,\nsince its entrant had no room left under the task's `submissions.max`.",
+        "description": "Where one grading stands. `queued` waits for its run to be started,\nwhich happens as soon as the request that made it commits; `dispatched`\nis held by the CI, waiting for a machine; `running` has had a job of its\nrun taken by a machine. It ends `done` with a result, `system_error`, a\ngrading that failed for a reason of the platform's, never a grade: its\nrun could not be started, never began, is gone, or a step of it gave\nnothing or what it gave did not read;\n`cancelled`, by staff ending one in `system_error`, or\nby a rejudge replacing one still being graded; or `over_limit`, made to\ngrade a delayed submission again and ended at once, run by nothing,\nsince its entrant had no room left under the task's `submissions.max`.",
         "enum": [
           "queued",
           "dispatched",
@@ -2651,7 +2554,7 @@
         "type": "object"
       },
       "InputField": {
-        "description": "One input the contestant gives, with what its form shows: its\n`type`, its `label`, the task's, else its key, the `options` of an enum,\nthe `default` a value takes when it is left out, `min` and `max` of a\nnumber, exactly, `max_size`, the most its files may total in bytes, and\n`parts`, on an input given once per tuple. A number input's default is\nserved as its exact digits, as its bounds are. The submit panel shows\none field or drop zone per input.",
+        "description": "One input the contestant gives, with what its form shows: its\n`type`, its `label`, the task's, else its key, the `options` of an enum,\nthe `default` a value takes when it is left out, `min` and `max` of a\nnumber, exactly, `max_size`, the most its files may total in bytes, and\n`parts`, on an input given in parts. A number input's default is\nserved as its exact digits, as its bounds are. The submit panel shows\none field or drop zone per input.",
         "properties": {
           "default": {
             "anyOf": [
@@ -2765,7 +2668,7 @@
         "type": "object"
       },
       "InputPart": {
-        "description": "One part of an input given once per tuple: the tuple's title, and the\nmost that part may hold, in bytes.",
+        "description": "One part of an input given in parts: the title on its form, and the\nmost that part may hold, in bytes.",
         "properties": {
           "max_size": {
             "title": "Max Size",
@@ -4501,80 +4404,6 @@
         "title": "PlaceMay",
         "type": "object"
       },
-      "PlaceholderRun": {
-        "description": "A run an entrant would be shown before there is a submission: the\nentry's `of` and its place there, one tuple per axis with the inputs\nit shows, and the names of the fields its result would fill.\n`first_not_passed` is one row with no tuples, since which run it picks\nis not known.",
-        "properties": {
-          "fields": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Fields",
-            "type": "array"
-          },
-          "group": {
-            "title": "Group",
-            "type": "string"
-          },
-          "place": {
-            "title": "Place",
-            "type": "integer"
-          },
-          "tuples": {
-            "items": {
-              "$ref": "#/components/schemas/RunTuple"
-            },
-            "title": "Tuples",
-            "type": "array"
-          }
-        },
-        "required": [
-          "group",
-          "place",
-          "tuples",
-          "fields"
-        ],
-        "title": "PlaceholderRun",
-        "type": "object"
-      },
-      "Placeholders": {
-        "description": "What an entrant would be shown of a submission at a moment, before\nthere is one: the values and the outputs given once by name, the\nshared inputs, as a result shows them, and each run shown.",
-        "properties": {
-          "inputs": {
-            "additionalProperties": true,
-            "title": "Inputs",
-            "type": "object"
-          },
-          "outputs": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Outputs",
-            "type": "array"
-          },
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/PlaceholderRun"
-            },
-            "title": "Runs",
-            "type": "array"
-          },
-          "values": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Values",
-            "type": "array"
-          }
-        },
-        "required": [
-          "values",
-          "outputs",
-          "inputs",
-          "runs"
-        ],
-        "title": "Placeholders",
-        "type": "object"
-      },
       "Preparation": {
         "properties": {
           "deadline_at": {
@@ -5315,7 +5144,7 @@
         "type": "object"
       },
       "Published": {
-        "description": "A save that published: the new publication's number among the task's,\nwhether it changed how the task grades, and what, the notes the save\nmakes of the task beside publishing it, how many submissions it\n`regraded`, queued to be graded again against it, and what it did,\n`effect`, in the words the question before a save in a running contest\nuses. `check` is `checking` while the new publication is checked before\nit takes over, as is a save of the same files that checks a refused one\nagain. `regrade` is the regrade the save started, whose summary the\ntask's regrades read, null when it started none now: a task checked\nfirst starts its regrade once the check passes.",
+        "description": "A save that published: the new publication's number among the task's,\nwhether it changed how the task grades, and what, the notes the save\nmakes of the task beside publishing it, how many submissions it\n`regraded`, queued to be graded again against it, and `rescored`,\nscored again without grading, and what it did,\n`effect`, in the words the question before a save in a running contest\nuses. `check` is `checking` while the new publication is checked before\nit takes over, as is a save of the same files that checks a refused one\nagain. `regrade` is the regrade the save started, whose summary the\ntask's regrades read, null when it started none now: a task checked\nfirst starts its regrade once the check passes.",
         "properties": {
           "changes": {
             "items": {
@@ -5374,6 +5203,10 @@
           "regraded": {
             "title": "Regraded",
             "type": "integer"
+          },
+          "rescored": {
+            "title": "Rescored",
+            "type": "integer"
           }
         },
         "required": [
@@ -5382,6 +5215,7 @@
           "changes",
           "notes",
           "regraded",
+          "rescored",
           "effect",
           "check",
           "regrade"
@@ -5564,20 +5398,6 @@
           "per"
         ],
         "title": "Rate",
-        "type": "object"
-      },
-      "Reader": {
-        "description": "Someone a workflow is shared with, by their username.",
-        "properties": {
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "username"
-        ],
-        "title": "Reader",
         "type": "object"
       },
       "Ready": {
@@ -5917,6 +5737,26 @@
         "title": "Rejudged",
         "type": "object"
       },
+      "RequestChange": {
+        "description": "The whole task request a save writes, with the token it was read with.",
+        "properties": {
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "token"
+        ],
+        "title": "RequestChange",
+        "type": "object"
+      },
       "Result": {
         "description": "The attempt of a submission's grading that counts, as its contestant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its id, attempt and\nstatus, in the contestant's words: `queued` until its run is started,\n`grading` while it is graded, `graded` once it has a result, `delayed`\nwhile it has none and its grading failed on the platform's side,\n`over_limit` once it was to be graded again with no room left under the\ntask's most submissions, and `cancelled` once staff end it; organisers\nread the grading's own status in the gradings routes. A `delayed` one\ncarries nothing else: it is tried again once by itself, and then waits\nfor staff, who grade it again or end it: then it is `cancelled`, with\n`reason`, the sentence they gave, which is null on every other status. A\ndelayed one is graded again only while its\nentrant's submissions with a result, those waiting that are not\ndelayed, and the delayed ones made before it are fewer than the task's\nmost, so the first ones to get a result count, and otherwise it is\n`over_limit`, with `limit`,\nthe most it reached (\"Not graded: you had reached the limit of 10\nsubmissions for this task.\"), and nothing else; `limit` is null on every\nother status.\n\n`run_values` holds each value of its scoring its entrant is shown,\nworked out on every read, and `runs` the runs its run entries show,\neach with the fields it names: those listed under `always` from the\nstart, those under `after_deadline` once the task reveals, and those\nunder `after_release` while staff have released the task's results,\nhidden again when they take the release back. The moments are\nseparate, so a release before the deadline shows `after_release`'s\nand not `after_deadline`'s. `once` holds what its steps done once\nreported, and what a batch step gives once for all its runs, that\n`outputs` lists, the compile log among them when listed; `compiled`\n1, or 0 when the entrant's code did not compile, while `outputs` lists\nit, null while its compile is still to run; and `inputs` the task's\nsettings `inputs` lists, a number or text as it is and a file or\nfolder as `{\"file\": <path>}` or `{\"folder\": <path>}`, fetched by its\nown route. A task with nothing shown during the contest is `submitted`\nuntil the reveal, which a page words \"Submitted, results after the\ncontest\". A grading whose runs failed for the platform is `delayed`\nwith the runs it gave, a value reading one of them `waiting`; before\nthe reveal, one that failed only on runs its entrant is not shown is\n`graded`. `reveal_at` is when the task\nreveals, until then, as what its entrant reads changes then with no\ngrading's change to say so, so a page open on it reads it again then;\nnull once it has revealed.",
         "properties": {
@@ -6108,7 +5948,7 @@
         "type": "string"
       },
       "RollbackFile": {
-        "description": "Write the file as it was at `version` back as a new change, `token`\nbeing the one of the file as it is now, and, for a task, `confirm`,\n`asked` and `keep_as_draft` doing what they do for a save.",
+        "description": "Write a contest's file as it was at `version` back as a new change,\n`token` being the one of the file as it is now, and `confirm` and\n`asked` doing what they do for a write.",
         "properties": {
           "asked": {
             "anyOf": [
@@ -6124,11 +5964,6 @@
           "confirm": {
             "default": false,
             "title": "Confirm",
-            "type": "boolean"
-          },
-          "keep_as_draft": {
-            "default": false,
-            "title": "Keep As Draft",
             "type": "boolean"
           },
           "message": {
@@ -6310,7 +6145,7 @@
         "type": "object"
       },
       "RunShown": {
-        "description": "One run of a grading as its entrant sees it: the entry of `show`\nthat shows it, by its `of`, a group, `all` or `first_not_passed`, its\nplace there from 1 (\"Test 3\"), one tuple per axis with the inputs the\nentry names, and of its result only the fields the entry names: its\nverdict, `passed`, 1 when that is `accepted`, the numbers its steps\nreported, each by its title and unit, exactly, and its texts, with the\n`label` and `message`, null when not named or no step wrote one. A run\ntwo entries show is shown under each; a run no entry shows is never\nshown, even when a value shown reads it. `first_not_passed` shows, at\nplace 1, the first run in the task's order whose `passed` is not 1,\nand none when every run passed, told by `labelled`, the first group\nholding it and its place there, or its place in `all`. Organisers read\nevery run, under `all` in the task's order, with its `id`, which counts\nevery run of the task, and every field; `id` is null for an entrant. A\nrun a row holds that the task's latest publication no longer has is\n`dropped`, listed to organisers after the rest; never to an entrant.",
+        "description": "One run of a grading as its entrant sees it: the entry of `show`\nthat shows it, by its `of`, a group, `all` or `first_not_passed`, its\nplace there from 1 (\"Test 3\"), its `key`, the inputs of its test the\nentry names, a file as `{\"file\": <path>}`, and of its result only the\nfields the entry names: its verdict, `passed`, 1 when that is\n`accepted`, the numbers its steps reported, each by its title and unit,\nexactly, and its texts, with the `label` and `message`, null when not\nnamed or no step wrote one. A run\ntwo entries show is shown under each; a run no entry shows is never\nshown, even when a value shown reads it. `first_not_passed` shows, at\nplace 1, the first run in the task's order whose `passed` is not 1,\nand none when every run passed, told by `labelled`, the first group\nholding it and its place there, or its place in `all`. Organisers read\nevery run, under `all` in the task's order, with its `id`, which counts\nevery run of the task, and every field; `id` is null for an entrant. A\nrun a row holds that the task's latest publication no longer has is\n`dropped`, listed to organisers after the rest; never to an entrant.",
         "properties": {
           "dropped": {
             "default": false,
@@ -6331,6 +6166,11 @@
               }
             ],
             "title": "Id"
+          },
+          "key": {
+            "additionalProperties": true,
+            "title": "Key",
+            "type": "object"
           },
           "label": {
             "anyOf": [
@@ -6393,13 +6233,6 @@
             "title": "Texts",
             "type": "object"
           },
-          "tuples": {
-            "items": {
-              "$ref": "#/components/schemas/RunTuple"
-            },
-            "title": "Tuples",
-            "type": "array"
-          },
           "verdict": {
             "anyOf": [
               {
@@ -6429,7 +6262,7 @@
           "id",
           "dropped",
           "labelled",
-          "tuples",
+          "key",
           "verdict",
           "passed",
           "reports",
@@ -6438,33 +6271,6 @@
           "message"
         ],
         "title": "RunShown",
-        "type": "object"
-      },
-      "RunTuple": {
-        "description": "One axis of a run: its title, null when that tuple has none, and the\ncolumns of that axis the reader is shown, each only when the run's\nentry in `show` names it among its fields, a file as `{\"file\": <path>}`.",
-        "properties": {
-          "key": {
-            "additionalProperties": true,
-            "title": "Key",
-            "type": "object"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          }
-        },
-        "required": [
-          "title",
-          "key"
-        ],
-        "title": "RunTuple",
         "type": "object"
       },
       "RunValue": {
@@ -6712,7 +6518,7 @@
         "type": "object"
       },
       "SaveDraft": {
-        "description": "A draft to write over the one read with `token`, or to create when\nthe token is none: `values` written into `workflow.yaml` as it is, or,\nfor a draft that does not read, `content`, its whole text; one of the\ntwo. `changes` writes its own files in the same commit. Whatever it\nholds saves, problems and all.",
+        "description": "A draft to write over the one read with `token`, or to create when\nthe token is none: the whole request, which forge builds `main.yml` and\n`values.yaml` from. `changes` writes its own files in the same commit.\nWhatever it holds saves, problems and all, but for a name `main.yml`\ncan't hold.",
         "properties": {
           "changes": {
             "items": {
@@ -6721,16 +6527,10 @@
             "title": "Changes",
             "type": "array"
           },
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
           },
           "token": {
             "anyOf": [
@@ -6742,21 +6542,10 @@
               }
             ],
             "title": "Token"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Values"
           }
         },
         "required": [
+          "request",
           "token"
         ],
         "title": "SaveDraft",
@@ -6806,7 +6595,7 @@
         "type": "object"
       },
       "SaveRequest": {
-        "description": "The files a save writes, several at once. `keep_as_draft` writes them\nas a draft that says what it held back and publishes nothing, on any\nsave. Otherwise, while the task's contest runs, `confirm` publishes a\nsave, which every save that would publish something new needs then; an\nempty save with `confirm` publishes a draft kept earlier. `asked` is the\n`confirmation_required`'s own: with it, the confirmation stands only\nwhile the head and the latest publication are the ones asked about.",
+        "description": "The files a save writes, several at once, and the task `request`\nwhen it changes. `keep_as_draft` writes them\nas a draft that says what it held back and publishes nothing, on any\nsave. Otherwise, while the task's contest runs, `confirm` publishes a\nsave, which every save that would publish something new needs then; an\nempty save with `confirm` publishes a draft kept earlier. `asked` is the\n`confirmation_required`'s own: with it, the confirmation stands only\nwhile the head and the latest publication are the ones asked about.",
         "properties": {
           "asked": {
             "anyOf": [
@@ -6847,6 +6636,16 @@
               }
             ],
             "title": "Message"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestChange"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "SaveRequest",
@@ -6967,21 +6766,8 @@
         "title": "SessionInfo",
         "type": "object"
       },
-      "SetVisibility": {
-        "description": "Private, shared or public. Private and public empty the list of\nreaders; shared keeps it.",
-        "properties": {
-          "visibility": {
-            "$ref": "#/components/schemas/Visibility"
-          }
-        },
-        "required": [
-          "visibility"
-        ],
-        "title": "SetVisibility",
-        "type": "object"
-      },
       "Settings": {
-        "description": "A contest's or a task's settings as their form reads them: the\nsettings file's data as plain values, its leaderboards, their columns\nand a task's scoring groups and values as lists of named entries, with\nthe token a save presents back. When the file does not read as\nsettings, `values` is null and `unreadable` says why; a file not there\nyet has empty values and no token.",
+        "description": "A contest's settings as their form reads them: `contest.yaml`'s data\nas plain values, its leaderboards and their columns as lists of named\nentries, with the token a save presents back. When the file does not read as\nsettings, `values` is null and `unreadable` says why; a file not there\nyet has empty values and no token.",
         "properties": {
           "token": {
             "anyOf": [
@@ -7039,7 +6825,7 @@
         "type": "object"
       },
       "ShowPreview": {
-        "description": "What an entrant would be shown at `moment` under a draft `show`: the\nsubmission named as its entrant would read it then (`result`), or with\nnone named, what they would be shown before any submission\n(`placeholders`); the other is null. `hidden` counts the runs staff\nread that the entrant would not be shown, which no entrant is told.",
+        "description": "What an entrant would be shown at `moment` of a made-up graded\nsubmission under the draft (`result`). `hidden` counts the runs staff\nread that the entrant would not be shown, which no entrant is told.\n`sample` is each run's made-up result in the task's order, by field\nname: `verdict`, `passed` and each output, a number exactly or a text.",
         "properties": {
           "hidden": {
             "title": "Hidden",
@@ -7054,51 +6840,43 @@
             "title": "Moment",
             "type": "string"
           },
-          "placeholders": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Placeholders"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Result"
+            "$ref": "#/components/schemas/Result"
+          },
+          "sample": {
+            "items": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "examples": [
+                      "82.5"
+                    ],
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ]
               },
-              {
-                "type": "null"
-              }
-            ]
+              "type": "object"
+            },
+            "title": "Sample",
+            "type": "array"
           }
         },
         "required": [
           "moment",
           "hidden",
           "result",
-          "placeholders"
+          "sample"
         ],
         "title": "ShowPreview",
         "type": "object"
       },
       "ShowPreviewRequest": {
-        "description": "A staff preview of a draft `show`: the draft, as `scoring.show` in\n`task.yaml` holds it, the moment to read it at, and optionally a\nsubmission, by its entrant and its number among the entrant's, both\nor neither.",
+        "description": "A staff preview of a draft `show`: the draft, as `scoring.show` in\n`task.yaml` holds it, and the moment to read it at.",
         "properties": {
-          "entrant": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entrant"
-          },
           "moment": {
             "enum": [
               "always",
@@ -7107,19 +6885,6 @@
             ],
             "title": "Moment",
             "type": "string"
-          },
-          "number": {
-            "anyOf": [
-              {
-                "maximum": 2147483647.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Number"
           },
           "show": {
             "additionalProperties": true,
@@ -7505,7 +7270,7 @@
         "type": "object"
       },
       "SubmittedFileInput": {
-        "description": "What one input of a submission was: its files, or the value\ngiven, a number as its exact decimal digits; or, for an input given\nonce per tuple, its `parts` by number from \"1\", only the parts given,\nits own `files` empty and `value` null, and `parts` null on any other.\nIt is read leniently from the submission's `submission.json`: a member\nof the wrong type is left out rather than failing the answer.",
+        "description": "What one input of a submission was: its files, or the value\ngiven, a number as its exact decimal digits; or, for an input given\nin parts, its `parts` by number from \"1\", only the parts given,\nits own `files` empty and `value` null, and `parts` null on any other.\nIt is read leniently from the submission's `submission.json`: a member\nof the wrong type is left out rather than failing the answer.",
         "properties": {
           "files": {
             "items": {
@@ -8019,29 +7784,52 @@
         "title": "TaskRelease",
         "type": "object"
       },
+      "TaskRequest": {
+        "description": "The task request at the head, which forge builds the task's\nForgejo files and `task.yaml` from, with the token a save carries back\nand the version it was read at.",
+        "properties": {
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "token",
+          "version"
+        ],
+        "title": "TaskRequest",
+        "type": "object"
+      },
       "TaskRun": {
-        "description": "A run whose inputs the task's `show` shows now, before any\nsubmission: the entry's `of`, a group or `all`, its place there from 1,\nand one tuple per axis with its title and the inputs the entry names, a\nnumber or text as it is and a file or folder as `{\"file\": <path>}` or\n`{\"folder\": <path>}`.",
+        "description": "A run whose inputs the task's `show` shows now, before any\nsubmission: the entry's `of`, a group or `all`, its place there from 1,\nand its `key`, the inputs of its test the entry names, a\nnumber or text as it is and a file or folder as `{\"file\": <path>}` or\n`{\"folder\": <path>}`.",
         "properties": {
           "group": {
             "title": "Group",
             "type": "string"
           },
+          "key": {
+            "additionalProperties": true,
+            "title": "Key",
+            "type": "object"
+          },
           "place": {
             "title": "Place",
             "type": "integer"
-          },
-          "tuples": {
-            "items": {
-              "$ref": "#/components/schemas/RunTuple"
-            },
-            "title": "Tuples",
-            "type": "array"
           }
         },
         "required": [
           "group",
           "place",
-          "tuples"
+          "key"
         ],
         "title": "TaskRun",
         "type": "object"
@@ -8323,8 +8111,12 @@
         "type": "object"
       },
       "TreeEntry": {
-        "description": "One entry of a folder, as the forge lists it (`forge.api.files.\nTreeEntry`), with `href`, where the download door serves a file, as\n`FileContent` says; null for a folder.",
+        "description": "One entry of a folder, as the forge lists it (`forge.api.files.\nTreeEntry`), with `href`, where the download door serves a file, as\n`FileContent` says; null for a folder. `forge` marks a file or folder\nforge writes itself, which is read but never changed or removed.",
         "properties": {
+          "forge": {
+            "title": "Forge",
+            "type": "boolean"
+          },
           "href": {
             "anyOf": [
               {
@@ -8406,6 +8198,7 @@
           "version",
           "token",
           "start",
+          "forge",
           "href"
         ],
         "title": "TreeEntry",
@@ -8708,52 +8501,19 @@
         "type": "object"
       },
       "VersionContent": {
-        "description": "A workflow's `workflow.yaml` at one version: its text, and its plain\nvalues, or null with why it does not read in `unreadable`.",
+        "description": "A workflow's request at one version, read back from its `main.yml`\nand `values.yaml`.",
         "properties": {
-          "content": {
-            "title": "Content",
-            "type": "string"
-          },
-          "unreadable": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unreadable"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Values"
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
           }
         },
         "required": [
-          "content",
-          "values",
-          "unreadable"
+          "request"
         ],
         "title": "VersionContent",
         "type": "object"
-      },
-      "Visibility": {
-        "enum": [
-          "private",
-          "shared",
-          "public"
-        ],
-        "title": "Visibility",
-        "type": "string"
       },
       "WayKind": {
         "description": "How a member came into their entrant: by the contest's invite way, by\none of its sign-ups, or put there by an organiser.",
@@ -8839,18 +8599,12 @@
         "type": "object"
       },
       "WorkflowDraft": {
-        "description": "A workflow's draft: its `workflow.yaml` as plain values, with the\ntoken a save carries back, none for a file not there yet. When the file\ndoes not read as values, `values` is null, `unreadable` says why and\n`content` is its text; otherwise `content` is null. `revision` names\nthe saved repository, including its files, for publishing exactly that\nsave.",
+        "description": "A workflow's draft: its request as its `main.yml` and `values.yaml`\nhold it, with the token a save carries back, one for both, none for a\nworkflow not saved yet.\n`revision` names the saved repository, including its files, for\npublishing exactly that save.",
         "properties": {
-          "content": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content"
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
           },
           "revision": {
             "anyOf": [
@@ -8873,35 +8627,10 @@
               }
             ],
             "title": "Token"
-          },
-          "unreadable": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unreadable"
-          },
-          "values": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Values"
           }
         },
         "required": [
-          "values",
-          "unreadable",
-          "content",
+          "request",
           "token",
           "revision"
         ],
@@ -8909,7 +8638,7 @@
         "type": "object"
       },
       "WorkflowForm": {
-        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\n`task.yaml` or one that does not read as YAML, no workflow named, or one\nthat cannot be read or is in an old form; `graded`, whether the task has\na graded submission; and `newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order, none when the settings cannot be\nread; a workflow output stays a number.",
+        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\nworkflow named, or one that cannot be read or is in an old form;\n`graded`, whether the task has\na graded submission; and `newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order; a workflow output stays a number. `limits` are what a task\nallows when its `task.yaml` sets none, for the form to show.",
         "properties": {
           "graded": {
             "default": false,
@@ -8923,6 +8652,14 @@
             },
             "title": "Inputs",
             "type": "array"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/DefaultLimits",
+            "default": {
+              "count": 1,
+              "max": 50,
+              "per": 30
+            }
           },
           "newer": {
             "anyOf": [
@@ -8947,18 +8684,12 @@
             "title": "Problem"
           },
           "text_values": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text Values"
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Text Values",
+            "type": "array"
           },
           "workflow": {
             "anyOf": [
@@ -8989,13 +8720,14 @@
           "graded",
           "newer",
           "text_values",
-          "yanked"
+          "yanked",
+          "limits"
         ],
         "title": "WorkflowForm",
         "type": "object"
       },
       "WorkflowItem": {
-        "description": "A workflow a person may read: its visibility, its versions in natural\norder, and whether they may edit it.",
+        "description": "A workflow a person may read: its versions in natural order, and\nwhether they may edit it.",
         "properties": {
           "description": {
             "default": "",
@@ -9021,9 +8753,6 @@
             "title": "Versions",
             "type": "array"
           },
-          "visibility": {
-            "$ref": "#/components/schemas/Visibility"
-          },
           "yanked": {
             "additionalProperties": {
               "$ref": "#/components/schemas/YankMark"
@@ -9035,71 +8764,12 @@
         "required": [
           "owner",
           "name",
-          "visibility",
           "versions",
           "editable",
           "description",
           "yanked"
         ],
         "title": "WorkflowItem",
-        "type": "object"
-      },
-      "WorkflowPage": {
-        "description": "A workflow as its page shows it. For someone who may edit it,\n`readers`, the usernames it is shared with; for anyone else, none.",
-        "properties": {
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "editable": {
-            "title": "Editable",
-            "type": "boolean"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "owner": {
-            "title": "Owner",
-            "type": "string"
-          },
-          "readers": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Readers",
-            "type": "array"
-          },
-          "versions": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Versions",
-            "type": "array"
-          },
-          "visibility": {
-            "$ref": "#/components/schemas/Visibility"
-          },
-          "yanked": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/YankMark"
-            },
-            "title": "Yanked",
-            "type": "object"
-          }
-        },
-        "required": [
-          "owner",
-          "name",
-          "visibility",
-          "versions",
-          "editable",
-          "description",
-          "yanked",
-          "readers"
-        ],
-        "title": "WorkflowPage",
         "type": "object"
       },
       "WorkflowSearch": {
@@ -9645,49 +9315,6 @@
         ]
       }
     },
-    "/api/v1/ci/config": {
-      "post": {
-        "description": "Signed by the CI with its key; a request that does not verify, names\nno grading, or names one not being started with these variables is\n`ci_request_refused`, never an empty answer.",
-        "operationId": "answerCiConfig",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "description": "The CI's question, signed over these exact bytes.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The run's configuration, in the media type forge gives."
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "The CI asks what a grading run's steps are",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
     "/api/v1/contests": {
       "get": {
         "description": "Newest start first, each with the status of the caller's entrant. An\norganiser finds their own contests from their orgs.",
@@ -9757,307 +9384,6 @@
         "summary": "An event the forge pushes for an org",
         "tags": [
           "events"
-        ]
-      }
-    },
-    "/api/v1/gradings/{grading}/steps/{step}": {
-      "get": {
-        "description": "Under `Authorization: Bearer <token>`, the step's own token: the\nstep's job, or 204 when every run of it is left out, which its wrapper\nends on with success. A missing or wrong token, or one that no longer\nworks, is `invalid_token`, and a grading that has finished\n`grading_closed`. The job carries presigned links, so it is never\nstored on the way.",
-        "operationId": "getStepJob",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grading",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Grading",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "step",
-            "required": true,
-            "schema": {
-              "title": "Step",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The runner's `job.schema.json`."
-          },
-          "204": {
-            "description": "Nothing is left for the step to do."
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "A step asks for its job",
-        "tags": [
-          "runs"
-        ]
-      },
-      "post": {
-        "description": "Under the report step's token: the result built from what the steps\nkept and the grading finished, every token of it ended; answered the\nsame when said again. A step other than the report is `not_found`.",
-        "operationId": "reportStepPipeline",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grading",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Grading",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "step",
-            "required": true,
-            "schema": {
-              "title": "Step",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "description": "`{}`, from the pipeline's report step.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CallbackAnswer"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "A pipeline reports that it has ended",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
-    "/api/v1/gradings/{grading}/steps/{step}/done": {
-      "post": {
-        "description": "Under the step's token: what it uploaded read and kept, or its fault\nnoted, and its token ended. Said again, it is answered the same.",
-        "operationId": "sayStepDone",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grading",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Grading",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "step",
-            "required": true,
-            "schema": {
-              "title": "Step",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "description": "`{}`.",
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "A step says its uploads are in",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
-    "/api/v1/gradings/{grading}/steps/{step}/files/{sha256}": {
-      "get": {
-        "description": "Under the step's token: a file its job names that the forge serves\nitself, by its SHA-256; one its job does not name is `not_found`.",
-        "operationId": "getStepFile",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grading",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Grading",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "step",
-            "required": true,
-            "schema": {
-              "title": "Step",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "sha256",
-            "required": true,
-            "schema": {
-              "title": "Sha256",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The file, by its SHA-256."
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "A file the forge serves a step",
-        "tags": [
-          "runs"
-        ]
-      }
-    },
-    "/api/v1/gradings/{grading}/steps/{step}/uploads": {
-      "post": {
-        "description": "Under the step's token: `{\"files\": {<path>: <link>}}`, each link\nsigned for the SHA-256 listed. A list naming a path the step may not\nwrite, over what it may write, or sent before its job is\n`invalid_callback`. The token is checked before the list is read,\nsince the list can be large and the token is not over it.",
-        "operationId": "listStepUploads",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grading",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Grading",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "step",
-            "required": true,
-            "schema": {
-              "title": "Step",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object"
-              }
-            }
-          },
-          "description": "`{\"files\": [{\"path\", \"sha256\", \"size\"}]}`.",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "A presigned PUT for each file listed."
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "A step lists what it will upload",
-        "tags": [
-          "runs"
         ]
       }
     },
@@ -14658,77 +13984,6 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/draft-runs": {
-      "post": {
-        "description": "Every combination of the draft's tuples, as a save makes the runs,\nfor the task's cards while the organiser edits. Nothing is saved.",
-        "operationId": "listTaskDraftRuns",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "org",
-            "required": true,
-            "schema": {
-              "title": "Org",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "contest",
-            "required": true,
-            "schema": {
-              "title": "Contest",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "title": "Task",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DraftRunsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DraftRuns"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "The runs a draft's repeat makes",
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/files/{path}": {
       "get": {
         "operationId": "readTaskFile",
@@ -14905,99 +14160,9 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/files/{path}/rollback": {
-      "post": {
-        "operationId": "rollBackTaskFile",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "path",
-            "required": true,
-            "schema": {
-              "title": "Path",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "org",
-            "required": true,
-            "schema": {
-              "title": "Org",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "contest",
-            "required": true,
-            "schema": {
-              "title": "Contest",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "title": "Task",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RollbackFile"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/Published"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Draft"
-                    },
-                    {
-                      "$ref": "#/components/schemas/Preparing"
-                    }
-                  ],
-                  "title": "Response Rollbacktaskfile"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "Write a file back as it was at an older version",
-        "tags": [
-          "files"
-        ]
-      }
-    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings": {
       "get": {
-        "description": "At most `limit` of the task's gradings, newest first, each as the feed\ngives it, with who submitted it. One whose run did not begin, did not\nreport by its deadline, or was lost by the CI reads as `system_error`\nwith the reason in `error`, whatever its row still says.",
+        "description": "At most `limit` of the task's gradings, newest first, each as the feed\ngives it, with who submitted it. One that ended with no result reads as\n`system_error` with the reason in `error`.",
         "operationId": "listGradings",
         "parameters": [
           {
@@ -17507,6 +16672,67 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/request": {
+      "get": {
+        "description": "Read back from `task.yaml` and `grade.yml`, with the token a save\nof them carries.",
+        "operationId": "getTaskRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contest",
+            "required": true,
+            "schema": {
+              "title": "Contest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "The task request at the head",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/results/hide": {
       "post": {
         "description": "From now on the task works as if it had never been released: what\n`after_release` lists is hidden again, gradings made from now on keep its\nruns late, and an extension is allowed again. Without `confirm`, nothing\nchanges and the answer is `confirmation_required` with `action`\n`hide_again` and the warning as its detail: \"Entrants may already have\nseen these results; hiding them again won't undo that.\" A task not\nreleased answers as it stands. The answer is read once the take-back\nhas landed.",
@@ -17580,7 +16806,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/results/release": {
       "post": {
-        "description": "From now on every entrant is shown what the task's `show` lists under\n`after_release`, and gradings made from now on run those runs first. Without\n`confirm`, nothing changes and the answer is `confirmation_required`\nwith `action` `release` and, as its detail, what becomes visible, to\nwhom, and that it can be taken back. A task already released answers as\nit stands. A task with no publication is `not_found`. The answer is\nread once the release has landed.",
+        "description": "From now on every entrant is shown what the task's `show` lists under\n`after_release`. Without `confirm`, nothing changes and the answer is `confirmation_required`\nwith `action` `release` and, as its detail, what becomes visible, to\nwhom, and that it can be taken back. A task already released answers as\nit stands. A task with no publication is `not_found`. The answer is\nread once the release has landed.",
         "operationId": "releaseTaskResults",
         "parameters": [
           {
@@ -18019,69 +17245,9 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/settings": {
-      "get": {
-        "operationId": "readTaskSettings",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "org",
-            "required": true,
-            "schema": {
-              "title": "Org",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "contest",
-            "required": true,
-            "schema": {
-              "title": "Contest",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "title": "Task",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Settings"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "The settings as values",
-        "tags": [
-          "files"
-        ]
-      }
-    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/show-preview": {
       "post": {
-        "description": "The task's latest publication with the draft's `show` in its place,\nread at the moment picked as its entrant would read it then: the\nsubmission named, or with none, what they would be shown before any,\nwith `hidden` the runs staff read that the entrant would not be shown.\nThe draft is checked alone against the publication, and a problem is\n`invalid_definition` at its path in `task.yaml`, under `scoring.show`,\nas the save words it. Nothing is saved. A task never published is\n`not_found`, \"Publish the task to preview it.\", and so is an entrant\nwith no submission of that number.",
+        "description": "A made-up graded submission of the task as saved, with the draft's\n`show` in its place, read at the moment picked as its entrant would read\nit then, with `hidden` the runs staff read that the entrant would not be\nshown, and each run's made-up result. Nothing needs publishing: the saved\ntask is checked as its save checks it, and the draft `show` alone, and a\nproblem is `invalid_definition` at its path, as the save words it.\nNothing is saved.",
         "operationId": "previewTaskShow",
         "parameters": [
           {
@@ -18144,7 +17310,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "What an entrant would be shown at a moment under a draft show",
+        "summary": "What an entrant would be shown of a made-up submission under a draft show",
         "tags": [
           "tasks"
         ]
@@ -18982,7 +18148,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/workflow-form": {
       "get": {
-        "description": "The workflow `task.yaml` names as it is saved now, a draft included,\nwith each input it declares, in the workflow's order. A workflow\ndeclares no defaults; an entrant input's `default` is the task's own. A\n`task.yaml` that is missing or does not read, names no workflow or one\nthat cannot be read answers with `problem`, the reason, and no inputs,\nso the form can mend it. Either way `graded` says whether the task has a\ngraded submission, and `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order, null when the settings cannot be read; a workflow\noutput stays a number.",
+        "description": "The workflow the task request names as it is saved now, a draft\nincluded, with each input it declares, in the workflow's order. A\nworkflow declares no defaults; an entrant input's `default` is the\ntask's own. A request that names no workflow or one that cannot be\nread answers with `problem`, the reason, and no inputs,\nso the form can mend it. Either way `graded` says whether the task has a\ngraded submission, and `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order; a workflow output stays a number.",
         "operationId": "getTaskWorkflowForm",
         "parameters": [
           {
@@ -19847,8 +19013,7 @@
                 {
                   "enum": [
                     "mine",
-                    "orgs",
-                    "public"
+                    "orgs"
                   ],
                   "type": "string"
                 },
@@ -19917,7 +19082,7 @@
     },
     "/api/v1/workflows": {
       "get": {
-        "description": "The caller's own, their orgs', those shared with them and the public\nones, by owner and then name, each saying whether they may edit it.",
+        "description": "The caller's own, their orgs' and the platform's, by owner and then\nname, each saying whether they may edit it.",
         "operationId": "listWorkflows",
         "responses": {
           "200": {
@@ -19993,7 +19158,7 @@
     },
     "/api/v1/workflows/check": {
       "post": {
-        "description": "Every problem a version of the definition, given as values or as\ntext, would be refused for, each at its place in the file, against the\nprimitives its steps use as the caller reads them. Nothing is written.\nGiven `owner` and `name`, a draft that would hold that workflow is\nrefused, and the problem carries `step`.",
+        "description": "Every problem a version of the request would be refused for, each\nat its place in the request, against the primitives its steps use as\nthe caller reads them. Nothing is written. Given `owner` and `name`, a\ndraft that would hold that workflow is refused, and the problem carries\n`step`.",
         "operationId": "checkWorkflow",
         "requestBody": {
           "content": {
@@ -20027,7 +19192,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Check a definition on its own",
+        "summary": "Check a request on its own",
         "tags": [
           "workflows"
         ]
@@ -20035,7 +19200,7 @@
     },
     "/api/v1/workflows/{owner}/{name}": {
       "get": {
-        "description": "Its visibility, versions and whether the caller may edit it; for one\nwho may, who reads it.",
+        "description": "Its versions and whether the caller may edit it.",
         "operationId": "getWorkflow",
         "parameters": [
           {
@@ -20066,7 +19231,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/WorkflowPage"
+                  "$ref": "#/components/schemas/WorkflowItem"
                 }
               }
             },
@@ -20091,7 +19256,7 @@
     },
     "/api/v1/workflows/{owner}/{name}/draft": {
       "get": {
-        "description": "For the person it is named for or a manager of its org: its values\nwith the token a save carries, or why it does not read and its text.",
+        "description": "Its request, read back from `main.yml` and `values.yaml`, with the\ntoken a save carries, which covers both.",
         "operationId": "getWorkflowDraft",
         "parameters": [
           {
@@ -20139,13 +19304,13 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "The draft as values",
+        "summary": "The draft's request",
         "tags": [
           "workflows"
         ]
       },
       "put": {
-        "description": "Write `workflow.yaml` and the file changes together, problems and all:\nthe values into the file as it is, keeping its comments, or the whole\ntext. Each file carries its token; a conflict writes nothing, and values\nthat cannot be written into the file are `invalid_definition`.",
+        "description": "Build `main.yml` and `values.yaml` from the request and write them\nwith the file changes together, problems and all. A step id, `use`,\nport or file name, or output name `main.yml` can't hold is\n`invalid_definition` at its path, and a change to `values.yaml` is\n`invalid_inputs`. Each carries its token; a conflict or a refusal\nwrites nothing.",
         "operationId": "saveWorkflow",
         "parameters": [
           {
@@ -20677,126 +19842,6 @@
         ]
       }
     },
-    "/api/v1/workflows/{owner}/{name}/readers/{username}": {
-      "delete": {
-        "operationId": "unshareWorkflow",
-        "parameters": [
-          {
-            "description": "An org's name or a person's username",
-            "in": "path",
-            "name": "owner",
-            "required": true,
-            "schema": {
-              "description": "An org's name or a person's username",
-              "title": "Owner",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The workflow's name under its owner",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The workflow's name under its owner",
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "username",
-            "required": true,
-            "schema": {
-              "title": "Username",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "Take a person's read away",
-        "tags": [
-          "workflows"
-        ]
-      },
-      "put": {
-        "description": "`conflict` while the workflow is public, which everyone reads.",
-        "operationId": "shareWorkflow",
-        "parameters": [
-          {
-            "description": "An org's name or a person's username",
-            "in": "path",
-            "name": "owner",
-            "required": true,
-            "schema": {
-              "description": "An org's name or a person's username",
-              "title": "Owner",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The workflow's name under its owner",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The workflow's name under its owner",
-              "title": "Name",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "username",
-            "required": true,
-            "schema": {
-              "title": "Username",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Reader"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "Share it with a person",
-        "tags": [
-          "workflows"
-        ]
-      }
-    },
     "/api/v1/workflows/{owner}/{name}/tree": {
       "get": {
         "description": "Read as the owner or an org manager; uploads carry their size and digest.",
@@ -21066,7 +20111,7 @@
     },
     "/api/v1/workflows/{owner}/{name}/versions/{version}": {
       "get": {
-        "description": "Its text and its values. Read as the caller: `not_found` when there is\nno such version or they may not read it.",
+        "description": "Its request, read back from `main.yml` and `values.yaml`. Read as\nthe caller: `not_found` when there is no such version or they may not\nread it.",
         "operationId": "getWorkflowVersion",
         "parameters": [
           {
@@ -21123,7 +20168,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "The definition at a version",
+        "summary": "The request at a version",
         "tags": [
           "workflows"
         ]
@@ -21411,64 +20456,6 @@
           }
         },
         "summary": "Stop new use of a workflow version",
-        "tags": [
-          "workflows"
-        ]
-      }
-    },
-    "/api/v1/workflows/{owner}/{name}/visibility": {
-      "put": {
-        "operationId": "setWorkflowVisibility",
-        "parameters": [
-          {
-            "description": "An org's name or a person's username",
-            "in": "path",
-            "name": "owner",
-            "required": true,
-            "schema": {
-              "description": "An org's name or a person's username",
-              "title": "Owner",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The workflow's name under its owner",
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "description": "The workflow's name under its owner",
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetVisibility"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "204": {
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "Make it private, shared or public",
         "tags": [
           "workflows"
         ]

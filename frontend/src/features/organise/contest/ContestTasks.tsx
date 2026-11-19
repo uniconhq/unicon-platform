@@ -29,7 +29,7 @@ import { useContestChange } from './save';
 import { useContestSettings } from './settings';
 import { EntryLine, TaskEntryDialog } from './TaskEntry';
 import { STANDINGS, entrySentence, labelOf, useTaskTitles } from './task-entry';
-import { FIRST_KIND, STARTER, startOn, type Kind } from '../task/new-task';
+import { FIRST_KIND, startOn, type Kind } from '../task/new-task';
 import { TaskKind } from '../task/TaskKind';
 import { PageLink } from '@/ui/PageLink';
 import { Group } from '@/ui/layout';
@@ -365,8 +365,7 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
       <div className={classes.panel} role="alert">
         <BodyText>
           {startFailed.task} was created, but its workflow could not be set to{' '}
-          {startFailed.workflow}, so it is graded by {STARTER} for now. Choose its
-          workflow on{' '}
+          {startFailed.workflow}. Choose its workflow on{' '}
           <PageLink to={taskCardPath(org, contest, startFailed.task, 'workflow')}>
             its page
           </PageLink>
@@ -477,7 +476,7 @@ export function ContestTasks({ org, contest }: { org: string; contest: string })
                   params: { path },
                   body: { name, title: title === '' ? null : title },
                 });
-                if (kind.workflow === STARTER || kind.workflow === '') return;
+                if (kind.workflow === '') return;
                 // The task is made; a workflow it could not be set to is said
                 // beside the list, to choose on the task's page.
                 setStarting(true);

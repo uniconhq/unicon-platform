@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useIsFetching, useQueries } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
 import { $api } from '@/api/query';
-import type { Visibility, WorkflowBox } from '@/api/types';
+import type { WorkflowBox } from '@/api/types';
 import type { StepPorts } from './layout';
 import { readWorkflow, type Workflow } from './model';
 import type { PrimitiveInfo } from './primitives';
@@ -31,9 +31,6 @@ export type BoxDecl = {
  * its key, when Inside goes back up to it.
  */
 export type Frame = { use: UseRef; title: string; rest: string[]; mark: string | null };
-
-/** A run workflow the tray can place, at one version, with who reads it. */
-export type PaletteWorkflow = UseRef & { visibility: Visibility };
 
 export function formatUse(use: UseRef): string {
   return `${use.owner}/${use.name}@${use.version}`;
@@ -119,7 +116,10 @@ export function portsOf(boxes: ReadonlyMap<string, BoxDecl>): Map<string, StepPo
   const found = new Map<string, StepPorts>();
   for (const [use, box] of boxes)
     found.set(use, {
-      inputs: box.inputs.map((input) => input.name),
+      inputs: box.inputs.map((input) => ({
+        name: input.name,
+        optional: input.optional,
+      })),
       outputs: box.outputs.map((output) => output.name),
     });
   return found;
@@ -180,7 +180,7 @@ export async function framesFor(
       { params: { path: use } },
     );
     if (data === undefined) break;
-    current = readWorkflow(data.values);
+    current = readWorkflow(data.request);
   }
   return frames;
 }

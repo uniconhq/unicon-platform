@@ -24,9 +24,10 @@ import {
 } from '../formula/parse';
 import { FieldBox } from '../contest/ContestFile';
 import type { BoxOutput } from '@/api/types';
-import type { TaskValues, AxisValues } from '../forms/task-values';
+import type { TaskValues } from '../forms/task-values';
+import { namedTwice } from '../forms/values';
 import { BuildCard, CardPart } from './BuildCard';
-import type { TaskPlace } from './build-data';
+import type { TaskPlace } from '../files/place';
 import { CardGraph } from '../flow/CardGraph';
 import {
   TASK_PALETTE,
@@ -39,30 +40,29 @@ import {
 import {
   FACTS,
   MOMENTS,
-  axisColumns,
   columnsOf,
   freshKey,
   inGroup,
   momentsOf,
+  inParts,
   outputColumns,
-  perRunEntrant,
   renamedInShow,
   runEntries,
   ticksOf,
   withTick,
-  runName,
   printed,
   renamed,
   ONE_RUN,
   scopeOf,
   showTroublesOf,
+  testColumns,
+  runRows,
   troublesOf,
   valueTree,
   withLine,
   withoutInShow,
   type Column,
   type Moment,
-  type DraftRunRows,
   type RunRow,
   type ScoreGroup,
   type ScoreValue,
@@ -70,7 +70,7 @@ import {
 } from './scoring-model';
 import { ShowPicker, type ShowRow } from './ShowPicker';
 import { ShowPreview } from './ShowPreview';
-import { useDraftRuns } from './draft-runs';
+import { useShowPreview } from './show-preview';
 import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 import { Group } from '@/ui/layout';
 import { isUnder } from '../problem-path';
@@ -102,10 +102,9 @@ const WORKFLOW_UNREAD =
  */
 export function ScoringCard({
   place,
-  elsewhere,
   values,
   titles,
-  workflowValues,
+  workflowRequest,
   workflowRead,
   graded,
   disabled,
@@ -115,13 +114,11 @@ export function ScoringCard({
   onProblems,
 }: {
   place: TaskPlace;
-  /** The draft changes more than show, so the preview says to publish first. */
-  elsewhere: boolean;
   values: TaskValues;
   /** Each input's title from the workflow, by its name. */
   titles: ReadonlyMap<string, string>;
   /** The workflow's values, so the runs' columns are its outputs. */
-  workflowValues: unknown;
+  workflowRequest: unknown;
   /** Until it reads, a formula is not checked, so no output is called unknown. */
   workflowRead: WorkflowRead;
   /** A graded submission exists, so what is shown always has been seen. */
@@ -139,7 +136,7 @@ export function ScoringCard({
   const catalogue = blocks.data ?? null;
   const ref = parseUse(values.workflow.trim());
   // The task's repeated inputs, so the box says which outputs are given once.
-  const repeatedNames = values.axes.flatMap((axis) => axis.inputs);
+  const repeatedNames = values.runs.inputs;
   const outputTypes = useQuery({
     ...boxOptions(ref ?? { owner: '', name: '', version: '' }, repeatedNames),
     enabled: ref !== null,
@@ -158,21 +155,27 @@ export function ScoringCard({
     [outputTypes.data],
   );
   const outputs = useMemo(
-    () => outputColumns(workflowValues, textOutputs),
-    [workflowValues, textOutputs],
+    () => outputColumns(workflowRequest, textOutputs),
+    [workflowRequest, textOutputs],
   );
   const columns = useMemo(() => columnsOf(outputs), [outputs]);
-  // A formula also reads each input an axis fills, as a column of its run.
+  // A formula also reads each input set for each run, as a column of its run.
   const repeated = useMemo(
-    () => axisColumns(values.axes, values.inputs),
-    [values.axes, values.inputs],
+    () => testColumns(values.runs.inputs, values.inputs),
+    [values.runs.inputs, values.inputs],
   );
   const readable = useMemo(() => [...columns, ...repeated], [columns, repeated]);
-  const draft = useDraftRuns(place, values.axes, values.inputs);
-  const rows = useMemo(() => draft.runs?.runs ?? [], [draft.runs]);
-  // What a run gives that the table above does not show: each input a table
-  // repeats, or every column while there is no table.
-  const also = draft.runs === null ? [] : rows.length === 0 ? readable : repeated;
+  const rows = useMemo(
+    () => runRows(values.runs, values.inputs),
+    [values.runs, values.inputs],
+  );
+  // What a run gives that the table above does not show: each input set
+  // for each run, or every column while there is no run.
+  const also = rows.length === 0 ? readable : repeated;
+  const [moment, setMoment] = useState<Moment>('always');
+  const preview = useShowPreview(place, values.show, moment);
+  // Forge's made-up result of each run, by field name, in the runs' order.
+  const sample = preview.state === 'ready' ? preview.data.sample : [];
   const [chosen, setChosen] = useState<string | null>(null);
   // `show` as read, so hiding what was shown always is warned of.
   const [savedShow] = useState(values.show);
@@ -181,10 +184,7 @@ export function ScoringCard({
     setWasName((known) => (key in known ? known : { ...known, [key]: name }));
   const scope = useMemo(
     () =>
-      catalogue === null ||
-      workflowRead !== 'ready' ||
-      outputTypes.data === undefined ||
-      draft.runs === null
+      catalogue === null || workflowRead !== 'ready' || outputTypes.data === undefined
         ? null
         : {
             ...scopeOf(values.scoreGroups, values.scoreValues, readable, catalogue),
@@ -203,7 +203,6 @@ export function ScoringCard({
       catalogue,
       readable,
       rows,
-      draft.runs,
       values.scoreGroups,
       values.scoreValues,
       workflowRead,
@@ -221,6 +220,16 @@ export function ScoringCard({
   }, [catalogue, scope, values.scoreValues]);
   const troubles = troublesOf(values.scoreGroups, values.scoreValues, errors);
   const blocked = [
+    ...namedTwice(
+      values.scoreGroups.map((group) => group.name),
+      (name) => `Two groups are called “${name}”. Give each its own name.`,
+      'Two groups have no name.',
+    ),
+    ...namedTwice(
+      values.scoreValues.map((value) => value.name),
+      (name) => `Two values are called “${name}”. Give each its own name.`,
+      'Two values have no name.',
+    ),
     ...values.scoreValues.flatMap((value) => {
       const reading = readings[value.key];
       if (reading === undefined) return [];
@@ -292,27 +301,23 @@ export function ScoringCard({
     <BuildCard
       id="scoring"
       title="Scoring"
-      line="How a submission's runs become its result: which runs count together, and the numbers worked out from them."
+      line="How a submission's score is worked out from its runs."
     >
       {blocks.isError && <BodyText>{BLOCKS_UNLOADED}</BodyText>}
       {(workflowRead === 'failed' || outputTypes.isError) && (
         <BodyText>{WORKFLOW_UNREAD}</BodyText>
       )}
       <CardPart
-        title="What one submission gives"
-        line="One submission runs once on each row. The numbers here are made up, to show the shape."
+        title="A sample result"
+        line="Each row is one run, from a row of the Runs table. The numbers are made up."
       >
-        {draft.failed && draft.runs === null ? (
-          <BodyText>The runs could not be read.</BodyText>
-        ) : draft.runs === null ? null : draft.runs.count > rows.length ? (
-          <BodyText>{`The runs make ${String(draft.runs.count)} runs, too many to list.`}</BodyText>
-        ) : rows.length === 0 ? (
+        {rows.length === 0 ? (
           <BodyText>
             No runs yet, so a submission gives nothing until the runs have a row.
           </BodyText>
         ) : (
           <div className={tableClasses.scroll}>
-            <table className={classes.runs} aria-label="What one submission gives">
+            <table className={classes.runs} aria-label="A sample result">
               <thead>
                 <tr>
                   <th>Run</th>
@@ -331,8 +336,8 @@ export function ScoringCard({
                 {rows.map((row, index) => (
                   <tr key={row.id}>
                     <th>{row.title}</th>
-                    {columns.map((column, at) => (
-                      <td key={column.name}>{example(column, index, at)}</td>
+                    {columns.map((column) => (
+                      <td key={column.name}>{sample[index]?.[column.name] ?? ''}</td>
                     ))}
                   </tr>
                 ))}
@@ -340,11 +345,19 @@ export function ScoringCard({
             </table>
           </div>
         )}
-        <BodyText size="sm">
-          {also.length > 0 &&
-            `Every run also gives ${listed(also.map((column) => column.title ?? titles.get(column.name) ?? column.name))}. `}
-          A value can also read {listed(FACTS.map((fact) => fact.title.toLowerCase()))}.
-        </BodyText>
+        {also.length > 0 && (
+          <BodyText size="sm">
+            {`Every run also gives ${listed(also.map((column) => column.title ?? titles.get(column.name) ?? column.name))}.`}
+          </BodyText>
+        )}
+        <BodyText size="sm">A value can also read:</BodyText>
+        <ul className={classes.facts} aria-label="What a value can also read">
+          {FACTS.map((fact) => (
+            <li key={fact.name}>
+              <code>{fact.name}</code>: {fact.line}
+            </li>
+          ))}
+        </ul>
       </CardPart>
       <CardPart
         title="Groups"
@@ -352,8 +365,8 @@ export function ScoringCard({
       >
         <Groups
           marked={chosen?.startsWith('g:') ? chosen.slice(2) : null}
-          runs={draft.runs}
-          tables={values.axes}
+          runs={rows}
+          inputs={values.runs.inputs}
           groups={values.scoreGroups}
           troubles={troubles}
           disabled={disabled}
@@ -608,19 +621,12 @@ export function ScoringCard({
       </CardPart>
       <CardPart
         title="Preview"
-        line="An entrant's page as the grid leaves it, at the moment picked, before any submission or with one of theirs."
+        line="What an entrant sees of the sample result, at each moment."
       >
-        <ShowPreview place={place} show={values.show} elsewhere={elsewhere} />
+        <ShowPreview moment={moment} onMoment={setMoment} preview={preview} />
       </CardPart>
     </BuildCard>
   );
-}
-
-function example(column: Column, index: number, at: number): string {
-  if (column.name === 'passed') return index % 2 === 0 ? '1' : '0';
-  if (column.name === 'verdict') return index % 2 === 0 ? 'accepted' : 'wrong_answer';
-  if (column.kind === 'text') return 'text';
-  return String((index + 1) * (at + 1) * 10);
 }
 
 function editText(
@@ -645,7 +651,7 @@ function marksFor(errors: DefinitionError[], name: string) {
 function Groups({
   marked,
   runs,
-  tables: given,
+  inputs,
   groups,
   troubles,
   disabled,
@@ -656,9 +662,9 @@ function Groups({
   onAdd,
 }: {
   marked: string | null;
-  /** The server's runs, null until they load. */
-  runs: DraftRunRows | null;
-  tables: AxisValues[];
+  runs: RunRow[];
+  /** The inputs set for each run. */
+  inputs: readonly string[];
   groups: ScoreGroup[];
   troubles: Map<string, string>;
   disabled: boolean;
@@ -668,9 +674,7 @@ function Groups({
   onRemove: (key: string) => void;
   onAdd: () => void;
 }) {
-  // A table whose inputs have all gone makes no run, as on the Runs card.
-  const tables = given.filter((table) => table.inputs.length > 0);
-  const rows = runs?.runs ?? [];
+  const table = { inputs, rows: runs };
   return (
     <>
       <div className={classes.groupFrame}>
@@ -714,8 +718,8 @@ function Groups({
               </th>
             </tr>
           </thead>
-          {tables.length === 0 && (
-            <tbody>
+          <tbody>
+            {inputs.length === 0 ? (
               <tr>
                 <th>{ONE_RUN}</th>
                 {groups.map((group) => (
@@ -723,56 +727,39 @@ function Groups({
                 ))}
                 <td aria-label={`${ONE_RUN} in all`}>✓</td>
               </tr>
-            </tbody>
-          )}
-          {tables.map((table, tableIndex) => (
-            <tbody key={tableIndex}>
-              {tables.length > 1 && (
-                <tr>
-                  <th colSpan={groups.length + 2}>{table.inputs.join(', ')}</th>
+            ) : (
+              runs.map((run, index) => (
+                <tr key={run.id}>
+                  <th>{run.title}</th>
+                  {groups.map((group) => (
+                    <td key={group.key}>
+                      <Checkbox
+                        label={`${run.title} in ${group.name}`}
+                        labelHidden
+                        checked={ticksOf(group, table)[index] ?? false}
+                        disabled={disabled}
+                        onChange={(checked) =>
+                          onChange(
+                            groups.map((item) =>
+                              item.key === group.key
+                                ? withTick(item, table, index, checked, runs)
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    </td>
+                  ))}
+                  <td aria-label={`${run.title} in all`}>✓</td>
                 </tr>
-              )}
-              {table.tuples.map((tuple, index) => {
-                const name = runName(tuple, [table]);
-                const axis = {
-                  inputs: table.inputs,
-                  rows: runs?.axes[tableIndex] ?? [],
-                };
-                // Ticks wait until the server's rows match the table's.
-                const settled = axis.rows.length === table.tuples.length;
-                return (
-                  <tr key={index}>
-                    <th>{name}</th>
-                    {groups.map((group) => (
-                      <td key={group.key}>
-                        <Checkbox
-                          label={`${name} in ${group.name}`}
-                          labelHidden
-                          checked={settled && (ticksOf(group, axis)[index] ?? false)}
-                          disabled={disabled || !settled}
-                          onChange={(checked) =>
-                            onChange(
-                              groups.map((item) =>
-                                item.key === group.key
-                                  ? withTick(item, axis, index, checked, rows)
-                                  : item,
-                              ),
-                            )
-                          }
-                        />
-                      </td>
-                    ))}
-                    <td aria-label={`${name} in all`}>✓</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          ))}
+              ))
+            )}
+          </tbody>
           <tfoot>
             <tr>
               <th />
               {groups.map((group) => {
-                const count = rows.filter((row) => inGroup(row, group)).length;
+                const count = runs.filter((run) => inGroup(run, group)).length;
                 return (
                   <td key={group.key} data-empty={count === 0 || undefined}>
                     {count === 0
@@ -781,19 +768,11 @@ function Groups({
                   </td>
                 );
               })}
-              <td>
-                {tables.length > 1
-                  ? `${tables.map((table) => table.tuples.length).join(' × ')} = `
-                  : ''}
-                {runCount(runs?.count ?? rows.length)}
-              </td>
+              <td>{runCount(runs.length)}</td>
             </tr>
           </tfoot>
         </table>
       </div>
-      {tables.length > 1 && (
-        <BodyText size="sm">A tick picks that row in every run.</BodyText>
-      )}
       <div className={classes.ownWidth}>
         {!disabled && (
           <Button variant="secondary" disabled={disabled} onClick={onAdd}>
@@ -812,7 +791,7 @@ function showRows(
   box: readonly BoxOutput[] | undefined,
   repeated: readonly string[],
 ): { values: ShowRow[]; settings: ShowRow[]; outputs: ShowRow[]; fields: ShowRow[] } {
-  const entrant = new Set(perRunEntrant(values.inputs, values.axes));
+  const entrant = new Set(inParts(values.inputs).map((input) => input.id));
   const output = (each: BoxOutput): ShowRow => ({
     name: each.name,
     label: `${each.title ?? each.name}${each.unit === null ? '' : ` (${each.unit})`}`,
@@ -1004,7 +983,7 @@ function flowBoxes({
         ...(runEntries(show).includes(FIRST_NOT_PASSED)
           ? [
               {
-                ...entry(FIRST_NOT_PASSED, 'The first run not passed', '1 run'),
+                ...entry(FIRST_NOT_PASSED, 'The first failed run', '1 run'),
                 pin: false,
               },
             ]

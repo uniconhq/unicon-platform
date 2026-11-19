@@ -40,7 +40,6 @@ export function useContestChange(org: string, contest: string) {
       values: settings.values ?? {},
       token: settings.token,
       confirm: false,
-      keep_as_draft: false,
     };
     if (settings.values === null) {
       return {

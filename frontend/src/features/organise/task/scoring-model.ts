@@ -1,10 +1,9 @@
-import type { DefinitionError, DraftRun, DraftRuns } from '@/api/types';
+import type { DefinitionError } from '@/api/types';
 import type { Catalogue } from '../formula/catalogue';
 import { readLine, type FormulaScope } from '../formula/parse';
 import { printFormula } from '../formula/print';
 import type { Tree } from '../formula/tree';
 import {
-  entriesAt,
   isRecord,
   numberOf,
   scalarOf,
@@ -12,7 +11,12 @@ import {
   writeAt,
   type Values,
 } from '../forms/values';
-import type { AxisValues, InputValues, TupleValues } from '../forms/task-values';
+import type {
+  InputValues,
+  PartValues,
+  RunValues,
+  RunsValues,
+} from '../forms/task-values';
 import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 import { isUnder } from '../problem-path';
 
@@ -38,7 +42,7 @@ const KINDS: ShowKind[] = ['values', 'inputs', 'outputs'];
 /** One entry of a moment's `runs`: the runs `of` picks, and the fields shown of each. */
 type ShownRuns = { of: string; fields: string[] };
 
-/** What one moment of `show` lists, as the file does. */
+/** What one moment of `show` lists, as the request does. */
 type Shown = Record<ShowKind, string[]> & { runs: ShownRuns[] };
 
 /** A task's `show`: each moment's lists. Nothing is shown unless named. */
@@ -64,8 +68,8 @@ export const FACTS: { name: string; title: string; line: string }[] = [
   },
   {
     name: 'seconds',
-    title: 'Seconds taken',
-    line: 'How many seconds the submission took',
+    title: 'Seconds since the start',
+    line: 'How many seconds after the contest started it came in',
   },
   {
     name: 'compiled',
@@ -109,7 +113,7 @@ export type ScoreValue = {
 /** One check: a made-up submission and what it should get. */
 export type CheckDraft = {
   key: string;
-  /** An entrant input's value. A per-run input is one entry per run, in run order. */
+  /** An entrant input's value. One given in parts is one entry per part, in order. */
   submit: Record<string, string | string[]>;
   /** The verdict every run must get, or blank for none. */
   verdict: string;
@@ -124,11 +128,11 @@ export type Column = {
   kind: 'number' | 'text';
 };
 
-/** One run the groups pick among, in the order the axes cross. */
+/** One run the groups pick among, in the order of `runs`. */
 export type RunRow = {
   id: string;
   title: string;
-  /** An organiser's value for each repeated input. An entrant's cell is absent. */
+  /** Each input the run gives, an entrant's by its part's number. */
   cells: Record<string, string>;
 };
 
@@ -159,9 +163,11 @@ function asTree(value: unknown): Tree | null {
 
 /**
  * A value typed into a field as the input `input` declares it: a number, a
- * boolean or text. With the type not known, whatever the text reads as.
+ * boolean or text. With the type not known, whatever the text reads as. A
+ * group's `pick` names a run's value, which for an entrant's input given
+ * in parts is its part's number.
  */
-export type Typed = (input: string, text: string) => unknown;
+export type Typed = (input: string, text: string, pick?: boolean) => unknown;
 
 const guessed: Typed = (_input, text) => scalarOf(text) ?? text;
 
@@ -224,39 +230,7 @@ function names(node: unknown): string[] {
   return node.map(textOf).filter((name) => name !== '');
 }
 
-/** A list of names, as `show` holds each. */
-function isNames(node: unknown): boolean {
-  return Array.isArray(node) && node.every((item) => typeof item === 'string');
-}
-
-/**
- * Whether `show` is in the shape the grid reads, or not there: each moment a
- * map of its lists, each list of names, each run entry an `of` and its
- * fields. One that is not, such as a list given as one name or a moment the
- * grid does not know, is not read, so a save leaves it as it is written.
- */
-function showReadable(node: unknown): boolean {
-  if (node === undefined) return true;
-  if (!isRecord(node)) return false;
-  return Object.entries(node).every(([moment, listed]) => {
-    if (!MOMENTS.some(({ value }) => value === moment) || !isRecord(listed))
-      return false;
-    return Object.entries(listed).every(([kind, list]) => {
-      if (KINDS.some((each) => each === kind)) return isNames(list);
-      if (kind !== 'runs' || !Array.isArray(list)) return false;
-      return list.every(
-        (entry) =>
-          isRecord(entry) &&
-          Object.keys(entry).every((key) => key === 'of' || key === 'fields') &&
-          typeof entry.of === 'string' &&
-          entry.of !== '' &&
-          isNames(entry.fields),
-      );
-    });
-  });
-}
-
-/** `show` as the file holds it, each list in its order; what is not in that shape is left out. */
+/** `show` as the request holds it, each list in its order. */
 function readShow(node: unknown): Show {
   const show = emptyShow();
   if (!isRecord(node)) return show;
@@ -293,53 +267,41 @@ export type ScoringRead = {
   scoreValues: ScoreValue[];
   show: Show;
   checks: CheckDraft[];
-  unreadable: string[];
 };
 
+/** A mapping the request may leave out, read as empty. */
+function mappingAt(node: Record<string, unknown>, key: string): [string, unknown][] {
+  const found = node[key];
+  return isRecord(found) ? Object.entries(found) : [];
+}
+
 /**
- * `scoring` and `checks` as the cards show them. The values give groups as
- * `{name, picks}` and values as `{name, formula}`.
+ * `scoring` and `checks` as the cards show them. The request gives groups as
+ * `{name: picks}` and values as `{name: tree}`.
  */
 export function readScoring(settings: Values): ScoringRead {
-  const unreadable: string[] = [];
-  const scoring = settings['scoring'] ?? undefined;
+  const scoring = settings['scoring'];
   const show = readShow(isRecord(scoring) ? scoring['show'] : undefined);
   const scoreGroups: ScoreGroup[] = [];
   const scoreValues: ScoreValue[] = [];
-  if (scoring !== undefined && !isRecord(scoring)) unreadable.push('scoring');
   if (isRecord(scoring)) {
-    if (!showReadable(scoring['show'])) unreadable.push('scoring');
-    const groups = entriesAt(scoring, ['groups']);
-    const values = entriesAt(scoring, ['values']);
-    if (groups === null || values === null) unreadable.push('scoring');
-    for (const group of groups ?? []) {
-      const name = textOf(group['name']);
+    for (const [name, picks] of mappingAt(scoring, 'groups')) {
       if (name === 'all') continue;
       scoreGroups.push({
         key: freshKey('g'),
         name,
-        picks: readPicks(group['picks']),
+        picks: readPicks(picks),
         none: false,
       });
     }
-    for (const value of values ?? []) {
-      scoreValues.push({
-        key: freshKey('v'),
-        name: textOf(value['name']),
-        text: '',
-        tree: asTree(value['formula']),
-      });
+    for (const [name, tree] of mappingAt(scoring, 'values')) {
+      scoreValues.push({ key: freshKey('v'), name, text: '', tree: asTree(tree) });
     }
   }
-  const checksNode = settings['checks'] ?? undefined;
+  const checksNode = settings['checks'];
   const checks: CheckDraft[] = [];
-  if (checksNode !== undefined && !Array.isArray(checksNode)) unreadable.push('checks');
   if (Array.isArray(checksNode)) {
-    for (const item of checksNode) {
-      if (!isRecord(item)) {
-        unreadable.push('checks');
-        break;
-      }
+    for (const item of checksNode.filter(isRecord)) {
       const submit = isRecord(item['submit']) ? item['submit'] : {};
       const expect = isRecord(item['expect']) ? item['expect'] : {};
       const values: CheckDraft['values'] = [];
@@ -361,7 +323,7 @@ export function readScoring(settings: Values): ScoringRead {
       });
     }
   }
-  return { scoreGroups, scoreValues, show, checks, unreadable };
+  return { scoreGroups, scoreValues, show, checks };
 }
 
 /**
@@ -375,7 +337,7 @@ function pickEntry(
 ): Record<string, unknown> {
   const entry: Record<string, unknown> = {};
   for (const [input, given] of Object.entries(picks)) {
-    const values = given.map((value) => typed(input, value) ?? value);
+    const values = given.map((value) => typed(input, value, true) ?? value);
     if (values.length === 1) entry[input] = values[0];
     else if (values.length > 1) entry[input] = values;
   }
@@ -383,7 +345,7 @@ function pickEntry(
 }
 
 /**
- * `show` as the file writes it: each moment with something listed, each
+ * `show` as the request writes it: each moment with something listed, each
  * list in its order and only when it names something, a run entry only
  * with a field; none at all when nothing is shown.
  */
@@ -592,9 +554,10 @@ export function withLine(
 }
 
 /**
- * Write `scoring` and `checks` into the values, each when it changed. Every
+ * Write `scoring` and `checks` into the request, each when it changed. Every
  * group and value is sent as it is, one with no name or no runs too, for the
- * forge to refuse at its name.
+ * forge to refuse at its name; two with one name are kept from saving by the
+ * card, as a mapping holds one.
  */
 export function writeScoring(
   values: Values,
@@ -606,9 +569,8 @@ export function writeScoring(
   texts: ReadonlySet<string> = new Set(),
 ): void {
   if (
-    !before.unreadable.includes('scoring') &&
     JSON.stringify(scoringOf(before, (value) => value.tree, typed)) !==
-      JSON.stringify(scoringOf(after, trees, typed))
+    JSON.stringify(scoringOf(after, trees, typed))
   ) {
     const written = scoringOf(after, trees, typed);
     for (const part of ['groups', 'values', 'show'] as const) {
@@ -616,9 +578,8 @@ export function writeScoring(
     }
   }
   if (
-    !before.unreadable.includes('checks') &&
     JSON.stringify(checksOf(before.checks, typed, texts)) !==
-      JSON.stringify(checksOf(after.checks, typed, texts))
+    JSON.stringify(checksOf(after.checks, typed, texts))
   ) {
     const written = checksOf(after.checks, typed, texts);
     writeAt(values, ['checks'], written.length === 0 ? undefined : written, {
@@ -632,27 +593,27 @@ function scoringOf(
   trees: (value: ScoreValue) => Tree | null,
   typed: Typed,
 ) {
-  const groups = read.scoreGroups.map((group) => ({
-    name: group.name,
-    picks: pickEntry(group.picks, typed),
-  }));
-  const values = read.scoreValues.map((value) => {
-    const tree = trees(value);
-    return tree === null
-      ? { name: value.name }
-      : { name: value.name, formula: treeValue(tree) };
-  });
+  const groups = Object.fromEntries(
+    read.scoreGroups.map((group) => [group.name, pickEntry(group.picks, typed)]),
+  );
+  // A value with no formula is sent as null, for the forge to refuse at its name.
+  const values = Object.fromEntries(
+    read.scoreValues.map((value) => {
+      const tree = trees(value);
+      return [value.name, tree === null ? null : treeValue(tree)];
+    }),
+  );
   // An empty part is left out, as the forge reads none as empty.
   const show = showLists(read.show);
   const written: { groups?: unknown; values?: unknown; show?: unknown } = {};
-  if (groups.length > 0) written.groups = groups;
-  if (values.length > 0) written.values = values;
+  if (read.scoreGroups.length > 0) written.groups = groups;
+  if (read.scoreValues.length > 0) written.values = values;
   if (show !== undefined) written.show = show;
   return written;
 }
 
 /**
- * Each check as the file writes it, each input's value as `typed` gives it,
+ * Each check as the request writes it, each input's value as `typed` gives it,
  * the input's declared type: a number as a number, not the text "5"; and
  * each value it expects as the value gives it, text for a value in `texts`.
  */
@@ -686,73 +647,51 @@ function checksOf(
 /** What the one run a submission makes is called, while no input repeats. */
 export const ONE_RUN = 'The one run';
 
-/** A task's runs as the server makes them from the draft, with each axis's own rows. */
-export type DraftRunRows = {
-  runs: RunRow[];
-  /** How many runs the axes make; `runs` is empty when that is more than a task may have. */
-  count: number;
-  /** Each axis's tuples as rows, for the axes that have inputs, in order. */
-  axes: RunRow[][];
-};
-
-/** The server's runs as rows: titles as `runName` gives them, cells as text. */
-export function draftRunRows(
-  answer: DraftRuns,
-  tables: readonly AxisValues[],
-): DraftRunRows {
-  const repeats = tables.some((table) => table.inputs.length > 0);
-  const filled = tables.filter((table) => table.inputs.length > 0);
-  const rowsOf = (runs: DraftRun[], named: readonly AxisValues[]): RunRow[] =>
-    runs.map((run, index) => {
-      const cells = Object.fromEntries(
-        Object.entries(run.cells).map(([input, value]) => [input, textOf(value)]),
-      );
-      return {
-        id: String(index),
-        title: repeats
-          ? runName({ title: run.titles.join(', '), cells }, named)
-          : ONE_RUN,
-        cells,
-      };
-    });
-  return {
-    runs: rowsOf(answer.runs, tables),
-    count: answer.count,
-    axes: answer.axes.map((runs, index) => {
-      const table = filled[index];
-      return table === undefined ? [] : rowsOf(runs, [table]);
-    }),
-  };
+/** The runs, one for each row, or the one run while no input repeats. */
+export function runRows(runs: RunsValues, inputs: readonly InputValues[]): RunRow[] {
+  if (runs.inputs.length === 0) return [{ id: '0', title: ONE_RUN, cells: {} }];
+  const parts = new Map(inParts(inputs).map((input) => [input.id, input.parts]));
+  return runs.rows.map((row, index) => ({
+    id: String(index),
+    title: runName(row, runs.inputs, parts),
+    cells: row.cells,
+  }));
 }
 
-/** The row’s title, or its files and values in input order. */
-export function runName(
-  row: Pick<RunRow, 'title' | 'cells'> | TupleValues,
-  tables: readonly AxisValues[],
+/** A part as the organiser's pages name it: "Part 2", or "Part 2: Big grid". */
+export function partName(number: number, part: PartValues | undefined): string {
+  const title = part?.title.trim() ?? '';
+  return `Part ${String(number)}${title === '' ? '' : `: ${title}`}`;
+}
+
+/** A run's files, values and parts in input order. */
+function runName(
+  row: RunValues,
+  inputs: readonly string[],
+  parts: ReadonlyMap<string, PartValues[]>,
 ): string {
-  if (row.title.trim() !== '') return row.title;
-  const cells = tables
-    .flatMap((table) => table.inputs)
-    .flatMap((input) => {
-      const cell = row.cells[input];
-      const value =
-        typeof cell === 'string' ? cell : cell?.entrant ? '' : (cell?.value ?? '');
-      return value === '' ? [] : [value];
-    });
+  const cells = inputs.flatMap((input) => {
+    const value = row.cells[input] ?? '';
+    const given = parts.get(input);
+    if (value === '') return [];
+    return given === undefined
+      ? [value]
+      : [partName(Number(value), given[Number(value) - 1])];
+  });
   return cells.join(', ') || 'No files or values yet';
 }
 
-/** One axis's inputs and its rows as the server makes them. */
-export type AxisRuns = { inputs: readonly string[]; rows: RunRow[] };
+/** The inputs set for each run and the runs they make. */
+export type TableRuns = { inputs: readonly string[]; rows: RunRow[] };
 
-/** Whether each of an axis's rows is in the group. */
-export function ticksOf(group: ScoreGroup, axis: AxisRuns): boolean[] {
-  return axis.rows.map(
-    (tuple) =>
+/** Whether each of the table's rows is in the group. */
+export function ticksOf(group: ScoreGroup, table: TableRuns): boolean[] {
+  return table.rows.map(
+    (row) =>
       !(group.none && Object.keys(group.picks).length === 0) &&
-      axis.inputs.every((input) => {
+      table.inputs.every((input) => {
         const picked = group.picks[input];
-        return picked === undefined || picked.includes(tuple.cells[input] ?? '');
+        return picked === undefined || picked.includes(row.cells[input] ?? '');
       }),
   );
 }
@@ -760,7 +699,7 @@ export function ticksOf(group: ScoreGroup, axis: AxisRuns): boolean[] {
 /** Change a row’s picks, then let the existing writer canonicalise matching runs. */
 export function withTick(
   group: ScoreGroup,
-  table: AxisRuns,
+  table: TableRuns,
   row: number,
   on: boolean,
   runs: RunRow[],
@@ -771,9 +710,9 @@ export function withTick(
   const picks = { ...group.picks };
   for (const input of table.inputs) {
     if (selected.length === rows.length) delete picks[input];
-    else picks[input] = [...new Set(selected.map((tuple) => tuple.cells[input] ?? ''))];
+    else picks[input] = [...new Set(selected.map((each) => each.cells[input] ?? ''))];
   }
-  // A table can contain overlapping tuples that input-value picks cannot
+  // A table can contain overlapping rows that input-value picks cannot
   // distinguish. Removing a row drops the smallest shared value set that
   // contains it, so the requested checkbox always turns off.
   const removed = rows[row];
@@ -787,13 +726,13 @@ export function withTick(
   ) {
     const input = [...table.inputs].sort((left, right) => {
       const count = (id: string) =>
-        selected.filter((tuple) => tuple.cells[id] === removed.cells[id]).length;
+        selected.filter((each) => each.cells[id] === removed.cells[id]).length;
       return count(left) - count(right);
     })[0];
     if (input !== undefined) {
       const value = removed.cells[input] ?? '';
       picks[input] = (
-        picks[input] ?? rows.map((tuple) => tuple.cells[input] ?? '')
+        picks[input] ?? rows.map((each) => each.cells[input] ?? '')
       ).filter((each) => each !== value);
     }
   }
@@ -867,25 +806,23 @@ export function outputColumns(file: unknown, textValues: readonly string[]): Col
 }
 
 /**
- * Each input an axis fills, repeated or given by the entrant in parts, as a
+ * Each input set for each run, the task's or the entrant's in parts, as a
  * column of every run, as the forge's binder makes it: a number input a
  * number, a text input text. An input of another type is a column no
  * formula reads, so it is left out; one whose type is not known yet is
  * taken as a number.
  */
-export function axisColumns(
-  axes: readonly { inputs: readonly string[] }[],
+export function testColumns(
+  columns: readonly string[],
   inputs: readonly { id: string; type: string | null }[],
 ): Column[] {
-  return axes.flatMap((axis) =>
-    axis.inputs.flatMap((name): Column[] => {
-      const type = inputs.find((input) => input.id === name)?.type ?? null;
-      if (type !== null && type !== 'number' && type !== 'text') return [];
-      return [
-        { name, title: null, unit: null, kind: type === 'text' ? 'text' : 'number' },
-      ];
-    }),
-  );
+  return columns.flatMap((name): Column[] => {
+    const type = inputs.find((input) => input.id === name)?.type ?? null;
+    if (type !== null && type !== 'number' && type !== 'text') return [];
+    return [
+      { name, title: null, unit: null, kind: type === 'text' ? 'text' : 'number' },
+    ];
+  });
 }
 
 export function columnsOf(outputs: Column[]): Column[] {
@@ -949,7 +886,7 @@ export function showSpot(
 
 /**
  * What the forge said of each part `show` names, by its row (`showSpot`):
- * the problems at its place in `show` as the file writes it.
+ * the problems at its place in `show` as the request writes it.
  */
 export function showTroublesOf(
   show: Show,
@@ -1089,21 +1026,17 @@ function baseScope(
   };
 }
 
-/** A repeated input the entrant gives, so a check gives one part per run. */
-export function perRunEntrant(inputs: InputValues[], axes: AxisValues[]): string[] {
-  const repeated = new Set(axes.flatMap((axis) => axis.inputs));
-  return inputs
-    .filter(
-      (input) =>
-        input.give === 'per-run' && input.kind === 'details' && repeated.has(input.id),
-    )
-    .map((input) => input.id);
+/** An entrant's input given in parts, so a check gives one value per part. */
+export function inParts(inputs: readonly InputValues[]): InputValues[] {
+  return inputs.filter((input) => input.give === 'entrant' && input.parts.length > 0);
 }
 
+/** An entrant's input given once. */
 export function entrantInputs(inputs: InputValues[]): InputValues[] {
   return inputs.filter(
     (input) =>
-      input.give === 'entrant' ||
-      (input.give === undefined && input.kind === 'details'),
+      (input.give === 'entrant' ||
+        (input.give === undefined && input.kind === 'details')) &&
+      input.parts.length === 0,
   );
 }

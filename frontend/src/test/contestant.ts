@@ -232,7 +232,7 @@ function sampleRun(place: number, reports: RunShown['reports']): RunShown {
     place,
     id: null,
     dropped: false,
-    tuples: [{ title: null, key: {} }],
+    key: {},
     verdict: 'accepted',
     passed: 1,
     reports,

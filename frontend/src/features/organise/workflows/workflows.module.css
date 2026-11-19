@@ -82,24 +82,6 @@
   outline: 2px solid var(--mantine-primary-color-filled);
 }
 
-/* A draft that does not read, mended as text. */
-.mend {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.unreadable {
-  margin: 0;
-  padding: 8px 12px;
-  border-left: 3px solid var(--unicon-text-danger);
-  background: var(--unicon-body);
-  color: var(--unicon-text-body);
-  font-family: var(--mantine-font-family-monospace);
-  font-size: 12px;
-  white-space: pre-wrap;
-}
-
 /* The selected box's drawer, from the right, over the graph: its top is set
  * below the workflow's bar as the page scrolls (Drawer.tsx). */
 .drawer {
@@ -369,6 +351,11 @@
   cursor: pointer;
 }
 
+/* Beside its port's row, centred on it. */
+.fedPill {
+  transform: translateY(-50%);
+}
+
 .fedTab:focus-visible {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: 1px;
@@ -603,13 +590,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.item {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
 }
 
 .stack {

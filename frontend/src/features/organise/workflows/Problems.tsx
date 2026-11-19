@@ -2,6 +2,37 @@ import { BodyText } from '@/ui/BodyText';
 import type { Placed } from './pins';
 import classes from './workflows.module.css';
 
+/** Forge's problems, each said where it is, a link that opens its box when it has one. */
+export function ProblemList({
+  placed,
+  onOpen,
+}: {
+  placed: Placed[];
+  onOpen: (placed: Placed) => void;
+}) {
+  if (placed.length === 0) return null;
+  return (
+    <ul className={classes.problemList}>
+      {placed.map((item) => (
+        <li key={`${item.problem.path.join('.')} ${item.problem.message}`}>
+          {item.opens === null ? (
+            <strong>{item.where}</strong>
+          ) : (
+            <button
+              type="button"
+              className={classes.problemLink}
+              onClick={() => onOpen(item)}
+            >
+              {item.where}
+            </button>
+          )}
+          : {item.problem.message}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The banner above the graph (M31): what stops the draft from becoming a
  * version, every problem with its message and where it is, each a link that
@@ -57,24 +88,7 @@ export function Problems({
         {one ? 'One problem' : `${String(placed.length)} problems`} to fix before
         publishing a version. You can still save the draft with {one ? 'it' : 'them'}.
       </BodyText>
-      <ul className={classes.problemList}>
-        {placed.map(({ problem, where, opens }) => (
-          <li key={`${problem.path.join('.')} ${problem.message}`}>
-            {opens === null ? (
-              <strong>{where}</strong>
-            ) : (
-              <button
-                type="button"
-                className={classes.problemLink}
-                onClick={() => onOpen({ problem, where, opens })}
-              >
-                {where}
-              </button>
-            )}
-            : {problem.message}
-          </li>
-        ))}
-      </ul>
+      <ProblemList placed={placed} onOpen={onOpen} />
       {waiting}
     </section>
   );

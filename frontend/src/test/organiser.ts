@@ -9,6 +9,7 @@ import type {
   RunsResult,
   SaveEffect,
   Settings,
+  TaskRequest,
   WriteSettings,
   TaskStanding,
   TaskState,
@@ -118,7 +119,7 @@ export function listAndCreate(path: string, existing: { name: string }[]) {
 export const unchanged: SaveEffect = {
   results_change: false,
   summary: "Nobody's result changes.",
-  runs_again: ['No submission runs again: the tests and how they run are the same.'],
+  runs_again: ['No submission runs again: what runs, and how, is the same.'],
   scores: ['No score changes.'],
   reading: ['Nothing entrants read changes.'],
 };
@@ -131,6 +132,7 @@ export function published(overrides: Partial<Published> = {}): Published {
     changes: [],
     notes: [],
     regraded: 0,
+    rescored: 0,
     effect: unchanged,
     check: null,
     regrade: null,
@@ -169,7 +171,7 @@ export const publications: Publication[] = [
     number: 1,
     version: '1a2b3c4d5e6f7a8b9c0d',
     grading_changed: true,
-    changes: ['plans/default.json added'],
+    changes: ['grade.yml added'],
     at: '2026-09-20T10:00:00Z',
     check: null,
     failed_checks: [],
@@ -283,6 +285,7 @@ export function treeEntry(
     start: null,
     token: null,
     version: null,
+    forge: false,
     href: null,
     ...overrides,
   };
@@ -313,7 +316,7 @@ const listed = (path: string, size: number) =>
 /** Folder by folder, as `GET <place>/tree?path=` answers. */
 const taskTree: Record<string, TreeEntry[]> = {
   '': [
-    listed('task.yaml', 120),
+    { ...listed('task.yaml', 120), forge: true },
     treeEntry({ path: 'data', kind: 'directory' }),
     listed('statement.md', 40),
   ],
@@ -344,11 +347,6 @@ const saved = (
   });
 
 export const files: Record<string, FileContent> = {
-  'task.yaml': saved(
-    'task.yaml',
-    'name: sum\nworkflow: unicon/classic@v6\n',
-    'token-task-yaml',
-  ),
   'statement.md': saved(
     'statement.md',
     'Write the sum of two numbers.\n',
@@ -390,14 +388,7 @@ function fileAnswer({ params }: { params: Record<string, unknown> }) {
   const path = decodeURIComponent(String(params['path']));
   const file = files[path];
   if (file === undefined) return problem(404, 'not_found');
-  // Each task's settings give it its own name as its title.
-  const task = params['task'];
-  return path === 'task.yaml' && typeof task === 'string'
-    ? HttpResponse.json({
-        ...file,
-        content: file.content.replace(/^name: .*$/m, `name: ${task}`),
-      })
-    : HttpResponse.json(file);
+  return HttpResponse.json(file);
 }
 
 /** Settings as the server answers them for a form, read at `token`. */
@@ -411,6 +402,14 @@ export function settingsOf(
     token,
     version: SAVED_AT,
   };
+}
+
+/** A task's request as the server answers it, read at `token`. */
+export function taskRequestOf(
+  request: Record<string, unknown>,
+  token = 'token-task-yaml',
+): TaskRequest {
+  return { request, token, version: SAVED_AT };
 }
 
 /** The contest's settings as values: `contest.yaml` above. */
@@ -475,13 +474,10 @@ export const repoFiles = [
   http.get(`${CONTEST_API}/settings`, () =>
     HttpResponse.json(settingsOf(contestValues)),
   ),
-  // Each task's settings give it its own name as its title.
-  http.get(`${TASK_API}/settings`, ({ params }) =>
+  // Each task's request gives it its own name as its title.
+  http.get(`${TASK_API}/request`, ({ params }) =>
     HttpResponse.json(
-      settingsOf(
-        { name: String(params['task']), workflow: 'unicon/classic@v6' },
-        'token-task-yaml',
-      ),
+      taskRequestOf({ name: String(params['task']), workflow: 'unicon/classic@v6' }),
     ),
   ),
 ];

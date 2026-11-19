@@ -9,7 +9,7 @@ import type { ProblemPath } from '../problem-path';
 /**
  * Where on the task's pages each of its settings and files is changed, so a
  * save refused for one names it in words and opens it. A refusal names a
- * setting by its keys in the task's settings file (`["inputs", "time_limit"]`)
+ * setting by its keys in the task's request (`["inputs", "time_limit"]`)
  * or a file by its path (`["checker/checker.py"]`); that place is turned here
  * into the card, the field and the item it belongs to, and the words for
  * them: "Inputs: Time limit".
@@ -17,8 +17,7 @@ import type { ProblemPath } from '../problem-path';
 
 /**
  * The cards of the task's page a setting is changed on, and its Settings
- * page, which holds its title. `tests` is the Submissions card, which holds
- * the submission rules.
+ * page, which holds its title.
  */
 type TaskCard =
   | 'workflow'
@@ -26,7 +25,8 @@ type TaskCard =
   | 'runs'
   | 'scoring'
   | 'checks'
-  | 'tests'
+  | 'environment'
+  | 'submissions'
   | 'statement'
   | 'settings';
 
@@ -47,7 +47,8 @@ const CARD_LABELS: Record<TaskCard, string> = {
   runs: 'Runs',
   scoring: 'Scoring',
   checks: 'Checks',
-  tests: 'Submissions',
+  environment: 'Toolchains',
+  submissions: 'Submissions',
   statement: 'Statement',
   settings: 'Settings',
 };
@@ -94,12 +95,11 @@ export function taskPlace(
   message = '',
   titles: ReadonlyMap<string, string> = new Map(),
 ): TaskPlace {
-  const [top, second, third, fourth, fifth] = path;
+  const [top, second, third, fourth] = path;
   if (path.length === 1 && typeof top === 'string') {
     if (top === 'statement.md' || top.startsWith('public/')) {
       return { card: 'statement', label: 'Statement', field: null, item: null };
     }
-    if (top === 'task.yaml') return wholePlace(message);
     const input = inputOfFile(top, titles);
     if (input !== null) {
       return {
@@ -132,7 +132,7 @@ export function taskPlace(
         typeof fourth === 'string' ? fourth : third === undefined ? second : third;
       const named = typeof key === 'string' ? SUBMISSION_FIELDS[key] : undefined;
       return {
-        card: 'tests',
+        card: 'submissions',
         label: named === undefined ? 'Submissions' : `Submissions: ${named[1]}`,
         field: named?.[0] ?? 'max',
         item: null,
@@ -157,6 +157,15 @@ export function taskPlace(
       }
       return { card: 'scoring', label: 'Scoring', field: null, item: null };
     }
+    case 'environment': {
+      const language = typeof second === 'string' ? second : null;
+      return {
+        card: 'environment',
+        label: language === null ? 'Toolchains' : `Toolchains: ${language}`,
+        field: language === null ? null : `toolchain-${language}`,
+        item: null,
+      };
+    }
     case 'checks': {
       const index = typeof second === 'number' ? second : 0;
       return {
@@ -166,18 +175,16 @@ export function taskPlace(
         item: null,
       };
     }
-    case 'repeat': {
-      const axis = typeof second === 'number' ? second : 0;
-      const row = typeof fourth === 'number' ? fourth : 0;
-      const name = typeof fifth === 'string' ? fifth : null;
+    case 'runs': {
+      const row = typeof second === 'number' ? second : null;
+      const name = typeof third === 'string' ? third : null;
       return {
         card: 'runs',
         label:
-          name === null
+          row === null
             ? 'Runs'
-            : `Runs, table ${String(axis + 1)}, row ${String(row + 1)}: ${name}`,
-        field:
-          name === null ? null : `axis-${String(axis)}-tuple-${String(row)}-${name}`,
+            : `Runs, row ${String(row + 1)}${name === null ? '' : `: ${name}`}`,
+        field: row === null || name === null ? null : `run-${String(row)}-${name}`,
         item: null,
       };
     }

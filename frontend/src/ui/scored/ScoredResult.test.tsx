@@ -14,7 +14,7 @@ function run(reports: { title: string; unit: string | null; number: string }[]) 
     place: 1,
     id: null,
     dropped: false,
-    tuples: [{ title: 'Small grid', key: {} }],
+    key: {},
     verdict: 'accepted' as const,
     passed: 1,
     reports,
@@ -43,10 +43,16 @@ describe('a run’s values', () => {
     );
 
     const group = screen.getByRole('region', { name: 'Group main' });
-    expect(within(group).getByText(/Run time/)).toHaveTextContent('Run time (ms) 28');
-    expect(within(group).getByText(/Memory used/)).toHaveTextContent(
-      `Memory used (KB) ${formatExact('10420')}`,
-    );
+    expect(
+      within(group).getByRole('columnheader', { name: 'Run time (ms)' }),
+    ).toBeVisible();
+    expect(within(group).getByRole('cell', { name: '28' })).toBeVisible();
+    expect(
+      within(group).getByRole('columnheader', { name: 'Memory used (KB)' }),
+    ).toBeVisible();
+    expect(
+      within(group).getByRole('cell', { name: formatExact('10420') }),
+    ).toBeVisible();
     expect(screen.getByLabelText('Once')).toHaveTextContent('time_ms3');
   });
 
@@ -58,7 +64,7 @@ describe('a run’s values', () => {
 });
 
 describe('a run task’s result', () => {
-  it('shows values and each run by its titles, with no penalty', () => {
+  it('shows values and each run by its key, with no penalty', () => {
     renderWithProviders(
       <ScoredResult
         grading={grading({
@@ -82,10 +88,7 @@ describe('a run task’s result', () => {
               place: 1,
               id: null,
               dropped: false,
-              tuples: [
-                { title: 'Big grid', key: { grid: 'big.txt' } },
-                { title: null, key: { seed: 2 } },
-              ],
+              key: { grid: 'big.txt', seed: 2 },
               verdict: 'skipped',
               passed: 0,
               reports: [],
@@ -102,7 +105,7 @@ describe('a run task’s result', () => {
     expect(screen.getByRole('region', { name: 'Group samples' })).toHaveTextContent(
       'Test 1',
     );
-    expect(screen.getByText('Big grid · seed 2')).toBeVisible();
+    expect(screen.getByText('big.txt · seed 2')).toBeVisible();
     expect(screen.getByText('NOT GIVEN')).toBeVisible();
     expect(screen.getByText('score').closest('div')).toHaveTextContent('10');
     expect(screen.queryByText(/penal/)).toBeNull();
@@ -135,7 +138,7 @@ describe('a run task’s result', () => {
               place: 1,
               id: null,
               dropped: false,
-              tuples: [{ title: 'Small grid', key: {} }],
+              key: {},
               verdict: 'accepted',
               passed: 1,
               reports: [],
@@ -179,7 +182,7 @@ describe('a run task’s result', () => {
               place: 1,
               dropped: true,
               id: 'r',
-              tuples: [{ title: 'Small grid', key: {} }],
+              key: {},
               verdict: 'accepted',
               passed: 1,
               reports: [],
@@ -256,8 +259,8 @@ describe('what an entry of show names', () => {
       />,
     );
     const group = screen.getByRole('region', { name: 'Group main' });
-    expect(group).toHaveTextContent('Test 1Small gridPassed');
-    expect(group).toHaveTextContent('Test 2Small gridNot passed');
+    expect(within(group).getAllByRole('row')[1]).toHaveTextContent('Test 1Yes');
+    expect(within(group).getAllByRole('row')[2]).toHaveTextContent('Test 2No');
     expect(group).not.toHaveTextContent(/accepted/i);
   });
 
@@ -270,14 +273,14 @@ describe('what an entry of show names', () => {
             {
               ...run([]),
               group: 'samples',
-              tuples: [{ title: null, key: { seed: 2 } }],
+              key: { seed: 2 },
               verdict: null,
               passed: null,
             },
             {
               ...run([]),
               group: 'first_not_passed',
-              tuples: [{ title: null, key: {} }],
+              key: {},
               verdict: 'wrong_answer',
               labelled: { group: 'big', place: 3 },
             },
@@ -289,7 +292,7 @@ describe('what an entry of show names', () => {
     expect(samples).toHaveTextContent('Test 1seed 2');
     expect(samples).not.toHaveTextContent(/passed/i);
     expect(samples).not.toHaveTextContent(/accepted/i);
-    const first = screen.getByRole('region', { name: 'Group First test not passed' });
+    const first = screen.getByRole('region', { name: 'Group First failed run' });
     expect(first).toHaveTextContent('Test 3 of big');
     expect(first).toHaveTextContent(/wrong/i);
     expect(screen.queryByLabelText('Inputs')).toBeNull();
@@ -306,7 +309,7 @@ describe('what an entry of show names', () => {
             {
               ...run([]),
               group: 'all',
-              tuples: [{ title: null, key: { tests: { folder: 'tests/big' } } }],
+              key: { tests: { folder: 'tests/big' } },
             },
           ],
         })}

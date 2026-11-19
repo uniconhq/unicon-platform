@@ -9,7 +9,7 @@ import { SectionTitle } from '@/ui/SectionTitle';
 import { Group, Stack } from '@/ui/layout';
 import { loginHref, useEndSession } from '@/session';
 import { soleAdminScopes } from './sole-admin';
-import { sharedWorkflows } from './shared-workflows';
+import { ownedWorkflows } from './owned-workflows';
 import classes from './DangerZone.module.css';
 
 type Action = 'deactivate' | 'delete';
@@ -34,8 +34,8 @@ const QUESTION: Record<Action, string> = {
 /**
  * Both are Forgejo operations underneath, so each states what it does and
  * whether it can be undone before it asks. A refusal is shown as it came: the
- * scopes where this person is the only admin, or the workflows other people
- * still use. The backend demands a recent sign in; that answer arrives as
+ * scopes where this person is the only admin, or the workflows they own,
+ * which tasks may use. The backend demands a recent sign in; that answer arrives as
  * `fresh_sign_in_required` and turns the dialog into a second sign-in button
  * rather than an error.
  */
@@ -54,8 +54,7 @@ export function DangerZone() {
   const error = action === null ? null : mutation.error;
   const apiError = error === null || error === undefined ? null : toApiError(error);
   const scopes = apiError?.code === 'sole_admin' ? soleAdminScopes(apiError) : [];
-  const workflows =
-    apiError?.code === 'shared_workflow_owner' ? sharedWorkflows(apiError) : [];
+  const workflows = apiError?.code === 'workflow_owner' ? ownedWorkflows(apiError) : [];
 
   const close = () => {
     setAction(null);

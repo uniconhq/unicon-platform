@@ -4,7 +4,7 @@ import { taskPlace, taskPlaceOf } from './places';
 const TITLES = new Map([
   ['time_limit', 'Time limit'],
   ['checker', 'Checker'],
-  ['tests', 'Tests to run'],
+  ['runs', 'Tests to run'],
 ]);
 const PAGE = '/orgs/acme/contests/spring/tasks/sum';
 
@@ -31,28 +31,15 @@ describe('where a refused setting or file of the task is changed', () => {
     [
       ['submissions', 'rate', 'per'],
       'Submissions: Length of the window',
-      `${PAGE}?card=tests&field=per`,
+      `${PAGE}?card=submissions&field=per`,
     ],
     [
       ['submissions', 'max'],
       'Submissions: Most submissions',
-      `${PAGE}?card=tests&field=max`,
+      `${PAGE}?card=submissions&field=max`,
     ],
-    [
-      ['repeat', 0, 'tuples', 1, 'title'],
-      'Runs, table 1, row 2: title',
-      `${PAGE}?card=runs&field=axis-0-tuple-1-title`,
-    ],
-    [
-      ['repeat', 0, 'tuples', 1, 'max_size'],
-      'Runs, table 1, row 2: max_size',
-      `${PAGE}?card=runs&field=axis-0-tuple-1-max_size`,
-    ],
-    [
-      ['repeat', 1, 'tuples', 0, 'seed'],
-      'Runs, table 2, row 1: seed',
-      `${PAGE}?card=runs&field=axis-1-tuple-0-seed`,
-    ],
+    [['runs', 1, 'input'], 'Runs, row 2: input', `${PAGE}?card=runs&field=run-1-input`],
+    [['runs', 1], 'Runs, row 2', `${PAGE}?card=runs`],
     [
       ['scoring', 'values', 'first_failed', 'of', 0],
       'Scoring: first_failed',
@@ -77,6 +64,12 @@ describe('where a refused setting or file of the task is changed', () => {
       ['checks', 0, 'expect', 'verdict'],
       'Checks: check 1',
       `${PAGE}?card=checks&field=check-0`,
+    ],
+    [['environment'], 'Toolchains', `${PAGE}?card=environment`],
+    [
+      ['environment', 'python', 'version'],
+      'Toolchains: python',
+      `${PAGE}?card=environment&field=toolchain-python`,
     ],
     [['statement.md'], 'Statement', `${PAGE}?card=statement`],
     // A setting's own files, under its folder (M51).

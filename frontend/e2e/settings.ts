@@ -61,19 +61,26 @@ export function settingsOf(
   return { values, unreadable: null, token, version: 'v0' };
 }
 
+/** A task's request as the server answers it, read at `token`. */
+export function taskRequestOf(
+  request: Values,
+  token: string,
+): components['schemas']['TaskRequest'] {
+  return { request, token, version: 'v0' };
+}
+
 /** A workflow's draft as the server answers it, read from `text` at `token`. */
 export function workflowDraftOf(
   text: string,
   token: string,
 ): components['schemas']['WorkflowDraft'] {
-  const values = parse(text, { version: '1.2', schema: 'core' }) as Values;
-  return { values, unreadable: null, content: null, token, revision: null };
+  const request = parse(text, { version: '1.2', schema: 'core' }) as Values;
+  return { request, token, revision: null };
 }
 
-/** A workflow version's file as the server answers it: its text and its values. */
+/** A workflow version as the server answers it: its request. */
 export function workflowVersionOf(
   text: string,
 ): components['schemas']['VersionContent'] {
-  const values = parse(text, { version: '1.2', schema: 'core' }) as Values;
-  return { content: text, values, unreadable: null };
+  return { request: parse(text, { version: '1.2', schema: 'core' }) as Values };
 }

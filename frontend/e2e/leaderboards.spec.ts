@@ -1,7 +1,7 @@
 import { specCatalogue } from '../src/test/catalogue';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
-import { contestFileOf, contestValuesOf, settingsOf } from './settings';
+import { contestFileOf, contestValuesOf, settingsOf, taskRequestOf } from './settings';
 
 type Schemas = components['schemas'];
 
@@ -248,13 +248,10 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
       summary: {text: hello}
       recent: {block: latest, from: {results: sum}}
 `;
-  await page.route('**/tasks/sum/settings', (route) =>
+  await page.route('**/tasks/sum/request', (route) =>
     json(
       route,
-      settingsOf(
-        { name: 'Sum', scoring: { values: [{ name: 'points', formula: 1 }] } },
-        't',
-      ),
+      taskRequestOf({ name: 'Sum', scoring: { values: { points: 1 } } }, 't'),
     ),
   );
   await page.route('**/tasks/sum/workflow-form', (route) =>
@@ -266,6 +263,7 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
       graded: false,
       yanked: null,
       text_values: [],
+      limits: { max: 50, count: 1, per: 30 },
     } satisfies Schemas['WorkflowForm']),
   );
   await page.goto('/orgs/acme/contests/spring/leaderboards');
@@ -278,9 +276,8 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
     card.getByRole('img', { name: 'sum_pick column', exact: true }),
   ).toBeVisible();
   await expect(
-    card.getByText('Click a tile to put it in total, at the cursor.', { exact: true }),
+    card.getByRole('heading', { name: 'Many into one', exact: true }),
   ).toBeVisible();
-  await expect(card.getByText(/put it in column-/)).toHaveCount(0);
   await expect(
     card.getByRole('button', { name: 'public.summary text', exact: true }),
   ).toBeVisible();
@@ -313,8 +310,6 @@ test('an added column opens its formula with its visible name', async ({ page })
     card.getByRole('textbox', { name: 'column_2', exact: true }),
   ).toBeFocused();
   await expect(
-    card.getByText('Click a tile to put it in column_2, at the cursor.', {
-      exact: true,
-    }),
+    card.getByRole('heading', { name: 'Many into one', exact: true }),
   ).toBeVisible();
 });

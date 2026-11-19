@@ -98,7 +98,7 @@ describe('what a submission came to, in its row', () => {
     place: 1,
     id: null,
     dropped: false,
-    tuples: [],
+    key: {},
     verdict: 'accepted' as const,
     passed: 1,
     reports: [],

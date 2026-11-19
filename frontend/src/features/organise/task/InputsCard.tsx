@@ -4,6 +4,7 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
 import { Chip } from '@/ui/Chip';
+import { IconButton } from '@/ui/IconButton';
 import { InfoTip } from '@/ui/InfoTip';
 import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
@@ -11,33 +12,18 @@ import { Group } from '@/ui/layout';
 import { FieldBox } from '../contest/ContestFile';
 import { typeWords } from '../workflows/words';
 import { NumberField } from '../forms/fields';
-import type { Give, InputValues } from '../forms/task-values';
+import type { Give, InputValues, PartValues } from '../forms/task-values';
+import { choices, chosenOf, offeredOf, YES_NO } from './input-choices';
 import { BuildCard, CardPart } from './BuildCard';
-import { inputTitle, type TaskPlace } from './build-data';
+import { inputTitle } from './build-data';
+import type { TaskPlace } from '../files/place';
 import { FileSetting } from './FileSetting';
 import type { StagedInput } from './input-files';
 import classes from './task.module.css';
 
-/** A choice of `options`, keeping a value the file has that is not one of them. */
-function choices(options: string[], value: string) {
-  const all = value === '' || options.includes(value) ? options : [value, ...options];
-  return all.map((option) => ({ value: option, label: option }));
-}
-
-const YES_NO = [
-  { value: 'true', label: 'Yes' },
-  { value: 'false', label: 'No' },
-];
-
-/** Each option chosen, in the order the workflow declares them. */
-function chosenOf(text: string): string[] {
-  return text
-    .split(',')
-    .map((option) => option.trim())
-    .filter((option) => option !== '');
-}
-
 type Change = (change: Partial<InputValues>) => void;
+/** An entrant's parts, `removed` the number of one taken out. */
+type ChangeParts = (parts: PartValues[], removed?: number) => void;
 
 /**
  * What a setting that is a file or a folder is chosen with (M51): the task,
@@ -167,26 +153,26 @@ function ValueField({
 
 /**
  * What entrants see of an input they give, as its type takes it: the label
- * shown to them, and for a choice the options they may pick from and the one
- * picked to start with; a starting value for text, yes or no, or a number,
- * with a number's least and most; the most a file or folder may hold.
+ * shown to them, and for a choice the options they may pick from; a default
+ * for a choice, text, yes or no, or a number, with a number's least and most; the most a file or folder may hold.
  */
 function EntrantFields({
   declared,
   input,
   onChange,
+  onParts,
   disabled,
 }: {
   declared: DeclaredInput;
   input: InputValues;
   onChange: Change;
+  onParts: ChangeParts;
   disabled: boolean;
 }) {
   const { type } = declared;
   const options = declared.options ?? [];
   const chosen = chosenOf(input.options);
-  const offered =
-    chosen.length === 0 ? options : options.filter((option) => chosen.includes(option));
+  const offered = offeredOf(declared, input);
   const strays = chosen.filter((option) => !options.includes(option));
   const toggle = (option: string, on: boolean) =>
     onChange({
@@ -207,7 +193,7 @@ function EntrantFields({
         />
         {type === 'text' && (
           <TextInput
-            label="Filled in to start with"
+            label="Default"
             value={input.default}
             onChange={(value) => onChange({ default: value })}
             disabled={disabled}
@@ -215,7 +201,7 @@ function EntrantFields({
         )}
         {(type === 'boolean' || type === 'enum') && (
           <Select
-            label="Chosen to start with"
+            label="Default"
             value={input.default}
             options={type === 'boolean' ? YES_NO : choices(offered, input.default)}
             placeholder="Nothing chosen"
@@ -226,7 +212,7 @@ function EntrantFields({
         {type === 'number' && (
           <>
             <NumberField
-              label="Filled in to start with"
+              label="Default"
               value={input.default}
               onChange={(value) => onChange({ default: value })}
               disabled={disabled}
@@ -280,7 +266,90 @@ function EntrantFields({
           </div>
         </fieldset>
       )}
+      <Parts
+        declared={declared}
+        parts={input.parts}
+        onParts={onParts}
+        disabled={disabled}
+      />
     </>
+  );
+}
+
+/**
+ * An entrant's input given in parts: the entrant gives one for each part,
+ * and each test names the part it runs. A part's title is the label on the
+ * submit form; a file or folder's part may hold up to its own size.
+ */
+function Parts({
+  declared,
+  parts,
+  onParts,
+  disabled,
+}: {
+  declared: DeclaredInput;
+  parts: PartValues[];
+  onParts: ChangeParts;
+  disabled: boolean;
+}) {
+  const sized = declared.type === 'file' || declared.type === 'folder';
+  const set = (index: number, change: Partial<PartValues>) =>
+    onParts(parts.map((part, at) => (at === index ? { ...part, ...change } : part)));
+  return (
+    <fieldset className={classes.item}>
+      <legend className={classes.partTitle}>Parts</legend>
+      <BodyText size="sm" tone="secondary">
+        {parts.length === 0
+          ? 'Given once. Add parts to have the entrant give one for each, each test in Runs naming the part it runs.'
+          : 'The entrant gives one for each part, and each test in Runs names the part it runs.'}
+      </BodyText>
+      {parts.map((part, index) => {
+        const number = String(index + 1);
+        return (
+          <Group key={index} gap={8} align="end">
+            <TextInput
+              label={`Title of part ${number}`}
+              value={part.title}
+              placeholder={`Part ${number}`}
+              onChange={(title) => set(index, { title })}
+              disabled={disabled}
+            />
+            {sized && (
+              <TextInput
+                label={`Maximum size of part ${number}`}
+                value={part.maxSize}
+                placeholder="The input's"
+                onChange={(maxSize) => set(index, { maxSize })}
+                disabled={disabled}
+              />
+            )}
+            {!disabled && (
+              <IconButton
+                sign="✕"
+                label={`Remove part ${number}`}
+                onClick={() =>
+                  onParts(
+                    parts.filter((_, at) => at !== index),
+                    index + 1,
+                  )
+                }
+              />
+            )}
+          </Group>
+        );
+      })}
+      {!disabled && (
+        <div className={classes.ownWidth}>
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => onParts([...parts, { title: '', maxSize: '' }])}
+          >
+            Add a part
+          </Button>
+        </div>
+      )}
+    </fieldset>
   );
 }
 
@@ -293,21 +362,17 @@ function EntrantFields({
 function DeclaredItem({
   declared,
   input,
-  axisCount,
-  axis,
   onChange,
   onGive,
-  onAxis,
+  onParts,
   files,
   disabled,
 }: {
   declared: DeclaredInput;
   input: InputValues;
-  axisCount: number;
-  axis: number;
   onChange: Change;
   onGive: (give: Give) => void;
-  onAxis: (axis: number) => void;
+  onParts: ChangeParts;
   files: InputFiles | undefined;
   disabled: boolean;
 }) {
@@ -340,20 +405,6 @@ function DeclaredItem({
             disabled={disabled}
           />
         </div>
-        {perRun && axisCount > 1 && (
-          <div className={classes.narrow}>
-            <Select
-              label="Table"
-              value={String(axis)}
-              options={Array.from({ length: axisCount }, (_, index) => ({
-                value: String(index),
-                label: `Table ${String(index + 1)}`,
-              }))}
-              onChange={(next) => onAxis(Number(next))}
-              disabled={disabled}
-            />
-          </div>
-        )}
         {perRun ? (
           <BodyText size="sm" tone="secondary">
             A column in Runs.
@@ -363,6 +414,7 @@ function DeclaredItem({
             declared={declared}
             input={input}
             onChange={onChange}
+            onParts={onParts}
             disabled={disabled}
           />
         ) : (
@@ -393,11 +445,9 @@ export function InputsCard({
   declared,
   workflowProblem,
   inputs,
-  axisCount = 1,
-  axisOf = () => 0,
   onChange,
   onGive = () => undefined,
-  onAxis = () => undefined,
+  onParts = () => undefined,
   onRemove,
   files,
   disabled,
@@ -409,13 +459,9 @@ export function InputsCard({
   /** Why the workflow cannot be read, when it cannot. */
   workflowProblem: string | null;
   inputs: InputValues[];
-  /** How many axes the runs card has, so a per-run input can move. */
-  axisCount?: number;
-  /** Which axis a per-run input is a column of. */
-  axisOf?: (id: string) => number;
   onChange: (id: string, change: Partial<InputValues>) => void;
   onGive?: (id: string, give: Give) => void;
-  onAxis?: (id: string, axis: number) => void;
+  onParts?: (id: string, parts: PartValues[], removed?: number) => void;
   onRemove: (id: string) => void;
   disabled: boolean;
 }) {
@@ -442,11 +488,9 @@ export function InputsCard({
         key={each.id}
         declared={each}
         input={input}
-        axisCount={axisCount}
-        axis={axisOf(each.id)}
         onChange={(change) => onChange(each.id, change)}
         onGive={(give) => onGive(each.id, give)}
-        onAxis={(axis) => onAxis(each.id, axis)}
+        onParts={(parts, removed) => onParts(each.id, parts, removed)}
         files={files}
         disabled={disabled}
       />

@@ -1,4 +1,6 @@
+import type { ApiError } from '@/api/problem';
 import type { DefinitionProblem } from '@/api/types';
+import { definitionErrorsOf } from '../files/refusals';
 import type { ProblemPath } from '../problem-path';
 import type { Selected } from './lines';
 import type { Workflow } from './model';
@@ -56,6 +58,11 @@ const WHOLE: Record<string, string> = {
   steps: 'Steps',
   outputs: 'Outputs',
 };
+
+/** The problems a refusal names, each at its path in the request sent. */
+export function refusedProblems(error: ApiError): DefinitionProblem[] {
+  return definitionErrorsOf(error).map((found) => ({ step: null, ...found }));
+}
 
 /** Every problem, in the file's order, said where it is and what fixes it opens. */
 export function placed(problems: DefinitionProblem[], workflow: Workflow): Placed[] {

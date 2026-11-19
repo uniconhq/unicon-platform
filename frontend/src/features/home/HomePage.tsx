@@ -42,7 +42,7 @@ function YourWorkflows() {
     <Loaded view={view} compact>
       {(items) =>
         items.length === 0 ? (
-          <BodyText>You have no workflow yet, and none is shared with you.</BodyText>
+          <BodyText>You have no workflow yet.</BodyText>
         ) : (
           items.map(({ owner, name }) => (
             <PageLink key={`${owner}/${name}`} to={workflowPath(owner, name)}>

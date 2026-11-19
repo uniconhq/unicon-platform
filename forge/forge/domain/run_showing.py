@@ -36,8 +36,8 @@ with that run as never run (stage 5 section 6, item 134).
 - **A run entry** shows the runs it picks that a row holds, with the
   fields it names and nothing else: each run with the entry's `of` and its
   place there from 1 ("sample, run 2"), never its id, which counts every
-  run of the task; one tuple per axis, its title and the inputs of that
-  axis the entry names; and of its result, `verdict`, `passed`, `label` and
+  run of the task; its `key`, the inputs of its run the entry names;
+  and of its result, `verdict`, `passed`, `label` and
   `message` where named, and each output named, a number by the title and
   unit its workflow gives it. One `of` listed at two moments that have
   come shows the fields of both. **`first_not_passed`** shows, of the runs
@@ -158,30 +158,12 @@ class TaskInputs:
     """What a task's page shows of its inputs now, before any submission:
     each setting `show` lists under `inputs`, by name, and each run whose
     inputs a run entry shows, by the entry's `of` and its place there,
-    with its tuples' titles and those inputs. A file or folder is
+    with those inputs as its `key`. A file or folder is
     `{file: <path>}` or `{folder: <path>}`, served by its own route.
     """
 
     inputs: Mapping[str, Any] = field(default_factory=dict)
     runs: tuple[Mapping[str, Any], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class Placeholders:
-    """What an entrant would be shown of a submission at a moment, before
-    there is one, as the staff preview draws it: the values and the outputs
-    given once by name, the shared inputs, and each run shown, by group and
-    place, with its tuples' shown inputs and the names of the fields its
-    result would fill (`fields`); `first_not_passed` as one row with no
-    tuples, since which run it picks is not known. `ids` are the runs
-    shown, by id, never sent.
-    """
-
-    values: tuple[str, ...]
-    outputs: tuple[str, ...]
-    inputs: Mapping[str, Any]
-    runs: tuple[Mapping[str, Any], ...]
-    ids: frozenset[str] = frozenset()
 
 
 def times_of(*, revealed: bool, released: bool) -> tuple[str, ...]:
@@ -196,7 +178,7 @@ def times_of(*, revealed: bool, released: bool) -> tuple[str, ...]:
 def later(scoring: Scoring, columns: Collection[str], *, released: bool) -> bool:
     """Whether nothing of a grading's results is shown during the contest:
     no value, no output and no run entry showing more than the runs'
-    inputs, `columns` the task's repeated inputs."""
+    inputs, `columns` the inputs set for each run."""
     moments = (ALWAYS, AFTER_RELEASE) if released else (ALWAYS,)
     show = scoring.show
     return not (
@@ -217,8 +199,7 @@ def shown(
     released: bool = False,
     everything: bool = False,
     hidden: Collection[str] = (),
-    titles: Mapping[str, tuple[str | None, ...]] | None = None,
-    axes: Sequence[Sequence[str]] = (),
+    columns: Collection[str] = (),
     meanings: Mapping[str, tuple[str | None, str | None]] | None = None,
     settings: Mapping[str, object] | None = None,
     kinds: Mapping[str, Type] | None = None,
@@ -231,33 +212,29 @@ def shown(
     show;
     for an entrant, whether the task's deadline has passed for everyone
     (`revealed`) and whether its results are released; with `everything`,
-    as organisers read it. `titles` is each run's tuple titles, one per
-    axis; `axes` the column names of each axis, in the task's order, so a
-    served run pairs each title with that axis's columns; `meanings` each
-    output's title and unit, the name standing in where a title was not
-    given; `settings` the task's settings by name, and `kinds` each workflow
+    as organisers read it. `columns` is the inputs set for each run;
+    `meanings` each output's title and unit, the name standing in where a
+    title was not given; `settings` the task's settings by name, and `kinds` each workflow
     input's type, so a file or folder is told as one. Texts are as stored:
     `bare` takes them out for an entrant.
     """
-    named = titles or {}
-    columns = tuple(tuple(axis) for axis in axes)
     words = meanings or {}
     given = settings or {}
     types = kinds or {}
     if everything:
-        return _everything(scoring, runs, whole, self_reported, named, columns, words, given, types)
+        return _everything(scoring, runs, whole, self_reported, words, given, types)
     moments = times_of(revealed=revealed, released=released)
-    inputs = {name for axis in columns for name in axis}
+    inputs = set(columns)
     view = whole
     unseen: frozenset[str] = frozenset()
-    rows = _rows(scoring, runs, whole.grading, moments, inputs, named, columns, words, types)
+    rows = _rows(scoring, runs, whole.grading, moments, inputs, words, types)
     told = {run for run, row, result in rows if result}
     alone = not (revealed or released or told - whole.grading.early)
     if alone:
         view = early()
         unseen = frozenset(hidden)
-    rows = _rows(scoring, runs, view.grading, moments, inputs, named, columns, words, types)
-    rows += _first_not_passed(scoring, runs, view.grading, moments, named, columns, words, types)
+    rows = _rows(scoring, runs, view.grading, moments, inputs, words, types)
+    rows += _first_not_passed(scoring, runs, view.grading, moments, words, types)
     grading = view.grading
     seen = {run for run, row, result in rows if result}
     show = scoring.show
@@ -309,8 +286,7 @@ def task_inputs(
     *,
     revealed: bool,
     released: bool = False,
-    titles: Mapping[str, tuple[str | None, ...]] | None = None,
-    axes: Sequence[Sequence[str]] = (),
+    columns: Collection[str] = (),
     settings: Mapping[str, object] | None = None,
     kinds: Mapping[str, Type] | None = None,
 ) -> TaskInputs:
@@ -320,9 +296,7 @@ def task_inputs(
     picks no run before a submission, so it shows none here.
     """
     moments = times_of(revealed=revealed, released=released)
-    columns = tuple(tuple(axis) for axis in axes)
-    inputs = {name for axis in columns for name in axis}
-    named = titles or {}
+    inputs = set(columns)
     types = kinds or {}
     keys = {run.id: run.key for run in runs}
     by_id = {run.id: run for run in runs}
@@ -333,59 +307,8 @@ def task_inputs(
             continue
         for place, run in enumerate(members(of, scoring, keys), start=1):
             key = _inputs_of(by_id[run], wanted, types)
-            found.append(
-                {"group": of, "place": place, "tuples": _tuples(key, named.get(run), columns)}
-            )
+            found.append({"group": of, "place": place, "key": key})
     return TaskInputs(_settings(scoring.show, settings or {}, types, moments), tuple(found))
-
-
-def placeholders(
-    scoring: Scoring,
-    runs: Sequence[Run],
-    *,
-    revealed: bool,
-    released: bool = False,
-    titles: Mapping[str, tuple[str | None, ...]] | None = None,
-    axes: Sequence[Sequence[str]] = (),
-    settings: Mapping[str, object] | None = None,
-    kinds: Mapping[str, Type] | None = None,
-) -> Placeholders:
-    """What an entrant would be shown of a submission now, with no
-    submission yet (`Placeholders`), as `shown` reads `show`."""
-    moments = times_of(revealed=revealed, released=released)
-    columns = tuple(tuple(axis) for axis in axes)
-    inputs = {name for axis in columns for name in axis}
-    named = titles or {}
-    types = kinds or {}
-    keys = {run.id: run.key for run in runs}
-    by_id = {run.id: run for run in runs}
-    show = scoring.show
-    rows: list[Mapping[str, Any]] = []
-    ids: set[str] = set()
-    for of, fields in picks(show, moments).items():
-        filled = [name for name in fields if name not in inputs]
-        if of == FIRST_NOT_PASSED:
-            rows.append({"group": of, "place": 1, "tuples": [], "fields": filled})
-            continue
-        wanted = [name for name in fields if name in inputs]
-        for place, run in enumerate(members(of, scoring, keys), start=1):
-            key = _inputs_of(by_id[run], wanted, types)
-            rows.append(
-                {
-                    "group": of,
-                    "place": place,
-                    "tuples": _tuples(key, named.get(run), columns),
-                    "fields": filled,
-                }
-            )
-            ids.add(run)
-    return Placeholders(
-        tuple(listed(show, "values", moments)),
-        tuple(listed(show, "outputs", moments)),
-        _settings(show, settings or {}, types, moments),
-        tuple(rows),
-        frozenset(ids),
-    )
 
 
 def shown_file(
@@ -404,10 +327,9 @@ def shown_file(
         return _file_of(inputs.get(name))
     for run in runs:
         if run.get("group") == group and run.get("place") == place:
-            for each in run.get("tuples") or ():
-                key = each.get("key") or {}
-                if name in key:
-                    return _file_of(key[name])
+            key = run.get("key") or {}
+            if name in key:
+                return _file_of(key[name])
     return None
 
 
@@ -484,8 +406,6 @@ def _everything(
     runs: Sequence[Run],
     whole: Worked,
     self_reported: Collection[str],
-    titles: Mapping[str, tuple[str | None, ...]],
-    axes: Sequence[Sequence[str]],
     meanings: Mapping[str, tuple[str | None, str | None]],
     settings: Mapping[str, object],
     kinds: Mapping[str, Type],
@@ -519,7 +439,7 @@ def _everything(
             "group": ALL,
             "place": place,
             "id": name,
-            "tuples": _tuples(key, titles.get(name), axes),
+            "key": key,
         }
         | _fields(entry, None, meanings)
         | ({"dropped": True} if dropped else {})
@@ -543,8 +463,6 @@ def _rows(
     grading: RunGrading,
     moments: Collection[str],
     inputs: Collection[str],
-    titles: Mapping[str, tuple[str | None, ...]],
-    axes: Sequence[Sequence[str]],
     meanings: Mapping[str, tuple[str | None, str | None]],
     kinds: Mapping[str, Type],
 ) -> list[tuple[str, dict[str, Any], bool]]:
@@ -562,7 +480,7 @@ def _rows(
             result = grading.results.get(run)
             if result is None:
                 continue
-            row = _row(by_id[run], of, place, result, fields, titles, axes, meanings, kinds)
+            row = _row(by_id[run], of, place, result, fields, meanings, kinds)
             found.append((run, row, results(of, fields, inputs)))
     return found
 
@@ -572,8 +490,6 @@ def _first_not_passed(
     runs: Sequence[Run],
     grading: RunGrading,
     moments: Collection[str],
-    titles: Mapping[str, tuple[str | None, ...]],
-    axes: Sequence[Sequence[str]],
     meanings: Mapping[str, tuple[str | None, str | None]],
     kinds: Mapping[str, Type],
 ) -> list[tuple[str, dict[str, Any], bool]]:
@@ -590,7 +506,7 @@ def _first_not_passed(
         if result is None or grading.read[run.id].verdict == SYSTEM_ERROR:
             continue
         if result.get("passed") != 1:
-            row = _row(run, FIRST_NOT_PASSED, 1, result, fields, titles, axes, meanings, kinds)
+            row = _row(run, FIRST_NOT_PASSED, 1, result, fields, meanings, kinds)
             return [(run.id, row | {"labelled": _labelled(scoring, runs, run)}, True)]
     return []
 
@@ -613,17 +529,11 @@ def _row(
     place: int,
     result: Mapping[str, Any],
     fields: Collection[str],
-    titles: Mapping[str, tuple[str | None, ...]],
-    axes: Sequence[Sequence[str]],
     meanings: Mapping[str, tuple[str | None, str | None]],
     kinds: Mapping[str, Type],
 ) -> dict[str, Any]:
     key = _inputs_of(run, fields, kinds)
-    return {
-        "group": of,
-        "place": place,
-        "tuples": _tuples(key, titles.get(run.id), axes),
-    } | _fields(result, fields, meanings)
+    return {"group": of, "place": place, "key": key} | _fields(result, fields, meanings)
 
 
 def _inputs_of(
@@ -658,32 +568,6 @@ def _settings(
         for name in listed(show, "inputs", moments)
         if name in settings
     }
-
-
-def _tuples(
-    key: Mapping[str, Any],
-    titles: tuple[str | None, ...] | None,
-    axes: Sequence[Sequence[str]],
-) -> list[dict[str, Any]]:
-    """One `{title, key}` per axis: that tuple's title, none where it has
-    none, and the columns of the axis that `key` still holds. A column of
-    no axis, such as a run the task has since dropped, sits in one more
-    tuple with no title. With no axes, the whole key is that one tuple.
-    """
-    named = list(titles) if titles else []
-    if not axes:
-        title = named[0] if len(named) == 1 else None
-        return [{"title": title, "key": dict(key)}]
-    used: set[str] = set()
-    found: list[dict[str, Any]] = []
-    for index, columns in enumerate(axes):
-        part = {name: key[name] for name in columns if name in key}
-        used.update(part)
-        found.append({"title": named[index] if index < len(named) else None, "key": part})
-    rest = {name: value for name, value in key.items() if name not in used}
-    if rest:
-        found.append({"title": None, "key": rest})
-    return found
 
 
 def _fields(
@@ -748,7 +632,6 @@ def _once(once: Mapping[str, Any], listed: Collection[str] | None = None) -> dic
 
 
 __all__ = [
-    "Placeholders",
     "Shown",
     "TaskInputs",
     "TextAt",
@@ -756,7 +639,6 @@ __all__ = [
     "addresses",
     "bare",
     "later",
-    "placeholders",
     "shown",
     "shown_file",
     "task_inputs",

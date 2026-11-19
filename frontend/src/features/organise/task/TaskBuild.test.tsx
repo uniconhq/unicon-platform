@@ -21,14 +21,14 @@ import {
   publications,
   publishedTask,
   repoFiles,
-  settingsOf,
+  taskRequestOf,
   taskState,
   unchanged,
   fileContent,
   published,
   treeEntry,
 } from '@/test/organiser';
-import { declared, taskFileOf, taskValuesOf } from '@/test/task-values';
+import { declared, requestOf } from '@/test/task-values';
 import {
   comeBackToTab,
   fakeLiveStream,
@@ -84,7 +84,8 @@ const UNREAD: WorkflowForm = {
   graded: false,
   newer: null,
   yanked: null,
-  text_values: null,
+  text_values: [],
+  limits: { max: 50, count: 1, per: 30 },
 };
 
 /** What unicon/checked@v1 declares, as the backend reads it. */
@@ -108,7 +109,8 @@ const CHECKED: WorkflowForm = {
     declared('token', 'text'),
   ],
   yanked: null,
-  text_values: null,
+  text_values: [],
+  limits: { max: 50, count: 1, per: 30 },
 };
 
 /** unicon/checked's file, which reports the fraction its checker gives a run. */
@@ -139,7 +141,6 @@ const WORKFLOWS: WorkflowItem[] = [
     name: 'checked',
     versions: ['v1', 'v3'],
     editable: false,
-    visibility: 'public',
   }),
   workflowItem({ owner: 'my-org', name: 'tunable' }),
 ];
@@ -147,10 +148,10 @@ const WORKFLOWS: WorkflowItem[] = [
 const PUBLISHED = published({ number: 4, grading_changed: true });
 
 /**
- * The sum task with its settings as above, read and saved as values, and its
+ * The sum task with its request as above, read and saved whole, and its
  * workflow declaring what `form` says. Each save is kept in `sent`; with
- * `conflictWith`, the first is refused as a conflict and the settings become
- * that text's, as if someone else had saved them.
+ * `conflictWith`, the first is refused as a conflict and the request becomes
+ * that text's, as if someone else had saved it.
  */
 function taskBackend(
   options: {
@@ -158,15 +159,15 @@ function taskBackend(
     conflictWith?: string;
     form?: WorkflowForm;
     contest?: string;
-    /** The settings as stored, in place of the ones above. */
+    /** The request as stored, in place of the one above. */
     content?: string;
-    /** What the settings' read waits for once a save went through. */
+    /** What the request's read waits for once a save went through. */
     readAfterSave?: Promise<void>;
   } = {},
 ) {
   const { answer = () => HttpResponse.json(PUBLISHED), form = UNREAD } = options;
   let declaredNow = form;
-  let settings = settingsOf(taskValuesOf(options.content ?? TASK), 'token-task');
+  let current = taskRequestOf(requestOf(options.content ?? TASK), 'token-task');
   const sent: SaveRequest[] = [];
   server.use(
     signedIn,
@@ -174,9 +175,9 @@ function taskBackend(
     publicationList,
     http.get(`${TASK_API}/tree`, () => HttpResponse.json([])),
     http.get('/api/v1/blocks', () => HttpResponse.json(specCatalogue())),
-    http.get(`${TASK_API}/settings`, async () => {
+    http.get(`${TASK_API}/request`, async () => {
       if (sent.length > 0) await options.readAfterSave;
-      return HttpResponse.json(settings);
+      return HttpResponse.json(current);
     }),
     http.get(`${TASK_API}/workflow-form`, () => HttpResponse.json(declaredNow)),
     http.get('/api/v1/workflows', () => HttpResponse.json(WORKFLOWS)),
@@ -192,18 +193,18 @@ function taskBackend(
       const body = (await request.json()) as SaveRequest;
       sent.push(body);
       if (options.conflictWith !== undefined && sent.length === 1) {
-        settings = settingsOf(taskValuesOf(options.conflictWith), 'token-theirs');
+        current = taskRequestOf(requestOf(options.conflictWith), 'token-theirs');
         return problem(409, 'conflict');
       }
-      const change = body.changes.find((each) => each.path === 'task.yaml');
-      // A save made with the token of settings since saved over is refused.
-      if (change !== undefined && change.token !== settings.token) {
+      const change = body.request ?? null;
+      // A save made with the token of a request since saved over is refused.
+      if (change !== null && change.token !== current.token) {
         return problem(409, 'conflict');
       }
       const answered = answer();
       // A refused save, such as one asking to confirm, writes nothing.
-      if (change?.values != null && answered.ok) {
-        settings = settingsOf(change.values, `token-${String(sent.length)}`);
+      if (change !== null && answered.ok) {
+        current = taskRequestOf(change.request, `token-${String(sent.length)}`);
       }
       return answered;
     }),
@@ -223,9 +224,9 @@ function taskBackend(
       ),
     );
   }
-  /** Someone else saving the task: its settings and what its workflow declares. */
+  /** Someone else saving the task: its request and what its workflow declares. */
   const elsewhere = (now: { content: string; form: WorkflowForm }) => {
-    settings = settingsOf(taskValuesOf(now.content), 'token-theirs');
+    current = taskRequestOf(requestOf(now.content), 'token-theirs');
     declaredNow = now.form;
   };
   return { sent, elsewhere };
@@ -248,18 +249,17 @@ function fieldIn(
   return within(within(scope).getByRole('group', { name: box })).getByLabelText(name);
 }
 
-/** The settings a save sent, as the file holds them. */
+/** The request a save sent. */
 function written(body: SaveRequest | undefined): Record<string, unknown> {
-  const change = body?.changes.find((each) => each.path === 'task.yaml');
-  return taskFileOf(change?.values);
+  return body?.request?.request ?? {};
 }
 
 async function openTask() {
   renderApp('/orgs/acme/contests/spring/tasks/sum');
   const inputs = await screen.findByRole('region', { name: 'Inputs' });
-  const tests = screen.getByRole('region', { name: 'Submissions' });
+  const submissions = screen.getByRole('region', { name: 'Submissions' });
   const workflow = screen.getByRole('region', { name: 'Workflow' });
-  return { inputs, tests, workflow };
+  return { inputs, submissions, workflow };
 }
 
 /** The task opened by its manager, its checker stored as checker/checker.cpp. */
@@ -328,12 +328,12 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     const { inputs } = await openTask();
     const typeOf = (name: string) =>
       within(within(inputs).getByRole('group', { name })).getByText(
-        /^(File|One of a list|Number|True or false|Text)$/,
+        /^(File|Selection|Number|Boolean|Text)$/,
       ).textContent;
     expect(typeOf('submission')).toBe('File');
-    expect(typeOf('language')).toBe('One of a list');
+    expect(typeOf('language')).toBe('Selection');
     expect(typeOf('Time limit (seconds)')).toBe('Number');
-    expect(typeOf('strict')).toBe('True or false');
+    expect(typeOf('strict')).toBe('Boolean');
     expect(typeOf('greeting')).toBe('Text');
     expect(within(inputs).queryByText(/^(enum|boolean)$/)).toBeNull();
   });
@@ -353,9 +353,9 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
   it('builds the inputs from the workflow, each by its title, and saves what changed in one save', async () => {
     const { sent } = taskBackend({ form: CHECKED });
     asManager();
-    const { inputs, tests } = await openTask();
+    const { inputs, submissions } = await openTask();
 
-    expect(within(tests).getByLabelText('Most submissions')).toBeDisabled();
+    expect(within(submissions).getByLabelText('Most submissions')).toBeDisabled();
     expect(fieldIn(inputs, 'Time limit (seconds)', /^Time limit/)).toHaveValue('2');
     expect(
       within(inputs).getByRole('button', { name: 'About Time limit (seconds)' }),
@@ -393,9 +393,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
       await screen.findByText('Saved and published as publication 4.'),
     ).toBeVisible();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.changes.find((change) => change.path === 'task.yaml')?.token).toBe(
-      'token-task',
-    );
+    expect(sent[0]?.request?.token).toBe('token-task');
     expect(written(sent[0])['inputs']).toEqual({
       submission: { entrant: { label: 'Your program', max_size: '1MB' } },
       language: { entrant: { options: ['cpp', 'python', 'java'], default: 'cpp' } },
@@ -493,24 +491,22 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     await save();
 
     const body = await waitForSave(sent);
-    expect(written(body)['inputs']).toMatchObject({ checker: 'checker/checker.py' });
-    expect(body.changes.filter((change) => change.path.startsWith('checker/'))).toEqual(
-      [
-        {
-          path: 'checker/checker.py',
-          token: null,
-          content: btoa('print(1)\n'),
-          encoding: 'base64',
-          remove: false,
-        },
-        {
-          path: 'checker/checker.cpp',
-          token: 'token-checker',
-          remove: true,
-          encoding: 'utf-8',
-        },
-      ],
-    );
+    expect(written(body)['inputs']).toMatchObject({ checker: 'checker.py' });
+    expect(body.changes.filter((change) => change.path.startsWith('checker'))).toEqual([
+      {
+        path: 'checker.py',
+        token: null,
+        content: btoa('print(1)\n'),
+        encoding: 'base64',
+        remove: false,
+      },
+      {
+        path: 'checker/checker.cpp',
+        token: 'token-checker',
+        remove: true,
+        encoding: 'utf-8',
+      },
+    ]);
   });
 
   it('puts a setting’s file back as it was on Undo', async () => {
@@ -541,12 +537,12 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
         HttpResponse.json([
           {
             ...partTransfer('up-checker', 'stored'),
-            path: 'checker/big.bin',
+            path: 'big.bin',
             size: 300 * 1024,
           },
           // Not one the checker's box would write, nor one that has arrived whole.
           { ...partTransfer('up-tests', 'stored'), path: 'tests/big.bin' },
-          { ...partTransfer('up-open', 'open'), path: 'checker/open.bin' },
+          { ...partTransfer('up-open', 'open'), path: 'open.bin' },
         ]),
       ),
     );
@@ -581,25 +577,23 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     await save();
 
     const body = await waitForSave(sent);
-    expect(written(body)['inputs']).toMatchObject({ checker: 'checker/big.bin' });
+    expect(written(body)['inputs']).toMatchObject({ checker: 'big.bin' });
     // Written by the upload's id, so nothing is sent again.
-    expect(body.changes.filter((change) => change.path.startsWith('checker/'))).toEqual(
-      [
-        {
-          path: 'checker/big.bin',
-          token: null,
-          upload: 'up-checker',
-          encoding: 'utf-8',
-          remove: false,
-        },
-        {
-          path: 'checker/checker.cpp',
-          token: 'token-checker',
-          remove: true,
-          encoding: 'utf-8',
-        },
-      ],
-    );
+    expect(body.changes).toEqual([
+      {
+        path: 'big.bin',
+        token: null,
+        upload: 'up-checker',
+        encoding: 'utf-8',
+        remove: false,
+      },
+      {
+        path: 'checker/checker.cpp',
+        token: 'token-checker',
+        remove: true,
+        encoding: 'utf-8',
+      },
+    ]);
   });
 
   describe('a file chosen for a setting, through a change of workflow', () => {
@@ -649,12 +643,12 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
       await save();
       const body = await waitForSave(sent);
       expect(written(body)['workflow']).toBe('unicon/checked@v3');
-      expect(written(body)['inputs']).toMatchObject({ checker: 'checker/checker.py' });
+      expect(written(body)['inputs']).toMatchObject({ checker: 'checker.py' });
       expect(
         body.changes
-          .filter((change) => change.path.startsWith('checker/'))
+          .filter((change) => change.path.startsWith('checker'))
           .map((change) => change.path),
-      ).toEqual(['checker/checker.py', 'checker/checker.cpp']);
+      ).toEqual(['checker.py', 'checker/checker.cpp']);
     });
 
     it('goes with the input when the new version does not have it', async () => {
@@ -684,7 +678,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
       await save();
       const body = await waitForSave(sent);
       expect(
-        body.changes.filter((change) => change.path.startsWith('checker/')),
+        body.changes.filter((change) => change.path.startsWith('checker')),
       ).toEqual([]);
     });
   });
@@ -753,7 +747,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     const run = await within(workflow).findByRole('group', { name: 'Step run' });
     await userEvent.click(within(run).getByRole('button', { name: /^run/ }));
     const drawer = await screen.findByRole('complementary', { name: 'Step run' });
-    expect(within(drawer).getByRole('textbox', { name: 'Name' })).toBeDisabled();
+    expect(within(drawer).getByRole('textbox', { name: 'Key' })).toBeDisabled();
     expect(within(drawer).queryByRole('button', { name: /^Remove/ })).toBeNull();
   });
 
@@ -767,11 +761,9 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
         HttpResponse.json({
           owner: 'judgekit',
           name: 'special',
-          visibility: 'public',
           versions: ['v1', 'v2'],
           editable: false,
           draft: null,
-          readers: [],
         }),
       ),
     );
@@ -841,11 +833,9 @@ workflow: unicon/checked@v1
 inputs:
   submission: entrant
   time_limit: 2
-repeat:
-  - inputs: [checker, greeting]
-    tuples:
-      - {checker: checker/a.cpp, greeting: hi}
-      - {checker: checker/b.cpp, greeting: yo}
+runs:
+  - {checker: checker/a.cpp, greeting: hi}
+  - {checker: checker/b.cpp, greeting: yo}
 `,
     });
     asManager();
@@ -864,8 +854,9 @@ repeat:
     );
     await save();
 
-    expect(written(await waitForSave(sent))['repeat']).toEqual([
-      { inputs: ['greeting'], tuples: [{ greeting: 'hi' }, { greeting: 'yo' }] },
+    expect(written(await waitForSave(sent))['runs']).toEqual([
+      { greeting: 'hi' },
+      { greeting: 'yo' },
     ]);
   });
 
@@ -877,10 +868,8 @@ workflow: unicon/checked@v1
 inputs:
   submission: entrant
   time_limit: 2
-repeat:
-  - inputs: [input, answer, greeting]
-    tuples:
-      - {input: tests/1.in, answer: tests/1.ans, greeting: hi}
+runs:
+  - {input: tests/1.in, answer: tests/1.ans, greeting: hi}
 `,
     });
     asManager();
@@ -893,9 +882,7 @@ repeat:
     expect(within(runs).queryByRole('button', { name: /^Remove (?!row )/ })).toBeNull();
     await save();
 
-    expect(written(await waitForSave(sent))['repeat']).toEqual([
-      { inputs: ['greeting'], tuples: [{ greeting: 'hi' }] },
-    ]);
+    expect(written(await waitForSave(sent))['runs']).toEqual([{ greeting: 'hi' }]);
   });
 
   it('removes an input’s key when its value is cleared, and one the workflow does not have', async () => {
@@ -930,7 +917,7 @@ repeat:
 
   it('asks for a workflow, with why, when the saved one cannot be read, and saves the inputs as they are', async () => {
     const { sent } = taskBackend();
-    const { inputs, tests } = await openTask();
+    const { inputs, submissions } = await openTask();
 
     expect(within(inputs).getByText('Choose a workflow.')).toBeVisible();
     expect(
@@ -939,7 +926,7 @@ repeat:
     expect(within(inputs).queryAllByRole('textbox')).toHaveLength(0);
     expect(within(inputs).queryAllByRole('group')).toHaveLength(0);
 
-    fill(within(tests).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
     await save();
     expect(written(await waitForSave(sent))['inputs']).toEqual({
       submission: { entrant: { label: 'Your solution', max_size: '1MB' } },
@@ -959,13 +946,11 @@ inputs:
   checker: checker/checker.cpp
   time_limit: 2
   token: {secret: judge-token}
-repeat:
-  - inputs: [answer, greeting]
-    tuples:
-      - {answer: tests/1.ans, greeting: hi}
+runs:
+  - {answer: tests/1.ans, greeting: hi}
 `,
     });
-    const { inputs, tests, workflow } = await openTask();
+    const { inputs, submissions, workflow } = await openTask();
     const runs = screen.getByRole('region', { name: 'Runs' });
 
     await userEvent.click(
@@ -994,7 +979,7 @@ repeat:
     );
     expect(await within(inputs).findByText('Choose a workflow.')).toBeVisible();
 
-    fill(within(tests).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
     await save();
     const saved = written(await waitForSave(sent));
     expect(saved['workflow']).toBe('unicon/checked@v1');
@@ -1004,12 +989,7 @@ repeat:
       time_limit: 2,
       token: { secret: 'judge-token' },
     });
-    expect(saved['repeat']).toEqual([
-      {
-        inputs: ['answer', 'greeting'],
-        tuples: [{ answer: 'tests/1.ans', greeting: 'hi' }],
-      },
-    ]);
+    expect(saved['runs']).toEqual([{ answer: 'tests/1.ans', greeting: 'hi' }]);
   });
 
   it('asks for a workflow, with why, when the task names none, and shows its inputs once one is chosen', async () => {
@@ -1042,26 +1022,6 @@ repeat:
     expect(within(inputs).queryByText('Choose a workflow.')).toBeNull();
   });
 
-  it('says settings that do not read as settings, such as an upload, cannot be shown as cards', async () => {
-    taskBackend();
-    server.use(
-      http.get(`${TASK_API}/settings`, () =>
-        HttpResponse.json(settingsOf(null, 'token-task')),
-      ),
-    );
-    renderApp('/orgs/acme/contests/spring/tasks/sum');
-
-    const unread = await screen.findByText(
-      /The task’s settings cannot be read: The file does not hold named settings\./,
-    );
-    expect(
-      within(unread.closest('[role="alert"]') as HTMLElement).getByRole('link', {
-        name: 'Settings',
-      }),
-    ).toHaveAttribute('href', '/orgs/acme/contests/spring/tasks/sum/settings');
-    expect(screen.queryByRole('region', { name: 'Inputs' })).toBeNull();
-  });
-
   it('keeps an observer’s fields readable, hides changes, and links the role chip to task organisers', async () => {
     taskBackend({ form: CHECKED });
     server.use(...signedInAs('observer', { task: publishedTask }));
@@ -1087,11 +1047,11 @@ repeat:
       answer: () =>
         HttpResponse.json({ version: '5e6f', errors: draftTask.errors, held_back: [] }),
     });
-    const { tests } = await openTask();
+    const { submissions } = await openTask();
 
-    fill(within(tests).getByLabelText('Most submissions'), '20');
-    fill(within(tests).getByLabelText('Submissions in a window'), '2');
-    fill(within(tests).getByLabelText('Length of the window (seconds)'), '60');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Submissions in a window'), '2');
+    fill(within(submissions).getByLabelText('Length of the window (seconds)'), '60');
     await save();
 
     const outcome = (await screen.findByText(/Saved as a draft/))
@@ -1105,13 +1065,41 @@ repeat:
     });
   });
 
+  it('shows a draft’s problem with the whole environment atop Toolchains, and holds back two with no language', async () => {
+    taskBackend({
+      answer: () =>
+        HttpResponse.json({
+          version: '5e6f',
+          errors: [{ path: ['environment'], message: 'Name at most 8 languages.' }],
+          held_back: [],
+        }),
+    });
+    const { submissions } = await openTask();
+
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
+    await save();
+    await screen.findByText(/Saved as a draft/);
+    const toolchains = screen.getByRole('region', { name: 'Toolchains' });
+    expect(within(toolchains).getByText('Name at most 8 languages.')).toBeVisible();
+
+    const add = within(toolchains).getByRole('button', { name: 'Add a language' });
+    await userEvent.click(add);
+    await userEvent.click(add);
+    const bar = screen.getByRole('region', { name: 'Save the task' });
+    expect(bar).toHaveTextContent(
+      'Fix before saving: Two toolchains have no language.',
+    );
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(toolchains).queryByText(/Two toolchains/)).toBeNull();
+  });
+
   it('refuses the save, rather than merging, when someone else saved the settings first', async () => {
     const theirs = TASK.replace('time_limit: 2', 'time_limit: 5');
     const { sent } = taskBackend({ conflictWith: theirs, form: CHECKED });
-    const { inputs, tests } = await openTask();
+    const { inputs, submissions } = await openTask();
 
     fill(fieldIn(inputs, 'Time limit (seconds)', /^Time limit/), '3');
-    fill(within(tests).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
     await save();
 
     expect(
@@ -1129,10 +1117,10 @@ describe('the cards while the task is being changed', { timeout: 30_000 }, () =>
 
   it('keep what was changed, and do not spin, when the tab comes back, and meet someone else’s save at the save', async () => {
     const { sent, elsewhere } = taskBackend({ form: CHECKED });
-    const { inputs, tests } = await openTask();
+    const { inputs, submissions } = await openTask();
     openStream();
     fill(fieldIn(inputs, 'Time limit (seconds)', /^Time limit/), '3');
-    fill(within(tests).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
 
     // Someone else saves the task meanwhile, and a submission is graded.
     elsewhere({
@@ -1158,8 +1146,7 @@ describe('the cards while the task is being changed', { timeout: 30_000 }, () =>
     expect(
       await screen.findByRole('button', { name: 'Reload the file' }),
     ).toBeVisible();
-    const yaml = sent[0]?.changes.find((change) => change.path === 'task.yaml');
-    expect(yaml?.token).toBe('token-task');
+    expect(sent[0]?.request?.token).toBe('token-task');
   });
 });
 
@@ -1167,9 +1154,9 @@ describe('reloading at a conflict', { timeout: 30_000 }, () => {
   it('drops my changes and shows the settings as they are now', async () => {
     const theirs = TASK.replace('time_limit: 2', 'time_limit: 5');
     taskBackend({ conflictWith: theirs, form: CHECKED });
-    const { tests } = await openTask();
+    const { submissions } = await openTask();
 
-    fill(within(tests).getByLabelText('Most submissions'), '20');
+    fill(within(submissions).getByLabelText('Most submissions'), '20');
     await save();
     await userEvent.click(
       await screen.findByRole('button', { name: 'Reload the file' }),
@@ -1352,7 +1339,8 @@ function runForm(workflow: string, inputs: DeclaredInput[]): WorkflowForm {
     newer: null,
     inputs,
     yanked: null,
-    text_values: null,
+    text_values: [],
+    limits: { max: 50, count: 1, per: 30 },
   };
 }
 
@@ -1383,7 +1371,7 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     await userEvent.click(within(language).getByRole('checkbox', { name: 'cpp' }));
     await userEvent.click(within(language).getByRole('checkbox', { name: 'python' }));
     await userEvent.selectOptions(
-      within(language).getByRole('combobox', { name: 'Chosen to start with' }),
+      within(language).getByRole('combobox', { name: 'Default' }),
       'cpp',
     );
     fill(fieldIn(inputs, 'time_limit', 'time_limit'), '2');
@@ -1392,7 +1380,6 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     await who(inputs, 'answer', 'You set one for each run');
 
     const runs = screen.getByRole('region', { name: 'Runs' });
-    fill(within(runs).getByRole('textbox', { name: 'Name of row 1' }), 'Sample 1');
     await userEvent.upload(
       within(runs).getByLabelText('File for row 1 input'),
       new File(['1'], '1.in'),
@@ -1402,7 +1389,6 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
       new File(['2'], '1.ans'),
     );
     await userEvent.click(within(runs).getByRole('button', { name: 'Add a row' }));
-    fill(within(runs).getByRole('textbox', { name: 'Name of row 2' }), 'Sample 2');
     await userEvent.upload(
       within(runs).getByLabelText('File for row 2 input'),
       new File(['3'], '2.in'),
@@ -1423,34 +1409,13 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
         time_limit: 2,
         memory_limit: 256,
       },
-      repeat: [
-        {
-          inputs: ['input', 'answer'],
-          tuples: [
-            {
-              input: 'runs/0/0/input',
-              answer: 'runs/0/0/answer',
-              title: 'Sample 1',
-            },
-            {
-              input: 'runs/0/1/input',
-              answer: 'runs/0/1/answer',
-              title: 'Sample 2',
-            },
-          ],
-        },
+      runs: [
+        { input: '1.in', answer: '1.ans' },
+        { input: '2.in', answer: '2.ans' },
       ],
     });
     const planned = sent[0]?.changes.map((change) => change.path) ?? [];
-    expect(planned).toEqual(
-      expect.arrayContaining([
-        'task.yaml',
-        'runs/0/0/input',
-        'runs/0/0/answer',
-        'runs/0/1/input',
-        'runs/0/1/answer',
-      ]),
-    );
+    expect(planned).toEqual(expect.arrayContaining(['1.in', '1.ans', '2.in', '2.ans']));
   });
 
   it('keeps Save waiting until a chosen run file has been read', async () => {
@@ -1468,7 +1433,7 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     server.use(
       http.get(`${TASK_API}/files/:path`, async ({ params }) => {
         const path = decodeURIComponent(String(params['path']));
-        if (!path.startsWith('runs/')) return undefined;
+        if (path !== '1.in') return undefined;
         await gate;
         return problem(404, 'not_found');
       }),
@@ -1490,14 +1455,13 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     );
     await save();
     expect(sent[0]?.changes.map((change) => change.path)).toEqual(
-      expect.arrayContaining(['task.yaml', 'runs/0/0/input']),
+      expect.arrayContaining(['1.in']),
     );
   });
 
-  it('clears a discarded upload when a run cell returns from the entrant', async () => {
+  it('clears a discarded upload when a run cell’s file is removed', async () => {
     taskBackend({
-      content:
-        'name: Tests\nworkflow: unicon/classic@v6\nrepeat:\n  - inputs: [input]\n    tuples: [{input: ""}]\n',
+      content: 'name: Tests\nworkflow: unicon/classic@v6\nruns:\n  - {input: ""}\n',
       form: runForm('unicon/classic@v6', [declared('input', 'file')]),
     });
     await openTask();
@@ -1510,29 +1474,24 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     await userEvent.click(
       within(runs).getByRole('button', { name: 'Actions for row 1 input' }),
     );
-    await userEvent.click(
-      screen.getByRole('menuitem', { name: 'The entrant gives this one' }),
-    );
-    await userEvent.click(
-      within(runs).getByRole('button', { name: 'Actions for row 1 input' }),
-    );
-    await userEvent.click(screen.getByRole('menuitem', { name: 'You give this one' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     expect(within(runs).getByLabelText('File for row 1 input')).toBeVisible();
-    expect(within(runs).queryByText('runs/0/0/input')).toBeNull();
+    expect(within(runs).queryByText('1.in')).toBeNull();
   });
 
   it('pairs two test files in one row and stages both in the task’s save', async () => {
     const { sent } = taskBackend({
-      content:
-        'name: Tests\nworkflow: unicon/classic@v6\nrepeat:\n  - inputs: [input, answer]\n    tuples: []\n',
+      content: 'name: Tests\nworkflow: unicon/classic@v6\n',
       form: runForm('unicon/classic@v6', [
         declared('input', 'file'),
         declared('answer', 'file'),
       ]),
     });
-    await openTask();
+    const { inputs } = await openTask();
+    await who(inputs, 'input', 'You set one for each run');
+    await who(inputs, 'answer', 'You set one for each run');
     const runs = screen.getByRole('region', { name: 'Runs' });
-    await userEvent.upload(within(runs).getByLabelText('Add files'), [
+    await userEvent.upload(within(runs).getByLabelText('Batch add'), [
       new File(['1'], '1.in'),
       new File(['2'], '1.ans'),
     ]);
@@ -1541,125 +1500,14 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     await waitFor(() => expect(within(runs).getAllByText('New')).toHaveLength(2));
     await save();
     expect(written(sent[0])).toMatchObject({
-      repeat: [
-        {
-          inputs: ['input', 'answer'],
-          tuples: [{ title: '1', input: 'runs/0/0/input', answer: 'runs/0/0/answer' }],
-        },
-      ],
+      runs: [{ input: '1.in', answer: '1.ans' }],
     });
     expect(sent[0]?.changes.map((change) => change.path)).toEqual(
-      expect.arrayContaining(['runs/0/0/input', 'runs/0/0/answer']),
+      expect.arrayContaining(['1.in', '1.ans']),
     );
   });
 
-  it('keeps a remaining row’s file when another row is removed and a new row uploaded', async () => {
-    const { sent } = taskBackend({
-      content:
-        'name: Files\nworkflow: unicon/classic@v6\nrepeat:\n  - inputs: [input]\n    tuples: [{input: runs/0/0/input}, {input: runs/0/1/input}]\n',
-      form: runForm('unicon/classic@v6', [declared('input', 'file')]),
-    });
-    await openTask();
-    const runs = screen.getByRole('region', { name: 'Runs' });
-    await userEvent.click(within(runs).getByRole('button', { name: 'Remove row 1' }));
-    await userEvent.click(within(runs).getByRole('button', { name: 'Add a row' }));
-    await userEvent.upload(
-      within(runs).getByLabelText('File for row 2 input'),
-      new File(['new'], 'new.in'),
-    );
-    await waitFor(() => expect(within(runs).getByText('New')).toBeVisible());
-    await save();
-    expect(written(sent[0])).toMatchObject({
-      repeat: [
-        {
-          inputs: ['input'],
-          tuples: [{ input: 'runs/0/1/input' }, { input: 'runs/0/1/input_2' }],
-        },
-      ],
-    });
-    expect(sent[0]?.changes.map((change) => change.path)).toContain('runs/0/1/input_2');
-    expect(sent[0]?.changes.map((change) => change.path)).not.toContain(
-      'runs/0/1/input',
-    );
-  });
-
-  it('saves cartpole as two axes, 2 × 3 runs', async () => {
-    const { sent } = taskBackend({
-      content: 'name: Cartpole\nworkflow: cs2109s/cartpole@v1\n',
-      form: runForm('cs2109s/cartpole@v1', [
-        declared('weights', 'file'),
-        declared('episodes', 'number'),
-        declared('env', 'text'),
-        declared('seed', 'number'),
-      ]),
-    });
-    const { inputs } = await openTask();
-
-    await who(inputs, 'weights', 'The entrant gives it');
-    fill(fieldIn(inputs, 'episodes', 'episodes'), '100');
-    await who(inputs, 'env', 'You set one for each run');
-    await userEvent.click(
-      screen.getByText('Run each row more than once, with different settings'),
-    );
-    await who(inputs, 'seed', 'You set one for each run');
-
-    const runs = screen.getByRole('region', { name: 'Runs' });
-    expect(runs).toHaveTextContent('1 row × 1 = 1 runRun each row');
-    fill(within(runs).getByRole('textbox', { name: 'env of row 1' }), 'cartpole');
-    await userEvent.click(
-      within(runs).getAllByRole('button', { name: 'Add a row' })[0]!,
-    );
-    fill(within(runs).getByRole('textbox', { name: 'env of row 2' }), 'cartpole-wind');
-    fill(within(runs).getByRole('textbox', { name: 'seed of row 1' }), '1');
-    const seedRows = within(runs).getAllByRole('button', { name: 'Add a row' });
-    await userEvent.click(seedRows[1]!);
-    fill(within(runs).getByRole('textbox', { name: 'seed of row 2' }), '2');
-    await userEvent.click(
-      within(runs).getAllByRole('button', { name: 'Add a row' })[1]!,
-    );
-    fill(within(runs).getByRole('textbox', { name: 'seed of row 3' }), '3');
-    expect(runs).toHaveTextContent('2 rows × 3 = 6 runs');
-    await save();
-
-    expect(written(sent[0])).toMatchObject({
-      inputs: { weights: 'entrant', episodes: 100 },
-      repeat: [
-        {
-          inputs: ['env'],
-          tuples: [{ env: 'cartpole' }, { env: 'cartpole-wind' }],
-        },
-        { inputs: ['seed'], tuples: [{ seed: 1 }, { seed: 2 }, { seed: 3 }] },
-      ],
-    });
-  });
-
-  it('numbers a run’s field as the file will, when an empty axis would have sat first', async () => {
-    const { sent } = taskBackend({
-      content: 'name: Rooms\nworkflow: unicon/rooms@v1\n',
-      form: runForm('unicon/rooms@v1', [declared('env', 'text')]),
-    });
-    const { inputs } = await openTask();
-    await who(inputs, 'env', 'You set one for each run');
-    await userEvent.click(
-      screen.getByText('Run each row more than once, with different settings'),
-    );
-    await userEvent.selectOptions(
-      within(inputs).getByRole('combobox', { name: 'Table' }),
-      '1',
-    );
-
-    const runs = screen.getByRole('region', { name: 'Runs' });
-    fill(within(runs).getByRole('textbox', { name: 'env of row 1' }), 'room');
-    expect(document.querySelector('[data-field="axis-0-tuple-0-env"]')).not.toBeNull();
-    expect(document.querySelector('[data-field="axis-1-tuple-0-env"]')).toBeNull();
-    await save();
-
-    expect(written(sent[0])).toMatchObject({
-      repeat: [{ inputs: ['env'], tuples: [{ env: 'room' }] }],
-    });
-  });
-
-  it('saves tour with a row the entrant gives, its title and its largest size', async () => {
+  it('saves tour with the entrant’s route in parts, each titled, and each test naming its part', async () => {
     const { sent } = taskBackend({
       content: 'name: Tour\nworkflow: unicon/tour@v1\n',
       form: runForm('unicon/tour@v1', [
@@ -1672,59 +1520,121 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
 
     fill(fieldIn(inputs, 'best', 'best'), '1200');
     await who(inputs, 'input', 'You set one for each run');
-    await who(inputs, 'route', 'You set one for each run');
+    await who(inputs, 'route', 'The entrant gives it');
+    const route = within(inputs).getByRole('group', { name: 'route' });
+    await userEvent.click(within(route).getByRole('button', { name: 'Add a part' }));
+    await userEvent.click(within(route).getByRole('button', { name: 'Add a part' }));
+    fill(within(route).getByRole('textbox', { name: 'Title of part 1' }), 'Small grid');
+    fill(within(route).getByRole('textbox', { name: 'Title of part 2' }), 'Big grid');
+    fill(
+      within(route).getByRole('textbox', { name: 'Maximum size of part 2' }),
+      '50MB',
+    );
 
     const runs = screen.getByRole('region', { name: 'Runs' });
-    fill(within(runs).getByRole('textbox', { name: 'Name of row 1' }), 'Small grid');
+    expect(
+      within(runs).getByRole('combobox', { name: 'Part for row 1 route' }),
+    ).toHaveValue('1');
     await userEvent.upload(
       within(runs).getByLabelText('File for row 1 input'),
       new File(['a'], '1.in'),
     );
-    await userEvent.click(
-      await within(runs).findByRole('button', { name: 'Actions for row 1 route' }),
-    );
-    await userEvent.click(
-      screen.getByRole('menuitem', { name: 'The entrant gives this one' }),
-    );
     await userEvent.click(within(runs).getByRole('button', { name: 'Add a row' }));
-    fill(within(runs).getByRole('textbox', { name: 'Name of row 2' }), 'Big grid');
     await userEvent.upload(
       within(runs).getByLabelText('File for row 2 input'),
       new File(['b'], '2.in'),
     );
-    await userEvent.click(
-      await within(runs).findByRole('button', { name: 'Actions for row 2 route' }),
+    await userEvent.selectOptions(
+      within(runs).getByRole('combobox', { name: 'Part for row 2 route' }),
+      'Part 2: Big grid',
     );
-    await userEvent.click(
-      screen.getByRole('menuitem', { name: 'The entrant gives this one' }),
-    );
-    await userEvent.click(
-      within(runs).getByRole('button', { name: 'Actions for row 2 route' }),
-    );
-    await userEvent.click(
-      screen.getByRole('menuitem', { name: 'Set the maximum size' }),
-    );
-    fill(screen.getByRole('textbox', { name: 'Maximum size of row 2' }), '50MB');
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     await save();
 
     expect(written(sent[0])).toMatchObject({
-      inputs: { best: 1200 },
-      repeat: [
-        {
-          inputs: ['input', 'route'],
-          tuples: [
-            { input: 'runs/0/0/input', route: 'entrant', title: 'Small grid' },
-            {
-              input: 'runs/0/1/input',
-              route: 'entrant',
-              title: 'Big grid',
-              max_size: '50MB',
-            },
-          ],
+      inputs: {
+        best: 1200,
+        route: {
+          entrant: {
+            parts: [{ title: 'Small grid' }, { title: 'Big grid', max_size: '50MB' }],
+          },
         },
+      },
+      runs: [
+        { input: '1.in', route: 1 },
+        { input: '2.in', route: 2 },
       ],
     });
+  });
+
+  it('keeps each test, group and check on its part when an earlier part is removed', async () => {
+    const { sent } = taskBackend({
+      content: `name: Tour
+workflow: unicon/tour@v1
+inputs:
+  route: {entrant: {parts: [{title: A}, {title: B}, {title: C}]}}
+runs:
+  - {input: 1.in, route: 1}
+  - {input: 2.in, route: 2}
+  - {input: 3.in, route: 3}
+scoring:
+  groups:
+    hard: {route: 3}
+checks:
+  - submit: {route: [a.txt, b.txt, c.txt]}
+    expect: {verdict: accepted}
+`,
+      form: runForm('unicon/tour@v1', [
+        declared('input', 'file'),
+        declared('route', 'file'),
+      ]),
+    });
+    const { inputs } = await openTask();
+    const route = within(inputs).getByRole('group', { name: 'route' });
+    await userEvent.click(within(route).getByRole('button', { name: 'Remove part 2' }));
+    await save();
+
+    expect(written(sent[0])).toMatchObject({
+      inputs: { route: { entrant: { parts: [{ title: 'A' }, { title: 'C' }] } } },
+      runs: [
+        { input: '1.in', route: 1 },
+        { input: '2.in' },
+        { input: '3.in', route: 2 },
+      ],
+      scoring: { groups: { hard: { route: 2 } } },
+      checks: [{ submit: { route: ['a.txt', 'c.txt'] } }],
+    });
+  });
+
+  it('drops the groups’ and checks’ parts of an input no longer the entrant’s', async () => {
+    const { sent } = taskBackend({
+      content: `name: Tour
+workflow: unicon/tour@v1
+inputs:
+  route: {entrant: {parts: [{title: A}, {title: B}]}}
+runs:
+  - {input: 1.in, route: 1}
+  - {input: 2.in, route: 2}
+scoring:
+  groups:
+    hard: {input: 2.in, route: 2}
+checks:
+  - submit: {route: [a.txt, b.txt]}
+    expect: {verdict: accepted}
+`,
+      form: runForm('unicon/tour@v1', [
+        declared('input', 'file'),
+        declared('route', 'file'),
+      ]),
+    });
+    const { inputs } = await openTask();
+    await who(inputs, 'route', 'You set one for each run');
+    await save();
+
+    expect(written(sent[0])).toMatchObject({
+      scoring: { groups: { hard: { input: '2.in' } } },
+      checks: [{ submit: {} }],
+    });
+    expect(written(sent[0])).not.toHaveProperty('scoring.groups.hard.route');
   });
 
   it('shows a refused save’s errors at the input and the run they name', async () => {
@@ -1733,11 +1643,10 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
 workflow: unicon/tour@v1
 inputs:
   best: 1200
-repeat:
-  - inputs: [input, route]
-    tuples:
-      - {input: parts/1.in, route: entrant, title: Small grid}
-      - {input: parts/2.in, route: entrant, title: Big grid, max_size: 50MB}
+  route: {entrant: {parts: [{title: Small grid}, {title: Big grid, max_size: 50MB}]}}
+runs:
+  - {input: parts/1.in, route: 1}
+  - {input: parts/2.in, route: 2}
 `,
       form: runForm('unicon/tour@v1', [
         declared('best', 'number'),
@@ -1750,12 +1659,16 @@ repeat:
           errors: [
             { path: ['inputs', 'best'], message: 'Not a number.' },
             {
-              path: ['repeat', 0, 'tuples', 0, 'title'],
-              message: 'Say what this row is.',
+              path: ['runs', 1, 'route'],
+              message: "Give the number of one of route's parts, 1 to 2.",
             },
-            { path: ['repeat', 0, 'tuples', 1, 'max_size'], message: 'At most 2GB.' },
             {
-              path: ['repeat', 0, 'tuples', 0, 'input'],
+              path: ['runs', 1],
+              message:
+                'This run is the same as run 1, so the two would share a key. List each run once.',
+            },
+            {
+              path: ['runs', 0, 'input'],
               message: 'There is no such file.',
             },
           ],
@@ -1771,24 +1684,14 @@ repeat:
     const errors = within(outcome).getByRole('list', { name: 'Errors' });
     expect(errors).toHaveTextContent('Inputs: best: Not a number.');
     expect(errors).toHaveTextContent(
-      'Runs, table 1, row 1: title: Say what this row is.',
+      "Runs, row 2: route: Give the number of one of route's parts, 1 to 2.",
     );
-    expect(errors).toHaveTextContent('Runs, table 1, row 2: max_size: At most 2GB.');
     expect(errors).toHaveTextContent(
-      'Runs, table 1, row 1: input: There is no such file.',
+      'Runs, row 2: This run is the same as run 1, so the two would share a key. List each run once.',
     );
-    expect(
-      document.querySelector('[data-field="axis-0-tuple-0-title"]'),
-    ).not.toBeNull();
-    await userEvent.click(
-      within(errors).getByRole('link', { name: /Runs, table 1, row 2: max_size/ }),
-    );
-    expect(
-      await screen.findByRole('textbox', { name: 'Maximum size of row 2' }),
-    ).toBeVisible();
-    expect(
-      document.querySelector('[data-field="axis-0-tuple-1-max_size"]'),
-    ).not.toBeNull();
+    expect(errors).toHaveTextContent('Runs, row 1: input: There is no such file.');
+    expect(document.querySelector('[data-field="run-0-input"]')).not.toBeNull();
+    expect(document.querySelector('[data-field="run-1-route"]')).not.toBeNull();
     expect(document.querySelector('[data-field="best"]')).not.toBeNull();
   });
 });
@@ -1797,10 +1700,8 @@ const ISLANDS = `name: Islands
 workflow: unicon/classic@v6
 inputs:
   code: {entrant: {label: Solution}}
-repeat:
-  - inputs: [input]
-    tuples:
-      - {input: sample.in, title: Sample}
+runs:
+  - {input: sample.in}
 `;
 
 /** A box like unicon/checked's: what a run reports, and a log written once. */
@@ -1870,10 +1771,6 @@ describe('scoring, checks and what a save answers', { timeout: 60_000 }, () => {
     await userEvent.click(line);
     expect(within(scoring).queryByText(/Click a tile to put it in/)).toBeNull();
     expect(within(scoring).queryByRole('button', { name: 'Remove total' })).toBeNull();
-    const runs = screen.getByRole('region', { name: 'Runs' });
-    await userEvent.click(
-      within(runs).getByText('Run each row more than once, with different settings'),
-    );
     expect(screen.queryByRole('region', { name: 'Save the task' })).toBeNull();
   });
 
@@ -1920,13 +1817,19 @@ inputs:
     );
     const scoring = screen.getByRole('region', { name: 'Scoring' });
     const gives = await within(scoring).findByRole('table', {
-      name: 'What one submission gives',
+      name: 'A sample result',
     });
     expect(scoring).not.toHaveTextContent('No runs yet');
     expect(scoring).not.toHaveTextContent('Every run also gives');
-    expect(scoring).toHaveTextContent(
-      'A value can also read seconds late, seconds taken and whether it compiled.',
-    );
+    expect(
+      within(within(scoring).getByRole('list', { name: 'What a value can also read' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'seconds_late: How many seconds after the due time it came in',
+      'seconds: How many seconds after the contest started it came in',
+      'compiled: 1 when it compiled, else 0',
+    ]);
     expect(within(gives).getByRole('row', { name: /^The one run/ })).toBeVisible();
     const groups = within(scoring).getByRole('table', { name: 'Groups' });
     expect(within(groups).getByRole('row', { name: /^The one run/ })).toBeVisible();
@@ -1938,18 +1841,16 @@ inputs:
     ).toBeVisible();
   });
 
-  it('says what a run gives beyond the table, by its title, and the facts in words', async () => {
+  it('says what a run gives beyond the table, by its title', async () => {
     taskBackend({
       content: `name: Islands
 workflow: unicon/classic@v6
 inputs:
   code: {entrant: {label: Solution}}
   input: sample.in
-repeat:
-  - inputs: [seed]
-    tuples:
-      - {seed: 1}
-      - {seed: 2}
+runs:
+  - {seed: 1}
+  - {seed: 2}
 `,
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
@@ -1960,44 +1861,7 @@ repeat:
     await openTask();
     const scoring = screen.getByRole('region', { name: 'Scoring' });
     const line = await within(scoring).findByText(/^Every run also gives/);
-    expect(line).toHaveTextContent(
-      'Every run also gives Random seed. A value can also read seconds late, seconds taken and whether it compiled.',
-    );
-  });
-
-  it('lists the runs the server makes from the draft, and says when there are too many', async () => {
-    let sent: unknown = null;
-    server.use(
-      http.post(`${TASK_API}/draft-runs`, async ({ request }) => {
-        sent = await request.json();
-        return HttpResponse.json({ runs: [], count: 2000, axes: [[]] });
-      }),
-    );
-    taskBackend({
-      content: `name: Islands
-workflow: unicon/classic@v6
-inputs:
-  code: {entrant: {label: Solution}}
-  input: sample.in
-repeat:
-  - inputs: [seed]
-    tuples:
-      - {seed: 1, title: One}
-`,
-      form: runForm('unicon/classic@v6', [
-        declared('code', 'file'),
-        declared('input', 'file'),
-        declared('seed', 'number'),
-      ]),
-    });
-    await openTask();
-    const scoring = screen.getByRole('region', { name: 'Scoring' });
-    expect(
-      await within(scoring).findByText('The runs make 2000 runs, too many to list.'),
-    ).toBeVisible();
-    expect(sent).toEqual({
-      repeat: [{ inputs: ['seed'], tuples: [{ seed: 1, title: 'One' }] }],
-    });
+    expect(line).toHaveTextContent('Every run also gives Random seed.');
   });
 
   it('uses the workflow box’s output types for the runs table', async () => {
@@ -2039,14 +1903,13 @@ repeat:
     );
     await openTask();
     const runs = await screen.findByRole('table', {
-      name: 'What one submission gives',
+      name: 'A sample result',
     });
     await waitFor(() =>
       expect(
         within(runs).getByRole('columnheader', { name: /Compile log/ }),
       ).toHaveTextContent('text'),
     );
-    expect(within(runs).getByRole('cell', { name: 'text' })).toBeVisible();
   });
 
   it('keeps Result open with its parts and gives each part the grid shows one row', async () => {
@@ -2114,7 +1977,11 @@ repeat:
 
     const checks = screen.getByRole('region', { name: 'Checks' });
     await userEvent.click(within(checks).getByRole('button', { name: 'Add a check' }));
-    fill(within(checks).getByRole('textbox', { name: 'Solution' }), 'print(1)');
+    await userEvent.upload(
+      within(checks).getByLabelText('Solution: choose its file'),
+      new File(['print(1)\n'], 'solution.py'),
+    );
+    expect(await within(checks).findByText('solution.py, 9 B')).toBeVisible();
     expect(
       within(
         within(checks).getByRole('combobox', { name: 'Verdict every run gets' }),
@@ -2147,8 +2014,9 @@ repeat:
           },
         },
       },
-      checks: [{ submit: { code: 'print(1)' }, expect: { verdict: 'accepted' } }],
+      checks: [{ submit: { code: 'solution.py' }, expect: { verdict: 'accepted' } }],
     });
+    expect(sent[0]?.changes.map((change) => change.path)).toContain('solution.py');
   });
 
   it('drops a removed part from show, moves a renamed group, and turns off a name no part has', async () => {
@@ -2349,6 +2217,30 @@ repeat:
     ).toBeNull();
   });
 
+  it('holds the save back while two groups have one name, saying so on the bar', async () => {
+    taskBackend({
+      content: `${ISLANDS}scoring:\n  groups:\n    small: {input: sample.in}\n    big: {input: sample.in}\n`,
+      form: runForm('unicon/classic@v6', [
+        declared('code', 'file'),
+        declared('input', 'file'),
+      ]),
+    });
+    await openTask();
+    const scoring = await screen.findByRole('region', { name: 'Scoring' });
+    const big = within(scoring).getByRole('textbox', { name: 'Name of big' });
+    fill(big, 'small');
+    fireEvent.blur(big);
+
+    const bar = await screen.findByRole('region', { name: 'Save the task' });
+    await waitFor(() =>
+      expect(bar).toHaveTextContent(
+        'Fix before saving: Two groups are called “small”. Give each its own name.',
+      ),
+    );
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(within(scoring).queryByText(/Two groups/)).toBeNull();
+  });
+
   it('moves a renamed group’s runs once its name is done, past a value’s name typed on the way', async () => {
     const { sent } = taskBackend({
       content: `${ISLANDS}scoring:
@@ -2384,17 +2276,15 @@ repeat:
     });
   });
 
-  it('reads each input an axis fills as a column of its run, a number or text as declared', async () => {
+  it('reads each input set for each run as a column of its run, a number or text as declared', async () => {
     const { sent } = taskBackend({
       content: `name: Seeds
 workflow: unicon/classic@v6
 inputs:
   code: {entrant: {label: Solution}}
-repeat:
-  - inputs: [seed, name]
-    tuples:
-      - {seed: 1, name: small}
-      - {seed: 2, name: big}
+runs:
+  - {seed: 1, name: small}
+  - {seed: 2, name: big}
 scoring:
   values:
     top: {block: max, over: {runs: all}, of: {run: [all, seed]}}
@@ -2651,6 +2541,35 @@ scoring:
     });
   });
 
+  it('holds back a save while two values share a name, which the request holds once', async () => {
+    const { sent } = taskBackend({
+      content: `${ISLANDS}scoring:\n  values: {total: 1}\n`,
+      form: runForm('unicon/classic@v6', [
+        declared('code', 'file'),
+        declared('input', 'file'),
+      ]),
+    });
+    await openTask();
+    const scoring = await screen.findByRole('region', { name: 'Scoring' });
+    await waitFor(() =>
+      expect(
+        within(scoring).getByRole('button', { name: 'Add a value' }),
+      ).toBeEnabled(),
+    );
+    await userEvent.click(within(scoring).getByRole('button', { name: 'Add a value' }));
+    const [, added] = within(scoring).getAllByRole('textbox', { name: 'Name' });
+    fill(added!, 'total');
+
+    const bar = await screen.findByRole('region', { name: 'Save the task' });
+    expect(
+      await within(bar).findByText(
+        /Two values are called “total”\. Give each its own name\./,
+      ),
+    ).toBeVisible();
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeDisabled();
+    expect(sent).toHaveLength(0);
+  });
+
   it('sends a group that picks nothing and a value with no name, and shows the forge’s word on each', async () => {
     const { sent } = taskBackend({
       content: ISLANDS,
@@ -2752,56 +2671,51 @@ scoring:
 });
 
 describe('the preview of what entrants see', { timeout: 30_000 }, () => {
-  /** The preview's answer for each body it is sent: what the show lists at the moment, as placeholders. */
+  /** A made-up graded submission whose values are `listed`, each 7. */
+  function resultOf(listed: string[]) {
+    return {
+      id: '00000000-0000-0000-0000-000000000000',
+      attempt: 1,
+      status: 'graded',
+      compiled: 1,
+      limit: null,
+      reason: null,
+      reveal_at: null,
+      inputs: {},
+      once: { reports: {}, texts: {} },
+      runs: [],
+      run_values: listed.map((name) => ({
+        name,
+        number: '7',
+        text: null,
+        waiting: false,
+        self_reported: false,
+        show: 'always',
+        facts: null,
+        runs: null,
+        values: null,
+      })),
+    };
+  }
+
+  /** The preview's answer for each body it is sent: the values the show lists at the moment, and two runs hidden. */
   function echoPreview(bodies: unknown[]) {
     server.use(
       http.post(`${TASK_API}/show-preview`, async ({ request }) => {
         const body = (await request.json()) as {
           show: Record<string, { values?: string[] }>;
           moment: string;
-          entrant?: string;
-          number?: number;
         };
         bodies.push(body);
         const listed = [
           ...(body.show.always?.values ?? []),
           ...(body.moment === 'always' ? [] : (body.show[body.moment]?.values ?? [])),
         ];
-        if (body.number !== undefined) {
-          return HttpResponse.json({
-            hidden: 2,
-            moment: body.moment,
-            placeholders: null,
-            result: {
-              id: '0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c40',
-              attempt: 1,
-              status: 'graded',
-              compiled: null,
-              limit: null,
-              reason: null,
-              reveal_at: null,
-              inputs: {},
-              once: { reports: {}, texts: {} },
-              runs: [],
-              run_values: listed.map((name) => ({
-                name,
-                number: '7',
-                text: null,
-                waiting: false,
-                self_reported: false,
-                show: 'always',
-                facts: null,
-                runs: null,
-                values: null,
-              })),
-            },
-          });
-        }
         return HttpResponse.json({
-          hidden: 0,
+          hidden: 2,
           moment: body.moment,
-          placeholders: { values: listed, outputs: [], inputs: {}, runs: [] },
-          result: null,
+          result: resultOf(listed),
+          sample: [{ verdict: 'wrong_answer', passed: '0' }],
         });
       }),
     );
@@ -2815,154 +2729,68 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     declared('input', 'file'),
   ]);
 
-  it('changes as a cell is toggled, at the moment picked', async () => {
+  it('changes as a cell is toggled, at the moment picked, and counts the runs hidden', async () => {
     const bodies: unknown[] = [];
     taskBackend({ content: islands, form });
     echoPreview(bodies);
     await openTask();
     const preview = await screen.findByRole('region', { name: "An entrant's page" });
-    expect(
-      await within(preview).findByText('Entrants see nothing at this moment.'),
-    ).toBeVisible();
+    expect(await within(preview).findByText('2 runs hidden')).toBeVisible();
+    expect(within(preview).queryByLabelText('Values')).toBeNull();
     await userEvent.click(cell('total', 'After release'));
-    expect(within(preview).queryByText('total appears here')).toBeNull();
     const part = screen.getByRole('region', { name: 'Preview' });
     await userEvent.click(within(part).getByRole('radio', { name: 'After release' }));
-    expect(await within(preview).findByText('total appears here')).toBeVisible();
+    await waitFor(() =>
+      expect(within(preview).getByLabelText('Values')).toHaveTextContent('total7'),
+    );
     await userEvent.click(
       within(part).getByRole('radio', { name: 'After the deadline' }),
     );
-    expect(
-      await within(preview).findByText('Entrants see nothing at this moment.'),
-    ).toBeVisible();
+    await waitFor(() => expect(within(preview).queryByLabelText('Values')).toBeNull());
     expect(bodies.at(-1)).toEqual({
       show: { after_release: { values: ['total'] } },
       moment: 'after_deadline',
     });
-    expect(screen.queryByText(/Publish to preview these changes/)).toBeNull();
   });
 
-  it('previews with a graded submission picked by entrant and number, and counts the runs hidden', async () => {
-    const bodies: unknown[] = [];
-    taskBackend({
-      content: `${islands}  show:\n    always:\n      values: [total]\n`,
-      form,
-    });
-    echoPreview(bodies);
-    const graded = {
-      id: '0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c41',
-      submission_number: 3,
-      submitted_at: '2026-09-26T10:00:00Z',
-      publication: 2,
-      attempt: 1,
-      latest: true,
-      status: 'done' as const,
-      error: null,
-      result: null,
-      queued_at: '2026-09-26T10:00:00Z',
-      dispatched_at: null,
-      started_at: null,
-      finished_at: null,
-      deadline_at: null,
-      cancel_reason: null,
-      automatic: false,
-      limit: null,
-      retry_limit: null,
-      regrade: null,
-      change: null,
-      last_good: null,
-      submitted_by: null,
-    };
-    const by = { entrant: 'e-ada', entrant_name: 'Ada', user_id: 11, username: 'ada' };
-    server.use(
-      http.get(`${TASK_API}/gradings`, () =>
-        HttpResponse.json([
-          { task: 'sum', label: 'A', by, grading: graded },
-          {
-            task: 'sum',
-            label: 'A',
-            by,
-            grading: { ...graded, id: `${graded.id.slice(0, -1)}2`, status: 'running' },
-          },
-        ]),
-      ),
-    );
+  it('fills the sample result with the made-up run the preview gives', async () => {
+    taskBackend({ content: islands, form });
+    echoPreview([]);
     await openTask();
-    const preview = await screen.findByRole('region', { name: "An entrant's page" });
-    expect(await within(preview).findByText('total appears here')).toBeVisible();
-    const picker = await screen.findByRole('combobox', { name: 'Preview with' });
-    expect(picker).toHaveDisplayValue('No submission');
+    const table = await screen.findByRole('table', { name: 'A sample result' });
     await waitFor(() =>
-      expect(
-        within(picker)
-          .getAllByRole('option')
-          .map((option) => option.textContent),
-      ).toEqual(['No submission', 'Ada, #3']),
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent('wrong_answer0'),
     );
-    await userEvent.selectOptions(picker, 'Ada, #3');
-    expect(await within(preview).findByText('2 runs hidden')).toBeVisible();
-    expect(within(preview).getByLabelText('Values')).toHaveTextContent('total7');
-    expect(bodies.at(-1)).toMatchObject({
-      entrant: 'e-ada',
-      number: 3,
-      moment: 'always',
-    });
   });
 
-  it('says to publish first while the draft changes more than show, or the saved task is not the publication', async () => {
-    taskBackend({ content: islands, form });
-    await openTask();
-    const scoring = await screen.findByRole('region', { name: 'Scoring' });
-    await screen.findByRole('region', { name: "An entrant's page" });
-    await userEvent.click(cell('total', 'Always'));
-    expect(screen.queryByText(/Publish to preview these changes/)).toBeNull();
-    await userEvent.click(within(scoring).getByRole('button', { name: 'Add a value' }));
-    expect(screen.getByText(/Publish to preview these changes/)).toBeVisible();
-  });
-
-  it('says so of a saved task ahead of its publication', async () => {
-    taskBackend({ content: islands, form });
-    server.use(http.get(TASK_API, () => HttpResponse.json(draftTask)));
-    await openTask();
-    expect(await screen.findByText(/Publish to preview these changes/)).toBeVisible();
-  });
-
-  it('asks again once a save publishes, though the show it sends is the same', async () => {
-    let published = publishedTask;
+  it('asks again once a save changes the draft, though the show it sends is the same', async () => {
+    let saved = publishedTask;
     let asked = 0;
     taskBackend({
       content: `${islands}  show:\n    always:\n      values: [total]\n`,
       form,
       answer: () => {
-        const latest = { ...publications[1]!, number: 3, version: 'f'.repeat(20) };
-        published = { ...publishedTask, head: latest.version, latest };
+        saved = { ...publishedTask, head: 'f'.repeat(20) };
         return HttpResponse.json(PUBLISHED);
       },
     });
     server.use(
-      http.get(TASK_API, () => HttpResponse.json(published)),
+      http.get(TASK_API, () => HttpResponse.json(saved)),
       http.post(`${TASK_API}/show-preview`, () => {
         asked += 1;
         return HttpResponse.json({
           hidden: 0,
           moment: 'always',
-          placeholders: {
-            values: [`answer ${String(asked)}`],
-            outputs: [],
-            inputs: {},
-            runs: [],
-          },
-          result: null,
+          result: resultOf([`answer${String(asked)}`]),
+          sample: [],
         });
       }),
     );
     const { inputs } = await openTask();
-    expect(await screen.findByText('answer 1 appears here')).toBeVisible();
+    expect(await screen.findByText('answer1')).toBeVisible();
     fill(fieldIn(inputs, 'code', 'Label shown to entrants'), 'Your solution');
-    expect(await screen.findByText(/Publish to preview these changes/)).toBeVisible();
     await save();
-    expect(await screen.findByText('answer 2 appears here')).toBeVisible();
-    expect(screen.queryByText(/Publish to preview these changes/)).toBeNull();
+    expect(await screen.findByText('answer2')).toBeVisible();
   });
 
   it('says why when the task could not be read, rather than waiting', async () => {
@@ -2975,16 +2803,15 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     ).toBeVisible();
   });
 
-  it('asks a task never published to be published first', async () => {
-    const bodies: unknown[] = [];
+  it('previews a task never published', async () => {
     taskBackend({ content: islands, form });
-    echoPreview(bodies);
+    echoPreview([]);
     server.use(
       http.get(TASK_API, () => HttpResponse.json({ ...publishedTask, latest: null })),
     );
     await openTask();
-    expect(await screen.findByText('Publish the task to preview it.')).toBeVisible();
-    expect(bodies).toEqual([]);
+    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    expect(await within(preview).findByText('2 runs hidden')).toBeVisible();
   });
 
   it('words a show the save would refuse as the save does', async () => {
@@ -3189,5 +3016,86 @@ describe('scoring while what it reads is not in', { timeout: 60_000 }, () => {
 
     expect(screen.queryByRole('region', { name: 'Scoring' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Checks' })).toBeNull();
+  });
+});
+
+describe('the toolchains', { timeout: 30_000 }, () => {
+  const TOOLED = `name: Sum
+workflow: unicon/checked@v1
+environment:
+  python:
+    version: "3.15"
+    packages: [numpy>=2.3]
+`;
+
+  it('reads each language of the environment and sends the rows as the request holds them', async () => {
+    const { sent } = taskBackend({ content: TOOLED, form: CHECKED });
+    await openTask();
+    const card = screen.getByRole('region', { name: 'Toolchains' });
+    expect(within(card).getByRole('textbox', { name: 'Language' })).toHaveValue(
+      'python',
+    );
+    expect(within(card).getByRole('textbox', { name: 'Version' })).toHaveValue('3.15');
+    expect(within(card).getByRole('textbox', { name: /^Packages/ })).toHaveValue(
+      'numpy>=2.3',
+    );
+
+    fill(within(card).getByRole('textbox', { name: /^Conda packages/ }), 'pandas\n\n');
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a language' }));
+    const [, language] = within(card).getAllByRole('textbox', { name: 'Language' });
+    fill(language!, 'cpp');
+    const [, conda] = within(card).getAllByRole('textbox', { name: /^Conda packages/ });
+    fill(conda!, 'gtest\neigen');
+    const bar = await screen.findByRole('region', { name: 'Save the task' });
+    expect(within(bar).getByRole('list', { name: 'What changed' })).toHaveTextContent(
+      'Toolchains',
+    );
+    await save();
+
+    await expect.poll(() => sent.length).toBe(1);
+    expect(written(sent[0])['environment']).toEqual({
+      python: { version: '3.15', conda: ['pandas'], packages: ['numpy>=2.3'] },
+      cpp: { conda: ['gtest', 'eigen'] },
+    });
+  });
+
+  it('holds back two rows for one language, and shows the forge’s word on a language', async () => {
+    const { sent } = taskBackend({
+      content: TOOLED,
+      form: CHECKED,
+      answer: () =>
+        HttpResponse.json({
+          version: '5e6f',
+          errors: [
+            {
+              path: ['environment', 'python', 'version'],
+              message: 'python offers 3.15.',
+            },
+          ],
+          held_back: [],
+        }),
+    });
+    await openTask();
+    const card = screen.getByRole('region', { name: 'Toolchains' });
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a language' }));
+    const [, language] = within(card).getAllByRole('textbox', { name: 'Language' });
+    fill(language!, 'python');
+    const bar = await screen.findByRole('region', { name: 'Save the task' });
+    expect(
+      await within(bar).findByText(/Two toolchains are for “python”\. Keep one\./),
+    ).toBeVisible();
+    expect(within(bar).getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    const [, second] = within(card).getAllByRole('button', { name: 'Remove python' });
+    await userEvent.click(second!);
+    fill(within(card).getByRole('textbox', { name: 'Version' }), '3.9');
+    await save();
+
+    await expect.poll(() => sent.length).toBe(1);
+    expect(written(sent[0])['environment']).toEqual({
+      python: { version: '3.9', packages: ['numpy>=2.3'] },
+    });
+    const now = await screen.findByRole('region', { name: 'Toolchains' });
+    expect(await within(now).findByText('python offers 3.15.')).toBeVisible();
   });
 });

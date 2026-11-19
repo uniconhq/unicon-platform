@@ -22,9 +22,6 @@ import {
 import { fileType } from './words';
 import classes from './workflows.module.css';
 
-/** The workflow's own file, which the graph changes, not the Files drawer. */
-const WORKFLOW_FILE = ['workflow.yaml'];
-
 /** An upload's progress and what went wrong, under the control that started it. */
 export function UploadProgress({
   state,
@@ -105,8 +102,8 @@ function stepsReading(workflow: Workflow, path: string): string[] {
 
 /**
  * The drawer of every file of the workflow, opened from the bar: the files as
- * saved, a chosen one shown with Replace and Remove beside it; then the
- * changes waiting for the draft's Save; then Add files, which uploads each
+ * saved, a chosen one shown with Replace and Remove beside it unless forge
+ * writes it; then the changes waiting for the draft's Save; then Add files, which uploads each
  * file as it is dropped, into a folder when one is named beside it. They use
  * the task's preview and upload door. Removing a file a step reads asks
  * first, naming the steps, as they would read nothing.
@@ -182,9 +179,8 @@ export function WorkflowFiles({
           setAsking(false);
           setSelected(entry);
         }}
-        leaveOut={WORKFLOW_FILE}
       />
-      {selected !== null && (
+      {selected !== null && !selected.forge && (
         <div className={classes.stack}>
           <FileDrop
             label={`Replace ${selected.path}`}

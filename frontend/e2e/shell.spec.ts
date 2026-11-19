@@ -118,7 +118,6 @@ test('a list card is as tall as its rows, fades while more are below, and lets t
           name: `flow-${String(at + 1)}`,
           versions: ['v1'],
           editable: true,
-          visibility: 'private',
         })),
       ),
     }),
@@ -128,7 +127,7 @@ test('a list card is as tall as its rows, fades while more are below, and lets t
   const long = page.getByRole('region', { name: 'Workflows you can change' });
   const empty = page.getByRole('region', { name: 'Workflows you can use' });
   await expect(long.getByRole('listitem')).toHaveCount(12);
-  await expect(empty).toContainText('Nobody has shared a workflow with you');
+  await expect(empty).toContainText('No workflow yet.');
   const rows = long
     .getByRole('list', { name: 'Workflows you can change' })
     .locator('..');

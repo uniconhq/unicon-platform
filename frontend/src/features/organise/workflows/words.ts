@@ -1,4 +1,3 @@
-import type { WorkflowItem } from '@/api/types';
 import { formatExact, ratioDigits } from '@/lib/exact';
 import { listed } from '@/lib/listed';
 import type { Box } from './layout';
@@ -15,9 +14,6 @@ import { verdictLabel } from '@/ui/verdicts';
  * step's drawer says it under Details, with what the step gets each time it
  * runs (`limitsWords`).
  */
-
-/** What the editor, a test and a screen reader call the draft's YAML file. */
-export const DRAFT_FILE = 'The draft’s YAML';
 
 /** A primitive as a person names it: its title, or its name without one (#436). */
 export function primitiveTitle(primitive: PrimitiveInfo): string {
@@ -96,29 +92,16 @@ export function refWords(ref: Ref): string {
   return `the workflow’s ${ref.name}`;
 }
 
-/** Who reads a workflow, in a few words, as its page's header says it. */
-export function visibilityWords(
-  page: Pick<WorkflowItem, 'visibility'> & { readers?: string[] },
-): string {
-  if (page.visibility === 'public') return 'Public';
-  if (page.visibility === 'private') return 'Private';
-  const count = page.readers?.length;
-  if (count === undefined) return 'Shared';
-  return count === 0
-    ? 'Shared with nobody yet'
-    : `Shared with ${String(count)} ${count === 1 ? 'person' : 'people'}`;
-}
-
 const TYPE_WORDS: Record<string, string> = {
   text: 'Text',
   number: 'Number',
-  boolean: 'True or false',
-  enum: 'One of a list',
+  boolean: 'Boolean',
+  enum: 'Selection',
   file: 'File',
   folder: 'Folder',
 };
 
-/** A value's type as a person names it: "One of a list" for `enum`. */
+/** A value's type as a person names it: "Selection" for `enum`. */
 export function typeWords(type: string): string {
   return TYPE_WORDS[type] ?? type;
 }

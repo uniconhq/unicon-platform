@@ -4,22 +4,6 @@
   gap: 12px;
 }
 
-.history {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.version {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--unicon-border);
-}
-
 .upload {
   display: flex;
   flex-direction: column;

@@ -21,7 +21,6 @@ it('ignores a pending choice after closing search and editing the draft', async 
           workflowItem({
             owner: 'ada',
             name: 'inner',
-            visibility: 'public',
             editable: false,
           }),
         ],

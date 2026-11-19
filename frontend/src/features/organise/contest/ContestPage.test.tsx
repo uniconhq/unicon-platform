@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import type { RegradeSummary, TaskStanding } from '@/api/types';
+import type { RegradeSummary, SaveRequest, TaskStanding } from '@/api/types';
 import { isoOf, localOf } from '../forms/times';
 import { CONTEST_SECTIONS } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
@@ -18,12 +18,13 @@ import {
   contestValues,
   repoFiles,
   settingsOf,
+  taskRequestOf,
   standingList,
   standings,
   taskList,
   published,
 } from '@/test/organiser';
-import { versionOf, workflowItem } from '@/test/workflows';
+import { workflowItem } from '@/test/workflows';
 
 const CONTEST = '/orgs/acme/contests/spring';
 
@@ -120,16 +121,13 @@ describe("the contest's settings at a glance", () => {
       within(summary)
         .getAllByRole('term')
         .map((term) => term.textContent),
-    ).toEqual(['Schedule', 'How people enter', 'Teams']);
+    ).toEqual(['Schedule', 'How people enter', 'Teams', 'Who sees it']);
     expect(values).toEqual([
       `${at('2026-10-01T09:00:00Z')} to ${at('2026-10-01T14:00:00Z')}`,
       'Anyone you invite, or anyone with an @u.nus.edu email can register from when the contest opens until the contest ends. Each is approved straight away. At most 500 entrants can register.',
       'Teams of 2 to 3 people, fixed when the contest starts',
+      'Anyone, signed in or not',
     ]);
-    const status = screen.getByRole('region', { name: 'Status' });
-    expect(
-      await within(status).findByText('Who sees it: Anyone, signed in or not'),
-    ).toBeVisible();
     expect(screen.getAllByText(/Who sees it/)).toHaveLength(1);
     const card = screen.getByRole('region', { name: 'Settings' });
     expect(within(card).getByRole('link', { name: 'Settings' })).toHaveAttribute(
@@ -210,9 +208,9 @@ describe("the contest's tasks", () => {
     server.use(
       signedIn,
       standingList,
-      http.get(`${CONTEST_API}/tasks/:task/settings`, ({ params }) =>
+      http.get(`${CONTEST_API}/tasks/:task/request`, ({ params }) =>
         HttpResponse.json(
-          settingsOf({ name: params['task'] === 'sort' ? 'Sorting' : 'Sum of two' }),
+          taskRequestOf({ name: params['task'] === 'sort' ? 'Sorting' : 'Sum of two' }),
         ),
       ),
       ...repoFiles,
@@ -969,10 +967,10 @@ describe('creating a task', () => {
     expect(screen.getByRole('button', { name: 'New task' })).toHaveFocus();
   });
 
-  it('starts a task of another kind on its workflow, in the task’s first save', async () => {
+  it('names the workflow chosen in the new task’s first save', async () => {
     server.use(signedIn, ...repoFiles);
     standingsAndCreate();
-    const saves: { changes: { path: string; values: unknown; token: string }[] }[] = [];
+    const saves: SaveRequest[] = [];
     server.use(
       http.get('/api/v1/workflow-search', () =>
         HttpResponse.json({
@@ -982,47 +980,18 @@ describe('creating a task', () => {
               name: 'classic',
               versions: ['v4'],
               editable: false,
-              visibility: 'public',
             }),
             workflowItem({
               owner: 'unicon',
               name: 'classic-folder',
               editable: false,
-              visibility: 'public',
             }),
           ],
           next: null,
         }),
       ),
-      http.get('/api/v1/workflows/unicon/classic-folder/versions/v1', () =>
-        HttpResponse.json(
-          versionOf(
-            'inputs:\n  program: {type: folder, title: Program}\n  language: {type: enum, options: [c, python]}\n  entry: text\n  time_limit: number\n  memory_limit: number\n  input: file\n  answer: file\nsteps: []\n',
-          ),
-        ),
-      ),
-      http.get('/api/v1/orgs/acme/contests/spring/tasks/max/settings', () =>
-        HttpResponse.json(
-          settingsOf(
-            {
-              name: 'max',
-              workflow: 'unicon/classic@v6',
-              inputs: {
-                code: { entrant: { label: 'Your solution' } },
-                language: { entrant: { label: 'Language', options: ['python'] } },
-                time_limit: 2,
-                memory_limit: 256,
-              },
-              repeat: [
-                {
-                  inputs: ['input', 'answer'],
-                  tuples: [['tests/1.in', 'tests/1.ans']],
-                },
-              ],
-            },
-            'token-starter',
-          ),
-        ),
+      http.get('/api/v1/orgs/acme/contests/spring/tasks/max/request', () =>
+        HttpResponse.json(taskRequestOf({ name: 'max' }, 'token-new')),
       ),
       http.post(
         '/api/v1/orgs/acme/contests/spring/tasks/max/save',
@@ -1047,19 +1016,12 @@ describe('creating a task', () => {
     await user.click(within(form).getByRole('button', { name: 'Create task' }));
 
     await expect.poll(() => saves.length).toBe(1);
-    const [change] = saves[0]?.changes ?? [];
-    expect(change?.token).toBe('token-starter');
-    expect(change?.values).toEqual({
+    const change = saves[0]?.request;
+    expect(saves[0]?.changes).toEqual([]);
+    expect(change?.token).toBe('token-new');
+    expect(change?.request).toEqual({
       name: 'max',
       workflow: 'unicon/classic-folder@v1',
-      inputs: {
-        language: { entrant: { label: 'Language', options: ['python'] } },
-        time_limit: 2,
-        memory_limit: 256,
-      },
-      repeat: [
-        { inputs: ['input', 'answer'], tuples: [['tests/1.in', 'tests/1.ans']] },
-      ],
     });
   });
 
@@ -1075,7 +1037,6 @@ describe('creating a task', () => {
               name: 'classic',
               versions: ['v2'],
               editable: false,
-              visibility: 'public',
             }),
           ],
           next: null,

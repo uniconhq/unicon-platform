@@ -2,11 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { $api } from '@/api/query';
 import type { DeclaredInput, WorkflowForm } from '@/api/types';
 import { EDITED } from '@/live';
-import type { Place } from '../files/place';
-import { isRecord } from '../forms/values';
+import type { TaskPlace } from '../files/place';
+import type { Values } from '../forms/values';
 import { readWorkflow } from '../workflows/model';
-
-export type TaskPlace = Extract<Place, { kind: 'task' }>;
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
 
@@ -42,10 +40,9 @@ export function refParts(
   return { owner, name, version };
 }
 
-/** A version's values as what a task's form is made of, or null when it does not read. */
-export function declaredOf(values: unknown): Declared | null {
-  if (!isRecord(values)) return null;
-  const workflow = readWorkflow(values);
+/** A version's request as what a task's form is made of. */
+export function declaredOf(request: Values): Declared {
+  const workflow = readWorkflow(request);
   return {
     inputs: workflow.inputs.map((input) => ({
       id: input.id,
@@ -93,7 +90,7 @@ function builtFrom<T extends { queryKey: readonly unknown[] }>(options: T) {
   return { ...options, queryKey: [...options.queryKey, 'build'], meta: EDITED };
 }
 
-/** One version's `workflow.yaml`, as text and values, which never changes once made. */
+/** One version's request, which never changes once made. */
 export function useWorkflowVersion(ref: string | null) {
   const parts = ref === null ? null : refParts(ref);
   return $api.useQuery(

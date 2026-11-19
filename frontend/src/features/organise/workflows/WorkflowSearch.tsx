@@ -14,7 +14,7 @@ import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { naturally } from '../task/build-data';
 import classes from './workflows.module.css';
 
-type Scope = 'mine' | 'orgs' | 'public' | undefined;
+type Scope = 'mine' | 'orgs' | undefined;
 
 function Result({
   item,
@@ -23,7 +23,7 @@ function Result({
 }: {
   choosing: boolean;
   item: WorkflowItem;
-  onChoose: (ref: string, item: WorkflowItem) => void;
+  onChoose: (ref: string) => void;
 }) {
   const versions = [...item.versions].sort(naturally).reverse();
   const [version, setVersion] = useState(
@@ -50,7 +50,7 @@ function Result({
         />
         <Button
           disabled={choosing || version === '' || Boolean(item.yanked?.[version])}
-          onClick={() => onChoose(`${name}@${version}`, item)}
+          onClick={() => onChoose(`${name}@${version}`)}
           label={`Choose ${name}`}
         >
           Choose
@@ -72,7 +72,7 @@ export function WorkflowSearch({
   exclude?: string;
   problem?: string | null;
   onClose: () => void;
-  onChoose: (ref: string, item: WorkflowItem) => void;
+  onChoose: (ref: string) => void;
 }) {
   const [text, setText] = useState('');
   const [q] = useDebouncedValue(text, 300);
@@ -106,7 +106,6 @@ export function WorkflowSearch({
               ['All visible', undefined],
               ['Mine', 'mine'],
               ['My orgs', 'orgs'],
-              ['Public', 'public'],
             ] as const
           ).map(([label, value]) => (
             <Button

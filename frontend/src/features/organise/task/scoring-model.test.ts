@@ -1,23 +1,21 @@
 import {
-  draftRunRows,
-  runName,
+  runRows,
   ticksOf,
   withTick,
   inGroup,
   outputColumns,
   type ScoreGroup,
 } from './scoring-model';
-import type { DraftRun } from '@/api/types';
-import { emptyTuple, type AxisValues } from '../forms/task-values';
+import type { RunsValues } from '../forms/task-values';
 import { describe, expect, it } from 'vitest';
 import { specCatalogue } from '@/test/catalogue';
 import { readLine, type FormulaScope } from '../formula/parse';
 import { readTask, writeTask } from '../forms/task-values';
 import type { Values } from '../forms/values';
-import { declared, taskFileOf, taskValuesOf } from '@/test/task-values';
+import { declared, requestOf } from '@/test/task-values';
 import {
-  axisColumns,
   columnsOf,
+  testColumns,
   printed,
   emptyShow,
   hidesAlways,
@@ -62,9 +60,7 @@ scoring:
 `;
 
 function open(text: string): Values {
-  const values = taskValuesOf(text);
-  if (values === null) throw new Error('not settings');
-  return values;
+  return requestOf(text);
 }
 
 describe('an exec value and weights', () => {
@@ -99,7 +95,7 @@ describe('an exec value and weights', () => {
     };
     writeScoring(doc, before, after, (value) => valueTree(value, scope, catalogue));
     // A weight's key is text; the forge gives it the type of the value it names.
-    expect(taskFileOf(doc)['scoring']).toMatchObject({
+    expect(doc['scoring']).toMatchObject({
       values: {
         spread: { program: 'programs/mean/', language: 'python' },
         weighted: { weights: { seed: { '1': 4 } } },
@@ -124,7 +120,7 @@ checks:
 describe('a check', () => {
   it('writes each input it gives as the type the input declares', () => {
     const doc = open(CHECKED_TASK);
-    const { values, unreadable } = readTask(doc, [
+    const values = readTask(doc, [
       declared('code', 'file'),
       declared('n', 'number'),
       declared('strict', 'boolean'),
@@ -139,7 +135,7 @@ describe('a check', () => {
         ...values,
         checks: [{ ...check, submit: { ...check.submit, n: '6', strict: 'false' } }],
       },
-      { admin: false, unreadable },
+      { admin: false },
     );
     expect(doc['checks']).toEqual([
       {
@@ -220,35 +216,6 @@ const SHOWN = [
 ].join('\n');
 
 describe('a show', () => {
-  it('leaves scoring as written when its show is not in the shape the grid reads', () => {
-    for (const show of [
-      '  show:\n    always: {values: points}\n',
-      '  show:\n    now: [points]\n',
-      '  show:\n    always:\n      runs: [{of: sample, fields: verdict}]\n',
-      '  show:\n    always:\n      runs: [{of: sample, fields: [verdict], when: x}]\n',
-      '  show: [points]\n',
-    ]) {
-      const text = `name: Sum\nscoring:\n  values: {points: 1}\n${show}`;
-      const doc = open(text);
-      const read = structuredClone(doc);
-      const before = readScoring(doc);
-      expect(before.unreadable).toContain('scoring');
-      const after = {
-        ...before,
-        scoreValues: before.scoreValues.map((value) => ({ ...value, tree: '2' })),
-      };
-      writeScoring(doc, before, after, (value) => value.tree);
-      expect(doc).toEqual(read);
-    }
-  });
-
-  it('reads a show in the shape, or none, as readable', () => {
-    for (const show of ['', '  show:\n    always:\n      values: [points]\n']) {
-      const doc = open(`name: Sum\nscoring:\n  values: {points: 1}\n${show}`);
-      expect(readScoring(doc).unreadable).toEqual([]);
-    }
-  });
-
   it('round-trips unchanged: a switch turned on and off again writes nothing', () => {
     const doc = open(SHOWN);
     const before = readScoring(doc);
@@ -281,9 +248,9 @@ describe('a show', () => {
       ),
     };
     writeScoring(doc, before, after, (value) => value.tree);
-    expect(taskFileOf(doc)['scoring']).toMatchObject({
+    expect(doc['scoring']).toMatchObject({
       values: { points: 1, bonus: 3 },
-      show: (taskFileOf(open(SHOWN))['scoring'] as { show: unknown }).show,
+      show: (open(SHOWN)['scoring'] as { show: unknown }).show,
     });
   });
 
@@ -438,10 +405,7 @@ describe('a scoring write', () => {
     };
     writeScoring(doc, before, after, (value) => value.tree);
     expect(doc['scoring']).toEqual({
-      values: [
-        { name: 'points', formula: 1 },
-        { name: 'extra', formula: 2 },
-      ],
+      values: { points: 1, extra: 2 },
       show: { always: { values: ['points'] } },
     });
   });
@@ -469,15 +433,10 @@ describe('a scoring write', () => {
       ],
     };
     writeScoring(doc, before, after, (value) => value.tree);
-    expect(doc['scoring']).toEqual({
-      values: [
-        { name: 'b', formula: 1 },
-        { name: 'c', formula: 2 },
-      ],
-    });
+    expect(doc['scoring']).toEqual({ values: { b: 1, c: 2 } });
   });
 
-  it('sends a group or value with no name, two values with one name and a group that picks nothing, for the forge to refuse', () => {
+  it('sends a group or value with no name, a value with no formula and a group that picks nothing, for the forge to refuse', () => {
     const doc = open(
       ['name: Mean', 'scoring:', '  values:', '    a: 1', ''].join('\n'),
     );
@@ -491,21 +450,14 @@ describe('a scoring write', () => {
       scoreGroups: groups,
       scoreValues: [
         ...before.scoreValues,
-        { key: 'v1', name: 'a', text: '', tree: '2' },
+        { key: 'v1', name: 'b', text: '', tree: null },
         { key: 'v2', name: '', text: '', tree: '3' },
       ],
     };
     writeScoring(doc, before, after, (value) => value.tree);
     expect(doc['scoring']).toEqual({
-      groups: [
-        { name: '', picks: { seed: 1 } },
-        { name: 'empty', picks: {} },
-      ],
-      values: [
-        { name: 'a', formula: 1 },
-        { name: 'a', formula: 2 },
-        { name: '', formula: 3 },
-      ],
+      groups: { '': { seed: 1 }, empty: {} },
+      values: { a: 1, b: null, '': 3 },
     });
   });
 });
@@ -553,10 +505,10 @@ describe('what the forge said of a group or a value', () => {
 });
 
 describe('the columns of a run', () => {
-  it('hold each input an axis fills, a number input a number and a text input text', () => {
+  it('hold each input set for each run, a number input a number and a text input text', () => {
     const columns = columnsOf([]).concat(
-      axisColumns(
-        [{ inputs: ['seed', 'name'] }, { inputs: ['code'] }],
+      testColumns(
+        ['seed', 'name', 'code'],
         [
           { id: 'seed', type: 'number' },
           { id: 'name', type: 'text' },
@@ -579,11 +531,9 @@ const TYPED_TASK = `name: Typed
 workflow: unicon/checked@v1
 inputs:
   code: {entrant: {label: Solution}}
-repeat:
-  - inputs: [seed, name]
-    tuples:
-      - {seed: 1, name: "1"}
-      - {seed: 2, name: x}
+runs:
+  - {seed: 1, name: "1"}
+  - {seed: 2, name: x}
 scoring:
   groups:
     small: {seed: 1}
@@ -602,7 +552,7 @@ checks:
 describe('a write of picks, weights and what a check expects', () => {
   it('writes each as the type its input declares, or its value gives, a weight’s key as text', () => {
     const doc = open(TYPED_TASK);
-    const { values, unreadable } = readTask(doc, [
+    const values = readTask(doc, [
       declared('code', 'file'),
       declared('seed', 'number'),
       declared('name', 'text'),
@@ -627,10 +577,9 @@ describe('a write of picks, weights and what a check expects', () => {
           },
         ],
       },
-      { admin: false, unreadable, catalogue },
+      { admin: false, catalogue },
     );
-    const file = taskFileOf(doc);
-    expect(file['scoring']).toMatchObject({
+    expect(doc['scoring']).toMatchObject({
       groups: { small: { seed: 1 }, two: { seed: [1, 2] }, named: { name: '1' } },
       values: {
         total: { weights: { name: { '1': 2 } } },
@@ -638,45 +587,43 @@ describe('a write of picks, weights and what a check expects', () => {
         other: 2,
       },
     });
-    expect(file['checks']).toEqual([
+    expect(doc['checks']).toEqual([
       { submit: { code: 'ok.py' }, expect: { total: 4, medal: '0' } },
     ]);
   });
 });
 
-describe('group ticks on tables', () => {
-  const table = (input: string, values: string[]): AxisValues => ({
-    inputs: [input],
-    tuples: values.map((value) => ({
-      ...emptyTuple([input]),
-      cells: { [input]: { entrant: false, value } },
-    })),
-  });
-  const run = (cells: Record<string, unknown>, titles: string[] = []): DraftRun => ({
-    titles,
-    cells,
-  });
-  const tables = [
-    table('input', ['small/1.in', 'small/2.in']),
-    table('seed', ['1', '2', '3']),
-  ];
-  // The server's answer for `tables`, a seed being a number.
-  const drafted = draftRunRows(
+it('writes a group’s pick by an entrant’s part as its number', () => {
+  const doc = open(`name: Tour
+workflow: unicon/tour@v1
+inputs:
+  route: {entrant: {parts: [{}, {}]}}
+runs:
+  - {route: 1}
+  - {route: 2}
+`);
+  const values = readTask(doc, [declared('route', 'file')]);
+  writeTask(
+    doc,
+    values,
     {
-      runs: ['small/1.in', 'small/2.in'].flatMap((input) =>
-        [1, 2, 3].map((seed) => run({ input, seed })),
-      ),
-      count: 6,
-      axes: [
-        [run({ input: 'small/1.in' }), run({ input: 'small/2.in' })],
-        [run({ seed: 1 }), run({ seed: 2 }), run({ seed: 3 })],
-      ],
+      ...values,
+      scoreGroups: [{ key: 'g', name: 'big', picks: { route: ['2'] }, none: false }],
     },
-    tables,
+    { admin: false, catalogue },
   );
-  const axisAt = (index: number) => ({
-    inputs: tables[index]!.inputs,
-    rows: drafted.axes[index]!,
+  expect(doc['scoring']).toMatchObject({ groups: { big: { route: 2 } } });
+  expect(doc['runs']).toEqual([{ route: 1 }, { route: 2 }]);
+});
+
+describe('group ticks on the runs', () => {
+  const runs = (inputs: string[], rows: Record<string, string>[]): RunsValues => ({
+    inputs,
+    rows: rows.map((cells) => ({ cells })),
+  });
+  const table = (given: RunsValues) => ({
+    inputs: given.inputs,
+    rows: runRows(given, []),
   });
   const none: ScoreGroup = {
     key: 'g',
@@ -685,73 +632,83 @@ describe('group ticks on tables', () => {
     none: true,
   };
   it('calls the one run every submission makes while no input repeats', () => {
-    const one = draftRunRows({ runs: [run({})], count: 1, axes: [] }, []);
-    expect(one.runs).toEqual([{ id: '0', title: 'The one run', cells: {} }]);
-  });
-  it('names a run from its files and values unless titled, its cells as text', () => {
-    expect(drafted.runs[0]).toEqual({
-      id: '0',
-      title: 'small/1.in, 1',
-      cells: { input: 'small/1.in', seed: '1' },
-    });
-    const titled = draftRunRows(
-      { runs: [run({ seed: 1 }, ['Sample'])], count: 1, axes: [[run({ seed: 1 })]] },
-      [tables[1]!],
-    );
-    expect(titled.runs[0]?.title).toBe('Sample');
-    expect(runName({ ...drafted.runs[0]!, title: 'Sample' }, tables)).toBe('Sample');
-  });
-  it('ticks only by the cells the server gives, an entrant cell left out', () => {
-    const axis = { inputs: ['input', 'route'], rows: [] };
-    const answer = draftRunRows(
-      {
-        runs: [run({ input: 'a.in' }), run({ input: 'b.in' })],
-        count: 2,
-        axes: [[run({ input: 'a.in' }), run({ input: 'b.in' })]],
-      },
-      [{ inputs: axis.inputs, tuples: [] }],
-    );
-    const runs = answer.runs;
-    const ticked = { ...axis, rows: answer.axes[0]! };
-    const picked = withTick(none, ticked, 0, true, runs);
-    expect(picked.none).toBe(false);
-    expect(picked.picks).toEqual({ input: ['a.in'] });
-    expect(ticksOf(picked, ticked)).toEqual([true, false]);
-    expect(runs.filter((run) => inGroup(run, picked)).map((run) => run.id)).toEqual([
-      '0',
+    expect(runRows(runs([], []), [])).toEqual([
+      { id: '0', title: 'The one run', cells: {} },
     ]);
   });
-
-  it('picks one seed across every row of the first table', () => {
-    const runs = drafted.runs;
-    const picked = withTick(none, axisAt(1), 0, true, runs);
-    expect(runs.filter((run) => inGroup(run, picked)).map((run) => run.cells)).toEqual([
-      { input: 'small/1.in', seed: '1' },
-      { input: 'small/2.in', seed: '1' },
+  it('makes one run a test, named from its files and values', () => {
+    expect(
+      runRows(
+        runs(
+          ['input', 'seed'],
+          [
+            { input: 'small/1.in', seed: '1' },
+            { input: '', seed: '' },
+          ],
+        ),
+        [],
+      ),
+    ).toEqual([
+      { id: '0', title: 'small/1.in, 1', cells: { input: 'small/1.in', seed: '1' } },
+      { id: '1', title: 'No files or values yet', cells: { input: '', seed: '' } },
     ]);
-    expect(ticksOf(picked, axisAt(0))).toEqual([true, true]);
-    expect(ticksOf(picked, axisAt(1))).toEqual([true, false, false]);
+  });
+  it('names an entrant’s part as the Runs card does', () => {
+    const doc = requestOf(`
+inputs:
+  route: {entrant: {parts: [{}, {title: Big grid}]}}
+runs:
+  - {input: a.in, route: 2}
+`);
+    const values = readTask(doc, [
+      declared('input', 'file'),
+      declared('route', 'file'),
+    ]);
+    expect(runRows(values.runs, values.inputs).map((run) => run.title)).toEqual([
+      'a.in, Part 2: Big grid',
+    ]);
+  });
+  it('picks by an entrant’s part, by its number', () => {
+    const given = table(
+      runs(
+        ['input', 'route'],
+        [
+          { input: 'a.in', route: '1' },
+          { input: 'a.in', route: '2' },
+        ],
+      ),
+    );
+    const picked = withTick(none, given, 1, true, given.rows);
+    expect(picked.picks).toEqual({ route: ['2'] });
+    expect(ticksOf(picked, given)).toEqual([false, true]);
   });
   it('keeps a named all-runs group explicit for the saved format', () => {
-    const runs = drafted.axes[0]!;
-    const one = withTick(none, axisAt(0), 0, true, runs);
-    const all = withTick(one, axisAt(0), 1, true, runs);
+    const given = table(
+      runs(['input'], [{ input: 'small/1.in' }, { input: 'small/2.in' }]),
+    );
+    const one = withTick(none, given, 0, true, given.rows);
+    const all = withTick(one, given, 1, true, given.rows);
     expect(all.picks).toEqual({ input: ['small/1.in', 'small/2.in'] });
     expect(all.none).toBe(false);
-    expect(ticksOf(all, axisAt(0))).toEqual([true, true]);
+    expect(ticksOf(all, given)).toEqual([true, true]);
   });
-  it('keeps an empty table empty while another table’s selection is remembered', () => {
-    const runs = drafted.runs;
-    const seed = withTick(none, axisAt(1), 0, true, runs);
-    const first = withTick(seed, axisAt(0), 1, false, runs);
-    const empty = withTick(first, axisAt(0), 0, false, runs);
-    expect(runs.filter((run) => inGroup(run, empty))).toEqual([]);
-    expect(ticksOf(empty, axisAt(0))).toEqual([false, false]);
-    expect(ticksOf(empty, axisAt(1))).toEqual([true, false, false]);
-    expect(withTick(empty, axisAt(0), 0, true, runs).picks).toEqual({
-      input: ['small/1.in'],
-      seed: ['1'],
-    });
+  it('keeps equal input values together when the file cannot distinguish rows', () => {
+    const given = table(
+      runs(
+        ['input', 'answer'],
+        [
+          { input: '1', answer: 'a' },
+          { input: '2', answer: 'b' },
+          { input: '1', answer: 'b' },
+        ],
+      ),
+    );
+    const first = withTick(none, given, 0, true, given.rows);
+    const next = withTick(first, given, 1, true, given.rows);
+    expect(ticksOf(next, given)).toEqual([true, true, true]);
+    expect(next.none).toBe(false);
+    expect(ticksOf(withTick(next, given, 2, false, given.rows), given)[2]).toBe(false);
+    expect(given.rows.filter((run) => inGroup(run, next))).toHaveLength(3);
   });
   it('uses the workflow’s text-values list for text outputs', () => {
     expect(
@@ -761,28 +718,4 @@ describe('group ticks on tables', () => {
       ).map((column) => column.kind),
     ).toEqual(['text', 'number']);
   });
-});
-
-it('keeps equal input values together when the file cannot distinguish rows', () => {
-  const cells = [
-    { input: 1, answer: 'a' },
-    { input: 2, answer: 'b' },
-    { input: 1, answer: 'b' },
-  ];
-  const tuples = cells.map((cell) => ({ titles: [], cells: cell }));
-  const table: AxisValues = { inputs: ['input', 'answer'], tuples: [] };
-  const answer = draftRunRows({ runs: tuples, count: 3, axes: [tuples] }, [table]);
-  const runs = answer.runs;
-  const axis = { inputs: table.inputs, rows: answer.axes[0]! };
-  const first = withTick(
-    { key: 'g', name: 'g', picks: {}, none: true },
-    axis,
-    0,
-    true,
-    runs,
-  );
-  const next = withTick(first, axis, 1, true, runs);
-  expect(ticksOf(next, axis)).toEqual([true, true, true]);
-  expect(next.none).toBe(false);
-  expect(ticksOf(withTick(next, axis, 2, false, runs), axis)[2]).toBe(false);
 });

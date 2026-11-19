@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import type { TreeEntry } from '@/api/types';
-import { treeQuery } from '../files/place';
-import type { TaskPlace } from './build-data';
+import { treeQuery, type TaskPlace } from '../files/place';
 
 function folderOf(path: string): string {
   const end = path.lastIndexOf('/');

@@ -10,7 +10,6 @@ import type {
   SessionInfo,
 } from '@/api/types';
 import type { components } from '@/api/schema';
-import { draftRunsOf } from './draft-runs';
 import {
   type Held,
   listedContest,
@@ -184,18 +183,21 @@ const nothingPreviewed = http.post(
     return HttpResponse.json({
       hidden: 0,
       moment,
-      placeholders: { values: [], outputs: [], inputs: {}, runs: [] },
-      result: null,
+      result: {
+        id: '00000000-0000-0000-0000-000000000000',
+        attempt: 1,
+        status: 'graded',
+        compiled: 1,
+        limit: null,
+        reason: null,
+        reveal_at: null,
+        inputs: {},
+        once: { reports: {}, texts: {} },
+        runs: [],
+        run_values: [],
+      },
+      sample: [],
     });
-  },
-);
-
-/** A draft's runs crossed as the forge crosses them, first axis outermost. */
-const draftRunsCrossed = http.post(
-  '/api/v1/orgs/:org/contests/:contest/tasks/:task/draft-runs',
-  async ({ request }) => {
-    const { repeat } = (await request.json()) as { repeat: unknown[] };
-    return HttpResponse.json(draftRunsOf(repeat));
   },
 );
 
@@ -304,6 +306,7 @@ const emptyOrganising = [
       graded: false,
       yanked: null,
       text_values: [],
+      limits: { max: 50, count: 1, per: 30 },
     } satisfies components['schemas']['WorkflowForm']),
   ),
 ];
@@ -391,7 +394,6 @@ export const server = setupServer(
   ...noInvites,
   noGradings,
   nothingPreviewed,
-  draftRunsCrossed,
   ...emptyOrganising,
   ...noThreads,
   ...noBoards,

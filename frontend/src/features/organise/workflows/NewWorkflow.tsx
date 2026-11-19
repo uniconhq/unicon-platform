@@ -33,8 +33,8 @@ function NewWorkflowForm({ onCancel }: { onCancel: () => void }) {
     >
       <OwnerAndName owner={owner} name={name} setOwner={setOwner} setName={setName} />
       <BodyText size="sm" tone="secondary">
-        It starts empty. Add its steps from the tray: primitives, or other workflows as
-        boxes.
+        It starts empty. Add its steps from the tray: primitives, or other workflows to
+        nest.
       </BodyText>
       {error !== null && <ErrorBlock error={error} compact heading="Couldn’t create" />}
       <Group gap={8} align="stretch">

@@ -1,13 +1,13 @@
 import type { components } from '@/api/schema';
 import type { InputField } from '@/api/types';
 
-/** The parts of an input given once per row, or none when it is one field. */
+/** The parts of an input given in parts, or none when it is one field. */
 export function partsOf(input: InputField): NonNullable<InputField['parts']> | null {
   const parts = input.parts;
   return Array.isArray(parts) && parts.length > 0 ? parts : null;
 }
 
-/** What an upload box is called: the row's title, or "Part 1", "Part 2". */
+/** What an upload box is called: the part's title, or "Part 1", "Part 2". */
 export function partTitle(title: string | null | undefined, index: number): string {
   return title !== null && title !== undefined && title !== ''
     ? title
@@ -17,7 +17,7 @@ export function partTitle(title: string | null | undefined, index: number): stri
 /**
  * A file's name as the page shows it: its path under its input's folder,
  * `files/<input>/`, so a file in a folder of its own, or one part of a
- * tuple, is told apart from another of the same last name.
+ * parted input, is told apart from another of the same last name.
  */
 export function nameOf(path: string): string {
   const parts = path.split('/');
@@ -37,7 +37,7 @@ export type SubmittedValue = { key: string; label: string; value: string };
  * What a submission was made with, input by input: each input by its label
  * as the form names it (its key only for an input the task no longer has),
  * and each part of an input given in parts under it, as "<input>, <part>",
- * the part by its row's title or "Part n".
+ * the part by its title or "Part n".
  */
 export function submittedItems(
   inputs: Readonly<Record<string, SubmittedInput>>,

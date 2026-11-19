@@ -40,12 +40,12 @@ export type Level = {
  * with the boxes of the run workflows it uses; null until it is read.
  */
 function useLevel(
-  values: unknown,
+  request: unknown,
   primitives: Map<string, PrimitiveInfo>,
 ): Level | null {
   const workflow = useMemo(
-    () => (values === undefined ? null : readWorkflow(values)),
-    [values],
+    () => (request === undefined ? null : readWorkflow(request)),
+    [request],
   );
   const boxes = useStepBoxes(workflow, primitives);
   return useMemo(
@@ -125,7 +125,6 @@ function neighbourWords(box: Box, workflow: Workflow): { name: string; line: str
 /** What a port is given, in words, for a step read but not changed. */
 function givenWords(value: WithValue): string {
   if (value.kind === 'wire') return refWords(value.ref);
-  if (value.kind === 'text') return value.text;
   if (value.kind === 'literal') return String(value.value);
   if (value.kind === 'invalid') return JSON.stringify(value.raw);
   const read = refsOf(value).map(refWords);
@@ -256,8 +255,8 @@ export function Inside({
   const parent = frames.length > 1 ? frames[frames.length - 2] : undefined;
   const read = useVersion(frame?.use ?? null);
   const readAbove = useVersion(parent?.use ?? null);
-  const here = useLevel(read.data?.values, map);
-  const fetched = useLevel(readAbove.data?.values, map);
+  const here = useLevel(read.data?.request, map);
+  const fetched = useLevel(readAbove.data?.request, map);
   const above = parent === undefined ? draft : fetched;
   const path = frames.map((item) => item.title).join('/');
 

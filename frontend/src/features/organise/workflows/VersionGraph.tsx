@@ -28,14 +28,14 @@ export function VersionGraph({
   owner,
   name,
   version,
-  values,
+  request,
   primitives,
   bar,
 }: {
   owner: string;
   name: string;
   version: string;
-  values: Values;
+  request: Values;
   primitives: Primitive[];
   /** What goes above the graph, given Files and the switch. */
   bar: (tools: ReactNode) => ReactNode;
@@ -44,7 +44,7 @@ export function VersionGraph({
   const [inputsShown, showInputs] = useInputsShown();
   const lines = selectionOf(selected);
   const map = useMemo(() => byRef(primitives), [primitives]);
-  const workflow = useMemo(() => readWorkflow(values), [values]);
+  const workflow = useMemo(() => readWorkflow(request), [request]);
   const boxes = useStepBoxes(workflow, map);
   const inputs = inputsShown ? 'shown' : 'hidden';
   const { layout } = useDrawnLayout(workflow, map, boxes, selected, false, inputs);

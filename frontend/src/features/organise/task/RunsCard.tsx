@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
 import type { DeclaredInput } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
@@ -9,42 +8,44 @@ import { InfoTip } from '@/ui/InfoTip';
 import { Modal } from '@/ui/Modal';
 import { FileDrop } from '@/ui/FileDrop';
 import { IconButton } from '@/ui/IconButton';
+import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { SavedFile, SavedFolder } from '../files/FilePreview';
 import { FieldBox } from '../contest/ContestFile';
-import { FIELD_PARAM } from '../contest/places';
 import {
-  emptyTuple,
-  settled,
-  withoutInput,
-  type AxisValues,
-  type TupleValues,
+  emptyRow,
+  withoutColumn,
+  type InputValues,
+  type PartValues,
+  type RunValues,
+  type RunsValues,
 } from '../forms/task-values';
 import { BuildCard } from './BuildCard';
-import { inputTitle, type TaskPlace } from './build-data';
+import { inputTitle } from './build-data';
+import type { TaskPlace } from '../files/place';
 import type { StagedInput } from './input-files';
 import { useNamed } from './named-file';
-import { runName } from './scoring-model';
-import { cellPath, pairRunFiles } from './run-files';
+import { pairRunFiles } from './run-files';
+import { inParts, partName } from './scoring-model';
 import tableClasses from '@/ui/table.module.css';
 import classes from './task.module.css';
 
-function fieldName(table: number, row: number, name: string) {
-  return `axis-${String(table)}-tuple-${String(row)}-${name}`;
+function fieldName(row: number, name: string) {
+  return `run-${String(row)}-${name}`;
 }
 const FILE = new Set(['file', 'folder']);
 const LINE =
-  'The tests a submission is run on. Each row is one run and what it is given. A submission runs once for every row, and Scoring adds up what the runs give.';
-type Target = { table: number; row: number; input: string };
-type ChooseFile = (target: Target, path: string, file: File) => void;
+  'What a submission is run with. Each row is one run and what it is given. A submission runs once for every row, and Scoring adds up what the runs give.';
+type Target = { row: number; input: string };
+type ChooseFile = (target: Target, file: File) => void;
 
-/** The changing inputs as lined-up tables, with uploads staged by the task’s save. */
+/** The runs, one table of the inputs that change from run to run, with uploads staged by the task’s save. */
 export function RunsCard({
   active,
   place,
   declared,
-  axes,
-  count,
+  inputs,
+  runs,
   staged,
   disabled,
   onChange,
@@ -54,54 +55,46 @@ export function RunsCard({
   active: boolean;
   place: TaskPlace;
   declared: readonly DeclaredInput[];
-  axes: AxisValues[];
-  /** How many runs the axes make, as the server counts them; null until it answers. */
-  count: number | null;
+  /** The task's inputs, so an entrant's column picks one of its parts. */
+  inputs: readonly InputValues[];
+  runs: RunsValues;
   staged: StagedInput[];
   disabled: boolean;
-  onChange: (axes: AxisValues[]) => void;
+  onChange: (runs: RunsValues) => void;
   onFile: ChooseFile;
   onDiscard: (path: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState<File[]>([]);
-  const first = axes[0];
-  const fileColumns =
-    first?.inputs.filter((id) =>
-      FILE.has(declared.find((input) => input.id === id)?.type ?? ''),
-    ) ?? [];
-  const pairing =
-    first === undefined ? null : pairRunFiles(pending, first, fileColumns);
-  const shown = axes.filter((axis) => axis.inputs.length > 0);
-  const setAxis = (table: number, axis: AxisValues) =>
-    onChange(axes.map((item, index) => (index === table ? axis : item)));
-  const table = (axis: AxisValues, index: number) => (
-    <div key={index}>
+  const parts = new Map(inParts(inputs).map((input) => [input.id, input.parts]));
+  const fileColumns = runs.inputs.filter(
+    (id) =>
+      !parts.has(id) && FILE.has(declared.find((input) => input.id === id)?.type ?? ''),
+  );
+  const pairing = pairRunFiles(pending, runs, fileColumns, [...parts.keys()]);
+  const count = runs.rows.length;
+  const table = (
+    <div>
       <div className={tableClasses.scroll}>
         <table
           className={classes.runTable}
-          aria-label={index === 0 ? 'Runs' : `Table ${String(index + 1)}`}
-          style={{ minWidth: `${String(19 + axis.inputs.length * 14)}rem` }}
+          aria-label="Runs"
+          style={{ minWidth: `${String(5.5 + runs.inputs.length * 14)}rem` }}
         >
           <thead>
             <tr>
               <th className={classes.runNumber}>#</th>
-              <th className={classes.runName}>
-                Name (optional){' '}
-                <InfoTip about="Name">
-                  Shown to entrants and in results in place of the file name.
-                </InfoTip>
-              </th>
-              {axis.inputs.map((id) => {
+              {runs.inputs.map((id) => {
                 const input = declared.find((input) => input.id === id);
                 return (
                   <th key={id}>
                     {input === undefined ? id : inputTitle(input)} ·{' '}
-                    {input?.type === 'number'
-                      ? 'a number'
-                      : input?.type === 'file' || input?.type === 'folder'
-                        ? 'a file'
-                        : 'text'}
+                    {parts.has(id)
+                      ? 'a part the entrant gives'
+                      : input?.type === 'number'
+                        ? 'a number'
+                        : input?.type === 'file' || input?.type === 'folder'
+                          ? 'a file'
+                          : 'text'}
                     {input?.help && (
                       <InfoTip about={input.title ?? id}>{input.help}</InfoTip>
                     )}
@@ -113,15 +106,7 @@ export function RunsCard({
                             size="xs"
                             variant="danger"
                             label={`Remove ${id}`}
-                            onClick={() =>
-                              onChange(
-                                settled(
-                                  axes.map((item, at) =>
-                                    at === index ? withoutInput(item, id) : item,
-                                  ),
-                                ),
-                              )
-                            }
+                            onClick={() => onChange(withoutColumn(runs, id))}
                           >
                             Remove
                           </Button>
@@ -135,29 +120,28 @@ export function RunsCard({
             </tr>
           </thead>
           <tbody>
-            {axis.tuples.map((tuple, row) => (
+            {runs.rows.map((entry, row) => (
               <RunsRow
                 key={row}
                 place={place}
-                table={index}
                 row={row}
-                tuple={tuple}
-                axis={axis}
-                axes={axes}
+                entry={entry}
+                inputs={runs.inputs}
+                parts={parts}
                 declared={declared}
                 staged={staged}
                 disabled={disabled}
                 onChange={(next) =>
-                  setAxis(index, {
-                    ...axis,
-                    tuples: axis.tuples.map((item, at) => (at === row ? next : item)),
+                  onChange({
+                    ...runs,
+                    rows: runs.rows.map((item, at) => (at === row ? next : item)),
                   })
                 }
                 onRemove={() => {
-                  Object.values(tuple.cells).forEach((cell) => onDiscard(cell.value));
-                  setAxis(index, {
-                    ...axis,
-                    tuples: axis.tuples.filter((_, at) => at !== row),
+                  Object.values(entry.cells).forEach(onDiscard);
+                  onChange({
+                    ...runs,
+                    rows: runs.rows.filter((_, at) => at !== row),
                   });
                 }}
                 onFile={onFile}
@@ -172,22 +156,16 @@ export function RunsCard({
           <Button
             variant="secondary"
             onClick={() =>
-              setAxis(index, {
-                ...axis,
-                tuples: [...axis.tuples, emptyTuple(axis.inputs)],
+              onChange({
+                ...runs,
+                rows: [...runs.rows, emptyRow(runs.inputs, [...parts.keys()])],
               })
             }
           >
             Add a row
           </Button>
         )}
-        {count !== null && (
-          <BodyText>
-            {index === 0 && shown.length > 1
-              ? `${shown.map((axis, at) => `${String(axis.tuples.length)}${at > 0 ? '' : axis.tuples.length === 1 ? ' row' : ' rows'}`).join(' × ')} = ${String(count)} ${count === 1 ? 'run' : 'runs'}`
-              : `This makes ${String(index === 0 ? count : axis.tuples.length)} ${count === 1 ? 'run' : 'runs'}.`}
-          </BodyText>
-        )}
+        <BodyText>{`This makes ${String(count)} ${count === 1 ? 'run' : 'runs'}.`}</BodyText>
       </div>
     </div>
   );
@@ -197,16 +175,17 @@ export function RunsCard({
         <BodyText>
           The runs are set here once the workflow can be read, as they give its inputs.
         </BodyText>
-      ) : shown.length === 0 ? (
+      ) : runs.inputs.length === 0 ? (
         <BodyText>
-          A submission runs once, since nothing changes from run to run. To run it on
-          several tests, set an input to 'You set one for each run' on the Inputs card.
+          A submission runs once, since nothing changes from run to run. To run it
+          several times, set an input to 'You set one for each run' on the Inputs card,
+          or give an entrant's input in parts.
         </BodyText>
       ) : (
         <>
           {fileColumns.length > 0 && !disabled && (
             <FileDrop
-              label="Add files"
+              label="Batch add"
               layout="button"
               multiple
               files={pending}
@@ -214,13 +193,13 @@ export function RunsCard({
               description="Drop many files at once. Files with the same name make one row (1.in and 1.ans), and the ending picks the column."
             />
           )}
-          {pending.length > 0 && pairing !== null && (
+          {pending.length > 0 && (
             <div className={classes.item}>
               <h3 className={classes.itemTitle}>Where these files go</h3>
               <ul>
                 {pairing.pairs.map((pair) => (
                   <li key={pair.file.name}>
-                    {pair.file.name} → {pairing.axis.tuples[pair.row]?.title},{' '}
+                    {pair.file.name} → row {String(pair.row + 1)},{' '}
                     {declared.find((input) => input.id === pair.input)?.title ??
                       pair.input}
                   </li>
@@ -233,49 +212,26 @@ export function RunsCard({
                 <Button
                   disabled={disabled || pairing.problems.length > 0}
                   onClick={() => {
-                    if (first === undefined) return;
-                    const next = {
-                      ...pairing.axis,
-                      tuples: pairing.axis.tuples.map((tuple, row) => ({
-                        ...tuple,
+                    // The rows come first, their files' cells as they were, and
+                    // each file names its cell once it is read.
+                    onChange({
+                      ...pairing.runs,
+                      rows: pairing.runs.rows.map((entry, row) => ({
                         cells: {
-                          ...tuple.cells,
+                          ...entry.cells,
                           ...Object.fromEntries(
                             pairing.pairs
                               .filter((pair) => pair.row === row)
                               .map((pair) => [
                                 pair.input,
-                                first.tuples[row]?.cells[pair.input] ?? {
-                                  entrant: false,
-                                  value: '',
-                                },
+                                runs.rows[row]?.cells[pair.input] ?? '',
                               ]),
                           ),
                         },
                       })),
-                    };
-                    const nextAxes = axes.map((axis, index) =>
-                      index === 0 ? next : axis,
-                    );
-                    const reserved = nextAxes.map((axis) => ({
-                      ...axis,
-                      tuples: axis.tuples.map((tuple) => ({
-                        ...tuple,
-                        cells: { ...tuple.cells },
-                      })),
-                    }));
-                    onChange(nextAxes);
-                    for (const pair of pairing.pairs) {
-                      const path = cellPath(reserved, 0, pair.row, pair.input);
-                      const tuple = reserved[0]?.tuples[pair.row];
-                      if (tuple !== undefined)
-                        tuple.cells[pair.input] = { entrant: false, value: path };
-                      onFile(
-                        { table: 0, row: pair.row, input: pair.input },
-                        path,
-                        pair.file,
-                      );
-                    }
+                    });
+                    for (const pair of pairing.pairs)
+                      onFile({ row: pair.row, input: pair.input }, pair.file);
                     setPending([]);
                   }}
                 >
@@ -287,36 +243,7 @@ export function RunsCard({
               </div>
             </div>
           )}
-          {first !== undefined && first.inputs.length > 0 && table(first, 0)}
-          <details
-            open={expanded}
-            onToggle={(event) => setExpanded(event.currentTarget.open)}
-          >
-            <summary
-              onClick={(event) => {
-                event.preventDefault();
-                const open = !expanded;
-                setExpanded(open);
-                if (open && axes.length < 2 && !disabled)
-                  onChange([...axes, { inputs: [], tuples: [emptyTuple([])] }]);
-              }}
-            >
-              Run each row more than once, with different settings
-            </summary>
-            <div className={classes.secondTable}>
-              <h3 className={classes.itemTitle}>Each run also gets one of these</h3>
-              <BodyText>Every row above runs once with every row here.</BodyText>
-              {axes.slice(1).some((axis) => axis.inputs.length > 0) ? (
-                axes
-                  .slice(1)
-                  .map((axis, index) =>
-                    axis.inputs.length === 0 ? null : table(axis, index + 1),
-                  )
-              ) : (
-                <BodyText>Choose its inputs on the Inputs card.</BodyText>
-              )}
-            </div>
-          </details>
+          {table}
         </>
       )}
     </BuildCard>
@@ -325,11 +252,10 @@ export function RunsCard({
 
 function RunsRow({
   place,
-  table,
   row,
-  tuple,
-  axis,
-  axes,
+  entry,
+  inputs,
+  parts,
   declared,
   staged,
   disabled,
@@ -339,101 +265,70 @@ function RunsRow({
   onDiscard,
 }: {
   place: TaskPlace;
-  table: number;
   row: number;
-  tuple: TupleValues;
-  axis: AxisValues;
-  axes: AxisValues[];
+  entry: RunValues;
+  inputs: readonly string[];
+  parts: ReadonlyMap<string, PartValues[]>;
   declared: readonly DeclaredInput[];
   staged: StagedInput[];
   disabled: boolean;
-  onChange: (tuple: TupleValues) => void;
+  onChange: (entry: RunValues) => void;
   onRemove: () => void;
   onFile: ChooseFile;
   onDiscard: (path: string) => void;
 }) {
-  const [sizeOpen, setSizeOpen] = useState(false);
-  const [search, setSearch] = useSearchParams();
-  const sizeField = fieldName(table, row, 'max_size');
-  const requested = search.get(FIELD_PARAM) === sizeField;
+  const set = (id: string, value: string) =>
+    onChange({ cells: { ...entry.cells, [id]: value } });
   return (
-    <>
-      <tr>
-        <td>{String(row + 1)}</td>
-        <td>
-          <FieldBox name={fieldName(table, row, 'title')}>
-            <TextInput
-              label={`Name of row ${String(row + 1)}`}
-              labelHidden
-              value={tuple.title}
-              placeholder={runName({ ...tuple, title: '' }, [axis])}
-              disabled={disabled}
-              onChange={(title) => onChange({ ...tuple, title })}
-            />
-          </FieldBox>
-        </td>
-        {axis.inputs.map((id) => (
+    <tr>
+      <td>{String(row + 1)}</td>
+      {inputs.map((id) => {
+        const given = parts.get(id);
+        const value = entry.cells[id] ?? '';
+        return (
           <td key={id}>
-            <FieldBox name={fieldName(table, row, id)}>
-              <RunCell
-                place={place}
-                input={declared.find((input) => input.id === id)}
-                id={id}
-                row={row}
-                cell={tuple.cells[id] ?? { entrant: false, value: '' }}
-                limit={tuple.maxSize}
-                disabled={disabled}
-                staged={staged.find((file) => file.value === tuple.cells[id]?.value)}
-                onChange={(cell) =>
-                  onChange({ ...tuple, cells: { ...tuple.cells, [id]: cell } })
-                }
-                onFile={(file) =>
-                  onFile(
-                    { table, row, input: id },
-                    cellPath(axes, table, row, id),
-                    file,
-                  )
-                }
-                onSize={() => setSizeOpen(true)}
-                onDiscard={onDiscard}
-              />
+            <FieldBox name={fieldName(row, id)}>
+              {given === undefined ? (
+                <RunCell
+                  place={place}
+                  input={declared.find((input) => input.id === id)}
+                  id={id}
+                  row={row}
+                  value={value}
+                  disabled={disabled}
+                  staged={staged.find((file) => file.value === value)}
+                  onChange={(next) => set(id, next)}
+                  onFile={(file) => onFile({ row, input: id }, file)}
+                  onDiscard={onDiscard}
+                />
+              ) : (
+                <Select
+                  label={`Part for row ${String(row + 1)} ${id}`}
+                  labelHidden
+                  value={value}
+                  placeholder="Choose a part"
+                  disabled={disabled}
+                  options={given.map((part, index) => ({
+                    value: String(index + 1),
+                    label: partName(index + 1, part),
+                  }))}
+                  onChange={(next) => set(id, next)}
+                />
+              )}
             </FieldBox>
           </td>
-        ))}
-        <td>
-          {!disabled && (
-            <IconButton
-              sign="✕"
-              label={`Remove row ${String(row + 1)}`}
-              onClick={onRemove}
-            />
-          )}
-        </td>
-      </tr>
-      <Modal
-        opened={sizeOpen || requested}
-        title={`Maximum size of row ${String(row + 1)}`}
-        onClose={() => {
-          setSizeOpen(false);
-          if (requested) {
-            const next = new URLSearchParams(search);
-            next.delete(FIELD_PARAM);
-            setSearch(next);
-          }
-        }}
-      >
-        <FieldBox name={sizeField}>
-          <TextInput
-            label={`Maximum size of row ${String(row + 1)}`}
-            value={tuple.maxSize}
-            placeholder="Default"
-            disabled={disabled}
-            onChange={(maxSize) => onChange({ ...tuple, maxSize })}
-            autoFocus
+        );
+      })}
+      <td>
+        {!disabled && (
+          <IconButton
+            sign="✕"
+            label={`Remove row ${String(row + 1)}`}
+            onClick={onRemove}
           />
-        </FieldBox>
-      </Modal>
-    </>
+        )}
+      </td>
+    </tr>
   );
 }
 
@@ -442,39 +337,32 @@ function RunCell({
   input,
   id,
   row,
-  cell,
-  limit,
+  value,
   staged,
   disabled,
   onChange,
   onFile,
-  onSize,
   onDiscard,
 }: {
   place: TaskPlace;
   input: DeclaredInput | undefined;
   id: string;
   row: number;
-  cell: { entrant: boolean; value: string };
-  limit: string;
+  value: string;
   staged: StagedInput | undefined;
   disabled: boolean;
-  onChange: (cell: { entrant: boolean; value: string }) => void;
+  onChange: (value: string) => void;
   onFile: (file: File) => void;
-  onSize: () => void;
   onDiscard: (path: string) => void;
 }) {
   const file = FILE.has(input?.type ?? '');
-  const named = useNamed(
-    place,
-    !file || cell.entrant || staged !== undefined ? '' : cell.value,
-  );
+  const named = useNamed(place, !file || staged !== undefined ? '' : value);
   const [viewing, setViewing] = useState(false);
   const [replacing, setReplacing] = useState(false);
-  const planned = staged?.planned.find((change) => change.path === cell.value);
+  const planned = staged?.planned.find((change) => change.path === value);
   const source =
     planned !== undefined && 'source' in planned ? planned.source : undefined;
-  const name = source?.path ?? cell.value;
+  const name = source?.path ?? value;
   const label = `File for row ${String(row + 1)} ${id}`;
   const drop = (compact: boolean) => (
     <FileDrop
@@ -493,43 +381,23 @@ function RunCell({
     />
   );
   const entries: MenuEntry[] = [
-    ...(file && !cell.entrant
+    ...(file
       ? [{ kind: 'item' as const, text: 'Replace', onSelect: () => setReplacing(true) }]
       : []),
     {
       kind: 'item',
       text: 'Remove',
       onSelect: () => {
-        onDiscard(cell.value);
-        onChange({ entrant: false, value: '' });
+        onDiscard(value);
+        onChange('');
       },
     },
-    {
-      kind: 'item',
-      text: cell.entrant ? 'You give this one' : 'The entrant gives this one',
-      onSelect: () => {
-        if (!cell.entrant) onDiscard(cell.value);
-        onChange({
-          entrant: !cell.entrant,
-          value: staged === undefined ? cell.value : '',
-        });
-      },
-    },
-    ...(cell.entrant
-      ? [{ kind: 'item' as const, text: 'Set the maximum size', onSelect: onSize }]
-      : []),
   ];
   return (
     <>
       <div className={classes.runCell}>
-        {cell.entrant ? (
-          <span>
-            The entrant gives it
-            {limit !== '' &&
-              ` · up to ${limit.replace(/([0-9])\s*([A-Za-z]+)/, '$1 $2')}`}
-          </span>
-        ) : file ? (
-          cell.value === '' ? (
+        {file ? (
+          value === '' ? (
             drop(true)
           ) : (
             <>
@@ -552,9 +420,9 @@ function RunCell({
           <TextInput
             label={`${id} of row ${String(row + 1)}`}
             labelHidden
-            value={cell.value}
+            value={value}
             disabled={disabled}
-            onChange={(value) => onChange({ entrant: false, value })}
+            onChange={onChange}
           />
         )}
         {!disabled && (
@@ -576,7 +444,7 @@ function RunCell({
           ) : (
             <SavedFile
               place={place}
-              path={cell.value}
+              path={value}
               size={named.size}
               upload={named.upload}
               href={named.href}

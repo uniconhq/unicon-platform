@@ -118,7 +118,7 @@ function numberHint(input: InputField): string | undefined {
 
 /**
  * One input's field: a drop zone, a choice, or a value; for an input given
- * once per row, one such field for each part, each by its row's title.
+ * in parts, one such field for each part, each by its title.
  */
 function Field({
   input,

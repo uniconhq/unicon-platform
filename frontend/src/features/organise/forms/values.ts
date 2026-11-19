@@ -146,3 +146,18 @@ export function entriesAt(values: unknown, path: Path): Named[] | null {
   if (found === undefined) return [];
   return Array.isArray(found) && found.every(isRecord) ? found : null;
 }
+
+/**
+ * What holds a save back for each name given more than once, `named` said
+ * of a name and `blank` of rows with none. A mapping keeps one entry per
+ * name, so a card holds back a save that would lose one.
+ */
+export function namedTwice(
+  names: readonly string[],
+  named: (name: string) => string,
+  blank: string,
+): string[] {
+  return [...new Set(names.filter((name, at) => names.indexOf(name) !== at))].map(
+    (name) => (name === '' ? blank : named(name)),
+  );
+}

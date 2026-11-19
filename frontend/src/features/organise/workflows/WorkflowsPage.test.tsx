@@ -8,7 +8,6 @@ import { problem, server, signedIn } from '@/test/server';
 import {
   CLASSIC,
   PRIMITIVES,
-  WORKFLOW_API,
   versionOf,
   workflowBackend,
   workflowBox,
@@ -19,11 +18,10 @@ import { INPUTS_SHOWN_KEY } from './inputs-shown';
 
 const LISTED = [
   workflowItem({ owner: 'acme', name: 'graders' }),
-  workflowItem({ visibility: 'shared', versions: [] }),
+  workflowItem({ versions: [] }),
   workflowItem({
     owner: 'unicon',
     name: 'classic',
-    visibility: 'public',
     versions: ['v1', 'v2'],
     editable: false,
   }),
@@ -42,13 +40,13 @@ describe('the workflows page', () => {
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
     ).toEqual(['/workflows/acme/graders', '/workflows/kenny/tuned']);
-    expect(mine).toHaveTextContent('Private · Latest version v1');
-    expect(mine).toHaveTextContent('Shared · No version yet');
+    expect(mine).toHaveTextContent('Latest version v1');
+    expect(mine).toHaveTextContent('No version yet');
     const others = screen.getByRole('list', { name: 'Workflows you can use' });
     expect(
       within(others).getByRole('link', { name: 'unicon/classic' }),
     ).toBeInTheDocument();
-    expect(others).toHaveTextContent('Public · Latest version v2');
+    expect(others).toHaveTextContent('Latest version v2');
   });
 
   it('makes an empty workflow under the person or an org they manage', async () => {
@@ -70,7 +68,7 @@ describe('the workflows page', () => {
     expect(within(form).queryByRole('radio')).toBeNull();
     expect(within(form).getAllByRole('textbox')).toHaveLength(1);
     expect(form).toHaveTextContent(
-      'It starts empty. Add its steps from the tray: primitives, or other workflows as boxes.',
+      'It starts empty. Add its steps from the tray: primitives, or other workflows to nest.',
     );
     const owner = within(form).getByRole('combobox', { name: /Owner/ });
     expect(
@@ -109,11 +107,9 @@ describe('a workflow one may only read', () => {
       HttpResponse.json({
         owner: 'unicon',
         name: 'classic',
-        visibility: 'public',
         versions,
         editable: false,
         draft: null,
-        readers: [],
       }),
     );
   const primitives = http.get('/api/v1/primitives', () =>
@@ -138,17 +134,14 @@ describe('a workflow one may only read', () => {
     '',
   ].join('\n');
 
-  it('draws its latest version, read-only, with its file behind View YAML', async () => {
+  it('draws its latest version, read-only', async () => {
     server.use(signedIn, page(['v1', 'v2']), primitives, version(CLASSIC), check());
-    const user = userEvent.setup();
     renderApp('/workflows/unicon/classic');
 
     expect(
       await screen.findByRole('heading', { name: 'unicon/classic@v2' }),
     ).toBeInTheDocument();
     expect(await screen.findByRole('group', { name: 'Step run' })).toBeInTheDocument();
-    // A public workflow's chip stands out, as anyone can use it.
-    expect(screen.getByText('Public', { selector: 'span' })).toHaveClass(/_live_/);
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /The port/ })).not.toBeInTheDocument();
     const showing = screen.getByRole('combobox', { name: 'Showing' });
@@ -159,11 +152,6 @@ describe('a workflow one may only read', () => {
         .map((option) => option.textContent),
     ).toEqual(['v2, the latest version', 'Version v1']);
     expect(screen.getByText(/You are looking at v2, a version/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'View YAML' }));
-    const dialog = await screen.findByRole('dialog', { name: 'The YAML of v2' });
-    expect(
-      within(dialog).getByLabelText<HTMLTextAreaElement>('The YAML of v2').value,
-    ).toBe(CLASSIC);
   });
 
   it('hides a version’s inputs as the editor does, popping them out from a step’s tab', async () => {
@@ -275,6 +263,7 @@ describe('a workflow one may only read', () => {
     start: null,
     token: null,
     version: null,
+    forge: false,
     href:
       kind === 'file'
         ? `/-/downloads/workflows/unicon/classic/versions/v1/${path.split('/').map(encodeURIComponent).join('/')}`
@@ -316,7 +305,7 @@ describe('a workflow one may only read', () => {
     ).toBeInTheDocument();
   });
 
-  it('lists the version’s files from Files on the bar, all but its workflow.yaml, which View YAML shows', async () => {
+  it('lists every saved file of the version from Files on the bar', async () => {
     server.use(
       signedIn,
       page(['v1']),
@@ -324,7 +313,10 @@ describe('a workflow one may only read', () => {
       version(CLASSIC),
       check(),
       frozen({
-        '': [entry('workflow.yaml', 'file', 900), entry('score.py', 'file', 30)],
+        '': [
+          { ...entry('values.yaml', 'file', 900), forge: true },
+          entry('score.py', 'file', 30),
+        ],
       }),
     );
     const user = userEvent.setup();
@@ -336,7 +328,9 @@ describe('a workflow one may only read', () => {
     expect(
       await within(files).findByRole('button', { name: /^score\.py/ }),
     ).toBeInTheDocument();
-    expect(within(files).queryByRole('button', { name: /^workflow\.yaml/ })).toBeNull();
+    expect(
+      within(files).getByRole('button', { name: /^values\.yaml/ }),
+    ).toBeInTheDocument();
   });
 
   it('downloads the file a workflow file’s box stands for from its drawer', async () => {
@@ -411,23 +405,6 @@ describe('a workflow one may only read', () => {
     expect(within(state).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  it('opens a version whose file does not parse in the same state', async () => {
-    const reason = 'workflow.yaml is not valid YAML: a sequence is not closed.';
-    server.use(
-      signedIn,
-      page(['v1', 'v2']),
-      primitives,
-      http.get('/api/v1/workflows/unicon/classic/versions/:version', () =>
-        HttpResponse.json({ content: 'steps: [\n', values: null, unreadable: reason }),
-      ),
-      check(),
-    );
-    renderApp('/workflows/unicon/classic?version=v1');
-
-    const state = await screen.findByRole('alert');
-    expect(state).toHaveTextContent(`This version cannot be opened, because:${reason}`);
-  });
-
   it('offers no copy action on a version', async () => {
     server.use(signedIn, page(['v2']), primitives, version(CLASSIC), check());
     renderApp('/workflows/unicon/classic');
@@ -445,47 +422,12 @@ describe('a workflow one may edit', () => {
     await screen.findByRole('group', { name: 'Step run' });
     expect(screen.queryByRole('form', { name: 'Combine workflows' })).toBeNull();
   });
-});
 
-describe('who reads a workflow', () => {
-  it('applies who reads it as it is chosen, asking before it takes it from people', async () => {
-    const { user, backend } = openEditor();
+  it('offers no sharing, since every workflow is public', async () => {
+    openEditor();
 
-    await user.click(await screen.findByRole('button', { name: 'Share' }));
-    const panel = await screen.findByRole('region', { name: 'Who can see it' });
-    await user.click(within(panel).getByRole('radio', { name: /^Shared/ }));
-    await waitFor(() => expect(backend.state.visibility).toBe('shared'));
-    expect(
-      await within(panel).findByText(
-        'Shared with nobody yet, so only its owner can see it.',
-      ),
-    ).toBeInTheDocument();
-    await user.type(within(panel).getByRole('textbox', { name: 'Username' }), 'ada');
-    await user.click(within(panel).getByRole('button', { name: 'Share' }));
-    const readers = await within(panel).findByRole('list', { name: 'Shared with' });
-    expect(within(readers).getByText('ada')).toBeInTheDocument();
-    expect(await screen.findByText('Shared with 1 person')).toHaveClass(/_quiet_/);
-
-    // Making it public would take it from ada, so it asks first.
-    await user.click(within(panel).getByRole('radio', { name: /^Public/ }));
-    expect(within(panel).getByRole('alert')).toHaveTextContent(
-      'Making it public stops sharing it with the 1 person it is shared with.',
-    );
-    expect(backend.state.visibility).toBe('shared');
-    await user.click(within(panel).getByRole('button', { name: 'Keep it shared' }));
-    await user.click(
-      within(panel).getByRole('button', { name: 'Stop sharing with ada' }),
-    );
-    await waitFor(() => expect(backend.state.readers).toEqual([]));
-
-    await user.click(within(panel).getByRole('radio', { name: /^Public/ }));
-    await waitFor(() => expect(backend.state.visibility).toBe('public'));
-    // The header's chip, not the panel's radio of the same name, stands out now.
-    await waitFor(() =>
-      expect(
-        screen.getAllByText('Public').find((found) => !panel.contains(found)),
-      ).toHaveClass(/_live_/),
-    );
-    expect(WORKFLOW_API).toBe('/api/v1/workflows/kenny/tuned');
+    await screen.findByRole('group', { name: 'Step run' });
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Who can see it' })).toBeNull();
   });
 });

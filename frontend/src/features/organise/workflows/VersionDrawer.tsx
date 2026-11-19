@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
-import type { WorkflowPage } from '@/api/types';
+import type { WorkflowItem } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Modal } from '@/ui/Modal';
@@ -22,8 +22,6 @@ import { fileType } from './words';
 
 const NO_PROBLEMS = pinned([], 0, [], []);
 const NOTHING = () => undefined;
-/** The version's own file, which View YAML on the bar shows. */
-const WORKFLOW_FILE = ['workflow.yaml'];
 
 /**
  * The drawer of a version's box: what the editor's drawer shows of it, the
@@ -103,7 +101,6 @@ export function VersionDrawer({
         path=""
         title="Files"
         heading={`The files of ${version}`}
-        leaveOut={WORKFLOW_FILE}
       />
     ) : selected?.kind !== 'file' ? null : fileType(selected.path) === 'folder' ? (
       <SavedFolder
@@ -123,7 +120,7 @@ export function VersionDrawer({
 }
 
 /** An owner can withdraw a version while every existing pin keeps grading. */
-export function StopNewUse({ page, version }: { page: WorkflowPage; version: string }) {
+export function StopNewUse({ page, version }: { page: WorkflowItem; version: string }) {
   const [opened, setOpened] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<ApiError | null>(null);

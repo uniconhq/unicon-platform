@@ -21,7 +21,7 @@ function indexOf(workflow: Workflow): Index {
   return found;
 }
 
-/** The steps `index` reads, by their indexes, through wires and written-in text. */
+/** The steps `index` reads, by their indexes, through wires. */
 function stepsRead(workflow: Workflow, index: number): Set<number> {
   const indexes = indexOf(workflow);
   const found = new Set<number>();

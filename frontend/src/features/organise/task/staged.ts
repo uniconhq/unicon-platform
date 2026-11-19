@@ -2,7 +2,7 @@ import { apiClient } from '@/api/client';
 import { toApiError } from '@/api/problem';
 import type { SaveChange } from '@/api/types';
 import { tokenNow } from '../files/use-task-upload';
-import type { TaskPlace } from './build-data';
+import type { TaskPlace } from '../files/place';
 
 /** A file to add, from the disk: its name or path, its size, its bytes. */
 export type Source = { path: string; size: number; read: () => Promise<Blob> };

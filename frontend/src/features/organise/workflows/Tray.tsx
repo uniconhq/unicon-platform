@@ -3,28 +3,12 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { WorkflowSearch } from './WorkflowSearch';
-import {
-  boxOptions,
-  parseUse,
-  formatUse,
-  type BoxDecl,
-  type PaletteWorkflow,
-  type UseRef,
-} from './boxes';
+import { boxOptions, parseUse, formatUse, type BoxDecl, type UseRef } from './boxes';
 import { VALUE_TYPES, type ValueType } from './model';
 import type { PrimitiveInfo } from './primitives';
 import { versionNumber } from './versions';
-import { needsWords, primitiveTitle, typeWords, visibilityWords } from './words';
+import { needsWords, primitiveTitle, typeWords } from './words';
 import classes from './workflows.module.css';
-
-const INPUT_LINES: Record<ValueType, string> = {
-  text: 'A line of text, such as a language name',
-  number: 'A number, such as a time limit in seconds',
-  boolean: 'A switch, such as whether to lint',
-  enum: 'One of a list, such as c, cpp or python',
-  file: 'One file, such as a test’s input',
-  folder: 'A folder of files, such as the entrant’s code',
-};
 
 /** The newest with no problem, in the platform's order. An older version is chosen in the step's drawer. */
 function newest(primitives: PrimitiveInfo[]): PrimitiveInfo[] {
@@ -53,13 +37,13 @@ function TrayGroup({ title, children }: { title: string; children: ReactNode }) 
 function TrayButton({
   name,
   label = name,
-  line,
+  line = '',
   note,
   onAdd,
 }: {
   name: string;
   label?: string;
-  line: string;
+  line?: string;
   note?: string;
   onAdd: () => void;
 }) {
@@ -90,11 +74,11 @@ export function Tray({
   primitives: PrimitiveInfo[];
   exclude: string;
   /** Run workflows other than this one. */
-  workflows: (PaletteWorkflow & { box: BoxDecl })[];
+  workflows: (UseRef & { box: BoxDecl })[];
   finding: 'reading' | 'failed' | 'done';
   onInput: (type: ValueType) => void;
   onPrimitive: (primitive: PrimitiveInfo) => void;
-  onWorkflow: (workflow: PaletteWorkflow) => void;
+  onWorkflow: (workflow: UseRef) => void;
 }) {
   const [searching, setSearching] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -116,12 +100,7 @@ export function Tray({
       <div className={classes.trayRow}>
         <TrayGroup title="Inputs">
           {VALUE_TYPES.map((type) => (
-            <TrayButton
-              key={type}
-              name={typeWords(type)}
-              line={INPUT_LINES[type]}
-              onAdd={() => onInput(type)}
-            />
+            <TrayButton key={type} name={typeWords(type)} onAdd={() => onInput(type)} />
           ))}
         </TrayGroup>
         <TrayGroup title="Primitives">
@@ -157,7 +136,7 @@ export function Tray({
               problem={refusal}
               choosing={choice.isPending}
               onClose={closeSearch}
-              onChoose={(ref, item) => {
+              onChoose={(ref) => {
                 const use = parseUse(ref);
                 if (use === null || choice.isPending) return;
                 choice.mutate(use, {
@@ -166,7 +145,7 @@ export function Tray({
                       setRefusal('Choose a run workflow to use as a step.');
                       return;
                     }
-                    onWorkflow({ ...use, visibility: item.visibility });
+                    onWorkflow(use);
                     setSearching(false);
                     setRefusal(null);
                   },
@@ -187,7 +166,7 @@ export function Tray({
                   workflow.box.inputs.map((input) => input.name),
                   workflow.box.outputs.map((output) => output.name),
                 )}
-                note={`${visibilityWords(workflow)} · ${workflow.version}`}
+                note={workflow.version}
                 onAdd={() => onWorkflow(workflow)}
               />
             );

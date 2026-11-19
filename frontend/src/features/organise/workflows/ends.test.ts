@@ -5,10 +5,8 @@ const names = (paths: string[], changes: Parameters<typeof workflowSources>[1] =
   workflowSources(paths, changes).map((ref) => ref.name);
 
 describe('workflow file sources', () => {
-  it('includes saved files and each folder that holds them, except workflow.yaml', () => {
-    expect(
-      names(['workflow.yaml', 'checker/src/checker.cpp', 'checker/program.yaml']),
-    ).toEqual([
+  it('includes saved files and each folder that holds them', () => {
+    expect(names(['checker/src/checker.cpp', 'checker/program.yaml'])).toEqual([
       'checker/',
       'checker/program.yaml',
       'checker/src/',

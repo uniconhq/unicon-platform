@@ -14,9 +14,8 @@ import { askedOf, definitionErrorsOf, effectOf, stringsOf } from './refusals';
 /**
  * What a save came back with: a contest file's new version with what its
  * boards report, a task save that published or was kept as a draft, or a
- * refusal, which carries the body that
- * was sent so a confirmation can send the same save again. The body is a
- * file's write unless the save was another kind, such as a rollback.
+ * refusal, which carries the body that was sent so a confirmation can send
+ * the same save again.
  */
 export type Outcome<Body = WriteFile> =
   | { kind: 'written'; version: string; notes: string[] }
@@ -216,7 +215,7 @@ export function SaveOutcome<Body = WriteFile>({
     return (
       <Panel role="alert">
         {effect === null ? (
-          // A body out of step with the forge's still names what changed.
+          // A contest's or an extension's question has no summary; its detail asks.
           <>
             <ErrorBlock error={error} compact heading="Publish this change now?" />
             <ul className={classes.named} aria-label="What would change">

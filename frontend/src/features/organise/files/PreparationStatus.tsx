@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { staleAfterWrite, fileQuery } from './place';
+import { staleAfterWrite } from './place';
 import { $api } from '@/api/query';
 import { toApiError } from '@/api/problem';
 import { useTaskParams } from '@/lib/route-params';
@@ -31,10 +31,7 @@ export function PreparationStatus({ id }: { id: string }) {
       contest: path.contest,
       task: path.task,
     };
-    for (const queryKey of [
-      ...staleAfterWrite(place),
-      fileQuery(place, 'task.yaml').queryKey,
-    ])
+    for (const queryKey of staleAfterWrite(place))
       void queryClient.invalidateQueries({ queryKey });
   }, [query.data, id, queryClient, path.org, path.contest, path.task]);
   if (query.error !== null)

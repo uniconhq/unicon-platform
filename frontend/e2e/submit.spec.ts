@@ -63,7 +63,7 @@ const runOf = (overrides: Partial<Schemas['RunShown']>): Schemas['RunShown'] => 
   place: 1,
   id: null,
   dropped: false,
-  tuples: [{ title: 'Small grid', key: {} }],
+  key: { seed: 1 },
   verdict: 'accepted',
   passed: 1,
   reports: [],
@@ -89,7 +89,7 @@ const graded = {
     runOf({ reports: [{ title: 'Run time', unit: 'ms', number: '12' }] }),
     runOf({
       place: 2,
-      tuples: [{ title: 'Big grid', key: {} }],
+      key: {},
       verdict: 'wrong_answer',
       passed: 0,
       reports: [{ title: 'Run time', unit: 'ms', number: '30' }],
@@ -441,9 +441,12 @@ test('a submission opens with its runs and its log, read when it is shown', asyn
   await expect(page).toHaveURL(/\?submission=1$/);
   const detail = page.getByRole('region', { name: 'Submission 1' });
   const samples = detail.getByRole('region', { name: 'Group samples' });
-  await expect(samples.getByText('Small grid')).toBeVisible();
+  await expect(samples.getByText('seed 1')).toBeVisible();
   await expect(samples.getByText('WRONG ANSWER')).toBeVisible();
-  await expect(samples).toContainText('Run time (ms) 30');
+  await expect(
+    samples.getByRole('columnheader', { name: 'Run time (ms)' }),
+  ).toBeVisible();
+  await expect(samples.getByRole('cell', { name: '30', exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Show log' }).click();
   await expect(detail.getByLabel('log', { exact: true })).toHaveText(
     'Compiled cleanly.',
@@ -476,9 +479,9 @@ test('a submission that did not compile shows that on its runs, with its log', a
     page.getByRole('table', { name: 'Your submissions' }).getByText('GRADED'),
   ).toBeVisible();
   const detail = page.getByRole('region', { name: 'Submission 1' });
-  await expect(
-    detail.getByRole('region', { name: 'Group samples' }).getByText('COMPILE ERROR'),
-  ).toBeVisible();
+  const samples = detail.getByRole('region', { name: 'Group samples' });
+  await expect(samples.getByText('COMPILE ERROR')).toBeVisible();
+  await expect(samples.getByRole('cell', { name: 'No', exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Show log' }).click();
   await expect(detail.getByLabel('log', { exact: true })).toHaveText(
     'main.cpp:1: error',
@@ -486,7 +489,7 @@ test('a submission that did not compile shows that on its runs, with its log', a
   await expect(detail.getByLabel('Facts', { exact: true })).toHaveText(
     /Whether it compiled\s*No/,
   );
-  await expect(detail.getByRole('table')).toHaveCount(0);
+  await expect(detail.getByRole('table')).toHaveCount(1);
 });
 
 test('a submission whose grading failed on Unicon’s side reads as delayed', async ({
@@ -682,10 +685,7 @@ test('samples show now, and the rest appears when the task reveals', async ({
       runOf({}),
       runOf({
         group: 'hidden',
-        tuples: [
-          { title: 'Big grid', key: { grid: 'big.txt' } },
-          { title: null, key: { seed: 2 } },
-        ],
+        key: { grid: 'big.txt', seed: 2 },
         verdict: 'skipped',
         passed: 0,
       }),
@@ -708,10 +708,10 @@ test('samples show now, and the rest appears when the task reveals', async ({
   await page.goto(`${PAGE}?submission=1`);
 
   const detail = page.getByRole('region', { name: 'Submission 1' });
-  await expect(detail.getByText('Small grid')).toBeVisible();
+  await expect(detail.getByText('seed 1')).toBeVisible();
   await expect(detail.getByText('score')).toBeVisible();
-  await expect(detail.getByText('Big grid · seed 2')).toHaveCount(0);
-  await expect(detail.getByText('Big grid · seed 2')).toBeVisible({
+  await expect(detail.getByText('big.txt · seed 2')).toHaveCount(0);
+  await expect(detail.getByText('big.txt · seed 2')).toBeVisible({
     timeout: 15_000,
   });
   await expect(detail.getByText('NOT GIVEN')).toBeVisible();
@@ -726,7 +726,7 @@ test('a result shows only what its show names, and a shown input downloads throu
       {
         group: 'samples',
         place: 1,
-        tuples: [{ title: null, key: { input: { file: 'samples/1.in' } } }],
+        key: { input: { file: 'samples/1.in' } },
       },
     ],
     submissions: [
@@ -740,7 +740,7 @@ test('a result shows only what its show names, and a shown input downloads throu
           inputs: { time_limit: 2, checker: { file: 'checker.py' } },
           runs: [
             runOf({
-              tuples: [{ title: null, key: { input: { file: 'samples/1.in' } } }],
+              key: { input: { file: 'samples/1.in' } },
               verdict: null,
               passed: null,
             }),
@@ -767,7 +767,7 @@ test('a result shows only what its show names, and a shown input downloads throu
   await expect(samples).toContainText('1.in');
   await expect(samples).not.toContainText('ACCEPTED');
   await expect(
-    detail.getByRole('region', { name: 'Group First test not passed' }),
+    detail.getByRole('region', { name: 'Group First failed run' }),
   ).toContainText('Test 3 of big');
   await expect(detail.getByLabel('Inputs')).toContainText('time_limit2');
   await expect(detail.getByRole('button', { name: 'Show log' })).toHaveCount(0);

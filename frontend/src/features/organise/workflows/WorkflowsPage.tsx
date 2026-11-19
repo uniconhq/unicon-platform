@@ -7,7 +7,6 @@ import { Loaded } from '@/ui/feedback/Loaded';
 import { workflowPath } from '@/lib/organiser-paths';
 import { NewWorkflowButton } from './NewWorkflow';
 import { latestVersion } from './versions';
-import { visibilityWords } from './words';
 
 function rows(items: WorkflowItem[]): ListRow[] {
   return items.map((item) => {
@@ -16,7 +15,7 @@ function rows(items: WorkflowItem[]): ListRow[] {
       key: `${item.owner}/${item.name}`,
       to: workflowPath(item.owner, item.name),
       name: `${item.owner}/${item.name}`,
-      detail: `${visibilityWords(item)} · ${latest === undefined ? 'No version yet' : `Latest version ${latest}`}`,
+      detail: latest === undefined ? 'No version yet' : `Latest version ${latest}`,
       text: `${item.owner}/${item.name}`,
     };
   });
@@ -46,7 +45,7 @@ export function WorkflowsPage() {
       <ListCard
         title="Workflows you can use"
         rows={rows(items.filter((item) => !item.editable))}
-        empty="Nobody has shared a workflow with you, and none is public."
+        empty="No workflow yet."
         body={loading}
       />
     </Page>

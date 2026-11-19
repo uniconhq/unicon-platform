@@ -102,11 +102,11 @@ describe('deactivate and delete', () => {
     expect(within(dialog).getByText('acme/spring (contest)')).toBeInTheDocument();
   });
 
-  it('names the workflows other people still use', async () => {
+  it('names the workflows the person owns', async () => {
     await openAccount();
     server.use(
       http.delete('/api/v1/me', () =>
-        problem(409, 'shared_workflow_owner', {
+        problem(409, 'workflow_owner', {
           workflows: ['acme/judge', 'acme/lint'],
         }),
       ),

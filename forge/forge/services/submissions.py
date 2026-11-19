@@ -22,7 +22,9 @@ Then, while the entrant has no submission of the task, its place to
 submit it is made, as the platform, or finished when a try stopped halfway;
 every part of making it is safe to run again. The files go into it as one
 commit, as the contestant, under `files/<input>/<name>` beside
-`submission.json`; the commit is named `submission/<n>` as the platform,
+`submission.json`, then a `.gitattributes` listing the uploads as large
+files, so a checkout gets them whole; the last commit is named
+`submission/<n>` as the platform,
 with the next number on a collision; one `queued` grading row is inserted,
 against the task's current publication, attempt 1, with the member who
 submitted, whose run starts once the submit commits; and the uploads are
@@ -89,7 +91,7 @@ refused the submission, in fixed words.
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from fractions import Fraction
 from typing import Any
 
@@ -110,6 +112,7 @@ from forge.domain.definitions import (
     ALWAYS,
     TASK_FILE,
     ContestDefinition,
+    Scoring,
     ShowTimes,
     TaskDefinition,
 )
@@ -129,7 +132,7 @@ from forge.domain.errors import (
     UploadNotYours,
 )
 from forge.domain.grading import GradingStatus, Place
-from forge.domain.identity import AsUser
+from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import SubmissionId, TaskId, WorkspaceId
 from forge.domain.leaderboards import entries_open
 from forge.domain.names import WorkspaceOwner
@@ -138,6 +141,7 @@ from forge.domain.roles import Role, contest_id_of, task_scope
 from forge.domain.run_plan import RunPlan
 from forge.domain.run_showing import TextAt, ValueShown
 from forge.domain.run_task import ShowNames, draft_problems
+from forge.domain.sample import samples
 from forge.domain.sessions import Session
 from forge.domain.step_data import RESULT_VERSION
 from forge.domain.submission_state import SubmissionState, told
@@ -169,6 +173,8 @@ from forge.services import (
     scores,
     sessions,
     submitters,
+    task_files,
+    task_save,
     timelines,
     uploads,
 )
@@ -420,9 +426,7 @@ async def _uncounted(ctx: Context, workspace: WorkspaceId, task: TaskId) -> set[
     `submissions.max`, by the rule a delayed one is graded again by
     (`gradings.place_of`): those none of whose attempts finished with a
     result and whose latest is a cancel or over the limit, void as on the
-    leaderboards, or reads as a system error, delayed. Whether the CI lost a run
-    is not asked here, under the submit's holds: such a run counts until a
-    read finds it lost and its retry starts.
+    leaderboards, or reads as a system error, delayed.
     """
     rows = (
         await ctx.db.execute(
@@ -435,7 +439,7 @@ async def _uncounted(ctx: Context, workspace: WorkspaceId, task: TaskId) -> set[
     return {
         submission
         for submission, attempts in grouped.items()
-        if gradings.place_of(ctx, attempts) is not Place.HOLDS
+        if gradings.place_of(attempts) is not Place.HOLDS
     }
 
 
@@ -963,44 +967,38 @@ PREVIEW_MOMENTS = {
 and with nothing released; the deadline passed with nothing released; and
 a release before the deadline. The two later moments are apart, as a
 release may come before the deadline or after it."""
-NOT_PUBLISHED = "Publish the task to preview it."
+SAMPLE = uuid.UUID(int=0)
+"""The id the preview's made-up submission is told by."""
+CHECKED_KEPT = timedelta(minutes=1)
+"""How long a preview keeps the draft as checked, since every change to the
+grid asks again."""
 
 
 @dataclass(frozen=True, slots=True)
 class ShowPreview:
-    """What an entrant would be shown at a moment under a draft `show`: of
-    the submission named, its grading as they would read it (`Result`, with
-    `hidden` the runs the staff view holds that it does not show); with
-    none named, what they would be shown before any submission
-    (`run_showing.placeholders`), with `hidden` the task's runs not among
-    them.
+    """What an entrant would be shown at a moment of a made-up graded
+    submission under the draft (`forge.domain.sample`): its grading as
+    they would read it, `hidden` the runs staff read that it does not show,
+    and `sample`, each run's made-up result by field name.
     """
 
     moment: str
     hidden: int
-    result: Result | None = None
-    placeholders: run_showing.Placeholders | None = None
+    result: Result
+    sample: tuple[Mapping[str, Any], ...]
 
 
 @action
 async def preview(
-    ctx: Context,
-    organiser: Organiser,
-    task: TaskId,
-    show: Mapping[str, Any],
-    moment: str,
-    owner: WorkspaceOwner | None = None,
-    number: int | None = None,
+    ctx: Context, organiser: Organiser, task: TaskId, show: Mapping[str, Any], moment: str
 ) -> ShowPreview:
-    """The entrant's page at `moment` with the draft `show` in place of the
-    latest publication's, of the submission numbered `number` of the
-    entrant `owner` when both are given (`organised`), so the editor shows
-    exactly what `run_showing` would. The draft is checked alone, against
-    the publication, as its save would word each problem
+    """The entrant's page at `moment` for a made-up graded submission of the
+    task as saved, with the draft `show` in place of its own, so the editor
+    shows exactly what `run_showing` would. Nothing needs publishing: the
+    saved draft is checked as its save checks it (`task_save.check`), and
+    the draft `show` alone, as its save would word each problem
     (`run_task.draft_problems`). Needs the observer role at the task.
-    `NotFound` for a task never published, "Publish the task to preview
-    it.", and for a row with no such submission; `InvalidDefinition` for a
-    draft or a moment that does not read.
+    `InvalidDefinition` for a draft or a moment that does not read.
     """
     require(organiser, task_scope(task), Role.OBSERVER)
     view = PREVIEW_MOMENTS.get(moment)
@@ -1009,34 +1007,39 @@ async def preview(
             TASK_FILE,
             [Problem(path=("moment",), message=f"Preview at {joined(list(PREVIEW_MOMENTS))}.")],
         )
-    contest = contest_id_of(task_scope(task))
-    settings = await entrant_view.contest(ctx, contest)
-    found = await entrant_view.task(ctx, task, settings)
-    if found is None:
-        raise NotFound(NOT_PUBLISHED)
-    held = await entrant_view.runs_held(ctx, found)
-    plan = await entrant_view.plan_at(ctx, task, found.publication.version)
-    current = replace(found, definition=_with_show(found.definition, plan, held, show))
+    head = await ctx.forge.content.list_files(PLATFORM, task)
+    request = (await task_files.read_at(ctx, task, head.version)).request
+    checked = await ctx.memo.remembered(
+        f"preview.checked.{task}.{head.version}",
+        CHECKED_KEPT,
+        lambda: task_save.check(ctx, PLATFORM, task, head, {}, request),
+    )
+    if checked.errors:
+        raise InvalidDefinition(TASK_FILE, list(checked.errors))
+    definition, run_task, plan = checked.definition, checked.run_task, checked.run_plan
+    assert definition is not None and run_task is not None and plan is not None
+    workflow = await entrant_view.workflow_of(ctx, plan)
+    held = entrant_view.held(definition, run_task.runs_file(), plan, workflow)
+    definition = _with_show(definition, plan, held, show)
+    # The runs shown during the contest follow the draft's show.
+    held = entrant_view.held(
+        definition, replace(run_task, show=definition.scoring.show).runs_file(), plan, workflow
+    )
     log.info("submissions.previewed", task=task, moment=moment, user_id=organiser.user.id)
-    if owner is None or number is None:
-        shown = run_showing.placeholders(
-            current.definition.scoring,
-            held.runs,
-            revealed=view.revealed,
-            released=view.released,
-            titles=held.titles,
-            axes=held.axes,
-            settings=held.settings,
-            kinds=held.kinds,
-        )
-        every = {run.id for run in held.runs}
-        return ShowPreview(moment, len(every - shown.ids), placeholders=shown)
-    workspace = ctx.forge.workspaces.workspace_of(contest, owner)
-    read = await _read(ctx, Reading(task, settings, current, workspace), number, view=view)
-    if not read:
-        raise NotFound(NO_SUCH_SUBMISSION)
-    result = read[0].grading
-    return ShowPreview(moment, (result.hidden or 0) if result is not None else 0, result=result)
+    scored = scores.sample_scored(definition.scoring, held, plan, run_task.programs)
+    result = _told(
+        definition.scoring,
+        scored,
+        SAMPLE,
+        1,
+        SubmissionState.GRADED,
+        revealed=view.revealed,
+        released=view.released,
+        everything=False,
+        coming=None,
+        preview=True,
+    )
+    return ShowPreview(moment, result.hidden or 0, result, tuple(samples(held.runs, plan)))
 
 
 def _with_show(
@@ -1044,9 +1047,9 @@ def _with_show(
 ) -> TaskDefinition:
     """`definition` with the draft `show` in place of its own, once the
     draft reads and fits the publication alone: its values, groups,
-    settings and secrets, its entrant and repeated inputs, and its plan's
+    settings and secrets, its entrant inputs and those set for each run, and its plan's
     reports, a workflow output the plan does not report being a file.
-    `InvalidDefinition` naming every problem at its path in `task.yaml`.
+    `InvalidDefinition` naming every problem at its path in the request.
     """
     try:
         draft = ShowTimes.model_validate(show)
@@ -1059,7 +1062,7 @@ def _with_show(
             ],
         ) from None
     scoring = definition.scoring.model_copy(update={"show": draft})
-    columns = frozenset(name for axis in held.axes for name in axis)
+    columns = frozenset(held.per_run)
     names = ShowNames(
         values=frozenset(scoring.values),
         groups=frozenset(scoring.groups),
@@ -1143,12 +1146,10 @@ async def _read(
     number: int | None = None,
     *,
     everything: bool = False,
-    view: View | None = None,
 ) -> list[Submission]:
     """The workspace's submissions of the task from their grading rows,
     newest first, or the one numbered `number`; with `everything`, as
-    organisers read them, and with `view`, as its entrant would at a
-    moment a staff preview picks.
+    organisers read them.
     """
     query = select(Grading).where(
         Grading.workspace_id == reading.workspace, Grading.task_id == reading.task, FRONT
@@ -1159,9 +1160,6 @@ async def _read(
     grouped: dict[int, list[Grading]] = {}
     for row in rows:
         grouped.setdefault(row.submission_number, []).append(row)
-    latest = [_latest(found) for found in grouped.values()]
-    gone = await gradings.lost(ctx, latest)
-    await gradings.notice(ctx, latest, gone)
     chosen = None if everything or not grouped else await _chosen_by_leaderboards(ctx, reading)
     return [
         await _submission(
@@ -1170,10 +1168,8 @@ async def _read(
             found,
             min(row.submitted_at for row in grouped[found]),
             grouped[found],
-            gone,
             chosen,
             everything=everything,
-            view=view,
         )
         for found in sorted(grouped, reverse=True)
     ]
@@ -1195,27 +1191,19 @@ async def _chosen_by_leaderboards(ctx: Context, reading: Reading) -> leaderboard
     )
 
 
-def _latest(rows: Sequence[Grading]) -> Grading:
-    """The latest attempt among `rows`, the attempts of one submission."""
-    return max(rows, key=lambda row: row.attempt)
-
-
 async def _submission(
     ctx: Context,
     reading: Reading,
     number: int,
     at: datetime,
     rows: Sequence[Grading],
-    lost: frozenset[uuid.UUID] = frozenset(),
     chosen: leaderboards.Chosen | None = None,
     *,
     everything: bool = False,
-    view: View | None = None,
 ) -> Submission:
     """The submission as its owner reads it, by the attempt of its grading
-    that counts (`scores.counted`), with `lost` naming the gradings whose
-    runs the CI has lost and `chosen` what the leaderboards' cells counted of
-    the row's submissions; with `everything`, as organisers read it.
+    that counts (`scores.counted`), with `chosen` what the leaderboards'
+    cells counted of the row's submissions; with `everything`, as organisers read it.
     """
     settings = reading.settings
     task = reading.published.name
@@ -1226,7 +1214,7 @@ async def _submission(
         ctx, contest, ctx.forge.workspaces.owner_of(reading.workspace)
     )
     row = scores.counted(rows)
-    status = gradings.status_of(ctx, row, lost)
+    status = GradingStatus(row.status)
     reveal_at = await timelines.reveal(ctx, contest, settings, task)
     result = await _result(
         ctx,
@@ -1238,7 +1226,6 @@ async def _submission(
         extension,
         chosen,
         everything=everything,
-        view=view,
     )
     return Submission(reading.task, number, at, result)
 
@@ -1254,9 +1241,8 @@ async def _result(
     chosen: leaderboards.Chosen | None = None,
     *,
     everything: bool = False,
-    view: View | None = None,
 ) -> Result:
-    """The grading as its contestant may see it now, or at `view`'s moment. A run in
+    """The grading as its contestant may see it now. A run in
     `system_error` is told as delayed, with nothing of it shown, and one
     staff cancelled as cancelled, with the sentence they gave; but a row
     that failed with the runs it gave is read as one done, its faulted runs
@@ -1279,7 +1265,6 @@ async def _result(
             extension,
             chosen,
             everything=everything,
-            view=view,
         )
     if status is GradingStatus.CANCELLED:
         return Result(row.id, row.attempt, state, row.cancel_reason)
@@ -1299,10 +1284,10 @@ async def _runs(
     chosen: leaderboards.Chosen | None,
     *,
     everything: bool,
-    view: View | None = None,
 ) -> Result:
     """A grading as its reader sees it now, from its row (11.3): its
-    values worked out on read (`scores.run_scored`) and shown by what the
+    values worked out on read from it and its score rows
+    (`scores.run_scored`) and shown by what the
     task's latest publication shows now, `after_release` while its results
     are released (`run_showing.shown`, 9.4), so a group moved to `always`
     shows its runs even where its plan did not show them. Its values are
@@ -1313,13 +1298,9 @@ async def _runs(
     only on what the entrant is not shown is told as `graded` (#657); and a
     task with nothing shown during the contest is told as `submitted` until
     the reveal. Organisers read every value and every run at once, and
-    where the row stands in the gradings routes. With `view`,
-    it is read as its entrant would at that moment, and `hidden` counts
-    the runs the organisers' reading holds that it does not show.
+    where the row stands in the gradings routes.
     """
     revealed = reveal_at is not None and ctx.now >= reveal_at
-    if view is not None:
-        revealed, reveal_at = view.revealed, None
     marks: dict[str, Fraction] | None = None
     if not everything:
         counted = chosen or leaderboards.Chosen()
@@ -1327,16 +1308,42 @@ async def _runs(
         if not entries_open(number, counted.shown):
             # Worked out with no mark, so it reads as a submission with none.
             marks = {}
-    scored = await scores.run_scored(ctx, current, settings, extension, row, marks)
-    released = (
-        view.released
-        if view is not None
-        else not everything and await entrant_view.results_released(ctx, current.id)
+    own = (await scores.score_rows(ctx, [row])).get(row.id, [])
+    scored = await scores.run_scored(ctx, current, settings, extension, row, own, marks)
+    released = not everything and await entrant_view.results_released(ctx, current.id)
+    coming = reveal_at if reveal_at is not None and not revealed and not everything else None
+    return _told(
+        current.definition.scoring,
+        scored,
+        row.id,
+        row.attempt,
+        state,
+        revealed=revealed,
+        released=released,
+        everything=everything,
+        coming=coming,
     )
+
+
+def _told(
+    scoring: Scoring,
+    scored: scores.RunScored,
+    id: uuid.UUID,
+    attempt: int,
+    state: SubmissionState | GradingStatus,
+    *,
+    revealed: bool,
+    released: bool,
+    everything: bool,
+    coming: datetime | None,
+    preview: bool = False,
+) -> Result:
+    """A grading worked out (`scored`) as its reader sees it (`run_showing.shown`);
+    in a staff `preview`, with `hidden` the runs staff read that it does not show."""
 
     def shown(*, everything: bool) -> run_showing.Shown:
         return run_showing.shown(
-            current.definition.scoring,
+            scoring,
             scored.held.runs,
             scored.whole,
             scored.early,
@@ -1345,15 +1352,14 @@ async def _runs(
             released=released,
             everything=everything,
             hidden=scored.hidden,
-            titles=scored.held.titles,
-            axes=scored.held.axes,
+            columns=scored.held.per_run,
             meanings=scored.held.meanings,
             settings=scored.held.settings,
             kinds=scored.held.kinds,
         )
 
     seen = shown(everything=everything)
-    hidden = None if view is None else len(shown(everything=True).ids - seen.ids)
+    hidden = len(shown(everything=True).ids - seen.ids) if preview else None
     runs, once = seen.runs, seen.once
     texts_at: dict[run_showing.TextAt, tuple[str, str]] = {}
     if not everything:
@@ -1363,10 +1369,9 @@ async def _runs(
             state = SubmissionState.GRADED
         if seen.later and state is SubmissionState.GRADED:
             state = SubmissionState.SUBMITTED
-    coming = reveal_at if reveal_at is not None and not revealed and not everything else None
     return Result(
-        row.id,
-        row.attempt,
+        id,
+        attempt,
         state,
         runs=runs,
         reveal_at=coming,

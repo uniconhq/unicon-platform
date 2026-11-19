@@ -8,6 +8,7 @@ import {
   numberOf,
   textOf,
   writeAt,
+  valueAt,
   type Named,
   type Values,
 } from '../forms/values';
@@ -284,29 +285,26 @@ export type GivenValue = { name: string; text: boolean };
 
 /**
  * What each task the contest lists gives a leaderboard, by task id; null for
- * a task whose settings cannot be read, whose values are then not known.
+ * a task whose request cannot be read, whose values are then not known.
  */
 export type TaskGives = Readonly<Record<string, readonly GivenValue[] | null>>;
 
 /**
- * The values a task's settings give, the names under `scoring.values`, as
+ * The values a task's request gives, the names under `scoring.values`, as
  * `t.v` on a leaderboard reads them. Whether one gives text is `text`, the
  * names the task's workflow form says do; a formula is not read to guess.
- * Null when the settings cannot be read, or when `text` is null because
- * the form does not know, so the values are not known.
+ * Null when `text` is null because the form does not know, so the values
+ * are not known.
  */
 export function givenValues(
-  values: Values | null,
+  request: Values,
   text: ReadonlySet<string> | null,
 ): GivenValue[] | null {
-  if (values === null) return null;
-  const named = entriesAt(values, ['scoring', 'values']) ?? [];
-  if (named.length === 0) return [];
+  const scoring = valueAt(request, ['scoring', 'values']);
+  const names = isRecord(scoring) ? Object.keys(scoring) : [];
+  if (names.length === 0) return [];
   if (text === null) return null;
-  return named.map((value) => {
-    const name = textOf(value['name']);
-    return { name, text: text.has(name) };
-  });
+  return names.map((name) => ({ name, text: text.has(name) }));
 }
 
 /** The contest's end, an hour earlier, as the time field holds it. Empty when the end is not a time. */

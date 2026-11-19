@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import type { TaskStanding } from '@/api/types';
-import { settingsQuery } from '../files/place';
+import { taskRequestQuery } from '../files/place';
 import type { ContestValues } from '../forms/contest-values';
 import { textAt } from '../forms/values';
 import { markedBoardCovers, timelineSentence } from './timeline';
@@ -9,8 +9,8 @@ import { markedBoardCovers, timelineSentence } from './timeline';
 export const STANDINGS = '/api/v1/orgs/{org}/contests/{contest}/organise/tasks';
 
 /**
- * Each task's title, as its settings give it, by its name, read for every
- * task listed. A task whose settings are not read yet, or give no title, is
+ * Each task's title, as its request gives it, by its name, read for every
+ * task listed. A task whose request is not read yet, or gives no title, is
  * called by its name.
  */
 export function useTaskTitles(
@@ -18,15 +18,15 @@ export function useTaskTitles(
   contest: string,
   names: string[],
 ): ReadonlyMap<string, string> {
-  const settings = useQueries({
+  const requests = useQueries({
     queries: names.map((task) => ({
-      ...settingsQuery({ kind: 'task', org, contest, task }),
+      ...taskRequestQuery({ kind: 'task', org, contest, task }),
       retry: false,
     })),
   });
   return new Map(
     names.map((task, at) => {
-      const title = textAt(settings[at]?.data?.values, ['name']).trim();
+      const title = textAt(requests[at]?.data?.request, ['name']).trim();
       return [task, title === '' ? task : title];
     }),
   );

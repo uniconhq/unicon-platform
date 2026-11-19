@@ -31,7 +31,6 @@ const grading: Grading = {
   dispatched_at: '2026-10-05T10:00:01Z',
   started_at: '2026-10-05T10:00:05Z',
   finished_at: '2026-10-05T10:01:00Z',
-  deadline_at: null,
   cancel_reason: null,
   automatic: false,
   limit: null,
@@ -600,7 +599,7 @@ describe('acting on the feed', () => {
       'sum',
     );
     expect(dialog).toHaveTextContent(
-      'Every submission to B · sum runs again on the task as it is now, its latest publication.',
+      'Every submission to B · sum is graded again on the task as it is now.',
     );
     await user.click(confirm);
 

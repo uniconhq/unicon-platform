@@ -6,8 +6,7 @@ import type { DefinitionError, SaveEffect } from '@/api/types';
  * stands in the way: `admin_only` its `keys`, `reserved_path` its `paths`,
  * `confirmation_required` its `changes` and what the save would do
  * (`effectOf`), `invalid_definition`
- * its `errors` and `invalid_path` its `path`. Shape-checked rather than
- * trusted, so a stale backend cannot blank the page.
+ * its `errors` and `invalid_path` its `path`.
  */
 export function stringsOf(error: ApiError, member: string): string[] {
   const value = error.extensions[member];
@@ -17,9 +16,9 @@ export function stringsOf(error: ApiError, member: string): string[] {
 }
 
 /**
- * What a save would do, as `confirmation_required` says it beside its
- * `changes`, or null where the body has no `summary`, which the forge always
- * sends, so a body out of step with it still asks.
+ * What a task save would do, as its `confirmation_required` says it beside
+ * its `changes`; null for a contest's or an extension's question, which
+ * has no `summary`.
  */
 export function effectOf(error: ApiError): SaveEffect | null {
   const summary = error.extensions['summary'];
@@ -36,8 +35,8 @@ export function effectOf(error: ApiError): SaveEffect | null {
 /**
  * What a `confirmation_required` was worked out from, the head and the
  * latest publication, which a confirmation sends back as `asked` so it
- * stands for nothing saved since; undefined from a backend that does not
- * say it yet.
+ * stands for nothing saved since; undefined for an extension's question,
+ * which has none.
  */
 export function askedOf(error: ApiError): string | undefined {
   const asked = error.extensions['asked'];

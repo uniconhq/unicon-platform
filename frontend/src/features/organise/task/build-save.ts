@@ -5,19 +5,24 @@ import { toApiError } from '@/api/problem';
 import type { SaveRequest, SaveResult } from '@/api/types';
 import { partUploadsQuery } from '@/api/upload/parts';
 import type { Outcome } from '../files/SaveOutcome';
-import { fileQuery, staleAfterWrite } from '../files/place';
+import {
+  fileQuery,
+  staleAfterWrite,
+  taskRequestQuery,
+  type TaskPlace,
+} from '../files/place';
 import { sendToTask, tokenNow } from '../files/use-task-upload';
 import type { Values } from '../forms/values';
-import { taskPath, type TaskPlace } from './build-data';
+import { taskPath } from './build-data';
 import { fileChanges, type PlannedChange, type Source } from './staged';
 
 /**
- * One save of the task's cards: the settings' values as the cards changed
- * them, read at a token, and every test file written or taken out, in one
- * save, so one publication and, while the contest runs, one confirmation.
+ * One save of the task: its request as the cards changed it, read at a
+ * token, and every file written or taken out, in one save, so one
+ * publication and, while the contest runs, one confirmation.
  */
 export type Attempt = {
-  settings: { values: Values; token: string | null } | null;
+  request: { request: Values; token: string } | null;
   planned: PlannedChange[];
 };
 
@@ -29,13 +34,11 @@ export type SaveState =
   | { stage: 'sending'; sent: number; of: number }
   | { stage: 'saving' };
 
-const TASK_FILE = 'task.yaml';
-
 /**
- * Saving the task's cards. A save answered with a conflict is looked into:
- * when the settings moved, the refusal says so, for the cards to be read
- * again; when only a test's file moved, the files someone else changed are
- * listed (`conflicts`), each to keep theirs or to save over. Larger files go
+ * Saving the task. A save answered with a conflict is looked into: when the
+ * request moved, the refusal says so, for the cards to be read again; when
+ * only a test's file moved, the files someone else changed are listed
+ * (`conflicts`), each to keep theirs or to save over. Larger files go
  * through the upload door first, once: a save sent again reuses them.
  * `onSaved` hears every save that went through, published or kept as a draft.
  */
@@ -49,7 +52,7 @@ export function useTaskSave(place: TaskPlace, onSaved: () => Promise<void> | voi
   } | null>(null);
   const uploads = useRef(new Map<string, { source: Source; id: string }>());
   /** The last save tried, which a refusal's confirmation sends again. */
-  const last = useRef<Attempt>({ settings: null, planned: [] });
+  const last = useRef<Attempt>({ request: null, planned: [] });
 
   const upload = async (path: string, source: Source): Promise<string> => {
     const known = uploads.current.get(path);
@@ -64,15 +67,15 @@ export function useTaskSave(place: TaskPlace, onSaved: () => Promise<void> | voi
 
   /**
    * Whether a refused save is down to test files someone else changed, now
-   * listed. Settings that moved are the refusal's to say.
+   * listed. A request that moved is the refusal's to say.
    */
   const lookInto = async (attempt: Attempt) => {
-    if (attempt.settings !== null) {
-      const { data } = await apiClient.GET(
-        '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/settings',
-        { params: { path: taskPath(place) } },
-      );
-      if (data !== undefined && data.token !== attempt.settings.token) return false;
+    if (attempt.request !== null) {
+      const now = await queryClient.fetchQuery({
+        ...taskRequestQuery(place),
+        staleTime: 0,
+      });
+      if (now.token !== attempt.request.token) return false;
     }
     const files = await Promise.all(
       attempt.planned.map(async (change) => {
@@ -137,20 +140,8 @@ export function useTaskSave(place: TaskPlace, onSaved: () => Promise<void> | voi
       return id;
     });
     return {
-      changes: [
-        ...(attempt.settings === null
-          ? []
-          : [
-              {
-                path: TASK_FILE,
-                token: attempt.settings.token,
-                values: attempt.settings.values,
-                encoding: 'utf-8' as const,
-                remove: false,
-              },
-            ]),
-        ...files,
-      ],
+      changes: files,
+      request: attempt.request,
       confirm: false,
       keep_as_draft: false,
     };

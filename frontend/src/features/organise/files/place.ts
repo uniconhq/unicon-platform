@@ -8,6 +8,8 @@ import { $api, widenQuery } from '@/api/query';
  * place and these choose the address.
  */
 export type Place = At<'contest' | 'task'>;
+export type ContestPlace = At<'contest'>;
+export type TaskPlace = At<'task'>;
 
 export type WorkflowPlace = At<'workflow'>;
 export type FilePlace = Place | WorkflowPlace;
@@ -18,11 +20,6 @@ export type ListedPlace = FilePlace | VersionPlace;
 
 const CONTEST_TREE = '/api/v1/orgs/{org}/contests/{contest}/tree';
 const TASK_TREE = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/tree';
-
-/** The settings file of a place, changed on its pages and read in its files. */
-export function settingsPath(place: Place): string {
-  return place.kind === 'task' ? 'task.yaml' : 'contest.yaml';
-}
 
 export function treeQuery(place: ListedPlace, folder: string) {
   const query = { path: folder };
@@ -75,24 +72,26 @@ export function fileQuery(place: FilePlace, path: string, at?: string) {
   });
 }
 
-/** A place's settings as their form's values. */
-export function settingsQuery(place: Place) {
-  return byPlace(place, {
-    contest: (path) =>
-      widenQuery(
-        $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/settings', {
-          params: { path },
-        }),
-      ),
-    task: (path) =>
-      widenQuery(
-        $api.queryOptions(
-          'get',
-          '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/settings',
-          { params: { path } },
-        ),
-      ),
-  });
+/** A contest's settings as their form's values. */
+export function settingsQuery({ org, contest }: ContestPlace) {
+  return widenQuery(
+    $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/settings', {
+      params: { path: { org, contest } },
+    }),
+  );
+}
+
+/** A task's request at its head, which every card of the task reads. */
+export function taskRequestQuery({ org, contest, task }: TaskPlace) {
+  return widenQuery(
+    $api.queryOptions(
+      'get',
+      '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/request',
+      {
+        params: { path: { org, contest, task } },
+      },
+    ),
+  );
 }
 
 /**
@@ -109,7 +108,7 @@ export function staleAfterWrite(place: Place): QueryKey[] {
     contest: (path) => [
       $api.queryOptions('get', CONTEST_TREE, { params: { path } }).queryKey,
       fileQuery(place, 'contest.yaml').queryKey,
-      settingsQuery(place).queryKey,
+      settingsQuery({ kind: 'contest', ...path }).queryKey,
       $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/home', {
         params: { path },
       }).queryKey,
@@ -119,7 +118,7 @@ export function staleAfterWrite(place: Place): QueryKey[] {
     ],
     task: (path) => [
       $api.queryOptions('get', TASK_TREE, { params: { path } }).queryKey,
-      settingsQuery(place).queryKey,
+      taskRequestQuery({ kind: 'task', ...path }).queryKey,
       $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}', {
         params: { path },
       }).queryKey,

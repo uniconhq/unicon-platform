@@ -5,8 +5,8 @@ import type { Kind } from './new-task';
 import { WorkflowPicker } from './WorkflowPicker';
 
 /**
- * The workflow a new task starts on. The task is created on the platform's
- * starter, then its first save moves it onto the workflow chosen here.
+ * The workflow a new task runs. The task is created naming none, then its
+ * first save names the one chosen here.
  */
 export function TaskKind({
   value,

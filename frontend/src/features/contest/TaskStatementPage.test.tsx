@@ -275,7 +275,7 @@ describe('what a task page shows of its show', () => {
           {
             group: 'samples',
             place: 1,
-            tuples: [{ title: null, key: { input: { file: 'samples/1.in' } } }],
+            key: { input: { file: 'samples/1.in' } },
           },
         ],
         shown_inputs: { time_limit: 2 },
@@ -316,14 +316,14 @@ describe('what a task page shows of its show', () => {
         HttpResponse.json({
           task: { name: 'sum', label: 'A', title: 'Sum of Two' },
           statement: 'Add two numbers.\n',
-          runs: [{ group: 'all', place: 2, tuples: [{ title: 'Big', key: {} }] }],
+          runs: [{ group: 'all', place: 2, key: { grid: { file: 'big.txt' } } }],
           shown_inputs: {},
         }),
       ),
     );
     renderApp(PAGE);
     expect(await screen.findByRole('region', { name: 'Group all' })).toHaveTextContent(
-      'Test 2Big',
+      'Test 2big.txt',
     );
   });
 });

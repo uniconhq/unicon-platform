@@ -4,14 +4,13 @@ import type { DefinitionError } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { PageLink } from '@/ui/PageLink';
-import { taskSectionPath } from '@/lib/sections';
-import { STORED, viewFilePath } from '../contest/places';
+import { viewFilePath } from '../contest/places';
 import { SaveOutcome, type Outcome } from '../files/SaveOutcome';
-import type { Place } from '../files/place';
+import { settingsQuery, type ContestPlace } from '../files/place';
 import { definitionErrorsOf } from '../files/refusals';
 import type { ProblemPlace } from '../DefinitionErrors';
 import type { ProblemPath } from '../problem-path';
-import { useOwnSettings, useSettingsWrite, type SettingsBody } from './settings-hooks';
+import { useOwnRead, useSettingsWrite, type SettingsBody } from './settings-hooks';
 import { copyOf, type Values } from './values';
 
 /**
@@ -38,15 +37,8 @@ export type ValuesPlaceOf = (
   sent?: Values,
 ) => ProblemPlace;
 
-/** Where a place's settings are kept as stored, which an admin mends as text. */
-function mendAt(place: Place): string {
-  return place.kind === 'task'
-    ? `${taskSectionPath(place.org, place.contest, place.task, 'settings')}#${STORED}`
-    : viewFilePath(place.org, place.contest);
-}
-
 /**
- * A place's settings as a form. Saving sends every value with the token they
+ * A contest's settings as a form. Saving sends every value with the token they
  * were read at; the server writes them into the file. A save someone else's
  * beat is refused as a conflict, to be read again. Settings that do not read
  * are no form: it says why, and where an admin mends them as text.
@@ -57,12 +49,12 @@ export function ValuesForm({
   placeOf,
   bare = false,
 }: {
-  place: Place;
+  place: ContestPlace;
   children: (props: ValuesFormProps) => ReactNode;
   placeOf?: ValuesPlaceOf;
   bare?: boolean;
 }) {
-  const query = useOwnSettings(place);
+  const query = useOwnRead(settingsQuery(place));
   const { write } = useSettingsWrite(place);
   const [outcome, setOutcome] = useState<Outcome<SettingsBody> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +87,10 @@ export function ValuesForm({
                 )}
                 <BodyText tone="secondary">
                   Fix them as text in{' '}
-                  <PageLink to={mendAt(place)}>the stored settings</PageLink>.
+                  <PageLink to={viewFilePath(place.org, place.contest)}>
+                    the stored settings
+                  </PageLink>
+                  .
                 </BodyText>
               </div>
             ) : (
@@ -119,7 +114,6 @@ export function ValuesForm({
                       values: fresh,
                       token: settings.token,
                       confirm: false,
-                      keep_as_draft: false,
                     });
                   },
                 })}
@@ -138,11 +132,6 @@ export function ValuesForm({
                 bare={bare}
                 onConfirm={(body, asked) =>
                   void send({ ...body, confirm: true, asked })
-                }
-                onKeepAsDraft={
-                  place.kind === 'task'
-                    ? (body) => void send({ ...body, keep_as_draft: true })
-                    : undefined
                 }
                 onCancel={() => setOutcome(null)}
                 onReload={() => {

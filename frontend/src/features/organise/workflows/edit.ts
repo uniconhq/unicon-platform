@@ -12,8 +12,8 @@ import type { PrimitiveInfo } from './primitives';
 import { orderAfterWire } from './rules';
 
 /**
- * Every change the editor makes to the draft's values. Each takes the values
- * and gives new ones; the server writes them into `workflow.yaml`.
+ * Every change the editor makes to the draft's request. Each takes the
+ * request and gives a new one; the server builds the workflow's files from it.
  */
 
 type Mapping = Record<string, unknown>;
@@ -243,7 +243,7 @@ export function wire(values: Values, index: number, port: string, ref: Ref): Val
   });
 }
 
-/** The port given a value: a number, a boolean, or a string with references written in. */
+/** The port given a value: a number, a boolean, or a string. */
 export function setValue(
   values: Values,
   index: number,

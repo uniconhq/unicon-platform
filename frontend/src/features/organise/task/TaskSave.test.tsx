@@ -167,7 +167,7 @@ describe('saving a task file', () => {
       .parentElement as HTMLElement;
     expect(outcome).toHaveTextContent("Nobody's result changes.");
     expect(linesOf(outcome, 'Runs again')).toEqual([
-      'No submission runs again: the tests and how they run are the same.',
+      'No submission runs again: what runs, and how, is the same.',
     ]);
     expect(linesOf(outcome, 'Scores')).toEqual(['No score changes.']);
     expect(outcome).not.toHaveTextContent('does not change how the task grades');
@@ -372,26 +372,6 @@ describe('saving a task file', () => {
     expect(within(alert).getByRole('button', { name: 'Keep as draft' })).toBeVisible();
   });
 
-  it('names what would change, from a backend that does not yet say what a save does', async () => {
-    taskBackend(() =>
-      problem(409, 'confirmation_required', {
-        changes: ['plans/default.json changed', 'limits.time changed'],
-        regrades: 12,
-      }),
-    );
-
-    await editAndSave();
-
-    const alert = await screen.findByRole('alert');
-    expect(linesOf(alert, 'What would change')).toEqual([
-      'plans/default.json changed',
-      'limits.time changed',
-    ]);
-    expect(
-      within(alert).getByRole('button', { name: 'Publish the change' }),
-    ).toBeVisible();
-  });
-
   it('keeps a grading change as a draft instead, saying what it held back', async () => {
     const { sent } = taskBackend(({ request }) =>
       request
@@ -402,10 +382,11 @@ describe('saving a task file', () => {
             ? HttpResponse.json({
                 version: '4d5e6f',
                 errors: [],
-                held_back: ['plans/default.json changed'],
+                held_back: ['The way the task grades changed.'],
               })
             : problem(409, 'confirmation_required', {
-                changes: ['plans/default.json changed'],
+                changes: ['The way the task grades changed.'],
+                ...unchanged,
               }),
         ),
     );
@@ -420,13 +401,13 @@ describe('saving a task file', () => {
     const outcome = (await screen.findByText(/Saved as a draft/))
       .parentElement as HTMLElement;
     expect(within(outcome).getByRole('list', { name: 'Held back' })).toHaveTextContent(
-      'plans/default.json changed',
+      'The way the task grades changed.',
     );
     expect(sent[1]).toEqual({ ...(sent[0] as object), keep_as_draft: true });
   });
 
   it.each([
-    ['reserved_path', 403, { paths: ['plans/default.json'] }, 'plans/default.json'],
+    ['reserved_path', 403, { paths: ['task.yaml'] }, 'task.yaml'],
     ['admin_only', 403, { keys: ['statement.md'] }, 'statement.md'],
     ['invalid_path', 422, { path: '../other/task.yaml' }, '../other/task.yaml'],
   ])('shows a %s refusal with what it names', async (code, status, members, named) => {

@@ -1,7 +1,7 @@
 """What the submission routes take and answer with. A submit names, for each of
 the task's contestant inputs, the uploads of its files, or the value of a
-text, number, true-or-false or enum input, or, for an input given once per
-tuple, its parts, each the same, as the forge's own `SubmittedInput`: a
+text, number, true-or-false or enum input, or, for an input given in
+parts, its parts, each the same, as the forge's own `SubmittedInput`: a
 number as the text of its plain decimal digits, `2.5`, the form every number
 is served in, never a JSON number. A submission comes back with the latest
 attempt of its grading, carrying only what the task's `show` lets its
@@ -11,10 +11,10 @@ contestant see now. What is not shown is null.
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal, Self
+from typing import Any, Literal
 
 from forge.api.submissions import GradingStatus, SubmissionState, SubmittedInput
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, field_validator, model_validator
 
 from unicon.schemas.exact import Exact, exactly
 
@@ -90,16 +90,6 @@ class TextRef(BaseModel):
     name: str | None = None
 
 
-class RunTuple(BaseModel):
-    """One axis of a run: its title, null when that tuple has none, and the
-    columns of that axis the reader is shown, each only when the run's
-    entry in `show` names it among its fields, a file as `{"file": <path>}`.
-    """
-
-    title: str | None = None
-    key: dict[str, Any]
-
-
 class ShownOutput(BaseModel):
     """One number a run reported, named by the title its workflow gives it,
     or by its own name, with its unit, null when it has none, and the
@@ -123,11 +113,12 @@ class RunPlace(BaseModel):
 class RunShown(BaseModel):
     """One run of a grading as its entrant sees it: the entry of `show`
     that shows it, by its `of`, a group, `all` or `first_not_passed`, its
-    place there from 1 ("Test 3"), one tuple per axis with the inputs the
-    entry names, and of its result only the fields the entry names: its
-    verdict, `passed`, 1 when that is `accepted`, the numbers its steps
-    reported, each by its title and unit, exactly, and its texts, with the
-    `label` and `message`, null when not named or no step wrote one. A run
+    place there from 1 ("Test 3"), its `key`, the inputs of its test the
+    entry names, a file as `{"file": <path>}`, and of its result only the
+    fields the entry names: its verdict, `passed`, 1 when that is
+    `accepted`, the numbers its steps reported, each by its title and unit,
+    exactly, and its texts, with the `label` and `message`, null when not
+    named or no step wrote one. A run
     two entries show is shown under each; a run no entry shows is never
     shown, even when a value shown reads it. `first_not_passed` shows, at
     place 1, the first run in the task's order whose `passed` is not 1,
@@ -144,7 +135,7 @@ class RunShown(BaseModel):
     id: str | None = None
     dropped: bool = False
     labelled: RunPlace | None = None
-    tuples: list[RunTuple]
+    key: dict[str, Any]
     verdict: Outcome | None = None
     passed: int | None = None
     reports: list[ShownOutput] = []
@@ -294,61 +285,24 @@ class OrganisedSubmission(Numbered):
 
 class ShowPreviewRequest(BaseModel):
     """A staff preview of a draft `show`: the draft, as `scoring.show` in
-    `task.yaml` holds it, the moment to read it at, and optionally a
-    submission, by its entrant and its number among the entrant's, both
-    or neither.
-    """
+    `task.yaml` holds it, and the moment to read it at."""
 
     show: dict[str, Any]
     moment: Moment
-    entrant: uuid.UUID | None = None
-    number: int | None = Field(default=None, ge=1, le=NUMBER_MAX)
-
-    @model_validator(mode="after")
-    def _both_or_neither(self) -> Self:
-        if (self.entrant is None) != (self.number is None):
-            raise ValueError("Name a submission by both its entrant and its number, or neither.")
-        return self
-
-
-class PlaceholderRun(BaseModel):
-    """A run an entrant would be shown before there is a submission: the
-    entry's `of` and its place there, one tuple per axis with the inputs
-    it shows, and the names of the fields its result would fill.
-    `first_not_passed` is one row with no tuples, since which run it picks
-    is not known.
-    """
-
-    group: str
-    place: int
-    tuples: list[RunTuple]
-    fields: list[str]
-
-
-class Placeholders(BaseModel):
-    """What an entrant would be shown of a submission at a moment, before
-    there is one: the values and the outputs given once by name, the
-    shared inputs, as a result shows them, and each run shown.
-    """
-
-    values: list[str]
-    outputs: list[str]
-    inputs: dict[str, Any]
-    runs: list[PlaceholderRun]
 
 
 class ShowPreview(BaseModel):
-    """What an entrant would be shown at `moment` under a draft `show`: the
-    submission named as its entrant would read it then (`result`), or with
-    none named, what they would be shown before any submission
-    (`placeholders`); the other is null. `hidden` counts the runs staff
+    """What an entrant would be shown at `moment` of a made-up graded
+    submission under the draft (`result`). `hidden` counts the runs staff
     read that the entrant would not be shown, which no entrant is told.
+    `sample` is each run's made-up result in the task's order, by field
+    name: `verdict`, `passed` and each output, a number exactly or a text.
     """
 
     moment: Moment
     hidden: int
-    result: Result | None = None
-    placeholders: Placeholders | None = None
+    result: Result
+    sample: list[dict[str, Exact | str]]
 
 
 class SubmittedFile(BaseModel):
@@ -378,7 +332,7 @@ class SubmittedPart(BaseModel):
 class SubmittedFileInput(SubmittedPart):
     """What one input of a submission was: its files, or the value
     given, a number as its exact decimal digits; or, for an input given
-    once per tuple, its `parts` by number from "1", only the parts given,
+    in parts, its `parts` by number from "1", only the parts given,
     its own `files` empty and `value` null, and `parts` null on any other.
     It is read leniently from the submission's `submission.json`: a member
     of the wrong type is left out rather than failing the answer.

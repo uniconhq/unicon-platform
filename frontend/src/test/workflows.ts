@@ -53,31 +53,14 @@ outputs:
 
 type Values = Record<string, unknown>;
 
-/** A `workflow.yaml` as the server reads it into values, or why it does not read. */
-function draftOf(text: string): { values: Values } | { unreadable: string } {
-  try {
-    const data: unknown = parse(text, { version: '1.2', schema: 'core' }) ?? {};
-    return typeof data === 'object' && data !== null && !Array.isArray(data)
-      ? { values: data as Values }
-      : { unreadable: 'The file does not hold named settings.' };
-  } catch (error) {
-    return { unreadable: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** A `workflow.yaml`'s values, for a test whose text reads. */
+/** A workflow request written as YAML, for a test to read. */
 export function valuesOf(text: string): Values {
-  const read = draftOf(text);
-  if ('unreadable' in read) throw new Error(read.unreadable);
-  return read.values;
+  return (parse(text, { version: '1.2', schema: 'core' }) ?? {}) as Values;
 }
 
-/** A version's file as the server answers it: its text and its values. */
+/** A version as the server answers it: its request. */
 export function versionOf(text: string) {
-  const read = draftOf(text);
-  return 'values' in read
-    ? { content: text, values: read.values, unreadable: null }
-    : { content: text, values: null, unreadable: read.unreadable };
+  return { request: valuesOf(text) };
 }
 
 /** The types the server says a wire into an input port of `type` may carry. */
@@ -482,13 +465,12 @@ export const PRIMITIVES: PrimitiveInfo[] = [
 
 export const WORKFLOW_API = '/api/v1/workflows/kenny/tuned';
 
-/** A workflow as the lists give it: kenny/tuned at v1, private, kenny's to edit. */
+/** A workflow as the lists give it: kenny/tuned at v1, kenny's to edit. */
 export function workflowItem(overrides: Partial<WorkflowItem> = {}): WorkflowItem {
   return {
     owner: 'kenny',
     name: 'tuned',
     description: '',
-    visibility: 'private',
     versions: ['v1'],
     editable: true,
     yanked: {},
@@ -527,17 +509,16 @@ export function filePort(name: string): components['schemas']['BoxInput'] & BoxO
 
 /** What a save of the draft sends. */
 type DraftSave = {
-  values?: Values;
-  content?: string;
+  request: Values;
   token: string | null;
   changes?: unknown[];
 };
 
 /**
  * The backend of a workflow page for kenny/tuned, which kenny may edit: its
- * draft, given as text and held as values, written by each save, the
- * version check answering with `problems` for whatever values it is sent,
- * and every save and version asked for kept for the test to read.
+ * draft's request, given as YAML, written by each save, the version check
+ * answering with `problems` for whatever request it is sent, and every save
+ * and version asked for kept for the test to read.
  */
 export function workflowBackend(
   draft: string,
@@ -549,58 +530,29 @@ export function workflowBackend(
   } = {},
 ) {
   const state = {
-    /** The draft as text, as it was last given whole. */
-    text: draft,
-    /** The draft's values, or null while its text does not read. */
-    values: null as Values | null,
+    values: valuesOf(draft),
     token: 'token-1',
     saves: [] as DraftSave[],
     versions: [...(options.versions ?? [])],
-    visibility: 'private' as 'private' | 'shared' | 'public',
-    readers: [] as string[],
     /** How many times the version check has answered. */
     checks: 0,
   };
-  const read = draftOf(draft);
-  state.values = 'values' in read ? read.values : null;
-  const answer = (): WorkflowDraft => {
-    const unreadable =
-      state.values === null ? (draftOf(state.text) as { unreadable: string }) : null;
-    return {
-      values: state.values,
-      unreadable: unreadable?.unreadable ?? null,
-      content: state.values === null ? state.text : null,
-      token: state.token,
-      revision: null,
-    };
-  };
-  // As the forge reads it back: a private workflow is shared once someone is
-  // on its list, and private while nobody is, whatever was last chosen.
-  const shown = () =>
-    state.visibility === 'public'
-      ? ('public' as const)
-      : state.readers.length > 0
-        ? ('shared' as const)
-        : ('private' as const);
-  const page = () => ({
-    owner: 'kenny',
-    name: 'tuned',
-    visibility: shown(),
-    versions: state.versions,
-    editable: true,
-    readers: state.readers,
+  const answer = (): WorkflowDraft => ({
+    request: state.values,
+    token: state.token,
+    revision: null,
   });
+  const page = () => workflowItem({ versions: state.versions });
   const handlers = [
     http.get(`${WORKFLOW_API}/tree`, () => HttpResponse.json([])),
     http.get(WORKFLOW_API, () => HttpResponse.json(page())),
     http.get(`${WORKFLOW_API}/draft`, () => HttpResponse.json(answer())),
     http.get('/api/v1/workflows', () =>
       HttpResponse.json([
-        workflowItem({ visibility: shown(), versions: state.versions }),
+        workflowItem({ versions: state.versions }),
         workflowItem({
           owner: 'unicon',
           name: 'classic',
-          visibility: 'public',
           versions: ['v6'],
           editable: false,
         }),
@@ -611,9 +563,9 @@ export function workflowBackend(
       HttpResponse.json(workflowBox({ run: false })),
     ),
     http.post('/api/v1/workflows/check', async ({ request }) => {
-      const { values } = (await request.json()) as { values: Values };
+      const body = (await request.json()) as { request: Values };
       state.checks += 1;
-      return HttpResponse.json({ problems: options.problems?.(values) ?? [] });
+      return HttpResponse.json({ problems: options.problems?.(body.request) ?? [] });
     }),
     http.put(`${WORKFLOW_API}/draft`, async ({ request }) => {
       const body = (await request.json()) as DraftSave;
@@ -623,12 +575,7 @@ export function workflowBackend(
           detail:
             'The workflow kenny/tuned has changed since you opened it. Reload it, then make your changes again.',
         });
-      if (body.values !== undefined) state.values = body.values;
-      else {
-        state.text = body.content ?? '';
-        const read = draftOf(state.text);
-        state.values = 'values' in read ? read.values : null;
-      }
+      state.values = body.request;
       state.token = `token-${String(state.saves.length + 1)}`;
       return HttpResponse.json(answer());
     }),
@@ -638,8 +585,7 @@ export function workflowBackend(
         return problem(422, 'invalid_name', {
           detail: `'${version}' cannot name a version: a version is v and a whole number from 1, with no leading zero, such as v1, v2 or v10`,
         });
-      const found =
-        state.values === null ? [] : (options.problems?.(state.values) ?? []);
+      const found = options.problems?.(state.values) ?? [];
       if (found.length > 0)
         return problem(422, 'invalid_definition', { errors: found });
       if (state.versions.includes(version))
@@ -648,26 +594,6 @@ export function workflowBackend(
         });
       state.versions.push(version);
       return HttpResponse.json({ version }, { status: 201 });
-    }),
-    http.put(`${WORKFLOW_API}/visibility`, async ({ request }) => {
-      const { visibility } = (await request.json()) as {
-        visibility: typeof state.visibility;
-      };
-      state.visibility = visibility;
-      if (visibility !== 'shared') state.readers = [];
-      return new HttpResponse(null, { status: 204 });
-    }),
-    http.put(`${WORKFLOW_API}/readers/:username`, ({ params }) => {
-      const username = String(params.username);
-      if (state.visibility === 'public') return problem(409, 'conflict');
-      state.readers.push(username);
-      return HttpResponse.json({ username });
-    }),
-    http.delete(`${WORKFLOW_API}/readers/:username`, ({ params }) => {
-      state.readers = state.readers.filter(
-        (reader) => reader !== String(params.username),
-      );
-      return new HttpResponse(null, { status: 204 });
     }),
   ];
   return { state, handlers };

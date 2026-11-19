@@ -2,7 +2,7 @@ import { useMemo, useReducer, useState, type KeyboardEvent } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { $api } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
-import type { SaveChange, WorkflowDraft, WorkflowPage } from '@/api/types';
+import type { SaveChange, WorkflowDraft, WorkflowItem } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { UnsavedNote } from '@/ui/UnsavedNote';
 import { Button } from '@/ui/Button';
@@ -25,7 +25,7 @@ import {
   useBoxes,
   useReadingBoxes,
   type Frame,
-  type PaletteWorkflow,
+  type UseRef,
 } from './boxes';
 import {
   addStep,
@@ -58,7 +58,7 @@ import { layoutWorkflow, type Box } from './layout';
 import { drawerTitle, selectionOf, type Selected } from './lines';
 import { readWorkflow, refsOf, type Ref, type ValueType, type Workflow } from './model';
 import { FilePanel, InputsPanel, OutputsPanel, StepPanel } from './Panels';
-import { pinned as pinProblems, placed, warnings } from './pins';
+import { pinned as pinProblems, placed, warnings, type Placed } from './pins';
 import { Problems } from './Problems';
 import { byRef, type PrimitiveInfo } from './primitives';
 import { PublishVersion, type SaveOutcome } from './Publish';
@@ -71,17 +71,16 @@ import {
   portFor,
 } from './rules';
 import { SaveRefusal } from './SaveRefusal';
-import { ShareButton } from './SharePanel';
 import { Tray } from './Tray';
 import { refWords } from './words';
 import classes from './workflows.module.css';
 
 /**
  * The page a workflow's draft is built on, and the only place one is edited
- * (#377). The graph is drawn from the draft's values every time, at its
- * actual size; each change is an edit of the values, kept in the page's
+ * (#377). The graph is drawn from the draft's request every time, at its
+ * actual size; each change is an edit of the request, kept in the page's
  * history for undo and redo. The bar above says it is the draft and holds
- * Save, "Publish version" and Share (M32); the toolbar under it holds Undo
+ * Save and "Publish version" (M32); the toolbar under it holds Undo
  * and Redo (M37), and the tray over the graph adds an input, a primitive or
  * a run workflow. The box selected opens in a drawer on the right. A moment
  * after each change the draft is checked as a version would be, and each
@@ -197,8 +196,8 @@ export function Editor({
   primitives,
   onReload,
 }: {
-  page: WorkflowPage;
-  draft: WorkflowDraft & { values: Values };
+  page: WorkflowItem;
+  draft: WorkflowDraft;
   primitives: PrimitiveInfo[];
   /** Reads the draft again, dropping the changes made here. */
   onReload: () => void;
@@ -207,11 +206,11 @@ export function Editor({
   const queryClient = useQueryClient();
   const [state, dispatch] = useReducer(history, {
     past: [],
-    present: draft.values,
+    present: draft.request,
     future: [],
   });
   const values = state.present;
-  const [saved, setSaved] = useState({ values: draft.values, token: draft.token });
+  const [saved, setSaved] = useState({ values: draft.request, token: draft.token });
   const [revision, setRevision] = useState(draft.revision);
   const [fileChanges, setFileChanges] = useState<SaveChange[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -236,6 +235,8 @@ export function Editor({
           staleTime: Infinity,
         });
         for (const entry of entries) {
+          // No step reads a file forge writes.
+          if (entry.forge) continue;
           if (entry.kind === 'directory') folders.push(entry.path);
           else paths.push(entry.path);
         }
@@ -248,27 +249,27 @@ export function Editor({
   const [nonce, setNonce] = useState(0);
   const [dragging, setDragging] = useState<Ref | null>(null);
   const { notice, show: showNotice, clear: clearNotice } = useNotice();
-  const [saveError, setSaveError] = useState<ApiError | null>(null);
+  /** A refused save, with the draft it sent. */
+  const [saveError, setSaveError] = useState<{
+    error: ApiError;
+    sent: Workflow;
+  } | null>(null);
   const [published, setPublished] = useState<string | null>(null);
   const [stack, setStack] = useState<Frame[]>([]);
 
   const primitiveMap = useMemo(() => byRef(primitives), [primitives]);
   const workflow = useMemo(() => readWorkflow(values), [values]);
+  const savedWorkflow = useMemo(() => readWorkflow(saved.values), [saved.values]);
   const readable = $api.useQuery('get', '/api/v1/workflows', {}, { retry: false });
   const paletteRefs = useMemo(() => {
-    const found: PaletteWorkflow[] = [];
+    const found: UseRef[] = [];
     for (const item of readable.data ?? [])
       for (const version of item.versions) {
         if (item.yanked?.[version]) continue;
         const ref = `${item.owner}/${item.name}@${version}`;
         if (item.owner === page.owner && item.name === page.name) continue;
         if (!primitiveMap.has(ref))
-          found.push({
-            owner: item.owner,
-            name: item.name,
-            version,
-            visibility: item.visibility,
-          });
+          found.push({ owner: item.owner, name: item.name, version });
       }
     return found;
   }, [readable.data, primitiveMap, page.owner, page.name]);
@@ -347,6 +348,30 @@ export function Editor({
         : next,
     );
   };
+  /**
+   * Opens the box a problem of forge's is at: a step by its id in `sent`,
+   * the request the problem was found in; one inside a box, that box.
+   */
+  const openProblem = (item: Placed, sent: Workflow) => {
+    const path = item.problem.step;
+    if (typeof path === 'string' && path.includes('/')) {
+      void framesFor(path, workflow, primitiveMap).then((frames) => {
+        if (frames !== null && frames.length > 0) {
+          select(null);
+          setStack(frames);
+        } else if (item.opens !== null) {
+          setStack([]);
+          select(item.opens, sent.steps);
+        }
+      });
+      return;
+    }
+    if (item.opens !== null) {
+      // A problem of the draft is shown at the draft, out of any box.
+      setStack([]);
+      select(item.opens, sent.steps);
+    }
+  };
   if (chosen?.kind === 'step' && selected?.kind === 'step') {
     // A step found again elsewhere, or renamed in its place, is held by where
     // and what it is now.
@@ -392,7 +417,7 @@ export function Editor({
       const written = await save.mutateAsync({
         params: { path: { owner, name } },
         body: {
-          values: sent,
+          request: sent,
           token: saved.token,
           ...(fileChanges.length === 0 ? {} : { changes: fileChanges }),
         },
@@ -409,7 +434,7 @@ export function Editor({
       return { token: written.token, revision: written.revision };
     } catch (caught) {
       const error = toApiError(caught);
-      setSaveError(error);
+      setSaveError({ error, sent: readWorkflow(sent) });
       return { refused: error.detail ?? error.message };
     }
   };
@@ -797,21 +822,29 @@ export function Editor({
           versions={page.versions}
           token={saved.token}
           revision={revision}
+          sent={savedWorkflow}
           dirty={dirty}
           problems={check.isSuccess ? problems.length : 0}
           checking={checking || check.isPending}
           onSave={write}
           canSave={!uploading && !save.isPending}
           onPublished={setPublished}
+          onOpen={(item) => openProblem(item, savedWorkflow)}
         />
-        <ShareButton page={page} />
       </WorkflowBar>
       {published !== null && (
         <p role="status" className={classes.note}>
           {published} is published. Tasks can choose it now.
         </p>
       )}
-      {saveError !== null && <SaveRefusal error={saveError} onReload={onReload} />}
+      {saveError !== null && (
+        <SaveRefusal
+          error={saveError.error}
+          sent={saveError.sent}
+          onOpen={(item) => openProblem(item, saveError.sent)}
+          onReload={onReload}
+        />
+      )}
       {savedFiles.isError && (
         <ErrorBlock
           error={toApiError(savedFiles.error)}
@@ -824,26 +857,7 @@ export function Editor({
         checking={checking}
         failure={checkFailure}
         placed={listed}
-        onOpen={(item) => {
-          const path = item.problem.step;
-          if (typeof path === 'string' && path.includes('/')) {
-            void framesFor(path, workflow, primitiveMap).then((frames) => {
-              if (frames !== null && frames.length > 0) {
-                select(null);
-                setStack(frames);
-              } else if (item.opens !== null) {
-                setStack([]);
-                select(item.opens);
-              }
-            });
-            return;
-          }
-          if (item.opens !== null) {
-            // A problem of the draft is shown at the draft, out of any box.
-            setStack([]);
-            select(item.opens);
-          }
-        }}
+        onOpen={(item) => openProblem(item, workflow)}
       />
       {stack.length === 0 && (
         <DescriptionField

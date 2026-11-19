@@ -53,7 +53,6 @@ export function workflowSources(
   }
   const sources = new Set<string>();
   for (const path of files) {
-    if (path === 'workflow.yaml') continue;
     sources.add(path);
     const parts = path.split('/');
     for (let at = 1; at < parts.length; at += 1)

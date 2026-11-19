@@ -269,24 +269,18 @@ describe('leaderboards written into the values', () => {
 const HOUSE_PRICES: Values = {
   name: 'House prices',
   scoring: {
-    values: [
-      {
-        name: 'public',
-        formula: {
-          block: 'max',
-          over: { runs: 'public_split' },
-          of: { run: ['public_split', 'rmse'] },
-        },
+    values: {
+      public: {
+        block: 'max',
+        over: { runs: 'public_split' },
+        of: { run: ['public_split', 'rmse'] },
       },
-      {
-        name: 'private',
-        formula: {
-          block: 'max',
-          over: { runs: 'private_split' },
-          of: { run: ['private_split', 'rmse'] },
-        },
+      private: {
+        block: 'max',
+        over: { runs: 'private_split' },
+        of: { run: ['private_split', 'rmse'] },
       },
-    ],
+    },
   },
 };
 const KAGGLE: Values = {
@@ -552,7 +546,7 @@ describe('a preview cut', () => {
   });
 });
 
-describe('a task whose settings cannot be read', () => {
+describe('a task whose values are not known', () => {
   const lines = ['sum(islands, islands.score)', 'otherwise(latest(islands).score, 0)'];
   const reading = (gives: TaskGives, line: string) => {
     const one = board({
@@ -573,16 +567,17 @@ describe('a task whose settings cannot be read', () => {
       expect(reading({ islands: [] }, line)?.problems.length).toBeGreaterThan(0);
     }
   });
+});
 
-  it('is unknown, not a task with no values, when its settings cannot be read', () => {
-    expect(givenValues(null, new Set())).toBeNull();
+describe('the values a task gives', () => {
+  it('is none for a task whose request names no values', () => {
     expect(givenValues({ name: 'Islands' }, new Set())).toEqual([]);
   });
 
   it('takes which values give text from the form, and does not guess from a formula', () => {
     const medal = {
       name: 'Islands',
-      scoring: { values: [{ name: 'medal', formula: { text: 'gold' } }] },
+      scoring: { values: { medal: { text: 'gold' } } },
     };
     expect(givenValues(medal, null)).toBeNull();
     expect(givenValues(medal, new Set())).toEqual([{ name: 'medal', text: false }]);

@@ -7,26 +7,25 @@ the address of each file it holds, by whoever reads the page, a visitor
 included where the statement is public, and anything not shown now is not
 found. The owner of a submission fetches the input of the first run it did
 not pass, and nobody else does. The preview answers what an entrant would
-read at a moment under the draft, checked alone against the publication,
-with the runs it hides counted, for an observer of the task alone, and a
-task never published is asked to be published first.
+read at a moment of a made-up graded submission under the draft, with the
+runs it hides counted, for an observer of the task alone, and needs nothing
+published.
 """
 
 import base64
 from typing import Any
 
 import httpx
+import yaml
 from forge.api.uploads import Door
-from forge.testing import FakeForge, Setup
+from forge.testing import FakeForge, Setup, request_text
 
 from tests.integration.conftest import (
-    DOES_NOT_COMPILE,
     ORIGIN,
     TASK,
     add_task,
     edit_task,
     enter,
-    entrant_of,
     prepared,
     read,
     run_pipelines,
@@ -36,7 +35,10 @@ from tests.integration.conftest import (
 
 DOOR = "/-/downloads/door"
 DOWNLOADS = "/-/downloads/acme/spring/sum"
-STARTER_RUNS = "      runs:\n        - {of: all, fields: [verdict, passed]}\n"
+SOURCE = b"print(sum(map(int, input().split())))\n"
+STARTER_RUNS = (
+    "      runs:\n      - of: all\n        fields:\n        - verdict\n        - passed\n"
+)
 """The starter's run entry, the last lines of its `show`."""
 INPUTS_SHOWN = (
     "      inputs: [time_limit]\n"
@@ -45,7 +47,7 @@ INPUTS_SHOWN = (
 )
 """The task's time limit, and each run's input, verdict and `passed`, shown as soon
 as a grading ends, and so on the task's page from the start."""
-FIRST_NOT_PASSED = f"{STARTER_RUNS}        - {{of: first_not_passed, fields: [input, verdict]}}\n"
+FIRST_NOT_PASSED = f"{STARTER_RUNS}      - {{of: first_not_passed, fields: [input, verdict]}}\n"
 """The starter's run entry, and of each submission the input and verdict of
 the first run it did not pass."""
 PREVIEW = f"{TASK}/show-preview"
@@ -99,9 +101,10 @@ async def _showing(client: httpx.AsyncClient, forge: FakeForge, runs: str) -> No
     await sign_in_as(client, forge, 20)
 
 
-async def _submitted(client: httpx.AsyncClient, forge: FakeForge, source: bytes) -> None:
-    """carol's first submission of acme/spring/sum, of `source`, graded."""
-    made = await upload(client, forge, source)
+async def _submitted(client: httpx.AsyncClient, forge: FakeForge, verdict: str) -> None:
+    """carol's first submission of acme/spring/sum, graded, each run ending
+    `verdict`."""
+    made = await upload(client, forge, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -111,7 +114,7 @@ async def _submitted(client: httpx.AsyncClient, forge: FakeForge, source: bytes)
         headers=ORIGIN,
     )
     assert submitted.status_code == 201, submitted.text
-    await run_pipelines(client)
+    await run_pipelines(client, verdict)
 
 
 async def _opened(client: httpx.AsyncClient, address: str) -> httpx.Response:
@@ -137,7 +140,7 @@ async def test_the_task_page_lists_the_runs_and_settings_shown_and_serves_their_
         {
             "group": "all",
             "place": 1,
-            "tuples": [{"title": None, "key": {"input": {"file": "tests/1.in"}}}],
+            "key": {"input": {"file": "1.in"}},
         }
     ]
     address = f"{DOWNLOADS}/runs/all/1/inputs/input"
@@ -204,7 +207,7 @@ async def test_the_owner_fetches_the_input_of_the_first_run_their_submission_did
     client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
 ) -> None:
     await _showing(client, entered, FIRST_NOT_PASSED)
-    await _submitted(client, entered, DOES_NOT_COMPILE)
+    await _submitted(client, entered, "compile_error")
 
     _, run = (await client.get(f"{TASK}/submissions/1")).json()["grading"]["runs"]
     listed = await client.get(f"{TASK}/submissions/1/runs/first_not_passed/1/inputs/input")
@@ -234,11 +237,9 @@ async def _preview(client: httpx.AsyncClient, **body: Any) -> httpx.Response:
     return await client.post(PREVIEW, json=body, headers=ORIGIN)
 
 
-async def test_the_preview_answers_what_an_entrant_would_read_at_a_moment(
+async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submission(
     client: httpx.AsyncClient, entered: FakeForge
 ) -> None:
-    await _submitted(client, entered, DOES_NOT_COMPILE)
-    carols = await entrant_of(client)
     refused = await _preview(client, show={}, moment="always")
     await sign_in_as(client, entered, 7)
     draft = {
@@ -246,47 +247,34 @@ async def test_the_preview_answers_what_an_entrant_would_read_at_a_moment(
         "after_deadline": {"runs": [{"of": "all", "fields": ["input", "verdict"]}]},
     }
 
-    before = await _preview(client, show=draft, moment="always", entrant=carols, number=1)
-    after = await _preview(client, show=draft, moment="after_deadline", entrant=carols, number=1)
-    empty = await _preview(client, show=draft, moment="after_deadline")
+    before = await _preview(client, show=draft, moment="always")
+    after = await _preview(client, show=draft, moment="after_deadline")
 
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
     assert before.status_code == 200, before.text
     assert (before.json()["moment"], before.json()["hidden"]) == ("always", 1)
-    assert before.json()["placeholders"] is None
     result = before.json()["result"]
-    assert ([value["name"] for value in result["run_values"]], result["runs"]) == (["score"], [])
+    assert result["status"] == "graded"
+    assert [(value["name"], value["number"]) for value in result["run_values"]] == [("score", "1")]
+    assert result["runs"] == []
     # The deadline's list alone, the values listed always beside it.
     [run] = after.json()["result"]["runs"]
     assert after.json()["hidden"] == 0
     assert (run["group"], run["place"], run["verdict"], run["passed"]) == (
         "all",
         1,
-        "compile_error",
+        "accepted",
         None,
     )
-    assert run["tuples"] == [{"title": None, "key": {"input": {"file": "tests/1.in"}}}]
-    # With no submission named, what an entrant would be shown before one.
-    assert empty.json()["result"] is None
-    assert empty.json()["placeholders"] == {
-        "values": ["score"],
-        "outputs": [],
-        "inputs": {},
-        "runs": [
-            {
-                "group": "all",
-                "place": 1,
-                "tuples": [{"title": None, "key": {"input": {"file": "tests/1.in"}}}],
-                "fields": ["verdict"],
-            }
-        ],
-    }
+    assert run["key"] == {"input": {"file": "1.in"}}
+    # The made-up result of each run, by field name.
+    [sample] = before.json()["sample"]
+    assert (sample["verdict"], sample["passed"]) == ("accepted", "1")
 
 
-async def test_the_preview_checks_the_draft_alone_and_needs_a_publication(
+async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
     client: httpx.AsyncClient, entered: FakeForge
 ) -> None:
-    carols = await entrant_of(client)
     await sign_in_as(client, entered, 7)
 
     wrong = await _preview(
@@ -295,13 +283,10 @@ async def test_the_preview_checks_the_draft_alone_and_needs_a_publication(
         moment="always",
     )
     old = await _preview(client, show={"now": ["score"]}, moment="always")
-    half = await _preview(client, show={}, moment="always", number=1)
-    later = await add_task(client, "later")
+    later = await add_task(client, entered, "later")
     unpublished = await client.post(
         f"{later}/show-preview", json={"show": {}, "moment": "always"}, headers=ORIGIN
     )
-    # carol has made no submission.
-    missing = await _preview(client, show={}, moment="always", entrant=carols, number=1)
 
     assert (wrong.status_code, wrong.json()["code"]) == (422, "invalid_definition")
     assert [problem["path"] for problem in wrong.json()["errors"]] == [
@@ -310,12 +295,7 @@ async def test_the_preview_checks_the_draft_alone_and_needs_a_publication(
     ]
     assert (old.status_code, old.json()["code"]) == (422, "invalid_definition")
     assert old.json()["errors"][0]["path"][:2] == ["scoring", "show"]
-    assert half.status_code == 422
-    assert (unpublished.status_code, unpublished.json()["detail"]) == (
-        404,
-        "Publish the task to preview it.",
-    )
-    assert missing.status_code == 404
+    assert unpublished.status_code == 200, unpublished.text
 
 
 async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
@@ -330,7 +310,7 @@ async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
     draft = (await client.get("/api/v1/workflows/acme/checked/draft")).json()
     saved = await client.put(
         "/api/v1/workflows/acme/checked/draft",
-        json={"content": CHECKED, "token": draft["token"]},
+        json={"request": yaml.safe_load(CHECKED), "token": draft["token"]},
         headers=ORIGIN,
     )
     assert saved.status_code == 200, saved.text
@@ -338,9 +318,10 @@ async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
         "/api/v1/workflows/acme/checked/versions", json={"version": "v1"}, headers=ORIGIN
     )
     assert made.status_code == 201, made.text
-    task = await read(client, f"{TASK}/files/task.yaml")
+    task = await read(client, f"{TASK}/request")
     content = (
-        task["content"]
+        request_text(task["request"])
+        .decode()
         .replace("unicon/classic@v6", "acme/checked@v1")
         .replace(
             "  memory_limit: 256\n",
@@ -349,8 +330,8 @@ async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
         .replace(STARTER_RUNS, f"      inputs: [checker]\n{STARTER_RUNS}")
     )
     body = {
+        "request": {"request": yaml.safe_load(content), "token": task["token"]},
         "changes": [
-            {"path": "task.yaml", "encoding": "utf-8", "content": content, "token": task["token"]},
             *(
                 {
                     "path": path,

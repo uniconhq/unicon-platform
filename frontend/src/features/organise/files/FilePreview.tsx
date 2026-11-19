@@ -30,9 +30,6 @@ import classes from './FilePreview.module.css';
  * same link.
  */
 
-/** Nothing left out of a folder's listing. */
-const NONE: readonly string[] = [];
-
 /** How many lines a text shows before Show all. */
 const FIRST_LINES = 12;
 /** How long a text runs before Show all, for one with few long lines. */
@@ -252,29 +249,23 @@ export function SavedFile({
   );
 }
 
-/**
- * One folder's entries, folders first, a folder opening below itself; the
- * paths in `leaveOut` are not listed.
- */
+/** One folder's entries, folders first, a folder opening below itself. */
 function FolderLevel({
   place,
   path,
   chosen,
   onChoose,
-  leaveOut,
 }: {
   place: ListedPlace;
   path: string;
   chosen: TreeEntry | null;
   onChoose: (entry: TreeEntry) => void;
-  leaveOut: readonly string[];
 }) {
   const view = queryView(useQuery(treeQuery(place, path)));
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   return (
     <Loaded view={view} compact>
-      {(listed: TreeEntry[]) => {
-        const entries = listed.filter((entry) => !leaveOut.includes(entry.path));
+      {(entries: TreeEntry[]) => {
         return entries.length === 0 ? (
           <BodyText tone="secondary">It is empty.</BodyText>
         ) : (
@@ -315,7 +306,6 @@ function FolderLevel({
                           path={entry.path}
                           chosen={chosen}
                           onChoose={onChoose}
-                          leaveOut={leaveOut}
                         />
                       )}
                     </li>
@@ -347,7 +337,7 @@ function FolderLevel({
 
 /**
  * A folder as a small tree, the file chosen in it shown below; `path` ""
- * is the whole of the place, every file it holds but those in `leaveOut`.
+ * is the whole of the place, every file it holds.
  */
 export function SavedFolder({
   place,
@@ -355,15 +345,12 @@ export function SavedFolder({
   title = nameOf(path),
   heading = `${title}, a folder`,
   onChoose,
-  leaveOut = NONE,
 }: {
   place: ListedPlace;
   path: string;
   title?: string;
   heading?: string;
   onChoose?: (entry: TreeEntry) => void;
-  /** Paths not listed, such as a file shown elsewhere on the page. */
-  leaveOut?: readonly string[];
 }) {
   const [chosen, setChosen] = useState<TreeEntry | null>(null);
   return (
@@ -373,7 +360,6 @@ export function SavedFolder({
         place={place}
         path={path}
         chosen={chosen}
-        leaveOut={leaveOut}
         onChoose={(entry) => {
           setChosen(entry);
           onChoose?.(entry);

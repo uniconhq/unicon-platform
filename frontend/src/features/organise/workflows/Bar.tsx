@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import type { WorkflowPage } from '@/api/types';
+import type { WorkflowItem } from '@/api/types';
 import { Select } from '@/ui/Select';
 import { Group } from '@/ui/layout';
 import { workflowPath } from '@/lib/organiser-paths';
@@ -36,7 +36,7 @@ export function WorkflowBar({
   tools,
   children,
 }: {
-  page: WorkflowPage;
+  page: WorkflowItem;
   /** The version shown, or null for the draft. */
   version: string | null;
   /** A short line after the switcher, such as whether the draft is saved. */

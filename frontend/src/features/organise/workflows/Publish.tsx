@@ -7,6 +7,9 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Modal } from '@/ui/Modal';
 import { Group } from '@/ui/layout';
+import type { Workflow } from './model';
+import { placed, refusedProblems, type Placed } from './pins';
+import { ProblemList } from './Problems';
 import { nextVersion } from './versions';
 import classes from './workflows.module.css';
 
@@ -29,12 +32,14 @@ export function PublishVersion({
   versions,
   token,
   revision,
+  sent,
   dirty,
   problems,
   checking = false,
   onSave,
   canSave = true,
   onPublished,
+  onOpen,
 }: {
   owner: string;
   name: string;
@@ -42,6 +47,8 @@ export function PublishVersion({
   /** The token the draft was last saved with. */
   token: string | null;
   revision?: string | null;
+  /** The draft as last saved, which a version is made of. */
+  sent: Workflow;
   dirty: boolean;
   /** How many problems the check found, which a version would be refused for. */
   problems: number;
@@ -52,6 +59,8 @@ export function PublishVersion({
   /** Whether the changes can be saved now; not while a file uploads. */
   canSave?: boolean;
   onPublished: (version: string) => void;
+  /** Opens the box a refused version's problem is at. */
+  onOpen: (placed: Placed) => void;
 }) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -93,9 +102,7 @@ export function PublishVersion({
       await queryClient.invalidateQueries({ queryKey: page });
       setRefused({
         error,
-        problems: Array.isArray(error.extensions.errors)
-          ? (error.extensions.errors as DefinitionProblem[])
-          : [],
+        problems: refusedProblems(error),
         taken: error.code === 'conflict' ? asked : null,
       });
     }
@@ -165,15 +172,13 @@ export function PublishVersion({
                   ? `Someone else published ${refused.taken} meanwhile, so this will be ${next}.`
                   : `No version was made: ${refused.error.detail ?? refused.error.message}`}
               </BodyText>
-              {refused.problems.length > 0 && (
-                <ul className={classes.problems}>
-                  {refused.problems.map((problem) => (
-                    <li key={`${problem.path.join('.')} ${problem.message}`}>
-                      {problem.message}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ProblemList
+                placed={placed(refused.problems, sent)}
+                onOpen={(item) => {
+                  setOpen(false);
+                  onOpen(item);
+                }}
+              />
             </div>
           )}
           <Group gap={8} align="stretch">

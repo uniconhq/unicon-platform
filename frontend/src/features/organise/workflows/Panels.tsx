@@ -6,7 +6,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { ActionMenu } from '@/ui/ActionMenu';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
@@ -200,11 +199,9 @@ function PortValue({
       ? ''
       : value.kind === 'literal'
         ? String(value.value)
-        : value.kind === 'text'
-          ? value.text
-          : value.kind === 'invalid'
-            ? JSON.stringify(value.raw)
-            : '';
+        : value.kind === 'invalid'
+          ? JSON.stringify(value.raw)
+          : '';
   // Written as given, but for a loop; the check says what else is wrong.
   const apply = (raw: string | number | boolean | undefined): string | null => {
     if (raw === undefined || raw === '') {
@@ -246,40 +243,12 @@ function PortValue({
         onChange={(chosen) => apply(chosen === '' ? undefined : chosen)}
       />
     );
-  const insertable = workflow.inputs
-    .filter((input) => shape.accepts.includes(input.type))
-    .map((input) => ({ kind: 'inputs' as const, name: input.id }));
   return (
-    <>
-      <CommitField
-        label={label}
-        value={current}
-        description={
-          shape.type === 'text' && insertable.length > 0
-            ? 'Write in an input’s value with “Write in a value”.'
-            : undefined
-        }
-        apply={(typedText) => apply(typed(typedText, shape.type))}
-      />
-      {shape.type === 'text' && insertable.length > 0 && (
-        <EditOnly>
-          <ActionMenu
-            button
-            text="Write in a value"
-            label={`Write a value into ${port}`}
-            entries={insertable.map((ref) => ({
-              kind: 'item' as const,
-              text: refWords(ref),
-              onSelect: () => {
-                apply(
-                  `${current}${current === '' || /\s$/.test(current) ? '' : ' '}${refText(ref)}`,
-                );
-              },
-            }))}
-          />
-        </EditOnly>
-      )}
-    </>
+    <CommitField
+      label={label}
+      value={current}
+      apply={(typedText) => apply(typed(typedText, shape.type))}
+    />
   );
 }
 
@@ -317,11 +286,7 @@ function PortRow({
         })()
       : value !== undefined && value.kind !== 'wire' && !plain
         ? `is given ${
-            value.kind === 'literal'
-              ? String(value.value)
-              : value.kind === 'text'
-                ? value.text
-                : JSON.stringify(value.raw)
+            value.kind === 'literal' ? String(value.value) : JSON.stringify(value.raw)
           }, which is not a ${shape.type}.`
         : null;
   if (fixed !== null) {
@@ -530,9 +495,8 @@ export function StepPanel({
   return (
     <section className={classes.panel} aria-label={`The step ${step.id}`}>
       <CommitField
-        label="Name"
+        label="Key"
         value={step.id}
-        description="Other steps read its outputs by this name. Renaming it changes them too."
         apply={(id) => {
           if (workflow.steps.some((other, at) => at !== index && other.id === id))
             return TAKEN;
@@ -766,14 +730,22 @@ function InputRow({
   return (
     <li className={classes.declaration} aria-label={`The input ${input.id}`}>
       <CommitField
-        label="Name"
+        label="Key"
         value={input.id}
-        description="Steps read it by this name. Renaming it changes them too."
         apply={(id) => {
           if (sharedNames(workflow).some((other) => other !== input.id && other === id))
             return TAKEN;
           change((values) => renameInput(values, input.id, id));
           onRenamed(id);
+          return null;
+        }}
+      />
+      <CommitField
+        label="Display name (optional)"
+        value={input.title ?? ''}
+        placeholder={input.id}
+        apply={(written) => {
+          update({ title: formText(written) });
           return null;
         }}
       />
@@ -828,42 +800,30 @@ function InputRow({
         />
       )}
       <Checkbox
-        label="A task may leave it out"
+        label="Optional"
         checked={input.optional}
         onChange={(optional) => update({ optional })}
       />
-      <div className={classes.formText}>
+      {(input.type === 'number' || input.unit !== null) && (
+        // Only a number takes one; another type shows one only to clear it.
         <CommitField
-          label="Title on the task’s form"
-          value={input.title ?? ''}
-          placeholder={input.id}
+          label="Unit"
+          value={input.unit ?? ''}
+          placeholder="seconds"
+          description={
+            input.type === 'number'
+              ? undefined
+              : 'Only a number takes a unit, so clear this one.'
+          }
           apply={(written) => {
-            update({ title: formText(written) });
+            update({ unit: formText(written) });
             return null;
           }}
         />
-        {(input.type === 'number' || input.unit !== null) && (
-          // Only a number takes one; another type shows one only to clear it.
-          <CommitField
-            label="Unit"
-            value={input.unit ?? ''}
-            placeholder="seconds"
-            description={
-              input.type === 'number'
-                ? undefined
-                : 'Only a number takes a unit, so clear this one.'
-            }
-            apply={(written) => {
-              update({ unit: formText(written) });
-              return null;
-            }}
-          />
-        )}
-      </div>
+      )}
       <CommitField
-        label="Help on the task’s form"
+        label="Description (optional)"
         value={input.help ?? ''}
-        description="One sentence saying what it is for, shown beside its title."
         apply={(written) => {
           update({ help: formText(written) });
           return null;
@@ -1155,12 +1115,20 @@ function EntryRow({
   return (
     <li className={classes.declaration} aria-label={`The output ${entry.name}`}>
       <CommitField
-        label="Name"
+        label="Key"
         value={entry.name}
-        description="A task reads it by this name, as a column of its runs."
         apply={(name) => {
           if (name !== entry.name && sharedNames(workflow).includes(name)) return TAKEN;
           change((values) => renameEntry(values, entry.name, name));
+          return null;
+        }}
+      />
+      <CommitField
+        label="Display name (optional)"
+        value={entry.title ?? ''}
+        placeholder={entry.name}
+        apply={(written) => {
+          write({ title: formText(written) });
           return null;
         }}
       />
@@ -1174,35 +1142,23 @@ function EntryRow({
           if (ref !== undefined) write({ from: ref });
         }}
       />
-      <div className={classes.formText}>
+      {(isNumber || entry.unit !== null) && (
+        // Only a number takes one; text shows one only to clear it.
         <CommitField
-          label="Title"
-          value={entry.title ?? ''}
-          placeholder={entry.name}
-          description="What pages call it, such as Run time. Without one, they use its name."
+          label="Unit"
+          value={entry.unit ?? ''}
+          placeholder="ms"
+          description={
+            type === null || isNumber
+              ? undefined
+              : 'Only a number takes a unit, so clear this one.'
+          }
           apply={(written) => {
-            write({ title: formText(written) });
+            write({ unit: formText(written) });
             return null;
           }}
         />
-        {(isNumber || entry.unit !== null) && (
-          // Only a number takes one; text shows one only to clear it.
-          <CommitField
-            label="Unit"
-            value={entry.unit ?? ''}
-            placeholder="ms"
-            description={
-              type === null || isNumber
-                ? undefined
-                : 'Only a number takes a unit, so clear this one.'
-            }
-            apply={(written) => {
-              write({ unit: formText(written) });
-              return null;
-            }}
-          />
-        )}
-      </div>
+      )}
       {(pinned.entries.get(entry.name) ?? []).map((problem) => (
         <p key={problem.message} className={classes.problemText}>
           {problem.message}

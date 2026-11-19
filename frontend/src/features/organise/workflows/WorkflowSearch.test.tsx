@@ -11,7 +11,6 @@ const item = (name: string) =>
   workflowItem({
     owner: 'ada',
     name,
-    visibility: 'public',
     editable: false,
     description: 'A special checker.',
     versions: ['v1', 'v2'],
@@ -54,8 +53,9 @@ describe('workflow search', () => {
     ).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Choose ada/second' }));
     expect(chosen).toBe('ada/second@v1');
-    await user.click(screen.getByRole('button', { name: 'Public' }));
-    await waitFor(() => expect(calls.at(-1)?.searchParams.get('scope')).toBe('public'));
+    expect(screen.queryByRole('button', { name: 'Public' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'My orgs' }));
+    await waitFor(() => expect(calls.at(-1)?.searchParams.get('scope')).toBe('orgs'));
     expect(calls.at(-1)?.searchParams.get('page')).toBe('1');
     await user.type(
       screen.getByRole('textbox', { name: 'Search workflows' }),

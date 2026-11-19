@@ -38,7 +38,7 @@ export function BuildCard({
           <ReadOnlyAt
             place={place}
             allowed={
-              id === 'tests' || id === 'statement'
+              id === 'submissions' || id === 'statement'
                 ? may.edit_admin_settings
                 : may.manage
             }

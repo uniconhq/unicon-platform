@@ -22,7 +22,7 @@ import { BLOCKS_UNLOADED, type Catalogue } from '../formula/catalogue';
 import { FieldBox } from '../contest/ContestFile';
 import { useOpenedField } from '../contest/opened';
 import { viewFilePath } from '../contest/places';
-import { settingsQuery } from '../files/place';
+import { taskRequestQuery } from '../files/place';
 import type { ValuesFormProps } from '../forms/ValuesForm';
 import { LeaveGuard } from '@/ui/LeaveGuard';
 import { PageLink } from '@/ui/PageLink';
@@ -31,6 +31,7 @@ import { textOf } from '../forms/values';
 import { usePlaceMay } from '../may';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { Group } from '@/ui/layout';
+import { ShownField } from '@/ui/ShownField';
 import { CardPart } from '../task/BuildCard';
 import shared from '../organise.module.css';
 import { isUnder, type ProblemPath } from '../problem-path';
@@ -77,10 +78,10 @@ const WAYS = [
 ];
 
 /**
- * What each task gives a leaderboard, the values its settings name, and
+ * What each task gives a leaderboard, the values its request names, and
  * which of them give text, from its workflow form; null until every one has
  * been read, so no formula is called unknown meanwhile. A task whose
- * settings cannot be read, or whose form does not say which values give
+ * request cannot be read, or whose form does not say which values give
  * text, is null: its values are not known, so what a formula reads of it is
  * not checked here, as the forge does not check a task it cannot resolve.
  */
@@ -89,9 +90,9 @@ function useTaskGives(
   contest: string,
   tasks: readonly string[],
 ): { values: TaskGives; titles: Record<string, string> } | null {
-  const settings = useQueries({
+  const requests = useQueries({
     queries: tasks.map((task) => ({
-      ...settingsQuery({ kind: 'task', org, contest, task }),
+      ...taskRequestQuery({ kind: 'task', org, contest, task }),
       retry: false,
     })),
   });
@@ -106,29 +107,29 @@ function useTaskGives(
       retry: false,
     })),
   });
-  const pending = [...settings, ...forms].some((query) => query.isPending);
+  const pending = [...requests, ...forms].some((query) => query.isPending);
   const stamp = JSON.stringify([
-    settings.map((read) => read.data?.values ?? null),
+    requests.map((read) => read.data?.request ?? null),
     forms.map((form) => form.data?.text_values ?? null),
   ]);
   return useMemo(() => {
     if (pending) return null;
     const values = Object.fromEntries(
       tasks.map((task, index) => {
-        const read = settings[index]?.data;
+        const read = requests[index]?.data;
         const text = forms[index]?.data?.text_values;
-        if (read === undefined || text == null) return [task, null];
-        return [task, givenValues(read.values, new Set(text))];
+        if (read === undefined || text === undefined) return [task, null];
+        return [task, givenValues(read.request, new Set(text))];
       }),
     );
     const titles = Object.fromEntries(
       tasks.map((task, index) => {
-        const read = settings[index]?.data?.values;
+        const read = requests[index]?.data?.request;
         return [task, textOf(read?.['name']) || task];
       }),
     );
     return { values, titles };
-    // `stamp` is the settings and the forms. Each list is a new array every render.
+    // `stamp` is the requests and the forms. Each list is a new array every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, stamp, tasks]);
 }
@@ -239,13 +240,6 @@ function dropColumn(board: BoardDraft, columnKey: string): BoardDraft {
   };
 }
 
-/** What a leaderboard's card is headed with: its name, or its key until it has one. */
-function boardTitle(board: BoardDraft): string {
-  const title = board.title.trim();
-  if (title !== '') return title;
-  return board.key === '' ? 'New leaderboard' : board.key;
-}
-
 function setWho(board: BoardDraft, who: Who): BoardDraft {
   return {
     ...board,
@@ -342,7 +336,7 @@ function BoardsForm({
       {blocks.isError && <BodyText>{BLOCKS_UNLOADED}</BodyText>}
       {unread.length > 0 && (
         <BodyText tone="secondary">
-          {`The settings of ${unread.join(', ')} could not be read, so what a leaderboard reads of ${unread.length === 1 ? 'it' : 'them'} is not checked here.`}
+          {`The requests of ${unread.join(', ')} could not be read, so what a leaderboard reads of ${unread.length === 1 ? 'it' : 'them'} is not checked here.`}
         </BodyText>
       )}
       {draft.boards.map((board) => (
@@ -526,15 +520,7 @@ function BoardCard({
     >
       <Card>
         <div className={shared.stack}>
-          <Group gap="md" align="flex-start" justify="space-between">
-            <SectionTitle>{boardTitle(board)}</SectionTitle>
-            {!disabled && (
-              <Button variant="secondary" disabled={disabled} onClick={onRemove}>
-                Remove leaderboard
-              </Button>
-            )}
-          </Group>
-          <div>
+          <Group gap="md" align="flex-end" justify="space-between">
             <FieldBox name={`${board.key}.key`}>
               <FieldBox name={`${board.key}.title`}>
                 <TextInput
@@ -560,10 +546,18 @@ function BoardCard({
                 />
               </FieldBox>
             </FieldBox>
-            <BodyText size="sm" tone="secondary">
-              Its link and its name in other leaderboards' formulas: {board.key}
-            </BodyText>
-          </div>
+            {!disabled && (
+              <Button variant="secondary" disabled={disabled} onClick={onRemove}>
+                Remove leaderboard
+              </Button>
+            )}
+          </Group>
+          <ShownField
+            label="Key"
+            description="Its link, and how other leaderboards' formulas name it."
+          >
+            <code className={classes.key}>{board.key}</code>
+          </ShownField>
           <div className={classes.audience}>
             <FieldBox name={`${board.key}.audience.who`}>
               <RadioGroup
@@ -702,7 +696,7 @@ function BoardCard({
           </CardPart>
           <CardPart
             title="Ranking"
-            line="Each one after the first breaks the ties the ones before it leave."
+            line="Rows are ordered by the first; when two rows tie on it, the next decides, and so on."
           >
             <FieldBox name={`${board.key}.sort`}>
               <FieldMessages messages={at(`${board.key}.sort`)} />
@@ -999,7 +993,7 @@ function DisplayRow({
             value={item.decimals}
             inputMode="decimal"
             disabled={disabled}
-            placeholder="As given"
+            placeholder="Up to 4"
             onChange={(decimals) => onChange({ ...item, decimals })}
           />
           <span>decimals</span>
@@ -1154,11 +1148,8 @@ function HoldFields({
         <div className={shared.stack}>
           <SectionTitle>Freeze</SectionTitle>
           <BodyText tone="secondary">
-            Keep the final results a surprise. From a time you pick, people stop seeing
-            each other's new results: every leaderboard stays as it was, with a note
-            like "3 held" for what came in since. Entrants still see their own results,
-            and organisers see everything. When the freeze ends, everything held back
-            shows up at once.
+            From the time you pick, leaderboards stop changing for entrants. They still
+            see their own results. Everything held back shows when the freeze ends.
           </BodyText>
           {locked && (
             <BodyText>The freeze cannot be read. Set it again to replace it.</BodyText>

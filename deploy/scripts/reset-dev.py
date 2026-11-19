@@ -8,17 +8,17 @@ and email addresses in `.env` (`DEV_<NAME>_PASSWORD`, `DEV_<NAME>_EMAIL`),
 each signed in to the app once so the app knows them; alice's org
 `riverside` and dan's `judgekit`; and every submission graded.
 
-It throws the stack's data away (`down -v`: the database, Forgejo, the object
-store, Woodpecker), bootstraps an empty stack and starts both profiles, with
-the images already built: `--build` rebuilds the backend and the frontend
-from their checkouts first. The grading images stay in the local registry,
-outside the stack. The keys are kept in `.env`; bootstrap keeps a key it
-does not know at the end of the file. Then it makes the accounts with
-Forgejo's own command, signs each in through Forgejo's pages, and makes the
-rest through the API, with the steps the end-to-end tests take
-(`tests/e2e/api.py`), so a change there is mended once for both. Run it
-from the deploy directory, once `uv run playwright install chromium` has
-been run:
+It throws the stack's data away (`down -v`: the database, Forgejo and the
+object store), bootstraps an empty stack and starts the app profile, its
+runners among it, with the images already built: `--build` rebuilds the
+backend and the frontend from their checkouts first, before bootstrap. The
+grading images stay in the local registry, outside the stack. The keys are
+kept in `.env`; bootstrap keeps a key it does not know at the end of the
+file. Then it makes the accounts with Forgejo's own command, signs each in
+through Forgejo's pages, and makes the rest through the API, with the steps
+the end-to-end tests take (`tests/e2e/api.py`), so a change there is mended
+once for both. Run it from the deploy directory, once `uv run playwright
+install chromium` has been run:
 
     uv run scripts/reset-dev.py
 """
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -45,7 +46,7 @@ from bootstrap.main import main as bootstrap  # noqa: E402
 from devseed import PEOPLE, seed  # noqa: E402
 
 FILES = ("compose.yaml", "compose.dev.yaml")
-PROFILES = ("--profile", "app", "--profile", "agent")
+PROFILES = ("--profile", "app")
 APP_SERVICES = ("backend-migrate", "backend", "frontend")
 READY_TIMEOUT_S = 300
 
@@ -65,17 +66,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     try:
-        people = accounts(envfile.load(DEPLOY / ".env"))
+        values = envfile.load(DEPLOY / ".env")
+        people = accounts(values)
         compose = Compose(DEPLOY, FILES)
         step("throwing the stack's data away")
-        docker_compose(*PROFILES, "down", "--volumes", "--remove-orphans")
+        docker_compose(
+            *PROFILES, "down", "--volumes", "--remove-orphans", env=placeholders(values)
+        )
+        if options.build:
+            step("building the backend and the frontend")
+            docker_compose(*PROFILES, "build", *APP_SERVICES)
         step("bootstrapping an empty stack")
         if bootstrap(["--directory", str(DEPLOY)]) != 0:
             raise ResetFailed("bootstrap did not finish; its output says why")
-        step("starting the app and the grading machine")
-        build = ["--build"] if options.build else []
-        docker_compose("--profile", "app", "up", "-d", *build, *APP_SERVICES)
-        docker_compose("--profile", "agent", "up", "-d")
+        step("starting the app and its runners")
+        docker_compose(*PROFILES, "up", "-d")
         wait_until_ready(compose)
         step(f"making {', '.join(PEOPLE)}")
         forgejo = Forgejo(compose, "forgejo")
@@ -114,12 +119,31 @@ def accounts(values: dict[str, str]) -> dict[str, tuple[str, str]]:
     return found
 
 
-def docker_compose(*arguments: str) -> None:
-    """A compose command on the dev files, its output shown as it goes."""
+def placeholders(values: dict[str, str]) -> dict[str, str]:
+    """A stand-in for each key the compose files require that `.env` and the
+    environment leave empty, for a `down`, which reads every file but needs
+    none of the values. A `.env` from before a key was added lacks it until
+    bootstrap writes it, and bootstrap runs after the `down`.
+    """
+    text = "".join((DEPLOY / file).read_text(encoding="utf-8") for file in FILES)
+    required = sorted(set(re.findall(r"\$\{(\w+):\?", text)))
+    return {
+        key: "placeholder"
+        for key in required
+        if not values.get(key) and not os.environ.get(key)
+    }
+
+
+def docker_compose(*arguments: str, env: dict[str, str] | None = None) -> None:
+    """A compose command on the dev files, its output shown as it goes, with
+    `env` over the environment.
+    """
     command = ["docker", "compose"]
     for file in FILES:
         command += ["-f", file]
-    if subprocess.run([*command, *arguments], cwd=DEPLOY).returncode != 0:
+    environment = {**os.environ, **env} if env else None
+    finished = subprocess.run([*command, *arguments], cwd=DEPLOY, env=environment)
+    if finished.returncode != 0:
         raise ResetFailed(f"docker compose {' '.join(arguments)} did not succeed")
 
 

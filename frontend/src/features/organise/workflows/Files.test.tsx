@@ -47,9 +47,7 @@ describe('the workflow files', () => {
           sent.push(await request.json());
           savedFile = true;
           return HttpResponse.json({
-            values: valuesOf(CLASSIC),
-            unreadable: null,
-            content: null,
+            request: valuesOf(CLASSIC),
             token: 'saved',
             revision: 'files-commit',
           });
@@ -98,7 +96,7 @@ describe('the workflow files', () => {
         sha256: expect.stringMatching(/^[a-f0-9]{64}$/) as string,
       }),
       {
-        values: valuesOf(CLASSIC),
+        request: valuesOf(CLASSIC),
         token: 'token-1',
         changes: [
           {
@@ -125,23 +123,89 @@ describe('the workflow files', () => {
       }),
     );
   });
-  it('lists the saved files but workflow.yaml, which View YAML shows', async () => {
+  it('says why a save of a file forge writes is refused', async () => {
+    const said =
+      'Unicon writes values.yaml from the workflow’s steps, so it can’t be edited.';
     const { user } = openEditor({
       handlers: [
-        http.get(`${WORKFLOW_API}/tree`, () =>
-          HttpResponse.json(
-            ['workflow.yaml', 'score.py'].map((path) =>
-              treeEntry({ path, token: `${path}-token`, size: 3, version: 'old' }),
-            ),
-          ),
+        http.get(`${WORKFLOW_API}/files/*`, () => problem(404, 'not_found')),
+        http.post(`${WORKFLOW_API}/part-uploads`, () =>
+          HttpResponse.json(partTransfer('upload-1')),
+        ),
+        http.put('/-/uploads/upload-1', () => new HttpResponse(null)),
+        http.post(`${WORKFLOW_API}/part-uploads/upload-1/finish`, () =>
+          HttpResponse.json(partTransfer('finished', 'stored')),
+        ),
+        http.put(`${WORKFLOW_API}/draft`, () =>
+          problem(422, 'invalid_inputs', {
+            detail: said,
+            errors: [{ input: 'values.yaml', message: said }],
+          }),
         ),
       ],
     });
     const files = await openFiles(user);
+    await user.upload(
+      within(files).getByLabelText('Add files'),
+      new File(['a: 1\n'], 'values.yaml'),
+    );
+    await within(files).findByText('values.yaml: uploaded, waiting for Save');
+    await user.click(barButton('Save'));
+
+    const refused = await screen.findByRole('alert');
+    expect(refused).toHaveTextContent('Couldn’t save');
+    expect(refused).toHaveTextContent(said);
+  });
+
+  it('lists the files forge writes to read only, and checks no step against them', async () => {
+    const checked: string[][] = [];
+    const { user } = openEditor({
+      handlers: [
+        http.post('/api/v1/workflows/check', async ({ request }) => {
+          const { paths } = (await request.json()) as { paths?: string[] };
+          checked.push(paths ?? []);
+          return HttpResponse.json({ problems: [] });
+        }),
+        http.get(`${WORKFLOW_API}/tree`, () =>
+          HttpResponse.json([
+            treeEntry({ path: '.forgejo', kind: 'directory', forge: true }),
+            treeEntry({
+              path: 'values.yaml',
+              token: 'values-token',
+              size: 3,
+              version: 'old',
+              forge: true,
+            }),
+            treeEntry({
+              path: 'score.py',
+              token: 'score-token',
+              size: 3,
+              version: 'old',
+            }),
+          ]),
+        ),
+        http.get(`${WORKFLOW_API}/files/values.yaml`, () =>
+          HttpResponse.json(
+            fileContent({
+              path: 'values.yaml',
+              content: 'a: 1\n',
+              token: 'values-token',
+              version: 'old',
+            }),
+          ),
+        ),
+      ],
+    });
+    await waitFor(() => expect(checked.at(-1)).toEqual(['score.py']));
+    const files = await openFiles(user);
     expect(
       await within(files).findByRole('button', { name: /^score\.py/ }),
     ).toBeInTheDocument();
-    expect(within(files).queryByRole('button', { name: /^workflow\.yaml/ })).toBeNull();
+    await user.click(within(files).getByRole('button', { name: /^values\.yaml/ }));
+    expect(within(files).queryByLabelText('Replace values.yaml')).toBeNull();
+    expect(
+      within(files).queryByRole('button', { name: 'Remove values.yaml' }),
+    ).toBeNull();
   });
 
   it('removes a saved file with its token, and lets the removal be undone', async () => {
@@ -174,7 +238,7 @@ describe('the workflow files', () => {
     await user.click(barButton('Save'));
     await waitFor(() => expect(backend.state.saves).toHaveLength(1));
     expect(backend.state.saves[0]).toEqual({
-      values: valuesOf(CLASSIC),
+      request: valuesOf(CLASSIC),
       token: 'token-1',
       changes: [
         { path: 'score.py', token: 'old-file', encoding: 'utf-8', remove: true },
@@ -333,7 +397,7 @@ describe('the workflow files', () => {
     await user.click(barButton('Save'));
     await screen.findByText('The workflow has changed. Reload it.');
     expect(sent).toEqual({
-      values: valuesOf(CLASSIC),
+      request: valuesOf(CLASSIC),
       token: 'token-1',
       changes: [
         {
@@ -386,7 +450,7 @@ describe('the workflow files', () => {
     await waitFor(() => expect(backend.state.saves).toHaveLength(1));
     expect(reads).toBe(1);
     expect(backend.state.saves[0]).toEqual({
-      values: valuesOf(CLASSIC),
+      request: valuesOf(CLASSIC),
       token: 'token-1',
       changes: [
         {

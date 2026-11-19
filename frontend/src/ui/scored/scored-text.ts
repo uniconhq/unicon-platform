@@ -21,9 +21,9 @@ export function groupsOf<Run extends { group: string }>(
   return order.map((name) => ({ name, runs: by.get(name) ?? [] }));
 }
 
-/** What an entry's runs are headed: its group, or what the first run not passed is. */
+/** What an entry's runs are headed: its group, or the first failed run. */
 export function entryTitle(of: string): string {
-  return of === FIRST_NOT_PASSED ? 'First test not passed' : of;
+  return of === FIRST_NOT_PASSED ? 'First failed run' : of;
 }
 
 /**
@@ -47,23 +47,14 @@ export function submissionsWords(count: number): string {
 }
 
 /**
- * How a run names the rows it came from: one piece per axis, joined with
- * " · ". A tuple with a title shows that title; one without shows that
- * axis's columns, a number as "seed 2" and a file or folder by its name.
+ * How a run names the test it came from: the inputs shown, joined with
+ * " · ", a number as "seed 2" and a file or folder by its name.
  */
-export function tupleLine(tuples: RunShown['tuples']): string {
-  const parts: string[] = [];
-  for (const tuple of tuples) {
-    if (typeof tuple.title === 'string' && tuple.title !== '') {
-      parts.push(tuple.title);
-      continue;
-    }
-    for (const [name, value] of Object.entries(tuple.key)) {
-      const shown = keyText(name, value);
-      if (shown !== '') parts.push(shown);
-    }
-  }
-  return parts.join(' · ');
+export function keyLine(key: RunShown['key']): string {
+  return Object.entries(key)
+    .map(([name, value]) => keyText(name, value))
+    .filter((shown) => shown !== '')
+    .join(' · ');
 }
 
 /** How a shown output is named: its title, and its unit in parentheses. */

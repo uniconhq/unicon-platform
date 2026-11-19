@@ -1,7 +1,7 @@
 import { isRecord } from '../forms/values';
 
 /**
- * A workflow as the editor reads its `workflow.yaml` values (SIMPLER-CORE.md
+ * A workflow as the editor reads its request (SIMPLER-CORE.md
  * section 7): the inputs it declares, the steps in order with what each port
  * is given, and what one run gives, its outputs. The reading is
  * forgiving, since the page draws a draft with problems as well as a good
@@ -27,15 +27,13 @@ export type Ref =
   | { kind: 'steps'; name: string; output: string };
 
 /**
- * What a port is given. `wire` is a whole reference, drawn as a wire; `text`
- * a string with references written into it, which draws none; `literal` a
- * number, a boolean or a plain string; `mapping` a set of named values, such
- * as `named_files`; `list` an ordered set of values; `invalid` a `${{ }}`
- * that is not a reference.
+ * What a port is given. `wire` is a whole reference, drawn as a wire;
+ * `literal` a number, a boolean or a string; `mapping` a set of named values,
+ * such as `named_files`; `list` an ordered set of values; `invalid` anything
+ * else.
  */
 export type WithValue =
   | { kind: 'wire'; ref: Ref }
-  | { kind: 'text'; text: string; refs: Ref[] }
   | { kind: 'literal'; value: string | number | boolean }
   | { kind: 'mapping'; entries: { name: string; value: WithValue }[] }
   | { kind: 'list'; items: WithValue[] }
@@ -81,7 +79,6 @@ export type Workflow = {
 };
 
 const WHOLE = /^\s*\$\{\{\s*([^{}]*?)\s*\}\}\s*$/;
-const ANY = /\$\{\{\s*([^{}]*?)\s*\}\}/g;
 
 /** The reference inside `${{ ... }}`, or null when it is not one. */
 function parseRef(expression: string): Ref | null {
@@ -95,7 +92,7 @@ function parseRef(expression: string): Ref | null {
   return null;
 }
 
-/** A reference as the file writes it. */
+/** A reference as the request writes it. */
 export function refText(ref: Ref): string {
   if (ref.kind === 'steps') return `\${{ steps.${ref.name}.${ref.output} }}`;
   if (ref.kind === 'workflow') return `\${{ workflow.${ref.name} }}`;
@@ -119,19 +116,7 @@ export function wholeRef(text: string): Ref | null {
   return found?.[1] !== undefined ? parseRef(found[1]) : null;
 }
 
-/** Every reference written into `text`, or null when a `${{ }}` is not one. */
-function refsIn(text: string): Ref[] | null {
-  const found: Ref[] = [];
-  for (const match of text.matchAll(ANY)) {
-    const ref = parseRef(match[1] ?? '');
-    if (ref === null) return null;
-    found.push(ref);
-  }
-  if (text.split('${{').length - 1 !== found.length) return null;
-  return found;
-}
-
-/** What a port is given, read from the value in the file. */
+/** What a port is given, read from its value in the request. */
 function withValue(raw: unknown): WithValue {
   if (typeof raw === 'number' || typeof raw === 'boolean')
     return { kind: 'literal', value: raw };
@@ -147,17 +132,14 @@ function withValue(raw: unknown): WithValue {
     };
   if (typeof raw !== 'string') return { kind: 'invalid', raw };
   const whole = wholeRef(raw);
-  if (whole !== null) return { kind: 'wire', ref: whole };
-  const refs = refsIn(raw);
-  if (refs === null) return { kind: 'invalid', raw };
-  if (refs.length === 0) return { kind: 'literal', value: raw };
-  return { kind: 'text', text: raw, refs };
+  return whole !== null
+    ? { kind: 'wire', ref: whole }
+    : { kind: 'literal', value: raw };
 }
 
 /** The references a port's value reads, including those inside a mapping or a list. */
 export function refsOf(value: WithValue): Ref[] {
   if (value.kind === 'wire') return [value.ref];
-  if (value.kind === 'text') return value.refs;
   if (value.kind === 'mapping')
     return value.entries.flatMap((entry) => refsOf(entry.value));
   if (value.kind === 'list') return value.items.flatMap((item) => refsOf(item));
@@ -224,7 +206,7 @@ function entryOf(name: string, raw: unknown): OutputEntry {
 }
 
 /**
- * A step as the file holds it. One that is not a mapping, or has no id, is
+ * A step as the request holds it. One that is not a mapping, or has no id, is
  * kept with an empty id, so every step stands at its own place in `steps:`
  * and an edit or a problem at `steps[n]` lands on the box drawn for it.
  */
@@ -241,7 +223,7 @@ function stepOf(raw: unknown): Step {
   };
 }
 
-/** The workflow `workflow.yaml`'s values hold, as far as they can be read. */
+/** The workflow a request holds, as far as it can be read. */
 export function readWorkflow(file: unknown): Workflow {
   const top = isRecord(file) ? file : {};
   const inputs = isRecord(top.inputs) ? top.inputs : {};
