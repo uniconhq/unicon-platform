@@ -69,6 +69,7 @@ async function stub(page: Page) {
         workflow: null,
         yanked: null,
         text_values: [],
+        value_words: {},
         limits: { max: 50, count: 1, per: 30 },
       } satisfies Schemas['WorkflowForm']);
     }
@@ -116,6 +117,8 @@ async function stub(page: Page) {
                     after: '7.5',
                     text_before: null,
                     text_after: null,
+                    outcome_before: null,
+                    outcome_after: null,
                     waiting: [],
                   },
                 ],
@@ -283,6 +286,7 @@ async function stub(page: Page) {
                 column: 'points',
                 number: state.marked ? '7.5' : null,
                 text: null,
+                outcome: null,
                 hidden: !state.marked,
                 counted: [{ task: 'sum', number: 4 }],
                 waiting: null,

@@ -2144,7 +2144,7 @@ export interface paths {
         };
         /**
          * What a regrade changed, value by value
-         * @description Each submission whose values or verdicts the regrade changed, old to
+         * @description Each submission whose values the regrade changed, old to
          *     new, worked out on read, a bounded few and the rest counted; how many
          *     are still running and how many it cannot compare; and, for a manager
          *     or admin of the contest, each leaderboard that reads the task before and
@@ -2504,9 +2504,8 @@ export interface paths {
          * The files of a run's input one of the caller's own submissions shows them
          * @description A run's own input that is a file or a folder, which the submission's
          *     result shows the caller now, the run named by the entry's `of` it is
-         *     shown under and its place there, `first_not_passed` and 1 for that
-         *     row: the file, or each file in the folder, by its address at the
-         *     download door. A run or an input the result does not show now is
+         *     shown under and its place there: the file, or each file in the folder,
+         *     by its address at the download door. A run or an input the result does not show now is
          *     `not_found`, the same as one that is not there.
          */
         get: operations["listMySubmissionRunInputFiles"];
@@ -2654,7 +2653,8 @@ export interface paths {
          *     graded submission, and `newer` names the workflow's latest version when
          *     it comes after the one the task names, which the task keeps until it is
          *     saved naming another. `text_values` names the values that give text, in
-         *     the file's order; a workflow output stays a number.
+         *     the file's order, and `value_words` the words of each value that gives
+         *     an outcome as it is, which a check may expect.
          */
         get: operations["getTaskWorkflowForm"];
         put?: never;
@@ -2802,8 +2802,8 @@ export interface paths {
         };
         /**
          * The platform's primitives
-         * @description Every primitive at every version with its declared ports, for the
-         *     editor's palette. Every primitive is public; a session is all it needs.
+         * @description exec, the one primitive, with its declared ports, for the editor's
+         *     palette. Every primitive is public; a session is all it needs.
          */
         get: operations["listPrimitives"];
         put?: never;
@@ -2933,7 +2933,7 @@ export interface paths {
         put?: never;
         /**
          * Copy a workflow at a version
-         * @description A new private workflow under `owner` holding the source's files at
+         * @description A new workflow under `owner` holding the source's files at
          *     its version, with nothing written about where they came from.
          */
         post: operations["copyWorkflow"];
@@ -3557,7 +3557,10 @@ export interface components {
          *     and no unit. `once` is whether it is given once for every run, which
          *     `show` lists under `outputs`, rather than for each run, which a run
          *     entry lists: null when its port does not say and the task's repeated
-         *     inputs were not given.
+         *     inputs were not given. `outcomes` are an outcome's words, each with
+         *     its colour, null on any other output. `kind` is what a task's formula
+         *     reads it as: a number, as one whose port is not known yet is taken, or
+         *     text.
          */
         BoxOutput: {
             /** At Least */
@@ -3565,10 +3568,19 @@ export interface components {
             /** At Most */
             at_most: string | null;
             better: components["schemas"]["Better"] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "text";
             /** Name */
             name: string;
             /** Once */
             once: boolean | null;
+            /** Outcomes */
+            outcomes: {
+                [key: string]: "green" | "red" | "amber" | "yellow" | "blue" | "purple" | "grey";
+            } | null;
             /** Title */
             title: string | null;
             /** Type */
@@ -3623,9 +3635,10 @@ export interface components {
         /**
          * CellDiff
          * @description One displayed cell of a row, its number before the regrade and
-         *     after, exactly, null where it was or is missing, its text before and
-         *     after, null where it had none, and the submissions the cell after
-         *     leaves out as still waiting, as the leaderboard does.
+         *     after, exactly, null where it was or is missing, its text and its
+         *     outcome's word and colour before and after, null where it had none,
+         *     and the submissions the cell after leaves out as still waiting, as
+         *     the leaderboard does.
          */
         CellDiff: {
             /** After */
@@ -3634,6 +3647,8 @@ export interface components {
             before: string | null;
             /** Column */
             column: string;
+            outcome_after: components["schemas"]["Outcome"] | null;
+            outcome_before: components["schemas"]["Outcome"] | null;
             /** Text After */
             text_after: string | null;
             /** Text Before */
@@ -3700,8 +3715,9 @@ export interface components {
         /**
          * CheckRun
          * @description One run of a check as its save graded it: its `id`, its `key` as
-         *     the plan gives it, its `verdict` and the numbers its steps reported,
-         *     exactly.
+         *     the plan gives it, its `state`, null for a run its steps graded, the
+         *     numbers its steps reported, exactly, and the outcomes, each a word
+         *     with its colour.
          */
         CheckRun: {
             /** Id */
@@ -3710,12 +3726,16 @@ export interface components {
             key: {
                 [key: string]: unknown;
             };
+            /** Outcomes */
+            outcomes: {
+                [key: string]: components["schemas"]["Outcome"];
+            };
             /** Reports */
             reports: {
                 [key: string]: string;
             };
-            /** Verdict */
-            verdict: string;
+            /** State */
+            state: ("skipped" | "system_error") | null;
         };
         /**
          * Clarification
@@ -4152,12 +4172,11 @@ export interface components {
          * FailedCheck
          * @description A check that refused its save, for the task's organisers: its
          *     `index` in `checks`, from 1; why it failed, a sentence each, at most
-         *     20; its `runs`; the `outcomes` of its steps done once, and of its batch
-         *     steps the outcome given once for all their runs (`compile_error`, else
-         *     `accepted`), by step; the
-         *     number each value's program reported, exactly, or its text, by value;
-         *     and the fault of its steps, null when none. Entrants never read a
-         *     check.
+         *     20; its `runs`; the outcome of each of its steps done once, and of
+         *     each step done per run the outcome it gives once for all its runs
+         *     (`compile_error`, else `finished`), by step (`steps`); the number each
+         *     value's program reported, exactly, or its text, by value; and the fault
+         *     of its steps, null when none. Entrants never read a check.
          */
         FailedCheck: {
             /** Error */
@@ -4166,12 +4185,12 @@ export interface components {
             failing: string[];
             /** Index */
             index: number;
-            /** Outcomes */
-            outcomes: {
-                [key: string]: string;
-            };
             /** Runs */
             runs: components["schemas"]["CheckRun"][];
+            /** Steps */
+            steps: {
+                [key: string]: string;
+            };
             /** Values */
             values: {
                 [key: string]: string;
@@ -4287,7 +4306,7 @@ export interface components {
          *     whether that is the submission's `latest`, the one staff cancel or
          *     retry, the member who submitted it, `submitted_by`, null when a
          *     reconcile found it at the forge, where it stands, the reason it failed,
-         *     the sentence staff cancelled it with, its result, its times, and whether
+         *     the sentence staff cancelled it with, its times, and whether
          *     the platform made it by itself, `automatic`, retrying the attempt before
          *     it once that failed.
          *
@@ -4307,8 +4326,7 @@ export interface components {
          *     reached the limit of 10 submissions for this task."); null otherwise,
          *     when a retry would grade it. `regrade` is the regrade of many the
          *     attempt belongs to, null for none; `change`, given only on the feed read
-         *     by `regrade`, what that regrade did to the submission. Its `result` is
-         *     a `RunsResult`.
+         *     by `regrade`, what that regrade did to the submission.
          */
         Grading: {
             /** Attempt */
@@ -4344,7 +4362,6 @@ export interface components {
             queued_at: string;
             /** Regrade */
             regrade: string | null;
-            result: components["schemas"]["RunsResult"] | null;
             /** Retry Limit */
             retry_limit: number | null;
             /** Started At */
@@ -4691,7 +4708,9 @@ export interface components {
         /**
          * LeaderboardCell
          * @description One listed column of a row: its `number`, null when missing, hidden,
-         *     waiting or text; its `text`, null when it is a number or missing;
+         *     waiting or text; its `text`, null when it is a number, missing or an
+         *     outcome's word; its `outcome`, an outcome's word with its colour, drawn
+         *     as the runs table draws it;
          *     whether it is `hidden` from the caller, having read
          *     something they are not shown, told only on the caller's own row and to
          *     staff and false elsewhere; the submissions it counted; and those it
@@ -4707,6 +4726,7 @@ export interface components {
             hidden: boolean;
             /** Number */
             number: string | null;
+            outcome: components["schemas"]["Outcome"] | null;
             /** Text */
             text: string | null;
             /** Waiting */
@@ -4775,9 +4795,11 @@ export interface components {
          * LimitSource
          * @description A container limit raised to `n * scale + add` when that is more,
          *     `scale` and `add` exactly as the declaration writes them, `n` read
-         *     from exactly one of `input`, a number input; `sum`, the sum of a number
-         *     input over every program of a programs port, `<port>.<input>`; and
-         *     `max`, the largest of one. The other two are null.
+         *     from exactly one of `input`; `sum`, the sum of an input over every
+         *     program of a programs port, `<port>.<input>`; and `max`, the largest
+         *     of one. The other two are null. The input is a number, or an enum
+         *     whose options the declaration gives each a number, which this leaves
+         *     out.
          */
         LimitSource: {
             /**
@@ -5001,38 +5023,20 @@ export interface components {
             status: "not_ready";
         };
         /**
-         * OnceReports
-         * @description What the steps done once reported, and what a batch step gives once
-         *     for all its runs: numbers, exactly, and texts; and the outcome each
-         *     returned, by its id, which the `compiled` fact reads: for a batch step,
-         *     the outcome it gives once for all its runs, `compile_error`, else
-         *     `accepted` whatever its runs ended.
+         * OnceShown
+         * @description What a grading's steps done once reported, and what a step done per
+         *     run gives once for all its runs, as its reader is shown it: numbers,
+         *     exactly, outcomes, and texts, the compile log among them; for an
+         *     entrant, only the reports `show` lists under `outputs`, by name.
          */
-        OnceReports: {
+        OnceShown: {
             /**
              * Outcomes
              * @default {}
              */
             outcomes: {
-                [key: string]: "accepted" | "wrong_answer" | "time_limit" | "memory_limit" | "output_limit" | "runtime_error" | "compile_error" | "skipped" | "system_error";
+                [key: string]: components["schemas"]["Outcome"];
             };
-            /** Reports */
-            reports: {
-                [key: string]: string;
-            };
-            /** Texts */
-            texts: {
-                [key: string]: components["schemas"]["TextRef"];
-            };
-        };
-        /**
-         * OnceShown
-         * @description What a grading's steps done once reported, and what a batch step
-         *     gives once for all its runs, as its reader is shown it: numbers,
-         *     exactly, and texts, the compile log among them; for an entrant, only
-         *     the reports `show` lists under `outputs`, by name.
-         */
-        OnceShown: {
             /**
              * Reports
              * @default {}
@@ -5164,6 +5168,7 @@ export interface components {
             limit: number | null;
             /**
              * @default {
+             *       "outcomes": {},
              *       "reports": {},
              *       "texts": {}
              *     }
@@ -5216,6 +5221,20 @@ export interface components {
             manage_people: boolean;
             /** See People */
             see_people: boolean;
+        };
+        /**
+         * Outcome
+         * @description An outcome word as shown: the word, and the colour the task's
+         *     latest publication lists it in, grey for a word it no longer lists.
+         */
+        Outcome: {
+            /**
+             * Colour
+             * @enum {string}
+             */
+            colour: "green" | "red" | "amber" | "yellow" | "blue" | "purple" | "grey";
+            /** Word */
+            word: string;
         };
         /** Part */
         Part: {
@@ -5325,62 +5344,30 @@ export interface components {
         };
         /**
          * Primitive
-         * @description One version of a primitive, `ref` being what a step's `use:` names.
-         *     Its declaration is in `title` and `description`, what the editor shows
-         *     of it, and in `batch`, `network`, `limits`, `limits_from`, `inputs` and
-         *     `outputs`, or in `forms` when the primitive declares several and those
-         *     four stay empty; a version in a format the platform no longer reads has
-         *     none of them and `problem` instead, so no step uses it.
+         * @description A primitive, `ref` being what a step's `use:` names and `name` the id
+         *     a new step of it takes. Its declaration is in `title` and
+         *     `description`, what the editor shows of it, and in `forms`, the ways to
+         *     use it.
          */
         Primitive: {
-            /**
-             * Batch
-             * @default false
-             */
-            batch: boolean;
             /** Description */
             description: string | null;
             /** Forms */
             forms: {
                 [key: string]: components["schemas"]["PrimitiveForm"];
             };
-            /** Inputs */
-            inputs: {
-                [key: string]: components["schemas"]["PrimitivePort"];
-            };
-            /** Limits */
-            limits: {
-                [key: string]: number;
-            };
-            /** Limits From */
-            limits_from: {
-                [key: string]: components["schemas"]["LimitSource"];
-            };
             /** Name */
             name: string;
-            /**
-             * Network
-             * @default false
-             */
-            network: boolean;
-            /** Outputs */
-            outputs: {
-                [key: string]: components["schemas"]["PrimitivePort"];
-            };
-            /** Problem */
-            problem: string | null;
             /** Ref */
             ref: string;
             /** Title */
             title: string | null;
-            /** Version */
-            version: string;
         };
         /**
          * PrimitiveForm
-         * @description One way to use a primitive that declares several. The editor shows
-         *     `description`; the ports and limits are what a step of this form gives
-         *     and takes. Nothing here is the step's choice of form: the save picks it.
+         * @description One way to use a primitive. The editor shows `description`; the
+         *     ports and limits are what a step of this form gives and takes. Nothing
+         *     here is the step's choice of form: the save picks it.
          */
         PrimitiveForm: {
             /** Description */
@@ -5395,7 +5382,7 @@ export interface components {
             };
             /** Limits From */
             limits_from: {
-                [key: string]: components["schemas"]["LimitSource"];
+                [key: string]: components["schemas"]["LimitSource"][];
             };
             /** Outputs */
             outputs: {
@@ -5406,19 +5393,19 @@ export interface components {
         };
         /**
          * PrimitivePort
-         * @description One port: its type, the options an enum takes, the names a
-         *     `named_files` port's files must have, whether it may be left out, on an
-         *     input whether the primitive runs what arrives there and whether it
-         *     keeps it from the program it runs, on a `number` output which way is
-         *     `better` and the bounds every value lies within, both inclusive, on a
-         *     `programs` port the `inputs` each program takes and the `outputs` the
-         *     primitive gives of each, and a sentence saying what it takes or gives
-         *     back, none when the primitive gives none. The `outcome` port may carry
-         *     `outcomes`: each outcome the step can report, in the declaration's
-         *     order, with a line saying when (`accepted`: "the source compiles"), for
-         *     the step's drawer to say what it reports; none when the primitive does
-         *     not say, and on every other port. An input port's `accepts` lists the
-         *     types a wire into it may carry; an output's is none.
+         * @description One port: its type, the options an enum takes, whether it may be left out,
+         *     on an input whether the primitive runs what arrives there, on a `number`
+         *     output which way is `better` and the bounds every value lies within,
+         *     both inclusive, on a `programs` port the `inputs` each program takes and
+         *     the `outputs` the primitive gives of each, on a file or folder input
+         *     whether it takes several values, a list wired one item at a time
+         *     (`many`), and a sentence saying what it takes or gives back, none when
+         *     the primitive gives none. An outcome output carries `outcomes`: each
+         *     word it may give, in the declaration's order, with the colour it is
+         *     shown in (`finished`: green); none on every other port. `reserved` marks
+         *     the declaration's own `outcome` port, which forge alone reads and no
+         *     workflow wires. An input port's `accepts` lists the types a wire into it
+         *     may carry; an output's is none.
          */
         PrimitivePort: {
             /** Accepts */
@@ -5434,24 +5421,24 @@ export interface components {
             inputs: {
                 [key: string]: components["schemas"]["PrimitivePort"];
             } | null;
-            /** Names */
-            names: string[] | null;
+            /** Many */
+            many: boolean;
             /** Optional */
             optional: boolean;
             /** Options */
             options: string[] | null;
             /** Outcomes */
             outcomes: {
-                [key: string]: string;
+                [key: string]: "green" | "red" | "amber" | "yellow" | "blue" | "purple" | "grey";
             } | null;
             /** Outputs */
             outputs: {
                 [key: string]: components["schemas"]["PrimitivePort"];
             } | null;
+            /** Reserved */
+            reserved: boolean;
             /** Runs */
             runs: boolean | null;
-            /** Secret */
-            secret: boolean;
             /** Type */
             type: string;
         };
@@ -5515,7 +5502,9 @@ export interface components {
          *     workflow names was at the forge stays out. `check` is where its save's
          *     check stands, null once it passed or on a task that is not checked;
          *     once it is `refused`, `failed_checks` lists each of the task's checks
-         *     that did not get what it expects, empty otherwise.
+         *     that did not get what it expects, or `failed_packages` the log of each
+         *     build of its packages that failed, which names the package; both empty
+         *     otherwise.
          */
         Publication: {
             /**
@@ -5532,6 +5521,11 @@ export interface components {
              * @default []
              */
             failed_checks: components["schemas"]["FailedCheck"][];
+            /**
+             * Failed Packages
+             * @default []
+             */
+            failed_packages: string[];
             /** Grading Changed */
             grading_changed: boolean;
             /** Number */
@@ -5925,7 +5919,7 @@ export interface components {
          *     hidden again when they take the release back. The moments are
          *     separate, so a release before the deadline shows `after_release`'s
          *     and not `after_deadline`'s. `once` holds what its steps done once
-         *     reported, and what a batch step gives once for all its runs, that
+         *     reported, and what a step done per run gives once for all its runs, that
          *     `outputs` lists, the compile log among them when listed; `compiled`
          *     1, or 0 when the entrant's code did not compile, while `outputs` lists
          *     it, null while its compile is still to run; and `inputs` the task's
@@ -5962,6 +5956,7 @@ export interface components {
             limit: number | null;
             /**
              * @default {
+             *       "outcomes": {},
              *       "reports": {},
              *       "texts": {}
              *     }
@@ -6076,24 +6071,13 @@ export interface components {
             row: components["schemas"]["LeaderboardRowOwner"];
         };
         /**
-         * RunPlace
-         * @description Where a run is told: a group of the task's, or `all`, and its place
-         *     there from 1.
-         */
-        RunPlace: {
-            /** Group */
-            group: string;
-            /** Place */
-            place: number;
-        };
-        /**
          * RunRegradeSummary
          * @description A regrade by what it changed: its `id`, what started it,
          *     the publication it grades against, how many submissions it took,
          *     `total`, how many are still `running`, how many ended with no
          *     result, `failed`, and how many it cannot compare, `unread`, since
          *     the publication their result counted under no longer reads;
-         *     `changed`, each submission whose values or verdicts it changed, old
+         *     `changed`, each submission whose values it changed, old
          *     to new, in the order they were made, at most 100, with `more_changed`
          *     counting the rest, an attempt compared with the one that counted when
          *     the regrade began, both worked out as organisers read them, the
@@ -6128,22 +6112,18 @@ export interface components {
         /**
          * RunShown
          * @description One run of a grading as its entrant sees it: the entry of `show`
-         *     that shows it, by its `of`, a group, `all` or `first_not_passed`, its
-         *     place there from 1 ("Test 3"), its `key`, the inputs of its test the
-         *     entry names, a file as `{"file": <path>}`, and of its result only the
-         *     fields the entry names: its verdict, `passed`, 1 when that is
-         *     `accepted`, the numbers its steps reported, each by its title and unit,
-         *     exactly, and its texts, with the `label` and `message`, null when not
-         *     named or no step wrote one. A run
-         *     two entries show is shown under each; a run no entry shows is never
-         *     shown, even when a value shown reads it. `first_not_passed` shows, at
-         *     place 1, the first run in the task's order whose `passed` is not 1,
-         *     and none when every run passed, told by `labelled`, the first group
-         *     holding it and its place there, or its place in `all`. Organisers read
-         *     every run, under `all` in the task's order, with its `id`, which counts
-         *     every run of the task, and every field; `id` is null for an entrant. A
-         *     run a row holds that the task's latest publication no longer has is
-         *     `dropped`, listed to organisers after the rest; never to an entrant.
+         *     that shows it, by its `of`, a group or `all`, its place there from 1
+         *     ("Test 3"), its `key`, the inputs of its test the entry names, a file
+         *     as `{"file": <path>}`, and of its result only the outputs the entry
+         *     names: the numbers its steps reported, each by its title and unit,
+         *     exactly, its outcomes, each by its title with its word and colour, and
+         *     its texts. A run two entries show is shown under each; a run no entry
+         *     shows is never shown, even when a value shown reads it.
+         *     Organisers read every run, under `all` in the task's order, with its
+         *     `id`, which counts every run of the task, its `state`, and every
+         *     output; `id` and `state` are null for an entrant. A run a row holds
+         *     that the task's latest publication no longer has is `dropped`, listed
+         *     to organisers after the rest; never to an entrant.
          */
         RunShown: {
             /**
@@ -6159,11 +6139,11 @@ export interface components {
             key: {
                 [key: string]: unknown;
             };
-            label: components["schemas"]["TextRef"] | null;
-            labelled: components["schemas"]["RunPlace"] | null;
-            message: components["schemas"]["TextRef"] | null;
-            /** Passed */
-            passed: number | null;
+            /**
+             * Outcomes
+             * @default []
+             */
+            outcomes: components["schemas"]["ShownOutcome"][];
             /** Place */
             place: number;
             /**
@@ -6171,6 +6151,8 @@ export interface components {
              * @default []
              */
             reports: components["schemas"]["ShownOutput"][];
+            /** State */
+            state: ("skipped" | "system_error") | null;
             /**
              * Texts
              * @default {}
@@ -6178,49 +6160,31 @@ export interface components {
             texts: {
                 [key: string]: components["schemas"]["TextRef"];
             };
-            /** Verdict */
-            verdict: ("accepted" | "wrong_answer" | "time_limit" | "memory_limit" | "output_limit" | "runtime_error" | "compile_error" | "skipped" | "system_error") | null;
-        };
-        /**
-         * RunsResult
-         * @description A grading's result, version 6: each run
-         *     it grades with its verdict, what the steps done once reported, what
-         *     staff alone see, and, when a run's verdict is `system_error`, the
-         *     sentence for staff saying why. Where its log went stays out.
-         */
-        RunsResult: {
-            /** Error */
-            error: string | null;
-            once: components["schemas"]["OnceReports"];
-            /** Runs */
-            runs: components["schemas"]["RunVerdict"][];
-            /**
-             * Schema Version
-             * @constant
-             */
-            schema_version: 6;
-            /** Staff */
-            staff: components["schemas"]["StaffNote"][];
         };
         /**
          * RunValue
          * @description One value of a task's scoring as its reader sees it: its name,
          *     its `number`, exact, null when it is missing, waiting or text; its
-         *     `text`, null when it is a number, missing or waiting; whether
+         *     `text`, null when it is a number, missing or waiting, or an outcome;
+         *     its `outcome`, for a value giving an outcome column's word, with that
+         *     word's colour, null otherwise; whether
          *     it is `waiting` for staff, which an entrant reads as "being checked",
          *     told only once the runs it waits on are shown; and whether it
          *     is `self_reported`, reading a column the entrant could set. Organisers
-         *     also read the first moment `show` lists it under, null when never, and
-         *     what it read: `runs` by id, `values` and `facts`; each is null for an
-         *     entrant.
+         *     also read the first moment `show` lists it under, null when never,
+         *     what it read: `runs` by id, `values` and `facts`, and, for a value whose
+         *     program gave no number, why (`error`); each is null for an entrant.
          */
         RunValue: {
+            /** Error */
+            error: string | null;
             /** Facts */
             facts: string[] | null;
             /** Name */
             name: string;
             /** Number */
             number: string | null;
+            outcome: components["schemas"]["Outcome"] | null;
             /** Runs */
             runs: string[] | null;
             /** Self Reported */
@@ -6233,38 +6197,6 @@ export interface components {
             values: string[] | null;
             /** Waiting */
             waiting: boolean;
-        };
-        /**
-         * RunVerdict
-         * @description One run of a grading: its id and key as the plan gives
-         *     them, its verdict, 1 `passed` when that is `accepted`, the numbers its
-         *     steps reported, exactly, and the texts, with the label and message
-         *     shown with the verdict, null when no step wrote one.
-         */
-        RunVerdict: {
-            /** Id */
-            id: string;
-            /** Key */
-            key: {
-                [key: string]: unknown;
-            };
-            label: components["schemas"]["TextRef"] | null;
-            message: components["schemas"]["TextRef"] | null;
-            /** Passed */
-            passed: number;
-            /** Reports */
-            reports: {
-                [key: string]: string;
-            };
-            /** Texts */
-            texts: {
-                [key: string]: components["schemas"]["TextRef"];
-            };
-            /**
-             * Verdict
-             * @enum {string}
-             */
-            verdict: "accepted" | "wrong_answer" | "time_limit" | "memory_limit" | "output_limit" | "runtime_error" | "compile_error" | "skipped" | "system_error";
         };
         /**
          * SaveDraft
@@ -6438,6 +6370,22 @@ export interface components {
             files: components["schemas"]["ShownFile"][];
         };
         /**
+         * ShownOutcome
+         * @description One outcome a run reported, named by the title its workflow gives
+         *     it, or by its own name.
+         */
+        ShownOutcome: {
+            /**
+             * Colour
+             * @enum {string}
+             */
+            colour: "green" | "red" | "amber" | "yellow" | "blue" | "purple" | "grey";
+            /** Title */
+            title: string;
+            /** Word */
+            word: string;
+        };
+        /**
          * ShownOutput
          * @description One number a run reported, named by the title its workflow gives it,
          *     or by its own name, with its unit, null when it has none, and the
@@ -6459,8 +6407,8 @@ export interface components {
          * @description What an entrant would be shown at `moment` of a made-up graded
          *     submission under the draft (`result`). `hidden` counts the runs staff
          *     read that the entrant would not be shown, which no entrant is told.
-         *     `sample` is each run's made-up result in the task's order, by field
-         *     name: `verdict`, `passed` and each output, a number exactly or a text.
+         *     `sample` is each run's made-up result in the task's order, by output
+         *     name, a number exactly, an outcome with its colour, or "text".
          */
         ShowPreview: {
             /** Hidden */
@@ -6473,7 +6421,7 @@ export interface components {
             result: components["schemas"]["Result"];
             /** Sample */
             sample: {
-                [key: string]: string;
+                [key: string]: string | components["schemas"]["Outcome"];
             }[];
         };
         /**
@@ -6535,19 +6483,6 @@ export interface components {
             way: "desc" | "asc";
         };
         /**
-         * StaffNote
-         * @description What a step wrote for staff alone, for one run or, `run` null, once:
-         *     its message to staff and its extras, each null when it wrote none.
-         */
-        StaffNote: {
-            extras: components["schemas"]["TextRef"] | null;
-            /** Run */
-            run: string | null;
-            staff_message: components["schemas"]["TextRef"] | null;
-            /** Step */
-            step: string;
-        };
-        /**
          * State
          * @enum {string}
          */
@@ -6576,8 +6511,7 @@ export interface components {
          * SubmissionChange
          * @description One submission a regrade changed: its latest attempt of the regrade,
          *     `grading`, which the task's gradings read in full, the submission by
-         *     `number`, each value it changed, and the runs whose verdict it changed,
-         *     at most 20 listed and `more_verdicts` counting the rest.
+         *     `number`, and each value it changed.
          */
         SubmissionChange: {
             /**
@@ -6585,14 +6519,10 @@ export interface components {
              * Format: uuid
              */
             grading: string;
-            /** More Verdicts */
-            more_verdicts: number;
             /** Number */
             number: number;
             /** Values */
             values: components["schemas"]["ValueChange"][];
-            /** Verdicts */
-            verdicts: components["schemas"]["VerdictChange"][];
         };
         /**
          * Submissions
@@ -6976,8 +6906,7 @@ export interface components {
          *     name, and read it by them. An entrant is told neither, both null, since
          *     the output may be another entrant's and its id says when it was made:
          *     they read it by where it is shown, its run's group and place, or
-         *     neither for what is given once, and the text's name or `label` or
-         *     `message`.
+         *     neither for what is given once, and the text's name.
          */
         TextRef: {
             /** Name */
@@ -7157,10 +7086,10 @@ export interface components {
          * ValueChange
          * @description One value of a submission a regrade changed: its `name`, its
          *     number `before` and `after`, exactly, null where it had none, waits
-         *     or is text; its text `text_before` and `text_after`, null where it
-         *     had no text; and whether it is `waiting` after, for a run or for
-         *     staff. A value has
-         *     no direction: up and down are a row's place on a leaderboard.
+         *     or is text; its text and its outcome's word and colour before and
+         *     after, null where it had none; and whether it is `waiting` after, for
+         *     a run or for staff. A value has no direction: up and down are a
+         *     row's place on a leaderboard.
          */
         ValueChange: {
             /** After */
@@ -7169,29 +7098,14 @@ export interface components {
             before: string | null;
             /** Name */
             name: string;
+            outcome_after: components["schemas"]["Outcome"] | null;
+            outcome_before: components["schemas"]["Outcome"] | null;
             /** Text After */
             text_after: string | null;
             /** Text Before */
             text_before: string | null;
             /** Waiting */
             waiting: boolean;
-        };
-        /**
-         * VerdictChange
-         * @description One run whose verdict a regrade changed, by id, its verdict
-         *     `before` and `after`, null where the grading did not hold the run; or,
-         *     with `run` null, every one of the submission's `runs` runs, each of
-         *     which changed from the same verdict to the same other one.
-         */
-        VerdictChange: {
-            /** After */
-            after: string | null;
-            /** Before */
-            before: string | null;
-            /** Run */
-            run: string | null;
-            /** Runs */
-            runs: number;
         };
         /** Version */
         Version: {
@@ -7272,8 +7186,9 @@ export interface components {
          *     a graded submission; and `newer`, the workflow's latest version when it
          *     comes after the one the task names, which the task keeps until someone
          *     saves it naming another (Task 10.6.5). `text_values` names the values
-         *     that give text, in the file's order; a workflow output stays a number. `limits` are what a task
-         *     allows when its `task.yaml` sets none, for the form to show.
+         *     that give text, in the file's order, and `value_words` the words of each
+         *     that gives an outcome as it is, which a check may expect. `limits` are
+         *     what a task allows when its `task.yaml` sets none, for the form to show.
          */
         WorkflowForm: {
             /**
@@ -7303,6 +7218,10 @@ export interface components {
              * @default []
              */
             text_values: string[];
+            /** Value Words */
+            value_words: {
+                [key: string]: string[];
+            };
             /** Workflow */
             workflow: string | null;
             yanked: components["schemas"]["Yanked"] | null;
@@ -12071,7 +11990,7 @@ export interface operations {
             header?: never;
             path: {
                 contest: string;
-                /** @description The run entry's `of`: a group, `all` or `first_not_passed` */
+                /** @description The run entry's `of`: a group or `all` */
                 group: string;
                 /** @description The input's name */
                 name: string;
@@ -12108,13 +12027,11 @@ export interface operations {
     };
     readMySubmissionText: {
         parameters: {
-            query?: {
-                /** @description `texts` for a text by its name, or the run's label or message */
-                field?: "texts" | "label" | "message";
+            query: {
                 /** @description The group the run is shown under; none for once */
                 group?: string | null;
-                /** @description The text's name, under `texts` */
-                name?: string | null;
+                /** @description The text's name */
+                name: string;
                 /** @description The run's place in that group, from 1 */
                 place?: number | null;
             };

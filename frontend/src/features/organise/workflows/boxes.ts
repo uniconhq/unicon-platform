@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useIsFetching, useQueries } from '@tanstack/react-query';
 import { apiClient } from '@/api/client';
 import { $api } from '@/api/query';
-import type { WorkflowBox } from '@/api/types';
+import type { Colour, WorkflowBox } from '@/api/types';
 import type { StepPorts } from './layout';
 import { readWorkflow, type Workflow } from './model';
 import type { PrimitiveInfo } from './primitives';
@@ -22,7 +22,14 @@ export type BoxDecl = {
     options: string[] | null;
     accepts: string[];
   }[];
-  outputs: { name: string; type: string | null }[];
+  outputs: StepOutput[];
+};
+
+/** One output of a step, an outcome with the colour of each of its words. */
+export type StepOutput = {
+  name: string;
+  type: string | null;
+  outcomes: Record<string, Colour> | null;
 };
 
 /**
@@ -56,7 +63,11 @@ function declOf(box: WorkflowBox): BoxDecl {
       options: input.options,
       accepts: input.accepts,
     })),
-    outputs: box.outputs.map((output) => ({ name: output.name, type: output.type })),
+    outputs: box.outputs.map((output) => ({
+      name: output.name,
+      type: output.type,
+      outcomes: output.outcomes,
+    })),
   };
 }
 

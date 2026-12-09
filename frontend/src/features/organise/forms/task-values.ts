@@ -1,7 +1,6 @@
 import type { DeclaredInput } from '@/api/types';
 import {
   isRecord,
-  namedTwice,
   numberValue,
   scalarOf,
   textAt,
@@ -12,7 +11,6 @@ import {
 import type { Catalogue } from '../formula/catalogue';
 import { textValues } from '../formula/gives';
 import {
-  freshKey,
   inParts,
   testColumns,
   readScoring,
@@ -22,6 +20,11 @@ import {
   type ScoreValue,
   type Show,
 } from '../task/scoring-model';
+import {
+  environmentOf,
+  readToolchains,
+  type ToolchainValues,
+} from './toolchain-values';
 
 /**
  * The task's request as the form's fields. Every field is text, so an empty
@@ -51,15 +54,6 @@ export type TaskValues = {
   max: string;
   rateCount: string;
   ratePer: string;
-};
-
-/** One language of `environment`, its lists one entry a line. */
-export type ToolchainValues = {
-  key: string;
-  language: string;
-  version: string;
-  conda: string;
-  packages: string;
 };
 
 /** Who fills an input: the organiser, the entrant, or one value per run. */
@@ -99,8 +93,6 @@ export type InputValues = {
   /** An entrant's input given in parts, one for each run that names it. */
   parts: PartValues[];
   value: string;
-  /** The value names a secret of the org rather than being the value. */
-  secret: boolean;
   /**
    * Who fills it: the entrant, one value per run, or the organiser. Absent
    * on a setting, which the organiser fills.
@@ -127,7 +119,6 @@ export function emptyInput(
     maxSize: '',
     parts: [],
     value: '',
-    secret: false,
   };
 }
 
@@ -251,7 +242,7 @@ function readEntry(id: string, entry: unknown): InputValues {
     const from = isRecord(details) ? readEntry(id, details) : input;
     return { ...from, kind: 'details', shape: 'details', give: 'entrant', read: true };
   }
-  if (isRecord(entry) && !Object.hasOwn(entry, 'secret')) {
+  if (isRecord(entry)) {
     const options = entry['options'];
     return {
       ...input,
@@ -271,8 +262,6 @@ function readEntry(id: string, entry: unknown): InputValues {
       maxSize: textOf(entry['max_size']),
     };
   }
-  if (isRecord(entry))
-    return { ...input, secret: true, value: textOf(entry['secret']) };
   return { ...input, value: textOf(entry) };
 }
 
@@ -292,24 +281,6 @@ const listAt = (node: Record<string, unknown>, key: string): unknown[] => {
   const found = node[key];
   return Array.isArray(found) ? found : [];
 };
-
-const lines = (node: unknown) =>
-  Array.isArray(node) ? node.map(textOf).join('\n') : '';
-
-/** `environment` as rows. */
-function readToolchains(node: unknown): ToolchainValues[] {
-  if (!isRecord(node)) return [];
-  return Object.entries(node).map(([language, entry]) => {
-    const given = isRecord(entry) ? entry : {};
-    return {
-      key: freshKey('t'),
-      language,
-      version: textOf(given['version']),
-      conda: lines(given['conda']),
-      packages: lines(given['packages']),
-    };
-  });
-}
 
 /** `declared` are the inputs the workflow declares, when they could be read. */
 export function readTask(
@@ -367,42 +338,6 @@ const optionsOf = (value: string) => {
   return options.length === 0 ? undefined : options;
 };
 
-const listOf = (value: string) => {
-  const entries = value
-    .split('\n')
-    .map((entry) => entry.trim())
-    .filter((entry) => entry !== '');
-  return entries.length === 0 ? undefined : entries;
-};
-
-/** What keeps a save back: two rows for one language, which the request holds once. */
-export function toolchainProblems(toolchains: readonly ToolchainValues[]): string[] {
-  return namedTwice(
-    toolchains.map((row) => row.language.trim()),
-    (language) => `Two toolchains are for “${language}”. Keep one.`,
-    'Two toolchains have no language.',
-  );
-}
-
-/** `environment` as the request holds it, or none when no language is named. */
-function environmentOf(
-  toolchains: ToolchainValues[],
-): Record<string, unknown> | undefined {
-  if (toolchains.length === 0) return undefined;
-  return Object.fromEntries(
-    toolchains.map((row) => {
-      const entry: Record<string, unknown> = {};
-      const version = text(row.version.trim());
-      const conda = listOf(row.conda);
-      const packages = listOf(row.packages);
-      if (version !== undefined) entry.version = version;
-      if (conda !== undefined) entry.conda = conda;
-      if (packages !== undefined) entry.packages = packages;
-      return [row.language.trim(), entry];
-    }),
-  );
-}
-
 /**
  * A value typed into a field as its declared type: a number, true or false,
  * or text as it is (an enum's option, a path, a sentence), even when it reads
@@ -431,11 +366,7 @@ function typedValue(type: string | null, text: string): unknown {
  * rather than as the wrong type.
  */
 function inputEntry(input: InputValues): unknown {
-  if (input.kind === 'value') {
-    if (input.secret)
-      return input.value.trim() === '' ? undefined : { secret: input.value };
-    return typedValue(input.type, input.value);
-  }
+  if (input.kind === 'value') return typedValue(input.type, input.value);
   const details: Record<string, unknown> = {};
   const add = (key: string, value: unknown) => {
     if (value !== undefined) details[key] = value;
@@ -499,7 +430,7 @@ function runsWritten(runs: RunsValues, inputs: InputValues[]): unknown[] {
 
 /**
  * The task's values that give text, as the forge reads them: a run's text
- * columns are `verdict` and each text input set for each run.
+ * columns are each text input set for each run.
  */
 function givingText(values: TaskValues, catalogue: Catalogue): Set<string> {
   const trees = Object.fromEntries(
@@ -510,7 +441,7 @@ function givingText(values: TaskValues, catalogue: Catalogue): Set<string> {
   const texts = testColumns(values.runs.inputs, values.inputs)
     .filter((column) => column.kind === 'text')
     .map((column) => column.name);
-  return textValues(trees, new Set(['verdict', ...texts]), catalogue);
+  return textValues(trees, new Set(texts), catalogue);
 }
 
 /**
@@ -587,7 +518,7 @@ export function writeTask(
     if (was === undefined || was.shape !== input.kind) {
       writeAt(values, path(), inputEntry(input), { prune: true });
     } else if (input.kind === 'value') {
-      if (was.value !== input.value || was.secret !== input.secret) {
+      if (was.value !== input.value) {
         writeAt(values, path(), inputEntry(input), { prune: true });
       }
     } else {

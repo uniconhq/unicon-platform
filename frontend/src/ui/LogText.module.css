@@ -1,0 +1,15 @@
+/* A text a step wrote, such as a log: kept as it is, and scrolled inside itself. */
+.pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--unicon-chrome);
+  border: 1px solid var(--unicon-border);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--unicon-text-body);
+  white-space: pre;
+}

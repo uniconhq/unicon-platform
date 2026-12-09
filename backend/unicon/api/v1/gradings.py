@@ -20,9 +20,9 @@ is kept as one regrade of many: anyone holding a role in the contest reads
 each task's latest one they observe summed up by what it did to each
 submission against the result it replaced, and the feed narrowed to its
 gradings, each with that change; a manager of the task dismisses it from
-the contest's page, and reads a regrade by each value and
-verdict it changed, old to new, with each leaderboard that reads the task
-before and after for a manager or admin of the contest alone.
+the contest's page, and reads a regrade by each value it changed, old to
+new, with each leaderboard that reads the task before and after for a
+manager or admin of the contest alone.
 
 An observer of the task also reads any entrant's submission as its row
 reads it with everything filled in, beside its grading (TASK-FORMAT.md
@@ -439,7 +439,7 @@ async def dismiss_regrade(organiser: TaskManager, regrade: uuid.UUID) -> Respons
     response_model=RunRegradeSummary,
 )
 async def read_run_regrade(organiser: TaskManager, regrade: uuid.UUID) -> dict[str, Any]:
-    """Each submission whose values or verdicts the regrade changed, old to
+    """Each submission whose values the regrade changed, old to
     new, worked out on read, a bounded few and the rest counted; how many
     are still running and how many it cannot compare; and, for a manager
     or admin of the contest, each leaderboard that reads the task before and
@@ -455,13 +455,7 @@ async def read_run_regrade(organiser: TaskManager, regrade: uuid.UUID) -> dict[s
         "failed": found.failed,
         "unread": found.unread,
         "changed": [
-            {
-                "grading": each.grading,
-                "number": each.number,
-                "values": each.values,
-                "verdicts": each.verdicts,
-                "more_verdicts": each.more_verdicts,
-            }
+            {"grading": each.grading, "number": each.number, "values": each.values}
             for each in found.changed
         ],
         "more_changed": found.more_changed,
@@ -490,6 +484,8 @@ def _diff(leaderboard: regrades.LeaderboardDiff) -> dict[str, Any]:
                         "waiting": counted_of(cell.waiting),
                         "text_before": cell.text_before,
                         "text_after": cell.text_after,
+                        "outcome_before": cell.outcome_before,
+                        "outcome_after": cell.outcome_after,
                     }
                     for cell in row.cells
                 ],

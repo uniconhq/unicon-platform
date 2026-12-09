@@ -31,10 +31,9 @@ function readText(where: Where, ask: TextAsk): Promise<string> {
         params: {
           path: where,
           query: {
-            field: ask.field,
+            name: ask.name,
             group: ask.group ?? undefined,
             place: ask.place ?? undefined,
-            name: ask.name ?? undefined,
           },
         },
         parseAs: 'text',

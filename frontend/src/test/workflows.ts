@@ -6,19 +6,16 @@ import type { PrimitiveInfo, PortDecl } from '@/features/organise/workflows/prim
 import { problem } from './server';
 
 /**
- * Run workflows as the editor's tests draw them, and the platform's
- * primitives as the backend lists them: versions the platform no longer
- * reads, with why (diff-check's v1, in the format before 2026-10-07, and
- * exec's v1, retired since exec's v2 compiles what it runs), and each
- * primitive's current version with its ports, its title and what it and
- * each port do (#436), as each primitive's own `primitive.yaml` says them.
+ * Run workflows as the editor's tests draw them, and the platform's one
+ * primitive, exec, as the backend lists it: its ports, its title and what it
+ * and each port do (#436), as its `primitive.yaml` says them.
  *
  * `CLASSIC` is one run of a task judged by comparing output with an answer,
  * in the shape of deploy's unicon/classic@v6 but not a copy of it: its `run`
  * step compiles the submission and runs it on the run's input under the
- * task's limits, and its `check` step compares the output with the run's
- * answer with diff-check, where deploy's compares with a diff script run by
- * exec given a manifest.
+ * task's limits, and its `check` step runs the task's checker on that
+ * output, given the run's answer, where deploy's runs a diff script of the
+ * workflow's own.
  */
 export const CLASSIC = `# One run of a task judged by comparing output with an answer, in the
 # shape of unicon/classic@v6: compile the submission and run it on the
@@ -31,20 +28,25 @@ inputs:
   memory_limit: number
   input: file
   answer: file
+  checker: folder
 steps:
   - id: run
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: \${{ inputs.submission }}
+      program: ["\${{ inputs.submission }}"]
       language: \${{ inputs.language }}
-      stdin: \${{ inputs.input }}
-      time_limit: \${{ inputs.time_limit }}
+      data:
+        input: \${{ inputs.input }}
+      cpu_time_limit: \${{ inputs.time_limit }}
       memory_limit: \${{ inputs.memory_limit }}
   - id: check
-    use: unicon/diff-check@v2
+    use: unicon/exec
     with:
-      actual: \${{ steps.run.output }}
-      expected: \${{ inputs.answer }}
+      program: ["\${{ inputs.checker }}"]
+      language: python
+      data:
+        output: \${{ steps.run.output }}
+        answer: \${{ inputs.answer }}
 outputs:
   time_ms: {from: "\${{ steps.run.time_ms }}", unit: ms}
   memory_kb: {from: "\${{ steps.run.memory_kb }}", unit: KB}
@@ -77,52 +79,26 @@ function port(type: string, more: Partial<PortDecl> = {}): PortDecl {
     options: null,
     optional: false,
     runs: null,
-    secret: false,
+    many: false,
+    reserved: false,
     description: null,
     outcomes: null,
     at_least: null,
     at_most: null,
     better: null,
     inputs: null,
-    names: null,
     outputs: null,
     ...more,
   };
 }
 
-const LIMITS = {
-  time_ms: 2000,
-  cpu_ms: 2000,
-  memory_mb: 256,
-  pids: 128,
-  output_mb: 64,
-  gpus: 0,
-};
-
-/** A version the platform lists but no longer reads, with why. */
-function retired(name: string, problem: string): PrimitiveInfo {
-  return {
-    ref: `unicon/${name}@v1`,
-    name,
-    title: null,
-    description: null,
-    version: 'v1',
-    batch: false,
-    network: false,
-    forms: {},
-    limits: {},
-    limits_from: {},
-    inputs: {},
-    outputs: {},
-    problem,
-  };
-}
-
 /** What exec's every form takes to compile a program. */
-const SOURCE = {
-  source: port('folder', {
+const PROGRAM = {
+  program: port('folder', {
     runs: true,
-    description: "The program's source files, with their layout.",
+    many: true,
+    description:
+      "The program's code, one file or folder or several, put in one folder, where two may not hold the same name.",
   }),
   language: port('enum', {
     options: [
@@ -139,12 +115,11 @@ const SOURCE = {
       'r',
       'ruby',
     ],
-    description: 'The language the source is written in; ipynb is a Jupyter notebook.',
+    description: 'The language the program is written in; ipynb is a Jupyter notebook.',
   }),
   entry: port('text', {
     optional: true,
-    description:
-      'The file the program starts from, when the folder holds more than one that could be.',
+    description: 'The file the program starts from, when more than one could be.',
   }),
 };
 
@@ -157,26 +132,48 @@ function raised(
   return { input: null, max: null, sum: null, ...from, scale, add };
 }
 
-/** What a run takes and how long and how much memory it used, as exec gives them. */
-const TIME_LIMIT = port('number', {
-  description: 'Seconds of CPU time the program may use.',
-});
-const MEMORY_LIMIT = port('number', {
-  description: 'Megabytes of memory the program may use.',
-});
+/** What a run takes besides its program, and how long and how much memory it used, as exec gives them. */
+const RUN = {
+  data: port('named_files', {
+    runs: false,
+    optional: true,
+    description:
+      'Files or folders the program reads, read-only, under /data by their names; its standard input is empty.',
+  }),
+  manifest: port('file', {
+    runs: false,
+    optional: true,
+    description:
+      "The values the program writes in its outbox, its program.yaml as JSON, such as a checker's verdict and score.",
+  }),
+  cpu_time_limit: port('number', {
+    optional: true,
+    description:
+      'Seconds of CPU time the program may use, over all its threads; 1 when no time limit is given.',
+  }),
+  wall_time_limit: port('number', {
+    optional: true,
+    description:
+      'Seconds of real time the program may take; twice the CPU limit and one more when left out.',
+  }),
+  memory_limit: port('number', {
+    description: 'Megabytes of memory the program may use.',
+  }),
+};
 const TIME_MS = port('number', {
   better: 'lower',
   at_least: '0',
   description: 'The CPU time the program used, in milliseconds.',
 });
+const WALL_TIME_MS = port('number', {
+  better: 'lower',
+  at_least: '0',
+  description: 'The real time the program took, in milliseconds.',
+});
 const MEMORY_KB = port('number', {
   better: 'lower',
   at_least: '0',
   description: 'The most memory the program used, in kilobytes.',
-});
-const ARGS = port('text', {
-  optional: true,
-  description: "Arguments added to the program's command line, split on spaces.",
 });
 
 /**
@@ -185,111 +182,63 @@ const ARGS = port('text', {
  * side, or a program compiled and run not at all, which the save uses to
  * check that an organiser's program compiles. The editor draws a step as the
  * first form holding every port it gives (`declared`), so a step given
- * `source` and `language` alone is drawn as the one form.
+ * `program` and `language` alone is drawn as the one form.
  */
 const EXEC: PrimitiveInfo = {
-  ref: 'unicon/exec@v4',
+  ref: 'unicon/exec',
   name: 'exec',
   title: 'Run programs',
   description:
-    'Compiles one program, or several linked by pipes, once, runs them under limits, and records how each ended.',
-  version: 'v2',
-  batch: true,
-  network: false,
+    'Compiles one program, or several linked by pipes, once, runs them under limits, and records how each ended and what each left in its outbox.',
   forms: {
     one: {
       description:
-        'Compiles a program once, runs it under limits and records its output, time and memory.',
+        'Compiles a program once, runs it under limits and records its outbox, time and memory.',
       outputs_from: 'manifest',
       limits: {
-        time_ms: 2000,
-        cpu_ms: 2000,
+        time_ms: 5000,
         memory_mb: 1136,
         pids: 160,
         output_mb: 64,
         gpus: 0,
       },
       limits_from: {
-        time_ms: raised({ input: 'time_limit' }, '2000', '3000'),
-        cpu_ms: raised({ input: 'time_limit' }, '2000', '3000'),
-        memory_mb: raised({ input: 'memory_limit' }, '1', '256'),
+        time_ms: [
+          raised({ input: 'cpu_time_limit' }, '2000', '3000'),
+          raised({ input: 'wall_time_limit' }, '1000', '3000'),
+        ],
+        memory_mb: [raised({ input: 'memory_limit' }, '1', '256')],
       },
-      inputs: {
-        ...SOURCE,
-        stdin: port('file', {
-          runs: false,
-          optional: true,
-          description:
-            'What the program reads on standard input; nothing when left out.',
-        }),
-        files: port('named_files', {
-          runs: false,
-          optional: true,
-          description:
-            "Files placed read-only in the program's working directory, under their names.",
-        }),
-        loads: port('named_files', {
-          runs: true,
-          optional: true,
-          description:
-            'Code the program loads, placed as files are, such as the module a test harness imports.',
-        }),
-        manifest: port('file', {
-          runs: false,
-          optional: true,
-          description:
-            'The reports the program declares, its program.yaml as JSON, when it is one that reports, such as a checker.',
-        }),
-        self_reported: port('boolean', {
-          optional: true,
-          description:
-            "True when the program given a manifest runs the entrant's code, so a report that does not hold is the entrant's runtime error, not a fault.",
-        }),
-        args: ARGS,
-        time_limit: TIME_LIMIT,
-        memory_limit: MEMORY_LIMIT,
-      },
+      inputs: { ...PROGRAM, ...RUN },
       outputs: {
-        output: port('file', {
-          description: 'What the program printed on standard output.',
+        output: port('folder', {
+          description:
+            "The program's outbox, what it left in /box/out, with what it printed on standard output as stdout.",
         }),
         time_ms: TIME_MS,
+        wall_time_ms: WALL_TIME_MS,
         memory_kb: MEMORY_KB,
-        label: port('text', {
-          optional: true,
-          description: 'A finer name for the outcome, from a program given a manifest.',
-        }),
-        message: port('text', {
-          optional: true,
-          description: 'A message shown with the run, from a program given a manifest.',
-        }),
-        staff_message: port('text', {
-          optional: true,
-          description: 'A message only staff see, from a program given a manifest.',
-        }),
-        extras: port('folder', {
+        values_error: port('text', {
           optional: true,
           description:
-            'Every other file a program given a manifest reported, shown with the run and never a column.',
+            'Why the values a program given a manifest declares were not read, when it did not finish or one does not hold.',
+        }),
+        ended: port('outcome', {
+          description: 'How the program ended.',
+          outcomes: {
+            finished: 'green',
+            time_limit: 'amber',
+            memory_limit: 'amber',
+            output_limit: 'amber',
+            crashed: 'red',
+          },
         }),
         log: port('text', { description: 'What the compiler printed, up to 64 KB.' }),
         outcome: port('outcome', {
+          reserved: true,
           description:
-            "How the program's run ended, or that its source did not compile.",
-          outcomes: {
-            accepted:
-              'the program finishes within its limits, and given a manifest reports a verdict of 0',
-            wrong_answer: 'the program given a manifest reports a verdict of 1',
-            time_limit:
-              'it runs out of time, or a program given a manifest reports a verdict of time_limit',
-            memory_limit:
-              'it uses more memory than allowed, or a program given a manifest reports a verdict of memory_limit',
-            output_limit:
-              'it prints more than allowed, or a program given a manifest reports a verdict of output_limit',
-            runtime_error:
-              'it crashes or exits with an error, or a program given a manifest reports a verdict of runtime_error',
-            compile_error: 'the source does not compile, so nothing runs',
-          },
+            'Whether the program finished cleanly within its limits, did not (ended says how), or its source did not compile, so nothing ran.',
+          outcomes: { finished: 'green', unfinished: 'amber', compile_error: 'purple' },
         }),
       },
     },
@@ -298,56 +247,48 @@ const EXEC: PrimitiveInfo = {
         'Compiles programs once, runs them side by side, linked by pipes, each under its own limits, and records how each one ended.',
       outputs_from: 'programs',
       limits: {
-        time_ms: 4000,
-        cpu_ms: 4000,
+        time_ms: 10000,
         memory_mb: 1136,
         pids: 1056,
         output_mb: 64,
         gpus: 0,
       },
       limits_from: {
-        time_ms: raised({ max: 'programs.time_limit' }, '4000', '6000'),
-        cpu_ms: raised({ max: 'programs.time_limit' }, '4000', '6000'),
-        memory_mb: raised({ sum: 'programs.memory_limit' }, '1', '512'),
+        time_ms: [
+          raised({ max: 'programs.cpu_time_limit' }, '4000', '6000'),
+          raised({ max: 'programs.wall_time_limit' }, '2000', '6000'),
+        ],
+        memory_mb: [raised({ sum: 'programs.memory_limit' }, '1', '1024')],
       },
       inputs: {
         programs: port('programs', {
           description:
             'The programs to run side by side, one to eight, by the names the step gives them.',
           inputs: {
-            ...SOURCE,
-            files: port('named_files', {
-              runs: false,
-              optional: true,
-              description:
-                "Files placed read-only in this program's working directory alone, under their names, such as the hidden input.",
-            }),
-            args: ARGS,
-            time_limit: TIME_LIMIT,
-            memory_limit: MEMORY_LIMIT,
-            manifest: port('file', {
-              runs: false,
-              optional: true,
-              description:
-                'The reports the program declares, its program.yaml as JSON, for a program that reports as a checker does.',
-            }),
+            ...PROGRAM,
+            ...RUN,
             stops_others: port('boolean', {
               optional: true,
               description: 'True to stop every other program when this one ends.',
             }),
           },
           outputs: {
+            output: port('folder', {
+              description:
+                "The program's outbox, what it left in /box/out, with what it printed on standard output as stdout.",
+            }),
             time_ms: TIME_MS,
+            wall_time_ms: WALL_TIME_MS,
             memory_kb: MEMORY_KB,
-            ended: port('enum', {
-              options: [
-                'finished',
-                'time_limit',
-                'memory_limit',
-                'output_limit',
-                'runtime_error',
-              ],
+            ended: port('outcome', {
               description: 'How the program ended, finished for a clean exit.',
+              outcomes: {
+                finished: 'green',
+                time_limit: 'amber',
+                memory_limit: 'amber',
+                output_limit: 'amber',
+                crashed: 'red',
+              },
             }),
             signal: port('text', {
               optional: true,
@@ -370,21 +311,19 @@ const EXEC: PrimitiveInfo = {
         links: port('links', {
           optional: true,
           description:
-            'The pipes between the programs, each "<from> -> <to>"; a program\'s first each way is its standard output or input.',
+            'The pipes between the programs, each "<from> -> <to>", the writer\'s file /pipes/to_<to> and the reader\'s /pipes/from_<from>.',
         }),
       },
       outputs: {
         facts: port('file', {
           description:
-            "Every program's facts and reports, as one JSON file, for a verdict script to read.",
+            "Every program's facts and the values it wrote, as one JSON file, for a verdict script to read.",
         }),
         outcome: port('outcome', {
+          reserved: true,
           description:
             'Whether every program was started and measured, or a source did not compile.',
-          outcomes: {
-            accepted: 'every program was started and measured, however it ended',
-            compile_error: "a program's source does not compile, so nothing runs",
-          },
+          outcomes: { finished: 'green', compile_error: 'purple' },
         }),
       },
     },
@@ -394,74 +333,26 @@ const EXEC: PrimitiveInfo = {
       outputs_from: null,
       limits: {
         time_ms: 1000,
-        cpu_ms: 1000,
         memory_mb: 1136,
         pids: 160,
         output_mb: 64,
         gpus: 0,
       },
       limits_from: {},
-      inputs: SOURCE,
+      inputs: PROGRAM,
       outputs: {
         log: port('text', { description: 'What the compiler printed, up to 64 KB.' }),
         outcome: port('outcome', {
+          reserved: true,
           description: 'Whether the source compiles.',
-          outcomes: {
-            accepted: 'the source compiles',
-            compile_error: 'it does not',
-          },
+          outcomes: { finished: 'green', compile_error: 'purple' },
         }),
       },
     },
   },
-  limits: {},
-  limits_from: {},
-  inputs: {},
-  outputs: {},
-  problem: null,
 };
 
-export const PRIMITIVES: PrimitiveInfo[] = [
-  retired(
-    'diff-check',
-    'The primitive unicon/diff-check@v1 is not in the current format.',
-  ),
-  {
-    ref: 'unicon/diff-check@v2',
-    name: 'diff-check',
-    title: 'Compare with the answer',
-    description:
-      "Compares a program's output with the answer, ignoring trailing whitespace.",
-    version: 'v2',
-    batch: true,
-    network: false,
-    forms: {},
-    limits: { ...LIMITS, pids: 32, output_mb: 1 },
-    limits_from: {},
-    inputs: {
-      actual: port('file', { runs: false, description: 'What the program printed.' }),
-      expected: port('file', {
-        runs: false,
-        description: 'The expected answer, from the task.',
-      }),
-    },
-    outputs: {
-      outcome: port('outcome', {
-        description: 'Whether the output matches the answer.',
-        outcomes: {
-          accepted: 'the output matches the answer, ignoring trailing whitespace',
-          wrong_answer: 'it does not',
-        },
-      }),
-    },
-    problem: null,
-  },
-  retired(
-    'exec',
-    'unicon/compile and unicon/exec@v1 to v3 are retired; use unicon/exec@v4.',
-  ),
-  EXEC,
-];
+export const PRIMITIVES: PrimitiveInfo[] = [EXEC];
 
 export const WORKFLOW_API = '/api/v1/workflows/kenny/tuned';
 
@@ -503,7 +394,9 @@ export function filePort(name: string): components['schemas']['BoxInput'] & BoxO
     optional: false,
     options: null,
     accepts: ['file'],
+    kind: 'text',
     once: null,
+    outcomes: null,
   };
 }
 

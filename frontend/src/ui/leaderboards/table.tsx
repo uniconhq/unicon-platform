@@ -70,6 +70,7 @@ export function LeaderboardTable({
                     <ShownValue
                       number={cell?.number ?? null}
                       text={cell?.text}
+                      outcome={cell?.outcome}
                       hidden={cell?.hidden ?? false}
                       decimals={header.decimals ?? undefined}
                     />

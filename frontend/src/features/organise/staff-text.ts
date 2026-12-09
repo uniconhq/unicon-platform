@@ -9,7 +9,7 @@ export function staffText(
   entrant: string,
   ask: TextAsk,
 ): Promise<string> {
-  if (ask.output == null || ask.name == null) return Promise.resolve('');
+  if (ask.output == null) return Promise.resolve('');
   return apiClient
     .GET(
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}/texts/{output}/{name}',

@@ -1,13 +1,17 @@
+import { Fragment, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import type { FileChange, TaskState, WorkflowForm } from '@/api/types';
+import type { CheckRun, FileChange, TaskState, WorkflowForm } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { HubCard } from '@/ui/HubCard';
 import { Chip } from '@/ui/Chip';
 import { Loaded } from '@/ui/feedback/Loaded';
+import { LogText } from '@/ui/LogText';
+import { StatusBadge } from '@/ui/StatusBadge';
 import { Group } from '@/ui/layout';
 import { taskCardPath, taskSectionPath } from '@/lib/sections';
+import { formatExact } from '@/lib/exact';
 import { formatDateTime } from '@/lib/time';
 import { DefinitionErrors } from '../DefinitionErrors';
 import { TaskInContest } from '../contest/TaskEntry';
@@ -64,6 +68,28 @@ function pickedWords(picked: string): string {
   if (space < 0) return picked;
   const tool = TOOL_NAMES[picked.slice(0, space)];
   return tool === undefined ? picked : `${tool}${picked.slice(space + 1)}`;
+}
+
+/** A failed check's run: its numbers, and its outcomes as badges. */
+function CheckRunParts({ run }: { run: CheckRun }) {
+  const parts: [string, ReactNode][] = [
+    ...Object.entries(run.reports).map(([name, number]): [string, ReactNode] => [
+      name,
+      `${name} ${formatExact(number)}`,
+    ]),
+    ...Object.entries(run.outcomes).map(([name, outcome]): [string, ReactNode] => [
+      name,
+      <>
+        {name} <StatusBadge outcome={outcome} />
+      </>,
+    ]),
+  ];
+  return parts.map(([name, shown], at) => (
+    <Fragment key={name}>
+      {at > 0 && ' · '}
+      {shown}
+    </Fragment>
+  ));
 }
 
 /** Where the task's files stand, in a word beside its name. */
@@ -288,10 +314,25 @@ export function TaskStanding({
                         ))}
                         {check.runs.map((run) => (
                           <li key={run.id}>
-                            {run.id}: {run.verdict}
+                            {run.id}: <CheckRunParts run={run} />
+                            {run.state !== null && (
+                              <>
+                                {' '}
+                                <StatusBadge status={run.state} />
+                              </>
+                            )}
                           </li>
                         ))}
                       </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(task.latest?.failed_packages ?? []).length > 0 && (
+                <ul aria-label="Packages that did not build">
+                  {(task.latest?.failed_packages ?? []).map((log, index) => (
+                    <li key={index}>
+                      <LogText title="The packages' build log" text={log} />
                     </li>
                   ))}
                 </ul>

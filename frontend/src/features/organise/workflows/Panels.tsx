@@ -32,6 +32,7 @@ import {
   setInput,
   setUse,
   setValue,
+  unwire,
   wire,
   type EntryFields,
   type InputFields,
@@ -39,6 +40,7 @@ import {
 import type { Values } from '../forms/values';
 import { formatUse, parseUse, type BoxDecl } from './boxes';
 import { BoxFiles, UploadProgress } from './Files';
+import { Gives, OutcomeWords } from './Gives';
 import { useStagedUpload, type Staging } from './staged-upload';
 import {
   VALUE_TYPES,
@@ -53,7 +55,7 @@ import {
   type Workflow,
 } from './model';
 import type { Pinned } from './pins';
-import { declared, type PrimitiveInfo } from './primitives';
+import { declared, type PrimitiveInfo, type SteppedPrimitive } from './primitives';
 import {
   loopRefusal,
   stepInputs,
@@ -66,13 +68,11 @@ import {
   fileType,
   limitsWords,
   needsWords,
-  outcomeWords,
   portMarks,
   primitiveTitle,
   refWords,
   typeWords,
 } from './words';
-import { linkRoles } from './links';
 import classes from './workflows.module.css';
 
 /**
@@ -167,7 +167,7 @@ function Part({ children }: { children: string }) {
 }
 
 /** What a port is for: the primitive's sentence (#436), then what it does, in words. */
-function portLine(primitive: PrimitiveInfo, port: string): string | undefined {
+function portLine(primitive: SteppedPrimitive, port: string): string | undefined {
   const description = primitive.inputs[port]?.description ?? null;
   const marks = portMarks(primitive, port).map(
     (mark) => `${mark.charAt(0).toUpperCase()}${mark.slice(1)}.`,
@@ -214,7 +214,7 @@ function PortValue({
       return null;
     }
     const loop = loopRefusal(workflow, index, whole);
-    if (loop === null) change((values) => wire(values, index, port, whole));
+    if (loop === null) change((values) => wire(values, index, port, whole, shape.many));
     return loop;
   };
   if (shape.type === 'boolean')
@@ -255,9 +255,11 @@ function PortValue({
 /**
  * One of a step's ports: one choice of where its value comes from, offering
  * only the sources that fit, and for a port that takes a plain value, a fixed
- * value, whose field shows once it is chosen. A value the drawer cannot edit, several values as a mapping of
- * files or a value written on a file port, is said here and can be cleared;
- * its parts are changed in the file.
+ * value, whose field shows once it is chosen. A port that takes several
+ * values lists each wire, each with its own remove, and a choice that adds
+ * one more. A value the drawer cannot edit, several values as a mapping of
+ * files, or a value written on a file port, is said here and can be
+ * cleared; its parts are changed in the file.
  */
 function PortRow({
   workflow,
@@ -278,6 +280,25 @@ function PortRow({
   const value = workflow.steps[index]?.with[port];
   const label = `${port}${shape.optional ? ' (optional)' : ''}`;
   const plain = SCALARS.includes(shape.type);
+  const wires = !shape.many
+    ? null
+    : value === undefined
+      ? []
+      : value.kind === 'list' && value.items.every((item) => item.kind === 'wire')
+        ? refsOf(value)
+        : null;
+  if (wires !== null)
+    return (
+      <SeveralWires
+        port={port}
+        label={label}
+        line={shape.line}
+        wires={wires}
+        fitting={fitting}
+        add={(ref) => change((values) => wire(values, index, port, ref, true))}
+        remove={(ref) => change((values) => unwire(values, index, port, ref))}
+      />
+    );
   const fixed =
     value?.kind === 'mapping' || value?.kind === 'list'
       ? (() => {
@@ -300,7 +321,6 @@ function PortRow({
             {shape.line}
           </BodyText>
         )}
-        {shape.type === 'links' && <LinkEnds step={workflow.steps[index]} />}
         <EditOnly>
           <div>
             <Button
@@ -336,7 +356,8 @@ function PortRow({
         onChange={(chosen) => {
           setWriting(chosen === FIXED);
           const ref = offered.find((found) => refText(found) === chosen);
-          if (ref !== undefined) change((values) => wire(values, index, port, ref));
+          if (ref !== undefined)
+            change((values) => wire(values, index, port, ref, shape.many));
           else if (value !== undefined && (chosen !== FIXED || wired !== null))
             change((values) => clearPort(values, index, port));
         }}
@@ -348,46 +369,86 @@ function PortRow({
   );
 }
 
-function LinkEnds({ step }: { step: Workflow['steps'][number] | undefined }) {
-  const programs = step?.with.programs;
-  const links = step?.with.links;
-  if (programs?.kind !== 'mapping' || links?.kind !== 'list') return null;
-  const roles = linkRoles(
-    programs.entries.map((each) => each.name),
-    links.items.map((each) =>
-      each.kind === 'literal' && typeof each.value === 'string' ? each.value : '',
-    ),
-  );
+/** The wires into a port that takes several values, each with its remove, and a choice that adds one. */
+function SeveralWires({
+  port,
+  label,
+  line,
+  wires,
+  fitting,
+  add,
+  remove,
+}: {
+  port: string;
+  label: string;
+  line: string | undefined;
+  wires: Ref[];
+  fitting: Ref[];
+  add: (ref: Ref) => void;
+  remove: (ref: Ref) => void;
+}) {
+  const free = fitting.filter((ref) => !wires.some((each) => sameRef(each, ref)));
   return (
-    <ul aria-label="Link ends">
-      {roles.map((role, index) =>
-        role === null ? null : (
-          <li key={index}>
-            {role.writer}: {role.out}; {role.reader}: {role.into}
-          </li>
-        ),
+    <Stack gap={4}>
+      <BodyText size="sm">
+        <strong>{label}</strong>{' '}
+        {wires.length === 0 ? 'is wired from nothing yet.' : 'is wired from:'}
+      </BodyText>
+      {line !== undefined && (
+        <BodyText size="sm" tone="secondary">
+          {line}
+        </BodyText>
       )}
-    </ul>
+      {wires.length > 0 && (
+        <ul className={classes.wireList} aria-label={`The wires into ${port}`}>
+          {wires.map((ref) => (
+            <li key={refText(ref)}>
+              <BodyText size="sm">{refWords(ref)}</BodyText>
+              <EditOnly>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  label={`Remove the wire from ${refWords(ref)}`}
+                  onClick={() => remove(ref)}
+                >
+                  Remove
+                </Button>
+              </EditOnly>
+            </li>
+          ))}
+        </ul>
+      )}
+      <EditOnly>
+        <Select
+          label={`Add a source to ${port}`}
+          value=""
+          placeholder="Choose a source to add"
+          options={free.map((ref) => ({ value: refText(ref), label: refWords(ref) }))}
+          onChange={(chosen) => {
+            const ref = free.find((found) => refText(found) === chosen);
+            if (ref !== undefined) add(ref);
+          }}
+        />
+      </EditOnly>
+    </Stack>
   );
 }
 
 /**
  * What the author never acts on, said once in plain words for whoever wants
- * it: the primitive, how it runs many runs, the verdicts it gives, what it
- * keeps secret, and what it gets each time it runs and whose limits those
- * are (M56).
+ * it: the primitive, the outcomes it reports, and what it gets each time it
+ * runs and whose limits those are (M56).
  */
 function Details({
   primitive,
   step,
   workflow,
 }: {
-  primitive: PrimitiveInfo;
+  primitive: SteppedPrimitive;
   step: Workflow['steps'][number];
   workflow: Workflow;
 }) {
-  const secret = Object.entries(primitive.inputs).filter(([, port]) => port.secret);
-  const outcome = outcomeWords(primitive);
+  const outcome = Object.values(primitive.outputs).find((port) => port.reserved);
   const limits = limitsWords(primitive, step, workflow);
   return (
     <details className={classes.details}>
@@ -396,29 +457,13 @@ function Details({
         <li>
           Primitive <code>{primitive.ref}</code>
         </li>
-        {primitive.batch && (
+        {outcome?.outcomes != null && (
           <li>
-            When a grading has many runs of it, one start serves them all rather than
-            one start each, and each run keeps its own limits.
+            Outcome it reports
+            {outcome.description === null ? '' : `: ${outcome.description}`}
+            <OutcomeWords outcomes={outcome.outcomes} label="Outcomes it reports" />
           </li>
         )}
-        {primitive.network && <li>It can reach the network.</li>}
-        {typeof outcome === 'string' && <li>Verdict it gives: {outcome}</li>}
-        {Array.isArray(outcome) && (
-          <li>
-            Verdict it gives, one of:
-            <ul className={classes.detailList} aria-label="Verdicts it gives">
-              {outcome.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </li>
-        )}
-        {secret.map(([name]) => (
-          <li key={name}>
-            {name} is kept from the entrant’s program, so a task may give it a secret.
-          </li>
-        ))}
         {limits !== null && (
           <li>
             {limits.gets} {limits.whose}
@@ -468,22 +513,16 @@ export function StepPanel({
   const use = primitive === null ? parseUse(step.use) : null;
   const box = primitive === null ? boxes.get(step.use) : undefined;
   const newer = box?.newer ?? null;
-  const versions = [...primitives.values()].filter(
-    (found) =>
-      found.problem === null && primitive !== null && found.name === primitive.name,
-  );
   const shapes: PortShape[] = (stepInputs(primitives, boxes, step) ?? []).map(
     (input) => ({
       ...input,
       line: primitive === null ? undefined : portLine(primitive, input.name),
     }),
   );
-  const outputs = stepOutputs(primitives, boxes, step)
-    .filter((output) => output.type !== 'outcome')
-    .map((output) => ({
-      ...output,
-      description: primitive?.outputs[output.name]?.description ?? null,
-    }));
+  const outputs = stepOutputs(primitives, boxes, step).map((output) => ({
+    ...output,
+    description: primitive?.outputs[output.name]?.description ?? null,
+  }));
   const newerRef =
     use === null || newer === null ? null : formatUse({ ...use, version: newer });
   const problems = [
@@ -612,31 +651,8 @@ export function StepPanel({
       {outputs.length > 0 && (
         <>
           <Part>What it gives</Part>
-          <ul className={classes.outputs} aria-label="What it gives">
-            {outputs.map((output) => (
-              <li key={output.name}>
-                <strong>{output.name}</strong>{' '}
-                <span className={classes.ref}>{output.type}</span>
-                {output.description !== null && (
-                  <BodyText size="sm" tone="secondary">
-                    {output.description}
-                  </BodyText>
-                )}
-              </li>
-            ))}
-          </ul>
+          <Gives outputs={outputs} />
         </>
-      )}
-      {versions.length > 1 && primitive !== null && (
-        <Select
-          label="Version"
-          value={step.use}
-          options={versions.map((found) => ({
-            value: found.ref,
-            label: found.version,
-          }))}
-          onChange={(chosen) => change((values) => setUse(values, index, chosen))}
-        />
       )}
       {primitive !== null && (
         <Details primitive={primitive} step={step} workflow={workflow} />

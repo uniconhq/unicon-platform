@@ -74,8 +74,8 @@ const PARTS = [
 ] as const;
 
 /**
- * What a save does, in the same words before it, as the question a running
- * contest asks, and after it, as its answer (#449, M66): whether anyone's
+ * What a save does, in the same words before it, beside the question the
+ * server asks, and after it, as its answer (#449, M66): whether anyone's
  * result changes, then what runs again, the scores and what entrants read,
  * each part a line or more.
  */
@@ -228,7 +228,7 @@ export function SaveOutcome<Body = WriteFile>({
           <>
             <Effect effect={effect} />
             <BodyText>
-              <strong>The contest is running. Publish this change now?</strong>
+              <strong>{error.detail}</strong>
             </BodyText>
           </>
         )}

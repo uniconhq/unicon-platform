@@ -323,9 +323,7 @@ async def _token(client: httpx.AsyncClient, path: str) -> str:
     return token
 
 
-STARTER_RUNS = (
-    "      runs:\n      - of: all\n        fields:\n        - verdict\n        - passed\n"
-)
+STARTER_RUNS = "      runs:\n      - of: all\n        fields:\n        - verdict\n        - score\n"
 """The starter's run entry, the last lines of its `show`."""
 SHOWN = (
     "    after_deadline:\n      runs:\n        - of: all\n          fields:\n"

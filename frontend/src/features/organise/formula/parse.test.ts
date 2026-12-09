@@ -309,7 +309,7 @@ describe('checkFormula', () => {
 
   it('asks a task to read a column off a pick', () => {
     expect(messages('first(all)', task)).toEqual([
-      'a pick gives a run, not a number or text: read one of its columns, such as .verdict',
+      'a pick gives a run, not a number or text: read one of its columns',
     ]);
     expect(messages('last(all).colour', task)).toEqual(['not a column of a run']);
     expect(messages('st1.passed', task)).toEqual(['not a name you can use here']);

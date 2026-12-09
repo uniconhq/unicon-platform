@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import tableClasses from '@/ui/table.module.css';
-import { entryTitle } from './scored-text';
 import classes from './scored.module.css';
 
 /** One column of a group's runs: its heading, and what each run shows in it. */
@@ -18,10 +17,9 @@ export function RunsTable<Run>({
   columns: RunColumn<Run>[];
   keyOf: (run: Run) => string;
 }) {
-  const title = entryTitle(group);
   return (
-    <section aria-label={`Group ${title}`} className={classes.group}>
-      <h4 className={classes.groupTitle}>{title}</h4>
+    <section aria-label={`Group ${group}`} className={classes.group}>
+      <h4 className={classes.groupTitle}>{group}</h4>
       <div className={tableClasses.scroll}>
         <table className={`${tableClasses.table} ${tableClasses.compact}`}>
           <thead>

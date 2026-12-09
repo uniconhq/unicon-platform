@@ -3,14 +3,7 @@ import type { RunShown, ShownFile, TaskRun } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { OutLink } from '@/ui/OutLink';
-import {
-  entryTitle,
-  groupsOf,
-  pathName,
-  runTitle,
-  shownPath,
-  keyLine,
-} from './scored-text';
+import { groupsOf, pathName, runTitle, shownPath, keyLine } from './scored-text';
 import { RunsTable } from './RunsTable';
 import classes from './scored.module.css';
 
@@ -129,12 +122,7 @@ export function RunInputs({
   run,
   readFiles,
 }: {
-  run: {
-    group: string;
-    place: number;
-    key: RunShown['key'];
-    labelled?: RunShown['labelled'];
-  };
+  run: { group: string; place: number; key: RunShown['key'] };
   readFiles?: ReadFiles;
 }) {
   const line = keyLine(run.key);
@@ -149,7 +137,7 @@ export function RunInputs({
         files.map(({ name, path }) => (
           <OpenFiles
             key={name}
-            label={`Files of ${name}, ${entryTitle(run.group)} ${runTitle(run)}`}
+            label={`Files of ${name}, ${run.group} ${runTitle(run)}`}
             value={path}
             ask={{ group: run.group, place: run.place, name }}
             readFiles={readFiles}

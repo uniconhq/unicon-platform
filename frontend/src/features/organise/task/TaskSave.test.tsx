@@ -297,9 +297,9 @@ describe('saving a task file', () => {
     await editAndSave();
 
     const alert = await screen.findByRole('alert');
-    // The first line, then each part with its lines, then the question.
+    // The first line, then each part with its lines, then the server's question.
     expect(alert.textContent).toMatch(
-      /^Results change\.Runs again4 submissions .*Scores.*What entrants read.*The contest is running\. Publish this change now\?/,
+      /^Results change\.Runs again4 submissions .*Scores.*What entrants read.*The contest is running, so this save asks before it publishes\. Publish it, or keep it as a draft\./,
     );
     expect(linesOf(alert, 'Runs again')).toEqual([
       '4 submissions are graded again: the time limit changes.',

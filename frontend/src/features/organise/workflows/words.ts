@@ -2,55 +2,26 @@ import { formatExact, ratioDigits } from '@/lib/exact';
 import { listed } from '@/lib/listed';
 import type { Box } from './layout';
 import type { Ref, OutputEntry, Workflow } from './model';
-import type { PrimitiveInfo } from './primitives';
-import { verdictLabel } from '@/ui/verdicts';
+import type { SteppedPrimitive } from './primitives';
 
 /**
  * How the workflow editor names what a workflow holds, in words rather than
  * in the file's keys (M31): a primitive by its title, a step by how often it
  * runs, a port by what it does that the author acts on, and a wire by where
- * its value comes from. What the author never acts on (a primitive taking a
- * batch, its outcome, a port that keeps a secret) has no word here; the
- * step's drawer says it under Details, with what the step gets each time it
- * runs (`limitsWords`).
+ * its value comes from. What the author never acts on (a primitive's
+ * outcome) has no word here; the step's drawer says it under Details, with
+ * what the step gets each time it runs (`limitsWords`).
  */
 
 /** A primitive as a person names it: its title, or its name without one (#436). */
-export function primitiveTitle(primitive: PrimitiveInfo): string {
+export function primitiveTitle(
+  primitive: Pick<SteppedPrimitive, 'title' | 'name'>,
+): string {
   return primitive.title ?? primitive.name;
-}
-
-/** An outcome word as a sentence names it: "Compile error", from its badge's "COMPILE ERROR". */
-function outcomeName(outcome: string): string {
-  const label = verdictLabel(outcome).toLowerCase();
-  return `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
-}
-
-/**
- * The verdicts a step can give, from the primitive's own words for each
- * (M56): "Accepted if the source compiles." for one; "Accepted if the source
- * compiles, otherwise Compile error." for two, since the second is all the
- * first is not; and for more, one line each, "Time limit if it runs out of
- * time". Falls back to the port's own sentence for a primitive that says
- * none, and null where it says nothing at all.
- */
-export function outcomeWords(primitive: PrimitiveInfo): string | string[] | null {
-  const port = primitive.outputs.outcome;
-  const outcomes = Object.entries(port?.outcomes ?? {});
-  if (outcomes.length === 0) return port?.description ?? null;
-  const [first, second] = outcomes;
-  if (first !== undefined && outcomes.length <= 2) {
-    const [word, when] = first;
-    return second === undefined
-      ? `${outcomeName(word)} if ${when}.`
-      : `${outcomeName(word)} if ${when}, otherwise ${outcomeName(second[0])}.`;
-  }
-  return outcomes.map(([word, when]) => `${outcomeName(word)} if ${when}`);
 }
 
 const LIMIT_WORDS: Record<string, string> = {
   time_ms: 'time',
-  cpu_ms: 'time',
   memory_mb: 'memory',
   pids: 'process',
   output_mb: 'output',
@@ -58,11 +29,11 @@ const LIMIT_WORDS: Record<string, string> = {
 };
 
 /** "sets the time limit" for a port a primitive raises its time limits from. */
-function limitWords(primitive: PrimitiveInfo, port: string): string | null {
+function limitWords(primitive: SteppedPrimitive, port: string): string | null {
   const limits = [
     ...new Set(
       Object.entries(primitive.limits_from)
-        .filter(([, source]) => source.input === port)
+        .filter(([, sources]) => sources.some((source) => source.input === port))
         .map(([limit]) => LIMIT_WORDS[limit] ?? limit),
     ),
   ];
@@ -72,7 +43,7 @@ function limitWords(primitive: PrimitiveInfo, port: string): string | null {
 }
 
 /** What a step's input port does that the author acts on, in words. */
-export function portMarks(primitive: PrimitiveInfo, port: string): string[] {
+export function portMarks(primitive: SteppedPrimitive, port: string): string[] {
   const decl = primitive.inputs[port];
   return [
     decl?.runs ? 'runs this as a program' : null,
@@ -169,31 +140,11 @@ function counted(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** What each limit a primitive takes is, after "up to": its time once when both are equal. */
+/** What each limit a primitive takes is, after "up to". */
 function limitParts(limits: Record<string, number>): string[] {
-  const {
-    time_ms: time,
-    cpu_ms: cpu,
-    memory_mb,
-    pids,
-    output_mb,
-    gpus,
-    ...rest
-  } = limits;
-  const times =
-    time !== undefined && cpu !== undefined
-      ? time === cpu
-        ? [`up to ${seconds(time)}`]
-        : [
-            `up to ${seconds(time)} of running time and ${seconds(cpu)} of processor time`,
-          ]
-      : time !== undefined
-        ? [`up to ${seconds(time)}`]
-        : cpu !== undefined
-          ? [`up to ${seconds(cpu)} of processor time`]
-          : [];
+  const { time_ms: time, memory_mb, pids, output_mb, gpus, ...rest } = limits;
   return [
-    ...times,
+    time === undefined ? null : `up to ${seconds(time)}`,
     memory_mb === undefined ? null : `${megabytes(memory_mb)} of memory`,
     pids === undefined ? null : counted(pids, 'process', 'processes'),
     output_mb === undefined ? null : `${megabytes(output_mb)} of output`,
@@ -235,20 +186,25 @@ function sourceWords(
  * its own.
  */
 export function limitsWords(
-  primitive: PrimitiveInfo,
+  primitive: SteppedPrimitive,
   step: Workflow['steps'][number] | undefined,
   workflow: Workflow,
 ): { gets: string; whose: string } | null {
   const parts = limitParts(primitive.limits);
   if (parts.length === 0) return null;
-  const raised = new Map<string, string>();
-  for (const [limit, source] of Object.entries(primitive.limits_from)) {
+  const raised = new Map<string, Set<string>>();
+  for (const [limit, sources] of Object.entries(primitive.limits_from)) {
     const word = LIMIT_WORDS[limit] ?? limit;
-    if (source.input === null || raised.has(word)) continue;
-    raised.set(word, sourceWords(step, workflow, source.input));
+    for (const source of sources) {
+      if (source.input === null) continue;
+      const from = raised.get(word) ?? new Set();
+      raised.set(word, from.add(sourceWords(step, workflow, source.input)));
+    }
   }
   const grows = [...raised].map(([word, from], at) =>
-    at === 0 ? `its ${word} grows with ${from}` : `its ${word} with ${from}`,
+    at === 0
+      ? `its ${word} grows with ${listed([...from])}`
+      : `its ${word} with ${listed([...from])}`,
   );
   const gets = `What this step gets each time it runs: ${parts.join(', ')}${
     grows.length === 0 ? '' : `; ${listed(grows)}`
@@ -256,7 +212,7 @@ export function limitsWords(
   const runsProgram =
     raised.size > 0 &&
     Object.values(primitive.inputs).some((port) => port.runs === true);
-  const sources = [...new Set(raised.values())];
+  const sources = [...new Set([...raised.values()].flatMap((from) => [...from]))];
   return {
     gets,
     whose: runsProgram

@@ -9,7 +9,6 @@ import {
   TASK_API,
   publicationList,
   repoFiles,
-  runsResult,
   taskState,
   publishedTask,
 } from '@/test/organiser';
@@ -61,7 +60,6 @@ const stuck: Grading = {
   latest: true,
   status: 'system_error',
   error: 'The grading machine lost its run before it began.',
-  result: null,
   queued_at: '2026-09-26T10:00:00Z',
   dispatched_at: '2026-09-26T10:00:01Z',
   started_at: null,
@@ -98,40 +96,6 @@ describe("the task's gradings", () => {
     );
   });
 
-  it('shows what a finished grading came to', async () => {
-    const done = (number: number, made: NonNullable<Grading['result']>): Grading => ({
-      ...stuck,
-      id: `0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c4${String(number)}`,
-      submission_number: number,
-      status: 'done',
-      error: null,
-      result: made,
-    });
-    open([
-      done(
-        7,
-        runsResult(['compile_error', 'compile_error'], {
-          solution: 'compile_error',
-        }),
-      ),
-      done(
-        6,
-        runsResult(['accepted', 'accepted'], {
-          solution: 'accepted',
-          compare: 'accepted',
-        }),
-      ),
-      done(5, runsResult(['accepted', 'time_limit', 'wrong_answer'])),
-    ]);
-
-    const table = await screen.findByRole('table', { name: 'Gradings' });
-    const [, stopped, passed, failed] = within(table).getAllByRole('row');
-    expect(stopped).toHaveTextContent('COMPILE ERROR');
-    expect(passed).toHaveTextContent('ACCEPTED');
-    expect(failed).toHaveTextContent('TIME LIMIT');
-    expect(within(table).queryByRole('columnheader', { name: 'Stage' })).toBeNull();
-  });
-
   it('offers Cancel on a system error alone', async () => {
     const finished: Grading = {
       ...stuck,
@@ -163,7 +127,6 @@ describe("the task's gradings", () => {
       publication: 3,
       status: 'done',
       error: null,
-      result: runsResult([], { solution: 'compile_error' }),
     };
     open([second, waiting, { ...stuck, latest: false }]);
 
@@ -177,7 +140,6 @@ describe("the task's gradings", () => {
       name: 'B submission 3 by ada',
     });
     expect(within(third).getAllByRole('row')).toHaveLength(1);
-    expect(third).toHaveTextContent('COMPILE ERROR');
     expect(third).toHaveTextContent('publication 3');
 
     const toggle = within(third).getByRole('button', {
@@ -340,7 +302,6 @@ describe("the organisers' scored view of a submission", () => {
     ...stuck,
     status: 'done',
     error: null,
-    result: runsResult(['accepted']),
     finished_at: '2026-09-26T10:01:00Z',
   };
   const filledIn: OrganisedSubmission = {
@@ -354,19 +315,21 @@ describe("the organisers' scored view of a submission", () => {
       limit: null,
       compiled: null,
       facts: {},
-      once: { reports: {}, texts: {} },
+      once: { reports: {}, outcomes: {}, texts: {} },
       inputs: {},
       run_values: [
         {
           name: 'score',
           number: '100',
           text: null,
+          outcome: null,
           waiting: false,
           self_reported: false,
           show: 'after_deadline',
           runs: ['run-1'],
           values: [],
           facts: [],
+          error: null,
         },
       ],
       runs: [
@@ -376,13 +339,10 @@ describe("the organisers' scored view of a submission", () => {
           id: 'run-1',
           dropped: false,
           key: {},
-          verdict: 'accepted',
-          passed: 1,
+          state: null,
           reports: [{ title: 'Run time', unit: 'ms', number: '12' }],
+          outcomes: [],
           texts: {},
-          label: null,
-          labelled: null,
-          message: null,
         },
       ],
     },

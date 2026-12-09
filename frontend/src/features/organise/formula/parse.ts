@@ -457,7 +457,7 @@ function words(where: Where) {
     ? {
         each: 'one per run, so it sits inside sum, min, max, count or a pick',
         set: 'a group, not a number: count its runs, or fold one of its columns',
-        pick: 'a pick gives a run, not a number or text: read one of its columns, such as .verdict',
+        pick: 'a pick gives a run, not a number or text: read one of its columns',
         field: 'not a column of a run',
         count: 'count takes a group, such as',
       }

@@ -76,6 +76,7 @@ async function stubOrganiserApi(page: Page) {
       at: '2026-09-29T09:00:00Z',
       check: null,
       failed_checks: [],
+      failed_packages: [],
     },
     draft: false,
     errors: [],
@@ -227,7 +228,7 @@ async function stubOrganiserApi(page: Page) {
     }
     if (path === `${task}/show-preview`) {
       // A made-up graded submission: the first run of each run entry the
-      // show lists always, accepted.
+      // show lists always, its verdict made up as accepted.
       const body = request.postDataJSON() as {
         show: { always?: { runs?: { of: string }[] } };
         moment: Schemas['ShowPreview']['moment'];
@@ -235,7 +236,7 @@ async function stubOrganiserApi(page: Page) {
       return json(route, {
         hidden: 0,
         moment: body.moment,
-        sample: [{ verdict: 'accepted', passed: '1' }],
+        sample: [{ verdict: { word: 'accepted', colour: 'green' } }],
         result: {
           id: '00000000-0000-0000-0000-000000000000',
           attempt: 1,
@@ -243,7 +244,7 @@ async function stubOrganiserApi(page: Page) {
           reason: null,
           limit: null,
           compiled: 1,
-          once: { reports: {}, texts: {} },
+          once: { reports: {}, outcomes: {}, texts: {} },
           inputs: {},
           reveal_at: null,
           run_values: [],
@@ -253,13 +254,10 @@ async function stubOrganiserApi(page: Page) {
             id: null,
             dropped: false,
             key: {},
-            verdict: 'accepted',
-            passed: null,
+            state: null,
             reports: [],
+            outcomes: [{ title: 'verdict', word: 'accepted', colour: 'green' }],
             texts: {},
-            label: null,
-            labelled: null,
-            message: null,
           })),
         },
       } satisfies Schemas['ShowPreview']);
@@ -318,6 +316,7 @@ async function stubOrganiserApi(page: Page) {
         graded: false,
         yanked: null,
         text_values: [],
+        value_words: {},
         limits: { max: 50, count: 1, per: 30 },
       } satisfies Schemas['WorkflowForm']);
     }
@@ -678,6 +677,31 @@ scoring:
       runs: [{of: samples, fields: [verdict]}]
 `),
   };
+  // The workflow gives each run a verdict, an outcome with its words' colours.
+  await page.route('**/api/v1/workflows/unicon/classic/versions/v6/box*', (route) =>
+    route.fulfill({
+      json: {
+        run: true,
+        newer_version: null,
+        description: null,
+        inputs: [],
+        outputs: [
+          {
+            name: 'verdict',
+            type: 'outcome',
+            kind: 'text',
+            once: false,
+            title: null,
+            unit: null,
+            better: null,
+            at_least: null,
+            at_most: null,
+            outcomes: { accepted: 'green', wrong_answer: 'red' },
+          },
+        ],
+      } satisfies Schemas['WorkflowBox'],
+    }),
+  );
   await page.goto('/orgs/acme/contests/spring/tasks/sum');
   const groups = page.getByRole('table', { name: 'Groups', exact: true });
   await groups
@@ -699,11 +723,11 @@ scoring:
       .getByRole('combobox', { name: 'Runs of', exact: true }),
   ).toHaveValue('tests');
   await expect(
-    shown.getByRole('checkbox', { name: 'Verdict of tests, Always', exact: true }),
+    shown.getByRole('checkbox', { name: 'verdict of tests, Always', exact: true }),
   ).toBeChecked();
   const preview = page.getByRole('region', { name: "An entrant's page", exact: true });
   await expect(preview.getByRole('region', { name: 'Group tests' })).toContainText(
-    'ACCEPTED',
+    'Test 1',
   );
   // At a phone's width the grid and the preview keep within the page.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -794,6 +818,7 @@ test('the Runs card pairs files and lines up its cells', async ({ page }) => {
           graded: false,
           yanked: null,
           text_values: [],
+          value_words: {},
           limits: { max: 50, count: 1, per: 30 },
           inputs: ['input', 'answer'].map((id) => ({
             id,
@@ -913,6 +938,7 @@ test('long run paths and report titles stay within the page and their Result row
           graded: false,
           yanked: null,
           text_values: [],
+          value_words: {},
           limits: { max: 50, count: 1, per: 30 },
           inputs: [
             {

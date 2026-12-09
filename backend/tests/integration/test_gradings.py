@@ -88,7 +88,7 @@ async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
     )
     assert body["cancel_reason"] == REASON["reason"]
     assert body["error"]
-    assert (body["submission_number"], body["result"]) == (1, None)
+    assert body["submission_number"] == 1
     assert body["finished_at"] is not None
     assert (again.status_code, again.json()["current"]) == (409, "cancelled")
     assert (retried.status_code, retried.json()["code"]) == (409, "wrong_status")

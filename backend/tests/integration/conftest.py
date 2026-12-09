@@ -140,14 +140,14 @@ async def run_pipelines(
     pipelines: tuple[str, ...] = ("save", "grading"),
 ) -> None:
     """Every run of the kinds `pipelines` names started and not yet
-    begun, run to its end, and any run that starts in turn. A step
-    done once, a build at the save, is accepted; each run of the step that
-    compiles the entrant's code ends `verdict`, writing its output, its time
-    and its memory when accepted, and every run of it `compile_error` with
-    its log when `verdict` is that; each run of a later step, the classic
-    workflow's compare, is accepted with a score of 1. A later step does
-    only the runs every earlier step accepted, and one left with none is
-    skipped, as the step helper skips it.
+    begun, run to its end, and any run that starts in turn. A step done
+    once, a build at the save, finishes; each run of the step that compiles
+    the entrant's code finishes, writing its outbox, its time and its
+    memory, or ends `compile_error` with its log when `verdict` is that;
+    each run of a later step, the classic workflow's compare, finishes
+    with `verdict` and a score of 1 when that is `accepted`, else 0. A later
+    step does only the runs every earlier step finished, and one left with
+    none is skipped.
     """
     machines = MACHINES[client]
     while waiting := machines.waiting(pipelines):
@@ -158,13 +158,13 @@ async def run_pipelines(
 async def _written(machines: Machines, run: RunId, verdict: str) -> dict[str, Written]:
     """What each step of the run writes to its artifact."""
     written: dict[str, Written] = {}
-    accepted: set[str] | None = None
+    finished: set[str] | None = None
     for step in await machine_steps(machines.setup, machines.forge.ci.runs[run].dispatch.grading):
         if step.runs is None:
-            outputs = {"outcome": "accepted", "log": CHECKER_LOG}
+            outputs = {"outcome": "finished", "log": CHECKER_LOG}
             written[step.step] = _outputs({"schema_version": 6, "outputs": outputs})
             continue
-        runs = [each for each in step.runs if accepted is None or each in accepted]
+        runs = [each for each in step.runs if finished is None or each in finished]
         if not runs:
             written[step.step] = {"skipped": b""}
             continue
@@ -173,7 +173,7 @@ async def _written(machines: Machines, run: RunId, verdict: str) -> dict[str, Wr
             {"run": each, "outputs": _item(step, each, verdict, files)} for each in runs
         ]
         written[step.step] = _outputs({"schema_version": 6, "batch": batch}) | files
-        accepted = {entry["run"] for entry in batch if entry["outputs"]["outcome"] == "accepted"}
+        finished = {entry["run"] for entry in batch if entry["outputs"]["outcome"] == "finished"}
     return written
 
 
@@ -181,15 +181,18 @@ def _item(step: MachineStep, run: str, verdict: str, files: dict[str, bytes]) ->
     """One run's outputs, its files added to `files`."""
     if step.compiles and verdict == "compile_error":
         return {"outcome": "compile_error", "log": COMPILE_LOG}
-    outcome = verdict if step.compiles else "accepted"
+    files[f"out/{run}/output/stdout"] = b"3\n"
     ran: dict[str, Any] = {
-        "outcome": outcome,
+        "outcome": "finished",
+        "ended": "finished",
         "log": SOLUTION_LOG if step.compiles else CHECKER_LOG,
+        "output": {"folder": f"out/{run}/output"},
+        "time_ms": 12,
+        "wall_time_ms": 15,
+        "memory_kb": 2048,
     }
-    if outcome == "accepted":
-        ran |= {"output": {"file": f"out/{run}/output"}, "time_ms": 12, "memory_kb": 2048}
-        ran |= {} if step.compiles else {"score": 1}
-        files[f"out/{run}/output"] = b"3\n"
+    if not step.compiles:
+        ran |= {"verdict": verdict, "score": int(verdict == "accepted")}
     return ran
 
 

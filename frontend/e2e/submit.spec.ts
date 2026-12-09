@@ -51,7 +51,7 @@ const queued = {
   reason: null,
   limit: null,
   compiled: null,
-  once: { reports: {}, texts: {} },
+  once: { reports: {}, outcomes: {}, texts: {} },
   inputs: {},
   reveal_at: null,
   run_values: [],
@@ -64,13 +64,10 @@ const runOf = (overrides: Partial<Schemas['RunShown']>): Schemas['RunShown'] => 
   id: null,
   dropped: false,
   key: { seed: 1 },
-  verdict: 'accepted',
-  passed: 1,
+  state: null,
   reports: [],
+  outcomes: [],
   texts: {},
-  label: null,
-  labelled: null,
-  message: null,
   ...overrides,
 });
 
@@ -84,15 +81,15 @@ const graded = {
   ...queued,
   status: 'graded',
   compiled: 1,
-  once: { reports: {}, texts: LOG },
+  once: { reports: {}, outcomes: {}, texts: LOG },
   runs: [
     runOf({ reports: [{ title: 'Run time', unit: 'ms', number: '12' }] }),
     runOf({
       place: 2,
       key: {},
-      verdict: 'wrong_answer',
-      passed: 0,
       reports: [{ title: 'Run time', unit: 'ms', number: '30' }],
+      outcomes: [{ title: 'verdict', word: 'wrong_answer', colour: 'red' }],
+      texts: { detail: { name: null, output: null } },
     }),
   ],
 } satisfies Schemas['Result'];
@@ -116,8 +113,8 @@ type State = {
   /** Replaces an opened submission's grading from the second read of it. */
   later: Schemas['Result'] | null;
   detailReads: number;
-  /** What an opened submission's log holds, read when it is shown. */
-  log: string;
+  /** What each text of an opened submission holds, by name, read when it is shown. */
+  texts: Record<string, string>;
   /** The runs and settings the task's page shows before any submission. */
   runs: Schemas['TaskRun'][];
   shownInputs: Record<string, unknown>;
@@ -138,7 +135,7 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     alreadyHeld: false,
     later: null,
     detailReads: 0,
-    log: 'Compiled cleanly.',
+    texts: { log: 'Compiled cleanly.', detail: 'Expected 3, got 4.' },
     runs: [],
     shownInputs: {},
     filesAsked: [],
@@ -253,7 +250,7 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
           }),
         });
       }
-      // Made now, as the backend would: the page asks for a verdict more
+      // Made now, as the backend would: the page asks for a result more
       // often the newer the submission waiting on one is.
       const made: Submission = {
         number: state.submissions.length + 1,
@@ -287,7 +284,12 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
       } satisfies Schemas['ShownInputFiles']);
     }
     if (/^\/submissions\/\d+\/text$/.test(path)) {
-      return route.fulfill({ status: 200, contentType: 'text/plain', body: state.log });
+      const name = new URL(request.url()).searchParams.get('name') ?? '';
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/plain',
+        body: state.texts[name] ?? '',
+      });
     }
     if (/^\/submissions\/\d+\/files$/.test(path)) {
       return json(route, {
@@ -442,22 +444,24 @@ test('a submission opens with its runs and its log, read when it is shown', asyn
   const detail = page.getByRole('region', { name: 'Submission 1' });
   const samples = detail.getByRole('region', { name: 'Group samples' });
   await expect(samples.getByText('seed 1')).toBeVisible();
-  await expect(samples.getByText('WRONG ANSWER')).toBeVisible();
   await expect(
     samples.getByRole('columnheader', { name: 'Run time (ms)' }),
   ).toBeVisible();
   await expect(samples.getByRole('cell', { name: '30', exact: true })).toBeVisible();
+  await expect(samples.getByText('wrong_answer', { exact: true })).toBeVisible();
+  await samples.getByRole('button', { name: 'Show detail' }).click();
+  await expect(samples.getByLabel('detail', { exact: true })).toHaveText(
+    'Expected 3, got 4.',
+  );
   await detail.getByRole('button', { name: 'Show log' }).click();
   await expect(detail.getByLabel('log', { exact: true })).toHaveText(
     'Compiled cleanly.',
   );
 });
 
-test('a submission that did not compile shows that on its runs, with its log', async ({
-  page,
-}) => {
+test('a submission that did not compile says so, with its log', async ({ page }) => {
   await stubApi(page, {
-    log: 'main.cpp:1: error',
+    texts: { log: 'main.cpp:1: error' },
     submissions: [
       {
         number: 1,
@@ -467,8 +471,8 @@ test('a submission that did not compile shows that on its runs, with its log', a
           status: 'graded',
           // A compile that stopped it, as the forge says once a run is shown.
           compiled: 0,
-          once: { reports: {}, texts: LOG },
-          runs: [runOf({ verdict: 'compile_error', passed: 0 })],
+          once: { reports: {}, outcomes: {}, texts: LOG },
+          runs: [],
         },
       },
     ],
@@ -479,9 +483,6 @@ test('a submission that did not compile shows that on its runs, with its log', a
     page.getByRole('table', { name: 'Your submissions' }).getByText('GRADED'),
   ).toBeVisible();
   const detail = page.getByRole('region', { name: 'Submission 1' });
-  const samples = detail.getByRole('region', { name: 'Group samples' });
-  await expect(samples.getByText('COMPILE ERROR')).toBeVisible();
-  await expect(samples.getByRole('cell', { name: 'No', exact: true })).toBeVisible();
   await detail.getByRole('button', { name: 'Show log' }).click();
   await expect(detail.getByLabel('log', { exact: true })).toHaveText(
     'main.cpp:1: error',
@@ -489,7 +490,7 @@ test('a submission that did not compile shows that on its runs, with its log', a
   await expect(detail.getByLabel('Facts', { exact: true })).toHaveText(
     /Whether it compiled\s*No/,
   );
-  await expect(detail.getByRole('table')).toHaveCount(1);
+  await expect(detail.getByRole('table')).toHaveCount(0);
 });
 
 test('a submission whose grading failed on Unicon’s side reads as delayed', async ({
@@ -603,12 +604,14 @@ const valueOf = (
   name,
   number,
   text: null,
+  outcome: null,
   waiting: false,
   self_reported: false,
   show,
   facts: null,
   runs: null,
   values: null,
+  error: null,
 });
 
 test('a row given in parts is one upload each, held to that part’s size', async ({
@@ -676,20 +679,12 @@ test('samples show now, and the rest appears when the task reveals', async ({
     reveal_at: '2026-09-29T10:00:03Z',
     runs: [runOf({})],
     run_values: [valueOf('score', '10', 'always')],
-    once: { reports: {}, texts: {} },
+    once: { reports: {}, outcomes: {}, texts: {} },
   };
   const revealed: Schemas['Result'] = {
     ...samples,
     reveal_at: null,
-    runs: [
-      runOf({}),
-      runOf({
-        group: 'hidden',
-        key: { grid: 'big.txt', seed: 2 },
-        verdict: 'skipped',
-        passed: 0,
-      }),
-    ],
+    runs: [runOf({}), runOf({ group: 'hidden', key: { grid: 'big.txt', seed: 2 } })],
     run_values: [
       valueOf('score', '10', 'always'),
       valueOf('full', '7', 'after_release'),
@@ -714,7 +709,6 @@ test('samples show now, and the rest appears when the task reveals', async ({
   await expect(detail.getByText('big.txt · seed 2')).toBeVisible({
     timeout: 15_000,
   });
-  await expect(detail.getByText('NOT GIVEN')).toBeVisible();
   await expect(detail.getByText('full')).toBeVisible();
 });
 
@@ -736,21 +730,9 @@ test('a result shows only what its show names, and a shown input downloads throu
         grading: {
           ...graded,
           compiled: null,
-          once: { reports: {}, texts: {} },
+          once: { reports: {}, outcomes: {}, texts: {} },
           inputs: { time_limit: 2, checker: { file: 'checker.py' } },
-          runs: [
-            runOf({
-              key: { input: { file: 'samples/1.in' } },
-              verdict: null,
-              passed: null,
-            }),
-            runOf({
-              group: 'first_not_passed',
-              verdict: 'wrong_answer',
-              passed: 0,
-              labelled: { group: 'big', place: 3 },
-            }),
-          ],
+          runs: [runOf({ key: { input: { file: 'samples/1.in' } } })],
         },
       },
     ],
@@ -765,10 +747,7 @@ test('a result shows only what its show names, and a shown input downloads throu
   const detail = page.getByRole('region', { name: 'Submission 1' });
   const samples = detail.getByRole('region', { name: 'Group samples' });
   await expect(samples).toContainText('1.in');
-  await expect(samples).not.toContainText('ACCEPTED');
-  await expect(
-    detail.getByRole('region', { name: 'Group First failed run' }),
-  ).toContainText('Test 3 of big');
+  await expect(samples.getByRole('columnheader')).toHaveText(['Run', 'Input']);
   await expect(detail.getByLabel('Inputs')).toContainText('time_limit2');
   await expect(detail.getByRole('button', { name: 'Show log' })).toHaveCount(0);
 

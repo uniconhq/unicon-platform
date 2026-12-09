@@ -146,20 +146,19 @@ describe('the layout', () => {
     ];
 
     expect(run.left).toEqual([
-      'source',
+      'program',
       'language',
-      'stdin',
-      'time_limit',
+      'data',
+      'cpu_time_limit',
       'memory_limit',
     ]);
     expect(run.right).toEqual([
       'output',
       'time_ms',
+      'wall_time_ms',
       'memory_kb',
-      'label',
-      'message',
-      'staff_message',
-      'extras',
+      'values_error',
+      'ended',
       'log',
     ]);
     // The ports given nothing have no wire; every other row is one row down.
@@ -167,7 +166,7 @@ describe('the layout', () => {
     expect(drawn).toHaveLength(9);
     expect([...drawn].sort((a, b) => a - b)).toEqual(drawn);
     expect(new Set(drawn).size).toBe(drawn.length);
-    expect(run.height).toBeGreaterThan(13 * 28);
+    expect(run.height).toBeGreaterThan(11 * 28);
     expect(rowOf(run, 'right', 'output')).toBe(5);
   });
 
@@ -179,7 +178,15 @@ describe('the layout', () => {
     expect(columnOf(layout, 'outputs')).toBe(3);
     const inputs = layout.boxes.filter((box) => box.kind === 'input');
     expect(inputs.map((box) => box.key).sort()).toEqual(
-      ['answer', 'input', 'language', 'memory_limit', 'submission', 'time_limit']
+      [
+        'answer',
+        'checker',
+        'input',
+        'language',
+        'memory_limit',
+        'submission',
+        'time_limit',
+      ]
         .map((name) => `input:${name}`)
         .sort(),
     );
@@ -195,12 +202,12 @@ inputs:
   code: folder
   answer: file
 steps:
-  - {id: solution, use: unicon/exec@v4, with: {source: "\${{ inputs.code }}"}}
+  - {id: solution, use: unicon/exec, with: {program: ["\${{ inputs.code }}"]}}
   - id: compare
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: \${{ workflow.diff/ }}
-      files: {output: "\${{ steps.solution.output }}", answer: "\${{ inputs.answer }}"}
+      program: ["\${{ workflow.diff/ }}"]
+      data: {output: "\${{ steps.solution.output }}", answer: "\${{ inputs.answer }}"}
 outputs:
   log: \${{ steps.solution.log }}
 `);
@@ -214,17 +221,17 @@ outputs:
       );
 
     for (const step of [solution, compare]) {
-      expect(step.left).toContain('source');
+      expect(step.left).toContain('program');
       expect(step.right).toContain('output');
     }
     // An optional input is drawn once it is given.
-    expect(solution.left).not.toContain('files');
-    expect(compare.left).toContain('files');
+    expect(solution.left).not.toContain('data');
+    expect(compare.left).toContain('data');
     expect(columnOf(layout, 'step:1')).toBeGreaterThan(columnOf(layout, 'step:0') ?? 0);
-    expect(wire('step:0.output', 'step:1.files')).toBeDefined();
-    expect(wire('input:answer.answer', 'step:1.files')).toBeDefined();
+    expect(wire('step:0.output', 'step:1.data')).toBeDefined();
+    expect(wire('input:answer.answer', 'step:1.data')).toBeDefined();
     expect(wire('step:0.log', 'outputs.log')).toBeDefined();
-    expect(wire('file:diff/.diff/', 'step:1.source')).toBeDefined();
+    expect(wire('file:diff/.diff/', 'step:1.program')).toBeDefined();
   });
 
   it('runs the compile log to the outputs through a slot in each column it crosses', () => {
@@ -242,10 +249,10 @@ outputs:
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
-  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
-  - {id: d, use: unicon/exec@v4, with: {source: "\${{ steps.c.output }}", stdin: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"]}}
+  - {id: c, use: unicon/exec, with: {program: ["\${{ steps.b.output }}"]}}
+  - {id: d, use: unicon/exec, with: {program: ["\${{ steps.c.output }}"], manifest: "\${{ steps.a.output }}"}}
 `);
 
     expect([0, 1, 2, 3].map((index) => columnOf(layout, `step:${index}`))).toEqual([
@@ -262,11 +269,11 @@ steps:
 inputs:
   limit: number
 steps:
-  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.limit }}"}}
-  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.limit }}"}}
+  - {id: b, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"]}}
   - id: c
-    use: unicon/exec@v4
-    with: {source: "\${{ steps.b.output }}", time_limit: "\${{ inputs.limit }}", memory_limit: "\${{ inputs.limit }}"}
+    use: unicon/exec
+    with: {program: ["\${{ steps.b.output }}"], cpu_time_limit: "\${{ inputs.limit }}", memory_limit: "\${{ inputs.limit }}"}
 `);
 
     expect(columnOf(layout, 'input:limit')).toBe(0);
@@ -285,8 +292,8 @@ inputs:
   spare: text
   input: file
 steps:
-  - {id: first, use: unicon/exec@v4, with: {}}
-  - {id: run, use: unicon/exec@v4, with: {source: "\${{ steps.first.output }}", stdin: "\${{ inputs.input }}"}}
+  - {id: first, use: unicon/exec, with: {}}
+  - {id: run, use: unicon/exec, with: {program: ["\${{ steps.first.output }}"], manifest: "\${{ inputs.input }}"}}
 `);
 
     expect(columnOf(layout, 'input:spare')).toBe(0);
@@ -305,11 +312,11 @@ inputs:
   a: number
   b: number
 steps:
-  - {id: first, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.b }}"}}
-  - {id: second, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.a }}"}}
+  - {id: first, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.b }}"}}
+  - {id: second, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.a }}"}}
   - id: last
-    use: unicon/exec@v4
-    with: {source: "\${{ steps.second.output }}", stdin: "\${{ steps.first.output }}"}
+    use: unicon/exec
+    with: {program: ["\${{ steps.second.output }}"], manifest: "\${{ steps.first.output }}"}
 `);
 
     expect(layout.crossings).toBe(0);
@@ -321,11 +328,11 @@ steps:
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
-  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
-  - {id: d, use: unicon/exec@v4, with: {source: "\${{ steps.c.output }}"}}
-  - {id: e, use: unicon/exec@v4, with: {source: "\${{ steps.d.output }}"}}
+  - {id: a, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"]}}
+  - {id: c, use: unicon/exec, with: {program: ["\${{ steps.b.output }}"]}}
+  - {id: d, use: unicon/exec, with: {program: ["\${{ steps.c.output }}"]}}
+  - {id: e, use: unicon/exec, with: {program: ["\${{ steps.d.output }}"]}}
 outputs:
   out: {from: "\${{ steps.e.output }}"}
 `);
@@ -347,10 +354,7 @@ outputs:
   it('draws a moved wire by redrawing the columns it changes', () => {
     const before = laid(CLASSIC);
     const after = laid(
-      CLASSIC.replace(
-        'expected: ${{ inputs.answer }}',
-        'expected: ${{ inputs.input }}',
-      ),
+      CLASSIC.replace('answer: ${{ inputs.answer }}', 'answer: ${{ inputs.input }}'),
     );
 
     expect(boxAt(before, 'input:answer').readers).toEqual(['check']);
@@ -378,7 +382,7 @@ outputs:
     expect(boxAt(open, 'step:0')).toMatchObject({
       open: true,
       width: BOX.open,
-      height: frame + BOX.head + 13 * GEOMETRY.row + GEOMETRY.foot,
+      height: frame + BOX.head + 12 * GEOMETRY.row + GEOMETRY.foot,
     });
     // An input says what it is in its head alone.
     expect(boxAt(closed, 'input:answer').height).toBe(frame + BOX.head);
@@ -397,7 +401,7 @@ outputs:
     const text = `
 steps:
   - {id: inner, use: kenny/inner@v1, with: {}}
-  - {id: run, use: unicon/exec@v4, with: {source: "\${{ steps.inner.out }}"}}
+  - {id: run, use: unicon/exec, with: {program: ["\${{ steps.inner.out }}"]}}
 `;
     const workflow = readWorkflow(valuesOf(text));
     const given = new Map([
@@ -441,9 +445,9 @@ steps:
 
     const open = laid(CLASSIC, { open: new Set(['step:0']) });
     const run = boxAt(open, 'step:0');
-    const stdin = open.wires.find((wire) => wire.target === 'port:0.stdin');
+    const data = open.wires.find((wire) => wire.target === 'port:0.data');
     const output = open.wires.find((wire) => wire.from.box === 'step:0');
-    expect(stdin?.points.at(-1)?.y).toBe(rowAt(run, rowOf(run, 'left', 'stdin')));
+    expect(data?.points.at(-1)?.y).toBe(rowAt(run, rowOf(run, 'left', 'data')));
     expect(output?.points[0]?.y).toBe(
       rowAt(run, rowOf(run, 'right', output?.from.port ?? '')),
     );
@@ -461,8 +465,8 @@ steps:
     const layout = laid(
       `
 steps:
-  - {id: a, use: unicon/exec@v4, with: {source: "\${{ steps.b.output }}"}}
-  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec, with: {program: ["\${{ steps.b.output }}"]}}
+  - {id: b, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"]}}
 `,
       { open: new Set() },
     );
@@ -475,8 +479,8 @@ steps:
   it('colours the first step’s column first when the workflow has no inputs', () => {
     const layout = laid(`
 steps:
-  - {id: a, use: unicon/exec@v4, with: {}}
-  - {id: b, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}"}}
+  - {id: a, use: unicon/exec, with: {}}
+  - {id: b, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"]}}
 `);
 
     expect(boxAt(layout, 'step:0').column).toBe(0);
@@ -490,9 +494,9 @@ steps:
 inputs:
   n: number
 steps:
-  - {id: a, use: unicon/exec@v4, with: {time_limit: "\${{ inputs.n }}"}}
-  - {id: b, use: unicon/exec@v4, with: {memory_limit: "\${{ inputs.n }}"}}
-  - {id: c, use: unicon/exec@v4, with: {source: "\${{ steps.a.output }}", stdin: "\${{ steps.b.output }}"}}
+  - {id: a, use: unicon/exec, with: {cpu_time_limit: "\${{ inputs.n }}"}}
+  - {id: b, use: unicon/exec, with: {memory_limit: "\${{ inputs.n }}"}}
+  - {id: c, use: unicon/exec, with: {program: ["\${{ steps.a.output }}"], manifest: "\${{ steps.b.output }}"}}
 `,
       { open: new Set(['step:0']) },
     );
@@ -518,13 +522,13 @@ steps:
 inputs:
   code: folder
 steps:
-  - {id: solution, use: unicon/exec@v4, with: {source: "\${{ inputs.code }}"}}
+  - {id: solution, use: unicon/exec, with: {program: ["\${{ inputs.code }}"]}}
   - id: compare
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: \${{ workflow.diff/ }}
+      program: ["\${{ workflow.diff/ }}"]
       manifest: \${{ workflow.diff/program.yaml }}
-      stdin: \${{ steps.solution.output }}
+      data: {output: "\${{ steps.solution.output }}"}
 `;
     const layout = laid(text);
     const plain = laid(
@@ -553,7 +557,7 @@ steps:
     const wire = layout.wires.find((found) => found.from.box === 'file:diff/');
     expect(wire).toMatchObject({
       source: 'workflow:diff/',
-      target: 'port:1.source',
+      target: 'port:1.program',
       colour: WORKFLOW_PALETTE.file,
     });
     // The file's box names it, so its wire is not labelled again.

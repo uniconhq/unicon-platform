@@ -16,6 +16,7 @@ import { WorkflowBar } from './Bar';
 import { checkQuery } from './check';
 import { draftQuery } from './draft';
 import { DescriptionField } from './Description';
+import { OwnToolchains } from './OwnToolchains';
 import { Drawer, DRAWER_WIDTH } from './Drawer';
 import {
   formatUse,
@@ -35,8 +36,10 @@ import {
   freeName,
   sharedNames,
   setDescription,
+  setEnvironment,
   setEntry,
   setInput,
+  unwire,
   wire,
 } from './edit';
 import {
@@ -474,9 +477,24 @@ export function Editor({
       : refused;
   };
 
+  /** Whether the port `port` of the step at `index` takes several wires. */
+  const many = (index: number, port: string): boolean => {
+    const step = workflow.steps[index];
+    if (step === undefined) return false;
+    const inputs = stepInputs(primitiveMap, boxMap, step);
+    return inputs?.find((input) => input.name === port)?.many ?? false;
+  };
+
   /** `base` with `source` wired into `target`, a port or the outputs. */
   const wired = (base: Values, source: Ref, target: PortTarget): Values => {
-    if (target.kind === 'port') return wire(base, target.step, target.port, source);
+    if (target.kind === 'port')
+      return wire(
+        base,
+        target.step,
+        target.port,
+        source,
+        many(target.step, target.port),
+      );
     if (source.kind !== 'steps') return base;
     const existing = workflow.outputs.find((entry) => entry.name === target.entry);
     if (existing !== undefined)
@@ -520,7 +538,7 @@ export function Editor({
 
   /**
    * A wire's end lifted off the port `from` and dropped on `target`, moved
-   * there in one change; dropped on nothing, the port is cleared.
+   * there in one change; dropped on nothing, the wire is removed.
    */
   const lift = (
     source: Ref,
@@ -528,7 +546,7 @@ export function Editor({
     drop: Drop | null,
   ) => {
     if (drop === null) {
-      change(clearPort(values, from.step, from.port));
+      change(unwire(values, from.step, from.port, source));
       return;
     }
     const to = accepted(source, drop.target, drop.box, drop.port);
@@ -537,7 +555,7 @@ export function Editor({
       (to.kind === 'port' && to.step === from.step && to.port === from.port)
     )
       return;
-    change(wired(clearPort(values, from.step, from.port), source, to));
+    change(wired(unwire(values, from.step, from.port, source), source, to));
   };
 
   /** Shows the inside of the workflow the step at `index` runs. */
@@ -635,11 +653,26 @@ export function Editor({
                 type: decl.type,
                 options: decl.options,
               });
-              change(wire(declared, target.step, port, { kind: 'inputs', name: id }));
+              change(
+                wire(
+                  declared,
+                  target.step,
+                  port,
+                  { kind: 'inputs', name: id },
+                  decl.many,
+                ),
+              );
             },
           });
         }
-        if (value !== undefined)
+        if (decl?.many === true && value?.kind === 'list')
+          for (const ref of refsOf(value))
+            entries.push({
+              kind: 'item',
+              text: `Remove the wire from ${refWords(ref)}`,
+              onSelect: () => change(unwire(values, target.step, port, ref)),
+            });
+        else if (value !== undefined)
           entries.push({
             kind: 'item',
             text: value.kind === 'wire' ? 'Remove the wire' : 'Clear the value',
@@ -863,6 +896,13 @@ export function Editor({
         <DescriptionField
           value={workflow.description}
           apply={(said) => change(setDescription(values, said))}
+        />
+      )}
+      {stack.length === 0 && (
+        <OwnToolchains
+          value={values.environment}
+          problems={problems}
+          apply={(environment) => change(setEnvironment(values, environment))}
         />
       )}
       {stack.length === 0 && (

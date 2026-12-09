@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router';
 import { screen, within } from '@testing-library/react';
 import type { components } from '@/api/schema';
 import { renderWithProviders } from '@/test/render';
+import { uniconTokens } from '@/theme/theme';
 import { taskPoints } from './points';
 import { LeaderboardTable } from './table';
 
@@ -30,6 +31,7 @@ function cell(column: string, over: Partial<Cell> = {}): Cell {
     column,
     number: null,
     text: null,
+    outcome: null,
     hidden: false,
     counted: null,
     waiting: null,
@@ -138,6 +140,30 @@ describe('a leaderboard table', () => {
     expect(ada).toHaveTextContent('–');
     expect(ada).not.toHaveTextContent('5');
     expect(ada).not.toHaveTextContent('Self-reported');
+  });
+
+  it('draws a cell giving an outcome’s word as its badge, in its colour', () => {
+    renderWithProviders(
+      <LeaderboardTable
+        board={board({
+          headers: [header('verdict')],
+          sort: [],
+          rows: [
+            row('ada', {
+              place: 1,
+              cells: [
+                cell('verdict', { outcome: { word: 'accepted', colour: 'green' } }),
+              ],
+            }),
+          ],
+        })}
+      />,
+    );
+    expect(
+      within(screen.getByRole('row', { name: /ada/ }))
+        .getByText('accepted')
+        .closest('.mantine-Badge-root'),
+    ).toHaveStyle({ backgroundColor: uniconTokens.status.green.dark[0] });
   });
 
   it('shows no bounds where the server leaves them out, as it does for anyone but staff', () => {

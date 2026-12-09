@@ -32,11 +32,10 @@ own input at
 `/-/downloads/<org>/<contest>/<task>/runs/<group>/<place>/inputs/<name>[/<path>]`,
 the run by the entry's `of` and its place there; and, to the
 submission's own contestant alone, a run's input their result shows them,
-at `/-/downloads/<org>/<contest>/<task>/<number>/runs/<group>/<place>/inputs/<name>[/<path>]`,
-`first_not_passed` and 1 for that row. `<path>` names a file below a
-folder. nginx asks here the same way, and the answer is
-where at the forge that file is read whole, what credential to present
-there, and how the download is named. nginx streams the forge's answer to
+at `/-/downloads/<org>/<contest>/<task>/<number>/runs/<group>/<place>/inputs/<name>[/<path>]`.
+`<path>` names a file below a folder. nginx asks here the same way, and
+the answer is where at the forge that file is read whole, what credential
+to present there, and how the download is named. nginx streams the forge's answer to
 the browser, so a file of any size passes through the proxy and never
 through this process, and a range or a resumed download is the forge's to
 answer.

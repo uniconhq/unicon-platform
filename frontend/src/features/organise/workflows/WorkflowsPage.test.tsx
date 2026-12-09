@@ -197,7 +197,7 @@ describe('a workflow one may only read', () => {
       '  Compiles the code.',
       '  Gives its log.',
       'steps:',
-      '  - {id: solution, use: unicon/exec@v4}',
+      '  - {id: solution, use: unicon/exec}',
       '',
     ].join('\n');
     const said = /^Compiles the code\.\s+Gives its log\.$/;
@@ -277,7 +277,7 @@ describe('a workflow one may only read', () => {
       page(['v1']),
       primitives,
       version(
-        CLASSIC.replace('stdin: ${{ inputs.input }}', 'stdin: ${{ workflow.data/ }}'),
+        CLASSIC.replace('input: ${{ inputs.input }}', 'input: ${{ workflow.data/ }}'),
       ),
       check(),
       frozen({ data: [{ ...entry('data/big input.bin', 'file', 130), upload }] }),
@@ -340,8 +340,8 @@ describe('a workflow one may only read', () => {
       primitives,
       version(
         CLASSIC.replace(
-          'stdin: ${{ inputs.input }}',
-          'stdin: ${{ workflow.data/input.txt }}',
+          'input: ${{ inputs.input }}',
+          'input: ${{ workflow.data/input.txt }}',
         ),
       ),
       check(),

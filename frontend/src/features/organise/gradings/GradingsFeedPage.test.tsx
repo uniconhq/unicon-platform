@@ -6,13 +6,7 @@ import type { FeedEntry, Grading, RegradeSummary } from '@/api/types';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { organisedEntrant } from '@/test/contestant';
-import {
-  CONTEST_API,
-  onlyAtSum,
-  runsResult,
-  standingList,
-  taskList,
-} from '@/test/organiser';
+import { CONTEST_API, onlyAtSum, standingList, taskList } from '@/test/organiser';
 import { passTime, withFakeTimers } from '@/test/timers';
 
 const FEED = '/orgs/acme/contests/spring/gradings';
@@ -26,7 +20,6 @@ const grading: Grading = {
   latest: true,
   status: 'done',
   error: null,
-  result: runsResult(['wrong_answer']),
   queued_at: '2026-10-05T10:00:00Z',
   dispatched_at: '2026-10-05T10:00:01Z',
   started_at: '2026-10-05T10:00:05Z',
@@ -60,7 +53,6 @@ const stuckFirst: FeedEntry = {
     id: 'g-sum-1',
     status: 'system_error',
     error: 'The grading machine lost its run before it began.',
-    result: null,
     started_at: null,
     finished_at: '2026-10-05T10:05:00Z',
   },
@@ -99,7 +91,6 @@ const cancelled: FeedEntry = {
     status: 'cancelled',
     error: 'The run did not report by its deadline.',
     cancel_reason: 'Our grader broke; this one does not count against you.',
-    result: null,
   },
 };
 
@@ -196,8 +187,6 @@ describe("the contest's gradings feed", () => {
     expect(within(sum).getAllByRole('row')).toHaveLength(1);
 
     expect(team).toHaveTextContent('Lovelaces (grace)');
-    expect(team).toHaveTextContent('WRONG ANSWER');
-    expect(team).not.toHaveTextContent('wrong_answer');
     expect(within(team).queryByRole('link', { name: /^Log of/ })).toBeNull();
 
     expect(standingsRead).toBe(false);

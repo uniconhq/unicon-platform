@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { acceptsOf, CLASSIC, PRIMITIVES } from '@/test/workflows';
 import { readWorkflow, type Ref } from './model';
-import { byRef, type PrimitiveInfo } from './primitives';
+import { byRef } from './primitives';
 import {
   dragRefusal,
   orderAfterWire,
@@ -11,93 +11,11 @@ import {
   portFor,
 } from './rules';
 
-const CHECKER: PrimitiveInfo = {
-  ref: 'unicon/checker-like@v1',
-  name: 'checker-like',
-  title: null,
-  description: null,
-  version: 'v1',
-  batch: true,
-  network: false,
-  forms: {},
-  limits: {},
-  limits_from: {},
-  inputs: {
-    mode: {
-      type: 'enum',
-      accepts: acceptsOf('enum'),
-      options: ['exact', 'tokens'],
-      optional: false,
-      runs: null,
-      secret: false,
-      description: null,
-      outcomes: null,
-      at_least: null,
-      at_most: null,
-      better: null,
-      inputs: null,
-      names: null,
-      outputs: null,
-    },
-    note: {
-      type: 'text',
-      accepts: acceptsOf('text'),
-      optional: true,
-      options: null,
-      runs: null,
-      secret: false,
-      description: null,
-      outcomes: null,
-      at_least: null,
-      at_most: null,
-      better: null,
-      inputs: null,
-      names: null,
-      outputs: null,
-    },
-  },
-  outputs: {
-    fraction: {
-      type: 'number',
-      accepts: null,
-      optional: true,
-      options: null,
-      runs: null,
-      secret: false,
-      description: null,
-      outcomes: null,
-      at_least: null,
-      at_most: null,
-      better: null,
-      inputs: null,
-      names: null,
-      outputs: null,
-    },
-    outcome: {
-      type: 'outcome',
-      accepts: null,
-      optional: false,
-      options: null,
-      runs: null,
-      secret: false,
-      description: null,
-      outcomes: null,
-      at_least: null,
-      at_most: null,
-      better: null,
-      inputs: null,
-      names: null,
-      outputs: null,
-    },
-  },
-  problem: null,
-};
-
-const primitives = byRef([...PRIMITIVES, CHECKER]);
+const primitives = byRef(PRIMITIVES);
 
 /** What exec's one form needs, so a step given it is a program compiled and run. */
 const RUNS =
-  'source: "${{ inputs.submission }}", language: c, stdin: "${{ inputs.input }}", time_limit: 1, memory_limit: 256';
+  'program: ["${{ inputs.submission }}"], language: c, data: {input: "${{ inputs.input }}"}, cpu_time_limit: 1, memory_limit: 256';
 
 const WORKFLOW = readWorkflow(
   parse(`
@@ -105,7 +23,6 @@ inputs:
   submission: file
   language: {type: enum, options: [c, cpp]}
   wide: {type: enum, options: [c, cobol]}
-  mode: {type: enum, options: [exact]}
   input: file
   limit: number
   episodes: number
@@ -113,10 +30,10 @@ inputs:
   maybe: {type: folder, optional: true}
   flag: boolean
 steps:
-  - {id: build, use: unicon/exec@v4, with: {source: "\${{ inputs.submission }}", language: c}}
-  - {id: run, use: unicon/exec@v4, with: {${RUNS}, args: "\${{ steps.build.log }}"}}
-  - {id: check, use: unicon/checker-like@v1, with: {}}
-  - {id: late, use: unicon/exec@v4, with: {source: "\${{ inputs.submission }}", language: c}}
+  - {id: build, use: unicon/exec, with: {program: ["\${{ inputs.submission }}"], language: c}}
+  - {id: run, use: unicon/exec, with: {${RUNS}, entry: "\${{ steps.build.log }}"}}
+  - {id: check, use: unicon/exec, with: {${RUNS}}}
+  - {id: late, use: unicon/exec, with: {program: ["\${{ inputs.submission }}"], language: c}}
 `),
 );
 
@@ -129,32 +46,32 @@ const output = (name: string, out: string): Ref => ({
 
 describe('the drag rules', () => {
   it.each([
-    ['a file into a folder port', 0, 'source', input('submission')],
+    ['a file into a folder port', 0, 'program', input('submission')],
     [
       'an enum into an enum port, its options checked after the drop',
       0,
       'language',
       input('wide'),
     ],
-    ['a number into a text port', 1, 'args', input('limit')],
-    ['a boolean into a text port', 1, 'args', input('flag')],
-    ['a file input into a file port', 1, 'stdin', input('input')],
+    ['a number into a text port', 1, 'entry', input('limit')],
+    ['a boolean into a text port', 1, 'entry', input('flag')],
+    ['a file input into a file port', 1, 'manifest', input('input')],
     [
       'an optional input into a required port, checked after the drop',
       0,
-      'source',
+      'program',
       input('maybe'),
     ],
     [
       'a step output into a port that raises a limit, checked after the drop',
       1,
-      'time_limit',
-      output('check', 'fraction'),
+      'cpu_time_limit',
+      output('check', 'time_ms'),
     ],
     [
       'a workflow file into a folder port',
       0,
-      'source',
+      'program',
       { kind: 'workflow', name: 'checker/program.yaml' },
     ],
   ] as const)('lets %s be dropped', (_, step, port, source) => {
@@ -165,35 +82,35 @@ describe('the drag rules', () => {
     [
       'a number into a folder port',
       0,
-      'source',
+      'program',
       input('limit'),
       'This takes a file or a folder, not a number.',
     ],
     [
       'a boolean into a file port',
       1,
-      'stdin',
+      'manifest',
       input('flag'),
       'This takes a file, not true or false.',
     ],
     [
       'a number output into a file port',
       1,
-      'stdin',
-      output('check', 'fraction'),
+      'manifest',
+      output('check', 'time_ms'),
       'This takes a file, not a number.',
     ],
     [
       'a number into an enum port',
       2,
-      'mode',
+      'language',
       output('run', 'time_ms'),
       'This takes one of a list, not a number.',
     ],
     [
       'a folder into a file port',
       1,
-      'stdin',
+      'manifest',
       { kind: 'workflow', name: 'checker/' },
       'This takes a file, not a folder.',
     ],
@@ -201,7 +118,7 @@ describe('the drag rules', () => {
       'an outcome',
       3,
       'entry',
-      output('check', 'outcome'),
+      output('check', 'ended'),
       'This takes text, a number, true or false or one of a list, not an outcome.',
     ],
     [
@@ -232,10 +149,10 @@ describe('the drag rules', () => {
     const workflow = readWorkflow(
       parse(`
 steps:
-  - {id: a, use: unicon/exec@v4}
-  - {id: b, use: unicon/exec@v4, with: {entry: "\${{ steps.a.log }}"}}
-  - {id: c, use: unicon/exec@v4, with: {entry: "\${{ steps.b.log }}"}}
-  - {id: d, use: unicon/exec@v4}
+  - {id: a, use: unicon/exec}
+  - {id: b, use: unicon/exec, with: {entry: "\${{ steps.a.log }}"}}
+  - {id: c, use: unicon/exec, with: {entry: "\${{ steps.b.log }}"}}
+  - {id: d, use: unicon/exec}
 `),
     );
 
@@ -252,9 +169,11 @@ describe('a wire dropped on a box', () => {
   });
 
   it('else goes to the first input given nothing, leaving the refusal to the drag rules', () => {
-    expect(portFor(WORKFLOW, primitives, 1, input('input'))).toEqual({ port: 'entry' });
-    expect(dragRefusal(WORKFLOW, primitives, 1, 'entry', input('input'))).toBe(
-      'This takes text, a number, true or false or one of a list, not a file.',
+    expect(portFor(WORKFLOW, primitives, 1, input('limit'))).toEqual({
+      port: 'manifest',
+    });
+    expect(dragRefusal(WORKFLOW, primitives, 1, 'manifest', input('limit'))).toBe(
+      'This takes a file, not a number.',
     );
   });
 
@@ -265,11 +184,11 @@ inputs:
   submission: file
   input: file
 steps:
-  - {id: run, use: unicon/exec@v4, with: {${RUNS}, entry: main.c}}
+  - {id: run, use: unicon/exec, with: {program: ["\${{ inputs.submission }}"], language: c, entry: main.c}}
 `),
     );
     expect(portFor(given, primitives, 0, input('input'))).toEqual({ port: 'manifest' });
-    expect(dragRefusal(given, primitives, 0, 'files', input('input'))).toBe(
+    expect(dragRefusal(given, primitives, 0, 'data', input('input'))).toBe(
       'This takes named files, which no wire gives.',
     );
   });
@@ -304,7 +223,22 @@ steps:
   });
 
   it('says why when every input is given something, or the step is unknown', () => {
-    const full = readWorkflow(parse(CLASSIC));
+    const full = readWorkflow(
+      parse(
+        CLASSIC.replace(
+          '        answer: ${{ inputs.answer }}\n',
+          [
+            '        answer: ${{ inputs.answer }}',
+            '      entry: diff.py',
+            '      manifest: ${{ workflow.diff/program.yaml }}',
+            '      cpu_time_limit: 1',
+            '      wall_time_limit: 2',
+            '      memory_limit: 64',
+            '',
+          ].join('\n'),
+        ),
+      ),
+    );
     expect(portFor(full, primitives, 1, input('submission'))).toEqual({
       reason:
         'Every input of check is given something already. Open it to choose which to change.',
@@ -340,8 +274,8 @@ describe('a run workflow as a step', () => {
           },
         ],
         outputs: [
-          { name: 'program', type: 'file' },
-          { name: 'took_ms', type: 'number' },
+          { name: 'program', type: 'file', outcomes: null },
+          { name: 'took_ms', type: 'number', outcomes: null },
         ],
       },
     ],

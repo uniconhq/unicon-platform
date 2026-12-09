@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse } from 'msw';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { renderApp } from '@/test/render';
 import { server, signedIn } from '@/test/server';
 
 const PAGE = '/orgs/acme/contests/spring/tasks/sum/regrades/r1';
 
 describe('a regrade', () => {
-  it('shows a row moving', async () => {
+  it('shows a row moving and each changed submission', async () => {
     server.use(
       signedIn,
       http.get(
@@ -26,10 +26,27 @@ describe('a regrade', () => {
               {
                 grading: 'g1',
                 number: 4,
-                more_verdicts: 0,
-                values: [],
-                verdicts: [
-                  { run: 'r1', runs: 1, before: 'accepted', after: 'wrong_answer' },
+                values: [
+                  {
+                    name: 'points',
+                    before: '1',
+                    after: '2',
+                    text_before: null,
+                    text_after: null,
+                    outcome_before: null,
+                    outcome_after: null,
+                    waiting: false,
+                  },
+                  {
+                    name: 'verdict',
+                    before: null,
+                    after: null,
+                    text_before: null,
+                    text_after: null,
+                    outcome_before: { word: 'wrong_answer', colour: 'red' },
+                    outcome_after: { word: 'accepted', colour: 'green' },
+                    waiting: false,
+                  },
                 ],
               },
             ],
@@ -53,6 +70,18 @@ describe('a regrade', () => {
                         after: '2',
                         text_before: null,
                         text_after: null,
+                        outcome_before: null,
+                        outcome_after: null,
+                        waiting: [],
+                      },
+                      {
+                        column: 'verdict',
+                        before: null,
+                        after: null,
+                        text_before: null,
+                        text_after: null,
+                        outcome_before: { word: 'wrong_answer', colour: 'red' },
+                        outcome_after: { word: 'accepted', colour: 'green' },
                         waiting: [],
                       },
                     ],
@@ -70,9 +99,18 @@ describe('a regrade', () => {
     expect(screen.getByRole('table', { name: 'Gradebook' })).toHaveTextContent(
       'points 1 → 2',
     );
-    expect(screen.getByRole('list', { name: 'Changed submissions' })).toHaveTextContent(
-      'Run r1 accepted → wrong_answer',
+    // An outcome word is drawn as its badge on each side.
+    expect(screen.getByRole('table', { name: 'Gradebook' })).toHaveTextContent(
+      'verdict wrong_answer → accepted',
     );
+    const list = screen.getByRole('list', { name: 'Changed submissions' });
+    expect(list).toHaveTextContent(
+      'Submission 4 points 1 → 2 verdict wrong_answer → accepted',
+    );
+    // A value giving an outcome is drawn as its badge on each side, as its cell is.
+    expect(
+      within(list).getByText('accepted').closest('.mantine-Badge-root'),
+    ).not.toBeNull();
   });
 
   it('shows the changed values when the leaderboards are not given', async () => {
@@ -94,7 +132,6 @@ describe('a regrade', () => {
               {
                 grading: 'g1',
                 number: 4,
-                more_verdicts: 0,
                 values: [
                   {
                     name: 'points',
@@ -102,10 +139,11 @@ describe('a regrade', () => {
                     after: '2',
                     text_before: null,
                     text_after: null,
+                    outcome_before: null,
+                    outcome_after: null,
                     waiting: false,
                   },
                 ],
-                verdicts: [],
               },
             ],
             leaderboards: null,

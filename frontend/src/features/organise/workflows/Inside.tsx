@@ -21,6 +21,7 @@ import { WORKFLOW_PALETTE } from '../flow/graph';
 import { layoutWorkflow, type Box, type Layout } from './layout';
 import { readWorkflow, refsOf, type Ref, type WithValue, type Workflow } from './model';
 import { byRef, type PrimitiveInfo } from './primitives';
+import { Gives } from './Gives';
 import { stepOutputs } from './rules';
 import { refWords } from './words';
 import classes from './workflows.module.css';
@@ -149,9 +150,7 @@ function StepSummary({
 }) {
   const step = workflow.steps[index];
   if (step === undefined) return null;
-  const outputs = stepOutputs(primitives, boxes, step).filter(
-    (output) => output.type !== 'outcome',
-  );
+  const outputs = stepOutputs(primitives, boxes, step);
   const given = Object.entries(step.with);
   return (
     <section className={classes.panel} aria-label={`The step ${step.id}`}>
@@ -177,14 +176,7 @@ function StepSummary({
       {outputs.length > 0 && (
         <>
           <h3 className={classes.part}>What it gives</h3>
-          <ul className={classes.outputs} aria-label="What it gives">
-            {outputs.map((output) => (
-              <li key={output.name}>
-                <strong>{output.name}</strong>{' '}
-                <span className={classes.ref}>{output.type}</span>
-              </li>
-            ))}
-          </ul>
+          <Gives outputs={outputs} />
         </>
       )}
     </section>

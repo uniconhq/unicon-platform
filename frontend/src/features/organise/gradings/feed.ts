@@ -2,7 +2,6 @@ import type {
   FeedEntry,
   GradingStatus,
   RegradeChangeKind,
-  RunsResult,
   Submitter,
 } from '@/api/types';
 
@@ -186,18 +185,4 @@ export function bySubmission(
     key,
     attempts: [...attempts].sort((a, b) => b.grading.attempt - a.grading.attempt),
   }));
-}
-
-/**
- * What a finished grading's result comes to: the first step done once that
- * did not pass, such as a compile, or the first run that did not, or
- * accepted when every one did.
- */
-export function resultOf(result: RunsResult): string {
-  const stopped = Object.values(result.once.outcomes).find(
-    (outcome) => outcome !== 'accepted',
-  );
-  if (stopped !== undefined) return stopped;
-  const failed = result.runs.find((run) => run.verdict !== 'accepted');
-  return failed === undefined ? 'accepted' : failed.verdict;
 }

@@ -1,39 +1,39 @@
 """A primitive as the palette lists it: a limit raised from the sum or the
 largest of a number over a programs port, and that port with the inputs
 each program takes and the outputs given of each, a number output with
-which way is better and its bounds.
+which way is better and its bounds, and an outcome with each word's colour.
 """
 
-from forge.api.workflows import PrimitiveDeclaration, PrimitiveVersion
+from forge.api.workflows import Primitive as ForgePrimitive
+from forge.api.workflows import PrimitiveDeclaration
 
 from unicon.schemas.workflows import Primitive
 
 PROGRAMS = {
-    "schema_version": 6,
-    "image": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
-    "command": ["run"],
-    "batch": True,
     "outputs_from": "programs",
     "limits": {
         "time_ms": 4000,
-        "cpu_ms": 4000,
         "memory_mb": 512,
         "pids": 1056,
         "output_mb": 64,
         "gpus": 0,
     },
     "limits_from": {
-        "time_ms": {"max": "programs.time_limit", "scale": 4000, "add": 6000},
-        "memory_mb": {"sum": "programs.memory_limit", "add": 512},
+        "time_ms": [
+            {"max": "programs.cpu_time_limit", "scale": 4000, "add": 6000},
+            {"max": "programs.wall_time_limit", "scale": 2000, "add": 6000},
+        ],
+        "memory_mb": [{"sum": "programs.memory_limit", "add": 512}],
     },
     "inputs": {
         "programs": {
             "type": "programs",
             "inputs": {
-                "source": {"type": "folder", "runs": True},
+                "program": {"type": "folder", "many": True, "runs": True},
                 "language": {"type": "enum", "options": ["c", "python"]},
                 "manifest": {"type": "file", "runs": False, "optional": True},
-                "time_limit": "number",
+                "cpu_time_limit": {"type": "number", "optional": True},
+                "wall_time_limit": {"type": "number", "optional": True},
                 "memory_limit": "number",
             },
             "outputs": {
@@ -41,42 +41,66 @@ PROGRAMS = {
             },
         }
     },
-    "outputs": {"outcome": "outcome"},
+    "outputs": {
+        "outcome": {"type": "outcome", "outcomes": {"finished": "green", "unfinished": "amber"}}
+    },
+}
+"""exec's programs form, as a declaration's `forms` holds it."""
+DECLARATION = {
+    "schema_version": 6,
+    "command": ["run"],
+    "source_builds": {"time_ms": 60000, "memory_mb": 256, "c_memory_mb": 1216},
+    "forms": {"programs": PROGRAMS},
 }
 
 
 def test_a_programs_port_and_its_limits_are_listed_whole() -> None:
-    found = PrimitiveVersion("exec", "v2", PrimitiveDeclaration.model_validate(PROGRAMS))
+    found = ForgePrimitive("unicon/exec", "exec", PrimitiveDeclaration.model_validate(DECLARATION))
 
-    listed = Primitive.of(found).model_dump(mode="json")
+    listed = Primitive.of(found).model_dump(mode="json")["forms"]["programs"]
 
     assert listed["limits_from"] == {
-        "time_ms": {
-            "input": None,
-            "sum": None,
-            "max": "programs.time_limit",
-            "scale": "4000",
-            "add": "6000",
-        },
-        "memory_mb": {
-            "input": None,
-            "sum": "programs.memory_limit",
-            "max": None,
-            "scale": "1",
-            "add": "512",
-        },
+        "time_ms": [
+            {
+                "input": None,
+                "sum": None,
+                "max": "programs.cpu_time_limit",
+                "scale": "4000",
+                "add": "6000",
+            },
+            {
+                "input": None,
+                "sum": None,
+                "max": "programs.wall_time_limit",
+                "scale": "2000",
+                "add": "6000",
+            },
+        ],
+        "memory_mb": [
+            {
+                "input": None,
+                "sum": "programs.memory_limit",
+                "max": None,
+                "scale": "1",
+                "add": "512",
+            }
+        ],
     }
     programs = listed["inputs"]["programs"]
     assert sorted(programs["inputs"]) == [
+        "cpu_time_limit",
         "language",
         "manifest",
         "memory_limit",
-        "source",
-        "time_limit",
+        "program",
+        "wall_time_limit",
     ]
     assert programs["outputs"]["score"]["type"] == "number"
     # Each program's inputs say what a wire into them may carry.
-    assert programs["inputs"]["source"]["accepts"] == ["file", "folder"]
+    assert programs["inputs"]["program"]["accepts"] == ["file", "folder"]
+    # It takes several wires, one item each.
+    assert programs["inputs"]["program"]["many"] is True
+    assert programs["inputs"]["language"]["many"] is False
     assert programs["inputs"]["language"]["accepts"] == ["enum"]
     assert programs["outputs"]["score"]["accepts"] is None
     assert (
@@ -84,48 +108,5 @@ def test_a_programs_port_and_its_limits_are_listed_whole() -> None:
         programs["outputs"]["score"]["at_least"],
         programs["outputs"]["score"]["at_most"],
     ) == ("higher", "0", "1")
-
-
-def test_a_primitive_with_two_forms_lists_each_and_leaves_the_top_empty() -> None:
-    limits = {
-        "time_ms": 1,
-        "cpu_ms": 1,
-        "memory_mb": 1,
-        "pids": 1,
-        "output_mb": 1,
-        "gpus": 0,
-    }
-    declared = PrimitiveDeclaration.model_validate(
-        {
-            "schema_version": 6,
-            "image": "ghcr.io/uniconhq/primitive-two@sha256:" + "0" * 64,
-            "command": ["run"],
-            "forms": {
-                "one": {
-                    "limits": limits,
-                    "inputs": {"program": "text"},
-                    "outputs": {"outcome": "outcome"},
-                },
-                "several": {
-                    "description": "Runs several.",
-                    "limits": {**limits, "time_ms": 2},
-                    "inputs": {"bundle": "text"},
-                    "outputs": {"outcome": "outcome"},
-                },
-            },
-        }
-    )
-
-    listed = Primitive.of(PrimitiveVersion("two", "v1", declared)).model_dump(mode="json")
-
-    assert listed["limits"] == listed["limits_from"] == listed["inputs"] == listed["outputs"] == {}
-    assert listed["forms"]["several"]["description"] == "Runs several."
-    assert listed["forms"]["one"]["inputs"]["program"]["type"] == "text"
-    assert listed["forms"]["one"]["inputs"]["program"]["accepts"] == [
-        "text",
-        "number",
-        "boolean",
-        "enum",
-    ]
-    assert listed["forms"]["one"]["outputs"]["outcome"]["accepts"] is None
-    assert listed["forms"]["several"]["limits"]["time_ms"] == 2
+    # An outcome lists each word with its colour.
+    assert listed["outputs"]["outcome"]["outcomes"] == {"finished": "green", "unfinished": "amber"}

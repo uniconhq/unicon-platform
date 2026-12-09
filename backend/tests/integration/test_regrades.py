@@ -3,8 +3,8 @@ the regrade it is kept as; the contest's regrades read each task's latest
 one summed up by what it did to each submission, the feed read by it gives
 its gradings each with the earlier and new attempt side by side, narrowed
 to one change, and a manager dismisses it from the contest's page. A
-regrade is read by each value and verdict it changed, as a save that
-changes how the task grades shows once its runs end otherwise.
+regrade is read by each value it changed, as a save that changes how the
+task grades shows once its runs end otherwise.
 """
 
 import uuid
@@ -28,7 +28,6 @@ from tests.integration.conftest import (
     sign_in_as,
     upload,
 )
-from tests.integration.test_runs import STARTER_RUN
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 REGRADES = f"{CONTEST}/gradings/regrades"
@@ -55,7 +54,7 @@ async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> str:
 
 
 async def _report(client: httpx.AsyncClient, verdict: str) -> None:
-    """Every pipeline started run to its report, each run ending `verdict`."""
+    """Every pipeline started run to its report, each run judged `verdict`."""
     await run_pipelines(client, verdict)
 
 
@@ -137,7 +136,7 @@ async def test_an_observer_reads_only_their_tasks_regrades_and_dismisses_none(
     assert [summary["id"] for summary in (await client.get(REGRADES)).json()] == [regrade]
 
 
-async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
+async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
     client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     regrade = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
@@ -194,12 +193,16 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
                     submission="acme/spring/@entrant.x/sum#3",
                     number=3,
                     workspace=workspace,
-                    values=(regrades.ValueChange("st2", Fraction(1), Fraction(1, 3)),),
-                    verdicts=(
-                        regrades.VerdictChange("r4", "accepted", "wrong_answer"),
-                        regrades.VerdictChange("r6", "accepted", "time_limit"),
+                    values=(
+                        regrades.ValueChange("st2", Fraction(1), Fraction(1, 3)),
+                        regrades.ValueChange(
+                            "verdict",
+                            None,
+                            None,
+                            outcome_before={"word": "accepted", "colour": "green"},
+                            outcome_after={"word": "wrong_answer", "colour": "red"},
+                        ),
                     ),
-                    more_verdicts=7,
                 ),
                 regrades.SubmissionChange(
                     grading=grading,
@@ -207,7 +210,6 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
                     number=4,
                     workspace=workspace,
                     values=(),
-                    verdicts=(regrades.VerdictChange(None, "accepted", "compile_error", 30),),
                 ),
             ),
             more_changed=5,
@@ -240,23 +242,22 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
                         "waiting": False,
                         "text_before": None,
                         "text_after": None,
-                    }
+                        "outcome_before": None,
+                        "outcome_after": None,
+                    },
+                    {
+                        "name": "verdict",
+                        "before": None,
+                        "after": None,
+                        "waiting": False,
+                        "text_before": None,
+                        "text_after": None,
+                        "outcome_before": {"word": "accepted", "colour": "green"},
+                        "outcome_after": {"word": "wrong_answer", "colour": "red"},
+                    },
                 ],
-                "verdicts": [
-                    {"run": "r4", "before": "accepted", "after": "wrong_answer", "runs": 1},
-                    {"run": "r6", "before": "accepted", "after": "time_limit", "runs": 1},
-                ],
-                "more_verdicts": 7,
             },
-            {
-                "grading": str(grading),
-                "number": 4,
-                "values": [],
-                "verdicts": [
-                    {"run": None, "before": "accepted", "after": "compile_error", "runs": 30}
-                ],
-                "more_verdicts": 0,
-            },
+            {"grading": str(grading), "number": 4, "values": []},
         ],
         "more_changed": 5,
         "leaderboards": None,
@@ -295,6 +296,8 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
                             "waiting": [],
                             "text_before": None,
                             "text_after": None,
+                            "outcome_before": None,
+                            "outcome_after": None,
                         },
                         {
                             "column": "total",
@@ -303,6 +306,8 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
                             "waiting": [{"task": "sum", "number": 4}],
                             "text_before": None,
                             "text_after": None,
+                            "outcome_before": None,
+                            "outcome_after": None,
                         },
                     ],
                     "regrading": [{"task": "sum", "number": 4}],
@@ -322,7 +327,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_and_verdict_it_changed(
     assert handed == [("acme/spring/sum", regrade)] * 2
 
 
-async def test_a_saves_regrade_is_read_by_the_value_and_verdict_it_changed(
+async def test_a_saves_regrade_is_read_by_the_value_it_changed(
     client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
 ) -> None:
     await _submit(client, entered, "key-0001-aaaa")
@@ -348,8 +353,5 @@ async def test_a_saves_regrade_is_read_by_the_value_and_verdict_it_changed(
     assert changed["number"] == 1
     assert [(value["name"], value["before"], value["after"]) for value in changed["values"]] == [
         ("score", "1", "0")
-    ]
-    assert changed["verdicts"] == [
-        {"run": STARTER_RUN, "before": "accepted", "after": "wrong_answer", "runs": 1}
     ]
     assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")

@@ -87,7 +87,7 @@ async def test_a_submit_answers_with_its_queued_grading_and_reads_back(
         "runs": [],
         "reveal_at": None,
         "run_values": [],
-        "once": {"reports": {}, "texts": {}},
+        "once": {"reports": {}, "outcomes": {}, "texts": {}},
         "compiled": None,
         "inputs": {},
     }

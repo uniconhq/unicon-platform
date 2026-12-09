@@ -9,9 +9,10 @@ import type {
 } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
+import { LogText } from '@/ui/LogText';
 import { ShownValue } from '@/ui/number/ShownValue';
 import { RESULTS_AFTER } from '@/ui/number/words';
-import { VerdictBadge } from '@/ui/VerdictBadge';
+import { StatusBadge } from '@/ui/StatusBadge';
 import { formatDateTime } from '@/lib/time';
 import { groupsOf, reportLabel, runTitle, shownPath, keyLine } from './scored-text';
 import { RunsTable, type RunColumn } from './RunsTable';
@@ -25,8 +26,7 @@ import classes from './scored.module.css';
 export type TextAsk = {
   group: string | null;
   place: number | null;
-  field: 'texts' | 'label' | 'message';
-  name: string | null;
+  name: string;
   /** The stored output, which staff read a text by. An entrant is not told it. */
   output?: string | null;
 };
@@ -62,13 +62,7 @@ function OpenText({
   const [failed, setFailed] = useState(false);
   const asked = useRef(false);
   if (readText === undefined) return null;
-  if (text !== null) {
-    return (
-      <pre className={classes.pre} aria-label={title} tabIndex={0}>
-        {text}
-      </pre>
-    );
-  }
+  if (text !== null) return <LogText title={title} text={text} />;
   return (
     <>
       <Button
@@ -119,34 +113,10 @@ function RunTexts({
         <OpenText
           key={name}
           title={name}
-          ask={{ ...ask, field: 'texts', name: ref.name ?? name, output: ref.output }}
+          ask={{ ...ask, name: ref.name ?? name, output: ref.output }}
           readText={readText}
         />
       ))}
-      {run.label !== null && (
-        <OpenText
-          title="Label"
-          ask={{
-            ...ask,
-            field: 'label',
-            name: run.label.name,
-            output: run.label.output,
-          }}
-          readText={readText}
-        />
-      )}
-      {run.message !== null && (
-        <OpenText
-          title="Message"
-          ask={{
-            ...ask,
-            field: 'message',
-            name: run.message.name,
-            output: run.message.output,
-          }}
-          readText={readText}
-        />
-      )}
     </Group>
   );
 }
@@ -164,6 +134,9 @@ function runColumns(
         run.reports.map((each) => reportLabel(each.title, each.unit)),
       ),
     ),
+  ];
+  const outcomes = [
+    ...new Set(runs.flatMap((run) => run.outcomes.map((each) => each.title))),
   ];
   return [
     {
@@ -183,21 +156,12 @@ function runColumns(
           },
         ]
       : []),
-    ...(some((run) => run.verdict !== null)
+    ...(some((run) => run.state !== null)
       ? [
           {
-            title: 'Verdict',
+            title: 'State',
             cell: (run: RunShown) =>
-              run.verdict === null ? null : <VerdictBadge verdict={run.verdict} />,
-          },
-        ]
-      : []),
-    ...(some((run) => run.passed !== null)
-      ? [
-          {
-            title: 'Passed',
-            cell: (run: RunShown) =>
-              run.passed === null ? null : run.passed === 1 ? 'Yes' : 'No',
+              run.state === null ? null : <StatusBadge status={run.state} />,
           },
         ]
       : []),
@@ -210,10 +174,14 @@ function runColumns(
         return found === undefined ? null : <ShownValue number={found.number} />;
       },
     })),
-    ...(some(
-      (run) =>
-        Object.keys(run.texts).length > 0 || run.label !== null || run.message !== null,
-    ) && readText !== undefined
+    ...outcomes.map((title) => ({
+      title,
+      cell: (run: RunShown) => {
+        const found = run.outcomes.find((each) => each.title === title);
+        return found === undefined ? null : <StatusBadge outcome={found} />;
+      },
+    })),
+    ...(some((run) => Object.keys(run.texts).length > 0) && readText !== undefined
       ? [
           {
             title: 'Details',
@@ -232,17 +200,26 @@ function OnceReports({
   readText?: (ask: TextAsk) => Promise<string>;
 }) {
   const reports = Object.entries(once.reports);
+  const outcomes = Object.entries(once.outcomes);
   const texts = Object.keys(once.texts);
-  if (reports.length === 0 && texts.length === 0) return null;
+  if (reports.length === 0 && outcomes.length === 0 && texts.length === 0) return null;
   return (
     <div className={classes.stack}>
-      {reports.length > 0 && (
+      {reports.length + outcomes.length > 0 && (
         <dl className={classes.metrics} aria-label="Once">
           {reports.map(([name, number]) => (
             <div key={name} className={classes.metric}>
               <dt>{name}</dt>
               <dd>
                 <ShownValue number={number} />
+              </dd>
+            </div>
+          ))}
+          {outcomes.map(([name, outcome]) => (
+            <div key={name} className={classes.metric}>
+              <dt>{name}</dt>
+              <dd>
+                <StatusBadge outcome={outcome} />
               </dd>
             </div>
           ))}
@@ -255,7 +232,6 @@ function OnceReports({
           ask={{
             group: null,
             place: null,
-            field: 'texts',
             name: once.texts[name]?.name ?? name,
             output: once.texts[name]?.output,
           }}
@@ -271,7 +247,8 @@ function OnceReports({
  * entrant is shown, the task's settings shown with it, each run its show
  * names under the entry that names it, with only the fields named, and
  * what its steps done once reported, each value by its name. Staff read
- * the same, with every value and run there and the facts the values read.
+ * the same, with every value and run there, the facts the values read, and
+ * why a value's program gave no number.
  */
 export function ScoredResult({
   grading,
@@ -291,6 +268,7 @@ export function ScoredResult({
     values.length > 0 ||
     Object.keys(grading.inputs).length > 0 ||
     Object.keys(once.reports).length > 0 ||
+    Object.keys(once.outcomes).length > 0 ||
     Object.keys(once.texts).length > 0 ||
     hasFacts(grading);
   // Nothing shown yet: said only of a submission whose results come after
@@ -319,8 +297,10 @@ export function ScoredResult({
                 <ShownValue
                   number={value.number}
                   text={value.text}
+                  outcome={value.outcome}
                   waiting={value.waiting}
                 />
+                {value.error !== null && ` ${value.error}`}
                 {value.show !== null && ` ${SHOWN_AT[value.show]}`}
               </dd>
             </div>

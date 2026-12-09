@@ -9,9 +9,10 @@ and its marks.
 """
 
 from datetime import datetime
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, overload
 
 from forge.api.blocks import Better
+from forge.api.types import Colour
 from forge.api.workflows import Box as ForgeBox
 from forge.api.workflows import BoxInput as ForgeBoxInput
 from forge.api.workflows import BoxOutput as ForgeBoxOutput
@@ -22,11 +23,11 @@ from forge.api.workflows import (
     FromSum,
     LimitFrom,
     Port,
-    PrimitiveVersion,
     VersionDefinition,
     WorkflowSummary,
     accepted_types,
 )
+from forge.api.workflows import Primitive as ForgePrimitive
 from pydantic import BaseModel, Field, model_validator
 
 from unicon.schemas.exact import Exact, Values
@@ -232,7 +233,10 @@ class BoxOutput(BaseModel):
     and no unit. `once` is whether it is given once for every run, which
     `show` lists under `outputs`, rather than for each run, which a run
     entry lists: null when its port does not say and the task's repeated
-    inputs were not given.
+    inputs were not given. `outcomes` are an outcome's words, each with
+    its colour, null on any other output. `kind` is what a task's formula
+    reads it as: a number, as one whose port is not known yet is taken, or
+    text.
     """
 
     name: str
@@ -242,7 +246,9 @@ class BoxOutput(BaseModel):
     better: Better | None
     at_least: Exact | None
     at_most: Exact | None
+    kind: Literal["number", "text"]
     once: bool | None = None
+    outcomes: dict[str, Colour] | None = None
 
     @classmethod
     def of(cls, found: ForgeBoxOutput) -> Self:
@@ -254,7 +260,9 @@ class BoxOutput(BaseModel):
             better=found.better,
             at_least=found.at_least,
             at_most=found.at_most,
+            kind=found.kind,
             once=found.once,
+            outcomes=dict(found.outcomes) if found.outcomes is not None else None,
         )
 
 
@@ -282,29 +290,29 @@ class WorkflowBox(BaseModel):
 
 
 class PrimitivePort(BaseModel):
-    """One port: its type, the options an enum takes, the names a
-    `named_files` port's files must have, whether it may be left out, on an
-    input whether the primitive runs what arrives there and whether it
-    keeps it from the program it runs, on a `number` output which way is
-    `better` and the bounds every value lies within, both inclusive, on a
-    `programs` port the `inputs` each program takes and the `outputs` the
-    primitive gives of each, and a sentence saying what it takes or gives
-    back, none when the primitive gives none. The `outcome` port may carry
-    `outcomes`: each outcome the step can report, in the declaration's
-    order, with a line saying when (`accepted`: "the source compiles"), for
-    the step's drawer to say what it reports; none when the primitive does
-    not say, and on every other port. An input port's `accepts` lists the
-    types a wire into it may carry; an output's is none.
+    """One port: its type, the options an enum takes, whether it may be left out,
+    on an input whether the primitive runs what arrives there, on a `number`
+    output which way is `better` and the bounds every value lies within,
+    both inclusive, on a `programs` port the `inputs` each program takes and
+    the `outputs` the primitive gives of each, on a file or folder input
+    whether it takes several values, a list wired one item at a time
+    (`many`), and a sentence saying what it takes or gives back, none when
+    the primitive gives none. An outcome output carries `outcomes`: each
+    word it may give, in the declaration's order, with the colour it is
+    shown in (`finished`: green); none on every other port. `reserved` marks
+    the declaration's own `outcome` port, which forge alone reads and no
+    workflow wires. An input port's `accepts` lists the types a wire into it
+    may carry; an output's is none.
     """
 
     type: str
     options: list[str] | None
     optional: bool
     runs: bool | None
-    secret: bool
+    many: bool
+    reserved: bool
     description: str | None = None
-    outcomes: dict[str, str] | None = None
-    names: list[str] | None = None
+    outcomes: dict[str, Colour] | None = None
     better: Better | None = None
     at_least: Exact | None = None
     at_most: Exact | None = None
@@ -313,37 +321,57 @@ class PrimitivePort(BaseModel):
     accepts: list[str] | None = None
 
     @classmethod
-    def of(cls, port: Port, *, inbound: bool) -> Self:
+    def of(cls, port: Port, *, inbound: bool, automatic: frozenset[str] = frozenset()) -> Self:
         return cls(
             type=port.type.value,
             options=list(port.options) if port.options is not None else None,
             optional=port.optional,
             runs=port.runs,
-            secret=port.secret,
+            many=port.many,
+            reserved=port.reserved,
             description=port.description,
             outcomes=dict(port.outcomes) if port.outcomes is not None else None,
-            names=list(port.names) if port.names is not None else None,
             better=port.better,
             at_least=port.at_least,
             at_most=port.at_most,
-            inputs=_ports(port.inputs, inbound=True),
+            inputs=_ports(port.inputs, inbound=True, automatic=automatic),
             outputs=_ports(port.outputs, inbound=False),
             accepts=[found.value for found in accepted_types(port)] if inbound else None,
         )
 
 
-def _ports(ports: dict[str, Port] | None, *, inbound: bool) -> dict[str, PrimitivePort] | None:
+@overload
+def _ports(
+    ports: dict[str, Port], *, inbound: bool, automatic: frozenset[str] = frozenset()
+) -> dict[str, PrimitivePort]: ...
+
+
+@overload
+def _ports(ports: None, *, inbound: bool, automatic: frozenset[str] = frozenset()) -> None: ...
+
+
+def _ports(
+    ports: dict[str, Port] | None, *, inbound: bool, automatic: frozenset[str] = frozenset()
+) -> dict[str, PrimitivePort] | None:
+    """The ports a step wires, leaving out those forge gives (`automatic`),
+    a program's own among them."""
     if ports is None:
         return None
-    return {name: PrimitivePort.of(port, inbound=inbound) for name, port in ports.items()}
+    return {
+        name: PrimitivePort.of(port, inbound=inbound, automatic=automatic)
+        for name, port in ports.items()
+        if name not in automatic
+    }
 
 
 class LimitSource(BaseModel):
     """A container limit raised to `n * scale + add` when that is more,
     `scale` and `add` exactly as the declaration writes them, `n` read
-    from exactly one of `input`, a number input; `sum`, the sum of a number
-    input over every program of a programs port, `<port>.<input>`; and
-    `max`, the largest of one. The other two are null.
+    from exactly one of `input`; `sum`, the sum of an input over every
+    program of a programs port, `<port>.<input>`; and `max`, the largest
+    of one. The other two are null. The input is a number, or an enum
+    whose options the declaration gives each a number, which this leaves
+    out.
     """
 
     input: str | None = None
@@ -363,19 +391,19 @@ class LimitSource(BaseModel):
                 return cls(max=source.max, scale=source.scale, add=source.add)
 
 
-Limit = Literal["time_ms", "cpu_ms", "memory_mb", "pids", "output_mb", "gpus"]
+Limit = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus"]
 
 
 class PrimitiveForm(BaseModel):
-    """One way to use a primitive that declares several. The editor shows
-    `description`; the ports and limits are what a step of this form gives
-    and takes. Nothing here is the step's choice of form: the save picks it.
+    """One way to use a primitive. The editor shows `description`; the
+    ports and limits are what a step of this form gives and takes. Nothing
+    here is the step's choice of form: the save picks it.
     """
 
     description: str | None = None
     outputs_from: Literal["manifest", "programs"] | None = None
     limits: dict[Limit, int] = Field(default_factory=dict)
-    limits_from: dict[Limit, LimitSource] = Field(default_factory=dict)
+    limits_from: dict[Limit, list[LimitSource]] = Field(default_factory=dict)
     inputs: dict[str, PrimitivePort] = Field(default_factory=dict)
     outputs: dict[str, PrimitivePort] = Field(default_factory=dict)
 
@@ -386,79 +414,35 @@ class PrimitiveForm(BaseModel):
             outputs_from=form.outputs_from,
             limits=form.limits.as_mapping(),
             limits_from={
-                limit: LimitSource.of(source) for limit, source in form.limits_from.items()
+                limit: [LimitSource.of(source) for source in sources]
+                for limit, sources in form.limits_from.items()
             },
-            inputs={
-                name: PrimitivePort.of(port, inbound=True)
-                for name, port in form.inputs.items()
-                if name not in automatic
-            },
-            outputs={
-                name: PrimitivePort.of(port, inbound=False) for name, port in form.outputs.items()
-            },
+            inputs=_ports(form.inputs, inbound=True, automatic=automatic),
+            outputs=_ports(form.outputs, inbound=False),
         )
 
 
 class Primitive(BaseModel):
-    """One version of a primitive, `ref` being what a step's `use:` names.
-    Its declaration is in `title` and `description`, what the editor shows
-    of it, and in `batch`, `network`, `limits`, `limits_from`, `inputs` and
-    `outputs`, or in `forms` when the primitive declares several and those
-    four stay empty; a version in a format the platform no longer reads has
-    none of them and `problem` instead, so no step uses it.
+    """A primitive, `ref` being what a step's `use:` names and `name` the id
+    a new step of it takes. Its declaration is in `title` and
+    `description`, what the editor shows of it, and in `forms`, the ways to
+    use it.
     """
 
     ref: str
     name: str
-    version: str
     title: str | None = None
     description: str | None = None
-    batch: bool = False
-    network: bool = False
-    limits: dict[Limit, int] = Field(default_factory=dict)
-    limits_from: dict[Limit, LimitSource] = Field(default_factory=dict)
-    inputs: dict[str, PrimitivePort] = Field(default_factory=dict)
-    outputs: dict[str, PrimitivePort] = Field(default_factory=dict)
-    forms: dict[str, PrimitiveForm] = Field(default_factory=dict)
-    problem: str | None = None
+    forms: dict[str, PrimitiveForm]
 
     @classmethod
-    def of(cls, found: PrimitiveVersion) -> Self:
+    def of(cls, found: ForgePrimitive) -> Self:
         declared = found.declaration
-        if declared is None:
-            return cls(ref=found.ref, name=found.name, version=found.version, problem=found.problem)
-        if declared.forms:
-            limits = {}
-            limits_from = {}
-            inputs = {}
-            outputs = {}
-        else:
-            assert declared.limits is not None
-            limits = declared.limits.as_mapping()
-            limits_from = {
-                limit: LimitSource.of(source) for limit, source in declared.limits_from.items()
-            }
-            inputs = {
-                name: PrimitivePort.of(port, inbound=True)
-                for name, port in declared.inputs.items()
-                if name not in found.automatic_inputs
-            }
-            outputs = {
-                name: PrimitivePort.of(port, inbound=False)
-                for name, port in declared.outputs.items()
-            }
         return cls(
             ref=found.ref,
             name=found.name,
-            version=found.version,
             title=declared.title,
             description=declared.description,
-            batch=declared.batch,
-            network=declared.network,
-            limits=limits,
-            limits_from=limits_from,
-            inputs=inputs,
-            outputs=outputs,
             forms={
                 name: PrimitiveForm.of(form, found.automatic_inputs)
                 for name, form in declared.forms.items()

@@ -54,9 +54,9 @@ async def test_create_org_that_fails_halfway_is_refused_with_its_reason(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def gone(*args: object, **kwargs: object) -> object:
-        raise Unavailable("the CI went away")
+        raise Unavailable("the forge went away")
 
-    monkeypatch.setattr(forge.grading, "set_up_org", gone)
+    monkeypatch.setattr(forge.orgs, "grant_role", gone)
 
     code = await unicon(["create-org", "acme", "--admin", "ada"])
 
@@ -87,16 +87,6 @@ async def test_create_account_prints_the_first_password_once_and_the_account_sig
     await sign_in_as(client, forge, user.id)
     me = await client.get("/api/v1/me")
     assert (me.json()["user"]["username"], me.json()["roles"]) == ("carol", [])
-
-
-async def test_create_account_refuses_a_service_account_name(
-    unicon: Command, forge: FakeForge, capsys: pytest.CaptureFixture[str]
-) -> None:
-    code = await unicon(["create-account", "unicon-ci-acme", "--email", "x@example.test"])
-
-    assert code == 1
-    assert "kept for org service accounts" in capsys.readouterr().err
-    assert forge.calls_to("create_user") == []
 
 
 async def test_create_org_refuses_a_description_over_255_characters_before_forge(

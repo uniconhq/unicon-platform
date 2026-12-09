@@ -14,6 +14,7 @@ import {
   workflowItem,
 } from '@/test/workflows';
 import type { SaveChange, TreeEntry } from '@/api/types';
+import { uniconTokens } from '@/theme/theme';
 import {
   EDITOR_PAGE,
   openEditor,
@@ -47,6 +48,22 @@ function withOf(values: Values, id: string): Values {
   const step = (values.steps as Values[]).find((each) => each.id === id);
   return (step?.with ?? {}) as Values;
 }
+
+/** CLASSIC with a step that runs the submission as one of programs side by side. */
+const GAME = CLASSIC.replace(
+  'outputs:\n',
+  [
+    '  - id: game',
+    '    use: unicon/exec',
+    '    with:',
+    '      programs:',
+    '        entrant:',
+    '          program: ["${{ inputs.submission }}"]',
+    '          language: c',
+    'outputs:',
+    '',
+  ].join('\n'),
+);
 
 // Most tests read the inputs' and files' boxes, which a browser shows once it
 // chooses to.
@@ -98,9 +115,12 @@ describe('the workflow editor', () => {
     expect(within(open).getByRole('heading', { name: 'Step run' })).toHaveFocus();
     expect(within(open).getByText('Run programs')).toBeInTheDocument();
     expect(
-      within(open).getByText('Seconds of CPU time the program may use.', {
-        exact: false,
-      }),
+      within(open).getByText(
+        'Seconds of CPU time the program may use, over all its threads',
+        {
+          exact: false,
+        },
+      ),
     ).toBeInTheDocument();
     await user.keyboard('{Escape}');
     expect(noDrawer()).toBe(true);
@@ -116,31 +136,18 @@ describe('the workflow editor', () => {
     const panel = await openStep(user, 'run');
     const details = within(panel).getByText('Details').closest('details');
     expect(details).not.toBeNull();
-    expect(details).toHaveTextContent(
-      'When a grading has many runs of it, one start serves them all rather than one start each, and each run keeps its own limits.',
-    );
     expect(details).not.toHaveTextContent(/container/);
-    // Each result in the primitive's own words, one line each (M56).
-    const results = within(details as HTMLElement).getByRole('list', {
-      name: 'Verdicts it gives',
-    });
+    // The outcome in the primitive's own words, then each word in its colour.
+    expect(details).toHaveTextContent(
+      'Outcome it reports: Whether the program finished cleanly within its limits, did not (ended says how), or its source did not compile, so nothing ran.',
+    );
     expect(
-      within(results)
-        .getAllByRole('listitem')
-        .map((item) => item.textContent),
-    ).toEqual([
-      'Accepted if the program finishes within its limits, and given a manifest reports a verdict of 0',
-      'Wrong answer if the program given a manifest reports a verdict of 1',
-      'Time limit if it runs out of time, or a program given a manifest reports a verdict of time_limit',
-      'Memory limit if it uses more memory than allowed, or a program given a manifest reports a verdict of memory_limit',
-      'Output limit if it prints more than allowed, or a program given a manifest reports a verdict of output_limit',
-      'Runtime error if it crashes or exits with an error, or a program given a manifest reports a verdict of runtime_error',
-      'Compile error if the source does not compile, so nothing runs',
-    ]);
+      within(details as HTMLElement).getByLabelText('Outcomes it reports'),
+    ).toHaveTextContent('finishedunfinishedcompile_error');
     // What the step gets, in seconds and whole units, the limits the task raises
     // said so, and the entrant's program inside it (M56).
     expect(details).toHaveTextContent(
-      'What this step gets each time it runs: up to 2 seconds, 1136 MB of memory, 160 processes, 64 MB of output; its time grows with the time_limit input and its memory with the memory_limit input. The entrant’s program runs inside it, within the time_limit input and the memory_limit input.',
+      'What this step gets each time it runs: up to 5 seconds, 1136 MB of memory, 160 processes, 64 MB of output; its time grows with the time_limit input and what its wall_time_limit is given and its memory with the memory_limit input. The entrant’s program runs inside it, within the time_limit input, what its wall_time_limit is given and the memory_limit input.',
     );
     expect(details).not.toHaveTextContent(/GPU|ms of/);
     expect(
@@ -151,28 +158,57 @@ describe('the workflow editor', () => {
   });
 
   it('says a step’s limits are its own where it does not run the entrant’s program (M56)', async () => {
-    const { user } = openEditor();
+    const { user } = openEditor({ draft: GAME });
 
-    const check = await openStep(user, 'check');
-    expect(within(check).getByText('Details').closest('details')).toHaveTextContent(
-      'What this step gets each time it runs: up to 2 seconds, 256 MB of memory, 32 processes, 1 MB of output. These are the step’s own limits, not the entrant’s program’s.',
+    const game = await openStep(user, 'game');
+    expect(within(game).getByText('Details').closest('details')).toHaveTextContent(
+      'What this step gets each time it runs: up to 10 seconds, 1136 MB of memory, 1056 processes, 64 MB of output. These are the step’s own limits, not the entrant’s program’s.',
     );
   });
 
-  it('says the result a step of two outcomes reports as one sentence, from the primitive’s words (M56)', async () => {
+  it('offers to clear a list a port takes as one value, such as its links', async () => {
+    const linked = GAME.replace(
+      '          language: c\n',
+      [
+        '          language: c',
+        '        judge:',
+        '          program: ["${{ inputs.checker }}"]',
+        '          language: c',
+        '      links: [entrant -> judge]',
+        '',
+      ].join('\n'),
+    );
+    const { user } = openEditor({ draft: linked });
+
+    await user.click(await portButton(user, 'game', 'links'));
+    await user.click(
+      within(await openMenu('The port links of game')).getByRole('menuitem', {
+        name: 'Clear the value',
+      }),
+    );
+    expect(withOf(await savedValues(user), 'game')).not.toHaveProperty('links');
+  });
+
+  it('says the outcome a step reports and lists how each of its outputs ended, each word in its colour', async () => {
     const { user } = openEditor();
 
-    const check = await openStep(user, 'check');
-    expect(within(check).getByText('Details').closest('details')).toHaveTextContent(
-      'Verdict it gives: Accepted if the output matches the answer, ignoring trailing whitespace, otherwise Wrong answer.',
+    const run = await openStep(user, 'run');
+    const ended = within(run).getByLabelText('Words of ended');
+    expect(ended).toHaveTextContent(
+      'finishedtime_limitmemory_limitoutput_limitcrashed',
     );
+    expect(
+      within(ended).getByText('crashed').closest('.mantine-Badge-root'),
+    ).toHaveStyle({
+      backgroundColor: uniconTokens.status.red.dark[0],
+    });
   });
 
   it('greys out a wire whose type the port does not take, saying why, in the port’s menu', async () => {
     const { user } = openEditor();
 
-    await user.click(await portButton(user, 'run', 'time_limit'));
-    const menu = await openMenu('The port time_limit of run');
+    await user.click(await portButton(user, 'run', 'cpu_time_limit'));
+    const menu = await openMenu('The port cpu_time_limit of run');
     const file = within(menu).getByRole('menuitem', { name: /^input from the inputs/ });
     expect(file).toBeDisabled();
     expect(file).toHaveTextContent('This takes a number, not a file.');
@@ -181,17 +217,17 @@ describe('the workflow editor', () => {
     ).toBeDisabled();
   });
 
-  it('wires a port from its menu, and saves it as values', async () => {
+  it('wires a port from its menu, replacing its wire, and saves it as values', async () => {
     const { user } = openEditor();
 
-    await user.click(await portButton(user, 'run', 'stdin'));
-    const menu = await openMenu('The port stdin of run');
+    await user.click(await portButton(user, 'run', 'cpu_time_limit'));
+    const menu = await openMenu('The port cpu_time_limit of run');
     await user.click(
-      within(menu).getByRole('menuitem', { name: /^answer from the inputs/ }),
+      within(menu).getByRole('menuitem', { name: /^memory_limit from the inputs/ }),
     );
 
     const saved = await savedValues(user);
-    expect(withOf(saved, 'run').stdin).toBe('${{ inputs.answer }}');
+    expect(withOf(saved, 'run').cpu_time_limit).toBe('${{ inputs.memory_limit }}');
     expect(saved).toEqual({
       ...valuesOf(CLASSIC),
       steps: [
@@ -199,12 +235,37 @@ describe('the workflow editor', () => {
           ...(valuesOf(CLASSIC).steps as Values[])[0],
           with: {
             ...withOf(valuesOf(CLASSIC), 'run'),
-            stdin: '${{ inputs.answer }}',
+            cpu_time_limit: '${{ inputs.memory_limit }}',
           },
         },
         (valuesOf(CLASSIC).steps as Values[])[1],
       ],
     });
+  });
+
+  it('wires a second item into a port that takes many, saved as a list, and removes one leaving a list of the other', async () => {
+    const { user } = openEditor();
+
+    await user.click(await portButton(user, 'run', 'program'));
+    await user.click(
+      within(await openMenu('The port program of run')).getByRole('menuitem', {
+        name: /^checker from the inputs/,
+      }),
+    );
+    expect(withOf(await savedValues(user), 'run').program).toEqual([
+      '${{ inputs.submission }}',
+      '${{ inputs.checker }}',
+    ]);
+
+    await user.click(await portButton(user, 'run', 'program'));
+    await user.click(
+      within(await openMenu('The port program of run')).getByRole('menuitem', {
+        name: 'Remove the wire from submission from the inputs',
+      }),
+    );
+    expect(withOf(await savedValues(user), 'run').program).toEqual([
+      '${{ inputs.checker }}',
+    ]);
   });
 
   it('writes what the workflow does into its file as the field is left, and undo takes it back', async () => {
@@ -222,6 +283,23 @@ describe('the workflow editor', () => {
     expect(Object.keys(saved)[0]).toBe('description');
     await user.click(toolButton('Undo'));
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('');
+  });
+
+  it("writes the packages of the workflow's own programs as a field is left, and removing the language takes them out", async () => {
+    const { user } = openEditor();
+
+    const own = await screen.findByRole('region', { name: 'Toolchains' });
+    await user.click(within(own).getByRole('button', { name: 'Add a language' }));
+    await user.type(within(own).getByRole('textbox', { name: 'Language' }), 'python');
+    await user.type(within(own).getByRole('textbox', { name: /^Packages/ }), 'six');
+    await user.tab();
+
+    const saved = await savedValues(user);
+    expect(saved.environment).toEqual({ python: { packages: ['six'] } });
+    expect(Object.keys(saved)[0]).toBe('environment');
+
+    await user.click(within(own).getByRole('button', { name: 'Remove python' }));
+    expect(await savedValues(user)).toEqual(valuesOf(CLASSIC));
   });
 
   it('removes a step and undo brings it back with its wires', async () => {
@@ -251,19 +329,19 @@ describe('the workflow editor', () => {
     const run = await stepBox('run');
     expect(run).not.toHaveAttribute('data-open');
     expect(run).toHaveTextContent(
-      'needs source, language, stdin, time_limit, memory_limit · gives output, time_ms, memory_kb, label, message, staff_message, extras, log',
+      'needs program, language, data, cpu_time_limit, memory_limit · gives output, time_ms, wall_time_ms, memory_kb, values_error, ended, log',
     );
     expect(within(run).queryByRole('button', { name: /^The port / })).toBeNull();
 
     await openStep(user, 'run');
     const open = await stepBox('run');
     expect(open).toHaveAttribute('data-open');
-    expect(open).not.toHaveTextContent('needs source');
+    expect(open).not.toHaveTextContent('needs program');
     expect(
-      within(open).getByRole('button', { name: 'The port stdin of run' }),
+      within(open).getByRole('button', { name: 'The port data of run' }),
     ).toBeVisible();
     expect(
-      within(open).queryByRole('button', { name: 'The port args of run' }),
+      within(open).queryByRole('button', { name: 'The port manifest of run' }),
     ).toBeNull();
     expect(await stepBox('check')).not.toHaveAttribute('data-open');
 
@@ -273,14 +351,14 @@ describe('the workflow editor', () => {
 
   it('keeps the problems and their marks in place while the next change is checked', async () => {
     const broken = CLASSIC.replace(
-      'actual: ${{ steps.run.output }}',
-      'actual: ${{ steps.runner.output }}',
+      'output: ${{ steps.run.output }}',
+      'output: ${{ steps.runner.output }}',
     );
     const { user } = openEditor({
       draft: broken,
       problems: () => [
         {
-          path: ['steps', 1, 'with', 'actual'],
+          path: ['steps', 1, 'with', 'data', 'output'],
           message: 'There is no step called runner before this one.',
         },
       ],
@@ -315,16 +393,16 @@ describe('the workflow editor', () => {
 
   it('says each problem beside its mark and in the banner, which opens its box', async () => {
     const broken = CLASSIC.replace(
-      'actual: ${{ steps.run.output }}',
-      'actual: ${{ steps.runner.output }}',
+      'output: ${{ steps.run.output }}',
+      'output: ${{ steps.runner.output }}',
     );
     const { user } = openEditor({
       draft: broken,
       problems: (values) =>
-        withOf(values, 'check').actual === '${{ steps.runner.output }}'
+        (withOf(values, 'check').data as Values).output === '${{ steps.runner.output }}'
           ? [
               {
-                path: ['steps', 1, 'with', 'actual'],
+                path: ['steps', 1, 'with', 'data', 'output'],
                 message: 'There is no step called runner before this one.',
               },
               { path: ['outputs'], message: 'A workflow names at least one output.' },
@@ -349,9 +427,7 @@ describe('the workflow editor', () => {
       '2 problems to fix before publishing a version. You can still save the draft with them.',
     );
     expect(banner).toHaveTextContent('Outputs: A workflow names at least one output.');
-    await user.click(
-      within(banner).getByRole('button', { name: 'Step check, actual' }),
-    );
+    await user.click(within(banner).getByRole('button', { name: 'Step check, data' }));
     expect(drawer('Step check')).toHaveTextContent(
       'There is no step called runner before this one.',
     );
@@ -363,16 +439,16 @@ describe('the workflow editor', () => {
     await stepBox('run');
     // Each primitive once, by its title, what it does and its reference.
     const primitives = part('section', 'Primitives');
-    expect(within(primitives).getAllByRole('button')).toHaveLength(2);
+    expect(within(primitives).getAllByRole('button')).toHaveLength(1);
     const exec = trayButton('Primitives', 'Run programs');
-    expect(exec).toHaveTextContent('unicon/exec@v4');
+    expect(exec).toHaveTextContent('unicon/exec');
     await user.click(exec);
 
     expect(await stepBox('exec')).toHaveAttribute('data-open', 'true');
     expect(drawer('Step exec')).toBeInTheDocument();
     expect((await savedValues(user)).steps).toContainEqual({
       id: 'exec',
-      use: 'unicon/exec@v4',
+      use: 'unicon/exec',
       with: {},
     });
   });
@@ -545,7 +621,7 @@ describe('the workflow editor', () => {
       'data-open',
       'true',
     );
-    expect(withOf(await savedValues(user), 'run').time_limit).toBe(
+    expect(withOf(await savedValues(user), 'run').cpu_time_limit).toBe(
       '${{ inputs.seconds }}',
     );
   });
@@ -880,8 +956,8 @@ describe('the workflow editor', () => {
   it('keeps a step’s drawer open when the step is renamed', async () => {
     const two = [
       'steps:',
-      '  - {id: first, use: unicon/exec@v4}',
-      '  - {id: second, use: unicon/exec@v4}',
+      '  - {id: first, use: unicon/exec}',
+      '  - {id: second, use: unicon/exec}',
       '',
     ].join('\n');
     const { user } = openEditor({ draft: two });
@@ -915,7 +991,7 @@ describe('the workflow editor', () => {
         (values.inputs as Values).time_limit === 'text'
           ? [
               {
-                path: ['steps', 0, 'with', 'time_limit'],
+                path: ['steps', 0, 'with', 'cpu_time_limit'],
                 message: 'This takes a number, not text.',
               },
             ]
@@ -944,7 +1020,7 @@ describe('the workflow editor', () => {
       'language: ${{ inputs.language }}',
       [
         'language: ${{ inputs.language }}',
-        '      args: ${{ steps.check.outcome }}',
+        '      entry: ${{ steps.check.outcome }}',
       ].join('\n'),
     );
     const { user } = openEditor({ draft: backwards });
@@ -995,7 +1071,7 @@ describe('the workflow editor', () => {
   it('opens a box two levels in, and a problem opens the step inside', async () => {
     const draft = ['steps:', '  - {id: build, use: kenny/inner@v1}', ''].join('\n');
     const inner = ['steps:', '  - {id: compile, use: kenny/deep@v1}', ''].join('\n');
-    const deep = ['steps:', '  - {id: link, use: unicon/exec@v4}', ''].join('\n');
+    const deep = ['steps:', '  - {id: link, use: unicon/exec}', ''].join('\n');
     const { user } = openEditor({
       draft,
       problems: () => [
@@ -1096,16 +1172,16 @@ describe('the drawer', () => {
     await user.selectOptions(entry, 'language from the inputs');
     expect(withOf(await savedValues(user), 'run').entry).toBe('${{ inputs.language }}');
 
-    const limit = within(run).getByRole('combobox', { name: 'time_limit' });
-    expect(limit).toHaveDisplayValue('time_limit from the inputs');
+    const limit = within(run).getByRole('combobox', { name: 'memory_limit' });
+    expect(limit).toHaveDisplayValue('memory_limit from the inputs');
     await user.selectOptions(limit, 'Nothing yet');
     expect(
-      within(run).queryByRole('textbox', { name: 'Value of time_limit' }),
+      within(run).queryByRole('textbox', { name: 'Value of memory_limit' }),
     ).toBeNull();
-    expect(withOf(await savedValues(user), 'run')).not.toHaveProperty('time_limit');
+    expect(withOf(await savedValues(user), 'run')).not.toHaveProperty('memory_limit');
     // The step keeps its ports to wire again, though it now lacks one it needs.
     expect(
-      within(stepPanel('run')).getByRole('combobox', { name: 'time_limit' }),
+      within(stepPanel('run')).getByRole('combobox', { name: 'memory_limit' }),
     ).toHaveDisplayValue('Nothing yet');
   });
 
@@ -1113,37 +1189,84 @@ describe('the drawer', () => {
     const { user } = openEditor();
 
     const run = await openStep(user, 'run');
-    const args = within(run).getByRole('combobox', { name: 'args (optional)' });
+    const entry = within(run).getByRole('combobox', { name: 'entry (optional)' });
     expect(
-      within(args)
+      within(entry)
         .getAllByRole('option')
         .map((option) => option.textContent)
         .slice(0, 2),
     ).toEqual(['Nothing yet', 'A fixed value']);
     expect(within(run).queryByText('Its value, below')).toBeNull();
-    await user.selectOptions(args, 'A fixed value');
+    await user.selectOptions(entry, 'A fixed value');
     await user.type(
-      within(run).getByRole('textbox', { name: 'Value of args' }),
-      '--fast{Enter}',
+      within(run).getByRole('textbox', { name: 'Value of entry' }),
+      'main.c{Enter}',
     );
-    expect(withOf(await savedValues(user), 'run').args).toBe('--fast');
-    expect(args).toHaveDisplayValue('A fixed value');
+    expect(withOf(await savedValues(user), 'run').entry).toBe('main.c');
+    expect(entry).toHaveDisplayValue('A fixed value');
 
-    await user.selectOptions(args, 'Nothing yet');
-    expect(within(run).queryByRole('textbox', { name: 'Value of args' })).toBeNull();
-    expect(withOf(await savedValues(user), 'run')).not.toHaveProperty('args');
+    await user.selectOptions(entry, 'Nothing yet');
+    expect(within(run).queryByRole('textbox', { name: 'Value of entry' })).toBeNull();
+    expect(withOf(await savedValues(user), 'run')).not.toHaveProperty('entry');
   });
 
   it('offers no fixed value on a port that takes a file', async () => {
     const { user } = openEditor();
 
     const run = await openStep(user, 'run');
-    const source = within(run).getByRole('combobox', { name: 'source' });
+    const program = within(run).getByRole('combobox', {
+      name: 'Add a source to program',
+    });
     expect(
-      within(source)
+      within(program)
         .getAllByRole('option')
         .map((option) => option.textContent),
     ).not.toContain('A fixed value');
+  });
+
+  it('lists each wire into a port that takes many, adds one from its own choice and removes each', async () => {
+    const { user } = openEditor();
+
+    const run = await openStep(user, 'run');
+    const listed = () =>
+      within(within(run).getByRole('list', { name: 'The wires into program' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent);
+    const add = within(run).getByRole('combobox', { name: 'Add a source to program' });
+    expect(listed()).toEqual(['submission from the inputsRemove']);
+    expect(
+      within(add)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).not.toContain('submission from the inputs');
+
+    await user.selectOptions(add, 'checker from the inputs');
+    expect(listed()).toEqual([
+      'submission from the inputsRemove',
+      'checker from the inputsRemove',
+    ]);
+    expect(add).toHaveDisplayValue('Choose a source to add');
+    expect(withOf(await savedValues(user), 'run').program).toEqual([
+      '${{ inputs.submission }}',
+      '${{ inputs.checker }}',
+    ]);
+
+    await user.click(
+      within(run).getByRole('button', {
+        name: 'Remove the wire from submission from the inputs',
+      }),
+    );
+    expect(listed()).toEqual(['checker from the inputsRemove']);
+    await user.click(
+      within(run).getByRole('button', {
+        name: 'Remove the wire from checker from the inputs',
+      }),
+    );
+    expect(
+      within(run).queryByRole('list', { name: 'The wires into program' }),
+    ).toBeNull();
+    expect(within(run).getByText(/is wired from nothing yet/)).toBeInTheDocument();
+    expect(withOf(await savedValues(user), 'run')).not.toHaveProperty('program');
   });
 
   /**
@@ -1156,7 +1279,7 @@ describe('the drawer', () => {
     { listed = true, newer = true }: { listed?: boolean; newer?: boolean } = {},
   ) => {
     const draft = ['inputs:', '  code: file', 'steps:', ...steps, ''].join('\n');
-    const inner = ['steps:', '  - {id: compile, use: unicon/exec@v4}', ''].join('\n');
+    const inner = ['steps:', '  - {id: compile, use: unicon/exec}', ''].join('\n');
     return openEditor({
       draft,
       handlers: [
@@ -1249,7 +1372,7 @@ describe('the drawer', () => {
   it('opens a box into the well, between what feeds it and what it feeds', async () => {
     const { user } = openInner([
       '  - {id: build, use: kenny/inner@v1, with: {source: "${{ inputs.code }}"}}',
-      '  - {id: after, use: unicon/exec@v4, with: {source: "${{ steps.build.program }}"}}',
+      '  - {id: after, use: unicon/exec, with: {source: "${{ steps.build.program }}"}}',
     ]);
 
     await stepBox('build');
@@ -1406,7 +1529,10 @@ describe('a file the workflow gives, not the task', () => {
       within(drawer('Workflow file')).getByRole('combobox', { name: 'The file' }),
     ).toHaveDisplayValue('data/answer.txt');
     const saved = await savedValues(user);
-    expect(withOf(saved, 'check').expected).toBe('${{ workflow.data/answer.txt }}');
+    expect(withOf(saved, 'check').data).toEqual({
+      output: '${{ steps.run.output }}',
+      answer: '${{ workflow.data/answer.txt }}',
+    });
     expect(saved.inputs).not.toHaveProperty('answer');
   });
 
@@ -1443,9 +1569,10 @@ describe('a file the workflow gives, not the task', () => {
         'answer.txt: uploaded, waiting for Save',
       ),
     ).toBeInTheDocument();
-    expect(withOf(await savedValues(user), 'check').expected).toBe(
-      '${{ workflow.answer.txt }}',
-    );
+    expect(withOf(await savedValues(user), 'check').data).toEqual({
+      output: '${{ steps.run.output }}',
+      answer: '${{ workflow.answer.txt }}',
+    });
   });
 
   it('makes an input feeding a folder port a file of the workflow, which the forge takes', async () => {
@@ -1462,9 +1589,9 @@ describe('a file the workflow gives, not the task', () => {
       'main.c',
     );
 
-    expect(withOf(await savedValues(user), 'run').source).toBe(
+    expect(withOf(await savedValues(user), 'run').program).toEqual([
       '${{ workflow.main.c }}',
-    );
+    ]);
   });
 
   it('offers a workflow file only to an input a step reads', async () => {
@@ -1514,9 +1641,10 @@ describe('a file the workflow gives, not the task', () => {
     expect(
       within(await openFiles(user)).getByText('answer.txt: uploaded, waiting for Save'),
     ).toBeInTheDocument();
-    expect(withOf(await savedValues(user), 'check').expected).toBe(
-      '${{ inputs.answer }}',
-    );
+    expect(withOf(await savedValues(user), 'check').data).toEqual({
+      output: '${{ steps.run.output }}',
+      answer: '${{ inputs.answer }}',
+    });
   });
 
   it('uploads no file of a name the workflow has, and says where to replace it', async () => {
@@ -1543,8 +1671,8 @@ describe('a file the workflow gives, not the task', () => {
 
   it('moves a file’s readers to another file, and lets the task supply it again', async () => {
     const text = CLASSIC.replace(
-      'stdin: ${{ inputs.input }}',
-      'stdin: ${{ workflow.data.in }}',
+      'input: ${{ inputs.input }}',
+      'input: ${{ workflow.data.in }}',
     );
     const { user } = openEditor({
       draft: text,
@@ -1553,7 +1681,7 @@ describe('a file the workflow gives, not the task', () => {
 
     const panel = await openFile(user, 'data.in');
     expect(panel).toHaveTextContent('Read by');
-    expect(panel).toHaveTextContent('run.stdin');
+    expect(panel).toHaveTextContent('run.data');
     await user.selectOptions(
       within(panel).getByRole('combobox', { name: 'The file' }),
       'other.in',
@@ -1575,15 +1703,15 @@ describe('a file the workflow gives, not the task', () => {
       'other',
     );
     const saved = await savedValues(user);
-    expect(withOf(saved, 'run').stdin).toBe('${{ inputs.other }}');
+    expect((withOf(saved, 'run').data as Values).input).toBe('${{ inputs.other }}');
     expect(saved.inputs).toMatchObject({ other: 'file' });
     expect(JSON.stringify(saved)).not.toContain('workflow.');
   });
 
   it('says when a file the steps read is not among the workflow’s files', async () => {
     const text = CLASSIC.replace(
-      'stdin: ${{ inputs.input }}',
-      'stdin: ${{ workflow.gone.in }}',
+      'input: ${{ inputs.input }}',
+      'input: ${{ workflow.gone.in }}',
     );
     const { user } = openEditor({ draft: text, handlers: [tree([])] });
 
@@ -1596,8 +1724,8 @@ describe('a file the workflow gives, not the task', () => {
 
   it('says nothing of a missing file while the workflow’s files are still being read', async () => {
     const text = CLASSIC.replace(
-      'stdin: ${{ inputs.input }}',
-      'stdin: ${{ workflow.data.in }}',
+      'input: ${{ inputs.input }}',
+      'input: ${{ workflow.data.in }}',
     );
     const { user } = openEditor({
       draft: text,
@@ -1634,8 +1762,8 @@ describe('wiring workflow files', () => {
       ],
     });
     await waitFor(() => expect(reads).toContain('checker'));
-    await user.click(await portButton(user, 'run', 'source'));
-    const menu = await openMenu('The port source of run');
+    await user.click(await portButton(user, 'run', 'program'));
+    const menu = await openMenu('The port program of run');
     const folder = within(menu).getByRole('menuitem', {
       name: 'the workflow’s checker/',
     });
@@ -1652,9 +1780,10 @@ describe('wiring workflow files', () => {
     ).toHaveTextContent('Read by run');
     expect(reads.filter((path) => path === '')).toHaveLength(1);
     expect(reads.filter((path) => path === 'checker')).toHaveLength(1);
-    expect(withOf(await savedValues(user), 'run').source).toBe(
+    expect(withOf(await savedValues(user), 'run').program).toEqual([
+      '${{ inputs.submission }}',
       '${{ workflow.checker/ }}',
-    );
+    ]);
   });
 
   it('builds the islands checker with staged uploads and wires, then saves and publishes it', async () => {
@@ -1664,14 +1793,14 @@ describe('wiring workflow files', () => {
   answer: file
 steps:
   - id: check
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
       language: cpp
-      files:
+      data:
         input: \${{ inputs.input }}
         output: \${{ inputs.output }}
         answer: \${{ inputs.answer }}
-      time_limit: 5
+      cpu_time_limit: 5
       memory_limit: 256
 outputs:
   score: \${{ steps.check.score }}
@@ -1723,9 +1852,9 @@ outputs:
       ),
     ]);
     await within(files).findByText('checker/program.yaml: uploaded, waiting for Save');
-    await user.click(await portButton(user, 'check', 'source'));
+    await user.click(await portButton(user, 'check', 'program'));
     await user.click(
-      within(await openMenu('The port source of check')).getByRole('menuitem', {
+      within(await openMenu('The port program of check')).getByRole('menuitem', {
         name: 'the workflow’s checker/',
       }),
     );
@@ -1742,7 +1871,7 @@ outputs:
     await user.click(barButton('Save'));
     await waitFor(() => expect(barButton('Save')).toBeDisabled());
     expect(withOf(backend.state.values, 'check')).toMatchObject({
-      source: '${{ workflow.checker/ }}',
+      program: ['${{ workflow.checker/ }}'],
       manifest: '${{ workflow.checker/program.yaml }}',
     });
     expect(changes.map((change) => change.path)).toEqual([
@@ -1763,8 +1892,8 @@ outputs:
 
   it('keeps a removed file wired and shows its refusal at Publish version', async () => {
     const text = CLASSIC.replace(
-      'stdin: ${{ inputs.input }}',
-      'stdin: ${{ workflow.data.in }}',
+      'input: ${{ inputs.input }}',
+      'input: ${{ workflow.data.in }}',
     );
     let removed = false;
     let sent: Values = {};
@@ -1804,7 +1933,7 @@ outputs:
           problem(422, 'invalid_definition', {
             errors: [
               {
-                path: ['steps', 0, 'with', 'stdin'],
+                path: ['steps', 0, 'with', 'data', 'output'],
                 message: 'The workflow has no file data.in.',
               },
             ],
@@ -1819,7 +1948,7 @@ outputs:
     await user.click(barButton('Save'));
     await waitFor(() => expect(removed).toBe(true));
     await waitFor(() => expect(barButton('Save')).toBeDisabled());
-    expect(withOf(sent, 'run').stdin).toBe('${{ workflow.data.in }}');
+    expect((withOf(sent, 'run').data as Values).input).toBe('${{ workflow.data.in }}');
     expect(part('section', 'Problems')).toHaveTextContent('Nothing to fix');
     await user.click(barButton('Publish version'));
     const dialog = await findDialog('Publish v1');
@@ -1890,11 +2019,11 @@ describe('the inputs hidden', () => {
 
     await user.hover(
       within(await stepBox('check')).getByRole('button', {
-        name: '1 input of Step check',
+        name: '2 inputs of Step check',
       }),
     );
     const given = await findPart('[role="group"]', 'Workflow file answers/1.out');
-    expect(screen.getByText('expected', { selector: 'text' })).toBeInTheDocument();
+    expect(screen.getByText('data', { selector: 'text' })).toBeInTheDocument();
     await user.click(within(given).getByRole('button'));
     expect(drawer('Workflow file')).toBeInTheDocument();
   });

@@ -197,6 +197,23 @@
   font-size: 13px;
 }
 
+/* The wires into a port that takes several values, each beside its remove. */
+.wireList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wireList > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 /* One input or output in its drawer. */
 .declaration {
   display: flex;

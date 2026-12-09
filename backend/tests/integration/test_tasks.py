@@ -203,10 +203,31 @@ async def test_the_workflow_form_gives_the_inputs_of_the_workflow_the_task_names
         "newer",
         "problem",
         "text_values",
+        "value_words",
         "workflow",
         "yanked",
     ]
     assert body["text_values"] == []
+    assert body["value_words"] == {}
+
+
+async def test_the_workflow_form_gives_the_words_of_a_value_reading_an_outcome(
+    client: httpx.AsyncClient, sum_task: FakeForge
+) -> None:
+    task = await read(client, f"{TASK}/request")
+    first = {"block": "first", "from": {"runs": "all"}}
+    task["request"]["scoring"]["values"]["first_verdict"] = {"run": [first, "verdict"]}
+    saved = await client.post(
+        f"{TASK}/save",
+        json={"request": {"request": task["request"], "token": task["token"]}},
+        headers=ORIGIN,
+    )
+    assert saved.status_code == 200, saved.text
+
+    form = (await client.get(FORM)).json()
+
+    assert form["text_values"] == ["first_verdict"]
+    assert form["value_words"] == {"first_verdict": ["accepted", "wrong_answer"]}
 
 
 async def test_a_task_naming_no_workflow_gets_a_form_saying_why(
@@ -238,12 +259,21 @@ async def test_a_contestant_reads_neither_the_standings_nor_the_form(
 async def test_a_refused_publication_lists_each_check_that_refused_it(
     client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    run = publications.CheckRun("r4", {"input": "tests/4.in"}, "wrong_answer", {"time_ms": 12})
+    runs = (
+        publications.CheckRun(
+            "r4",
+            {"input": "tests/4.in"},
+            None,
+            {"time_ms": 12},
+            {"verdict": {"word": "wrong_answer", "colour": "red"}},
+        ),
+        publications.CheckRun("r5", {"input": "tests/5.in"}, "system_error", {}, {}),
+    )
     failed = publications.FailedCheck(
         index=1,
-        failing=("The run r4 got wrong_answer, not accepted.", "total is 40, not 100."),
-        runs=(run,),
-        outcomes={"solution": "accepted"},
+        failing=("verdict is wrong_answer, not accepted.", "total is 40, not 100."),
+        runs=runs,
+        steps={"solution": "finished"},
         values={},
         error=None,
     )
@@ -269,16 +299,24 @@ async def test_a_refused_publication_lists_each_check_that_refused_it(
     assert answer["failed_checks"] == [
         {
             "index": 1,
-            "failing": ["The run r4 got wrong_answer, not accepted.", "total is 40, not 100."],
+            "failing": ["verdict is wrong_answer, not accepted.", "total is 40, not 100."],
             "runs": [
                 {
                     "id": "r4",
                     "key": {"input": "tests/4.in"},
-                    "verdict": "wrong_answer",
+                    "state": None,
                     "reports": {"time_ms": "12"},
-                }
+                    "outcomes": {"verdict": {"word": "wrong_answer", "colour": "red"}},
+                },
+                {
+                    "id": "r5",
+                    "key": {"input": "tests/5.in"},
+                    "state": "system_error",
+                    "reports": {},
+                    "outcomes": {},
+                },
             ],
-            "outcomes": {"solution": "accepted"},
+            "steps": {"solution": "finished"},
             "values": {},
             "error": None,
         }

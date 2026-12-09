@@ -5,9 +5,10 @@ import { formatExact } from '@/lib/exact';
 import { renderWithProviders } from '@/test/render';
 import { grading } from '@/test/contestant';
 import { RESULTS_AFTER } from '@/ui/number/words';
+import { uniconTokens } from '@/theme/theme';
 import { ScoredResult } from './ScoredResult';
 
-/** One run of classic, accepted, with the outputs it reported. */
+/** One graded run of classic, with the outputs it reported. */
 function run(reports: { title: string; unit: string | null; number: string }[]) {
   return {
     group: 'main',
@@ -15,13 +16,10 @@ function run(reports: { title: string; unit: string | null; number: string }[]) 
     id: null,
     dropped: false,
     key: {},
-    verdict: 'accepted' as const,
-    passed: 1,
+    state: null,
     reports,
+    outcomes: [],
     texts: {},
-    label: null,
-    labelled: null,
-    message: null,
   };
 }
 
@@ -37,7 +35,7 @@ describe('a run’s values', () => {
               { title: 'Memory used', unit: 'KB', number: '10420' },
             ]),
           ],
-          once: { reports: { time_ms: '3' }, texts: {} },
+          once: { reports: { time_ms: '3' }, outcomes: {}, texts: {} },
         })}
       />,
     );
@@ -74,12 +72,14 @@ describe('a run task’s result', () => {
               name: 'score',
               number: '10',
               text: null,
+              outcome: null,
               waiting: false,
               self_reported: true,
               show: 'always',
               facts: null,
               runs: null,
               values: null,
+              error: null,
             },
           ],
           runs: [
@@ -89,13 +89,10 @@ describe('a run task’s result', () => {
               id: null,
               dropped: false,
               key: { grid: 'big.txt', seed: 2 },
-              verdict: 'skipped',
-              passed: 0,
+              state: null,
               reports: [],
+              outcomes: [],
               texts: {},
-              label: null,
-              labelled: null,
-              message: null,
             },
           ],
         })}
@@ -106,10 +103,70 @@ describe('a run task’s result', () => {
       'Test 1',
     );
     expect(screen.getByText('big.txt · seed 2')).toBeVisible();
-    expect(screen.getByText('NOT GIVEN')).toBeVisible();
+    expect(screen.queryByRole('columnheader', { name: 'State' })).toBeNull();
     expect(screen.getByText('score').closest('div')).toHaveTextContent('10');
     expect(screen.queryByText(/penal/)).toBeNull();
     expect(screen.queryByText(/self-reported/)).toBeNull();
+  });
+
+  it('tells staff why a value’s program gave no number, beside its blank', () => {
+    renderWithProviders(
+      <ScoredResult
+        grading={grading({
+          status: 'graded',
+          run_values: [
+            {
+              name: 'mean',
+              number: null,
+              text: null,
+              outcome: null,
+              waiting: false,
+              self_reported: false,
+              show: null,
+              facts: null,
+              runs: null,
+              values: null,
+              error: 'The program of mean ended crashed.',
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(screen.getByText('mean').closest('div')).toHaveTextContent(
+      '– The program of mean ended crashed.',
+    );
+  });
+
+  it('shows a value giving an outcome’s word as its badge, in the colour it comes with', () => {
+    renderWithProviders(
+      <ScoredResult
+        grading={grading({
+          status: 'graded',
+          run_values: [
+            {
+              name: 'first_verdict',
+              number: null,
+              text: null,
+              outcome: { word: 'wrong_answer', colour: 'red' },
+              waiting: false,
+              self_reported: false,
+              show: null,
+              facts: null,
+              runs: null,
+              values: null,
+              error: null,
+            },
+          ],
+        })}
+      />,
+    );
+
+    expect(
+      within(screen.getByLabelText('Values'))
+        .getByText('wrong_answer')
+        .closest('.mantine-Badge-root'),
+    ).toHaveStyle({ backgroundColor: uniconTokens.status.red.dark[0] });
   });
 
   it('says nothing is shown yet, and when it will be', () => {
@@ -131,7 +188,11 @@ describe('a run task’s result', () => {
       <ScoredResult
         grading={grading({
           status: 'graded',
-          once: { reports: {}, texts: { log: { name: null, output: null } } },
+          once: {
+            reports: {},
+            outcomes: {},
+            texts: { log: { name: null, output: null } },
+          },
           runs: [
             {
               group: 'samples',
@@ -139,24 +200,15 @@ describe('a run task’s result', () => {
               id: null,
               dropped: false,
               key: {},
-              verdict: 'accepted',
-              passed: 1,
+              state: null,
               reports: [],
+              outcomes: [],
               texts: {},
-              label: null,
-              labelled: null,
-              message: null,
             },
           ],
         })}
         readText={(ask) => {
-          expect(ask).toEqual({
-            group: null,
-            place: null,
-            field: 'texts',
-            name: 'log',
-            output: null,
-          });
+          expect(ask).toEqual({ group: null, place: null, name: 'log', output: null });
           return Promise.resolve('Compiled cleanly.');
         }}
       />,
@@ -165,7 +217,56 @@ describe('a run task’s result', () => {
     expect(screen.getByLabelText('log')).toHaveTextContent('Compiled cleanly.');
   });
 
-  it('shows when a value is shown, a dropped run and the facts', () => {
+  it('shows a run’s outcomes at once by their words, and opens a text by its name', async () => {
+    const user = userEvent.setup();
+    const asked: unknown[] = [];
+    renderWithProviders(
+      <ScoredResult
+        grading={grading({
+          status: 'graded',
+          runs: [
+            {
+              ...run([]),
+              group: 'samples',
+              outcomes: [
+                { title: 'verdict', word: 'wrong_answer', colour: 'red' },
+                { title: 'How it ended', word: 'stopped', colour: 'grey' },
+              ],
+              texts: { detail: { name: null, output: null } },
+            },
+          ],
+          once: {
+            reports: {},
+            outcomes: { built: { word: 'finished', colour: 'green' } },
+            texts: {},
+          },
+        })}
+        readText={(ask) => {
+          asked.push(ask);
+          return Promise.resolve('line 2 differs');
+        }}
+      />,
+    );
+    const samples = screen.getByRole('region', { name: 'Group samples' });
+    expect(
+      within(samples).getByRole('columnheader', { name: 'verdict' }),
+    ).toBeVisible();
+    expect(within(samples).getByRole('cell', { name: 'wrong_answer' })).toBeVisible();
+    expect(
+      within(samples).getByRole('columnheader', { name: 'How it ended' }),
+    ).toBeVisible();
+    expect(within(samples).getByRole('cell', { name: 'stopped' })).toBeVisible();
+    expect(screen.getByLabelText('Once')).toHaveTextContent('builtfinished');
+    await user.click(within(samples).getByRole('button', { name: 'Show detail' }));
+    expect(await within(samples).findByLabelText('detail')).toHaveTextContent(
+      'line 2 differs',
+    );
+    expect(asked).toEqual([
+      { group: 'samples', place: 1, name: 'detail', output: null },
+    ]);
+  });
+
+  it('shows when a value is shown, a dropped run, a skipped run and the facts', () => {
     renderWithProviders(
       <ScoredResult
         grading={{
@@ -174,7 +275,7 @@ describe('a run task’s result', () => {
           status: 'done',
           reason: null,
           limit: null,
-          once: { reports: {}, texts: {} },
+          once: { reports: {}, outcomes: {}, texts: {} },
           inputs: {},
           runs: [
             {
@@ -183,13 +284,21 @@ describe('a run task’s result', () => {
               dropped: true,
               id: 'r',
               key: {},
-              verdict: 'accepted',
-              passed: 1,
+              state: null,
               reports: [],
+              outcomes: [],
               texts: {},
-              label: null,
-              labelled: null,
-              message: null,
+            },
+            {
+              group: 'all',
+              place: 2,
+              dropped: false,
+              id: 's',
+              key: {},
+              state: 'skipped',
+              reports: [],
+              outcomes: [],
+              texts: {},
             },
           ],
           run_values: [
@@ -197,12 +306,14 @@ describe('a run task’s result', () => {
               name: 'score',
               number: '7.5',
               text: null,
+              outcome: null,
               waiting: false,
               self_reported: false,
               show: 'after_release',
               facts: null,
               runs: null,
               values: null,
+              error: null,
             },
           ],
           facts: { seconds_late: '0', seconds: '1.2' },
@@ -212,6 +323,8 @@ describe('a run task’s result', () => {
     );
     expect(screen.getByText(/After release/)).toBeVisible();
     expect(screen.getByText('Dropped')).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'State' })).toBeVisible();
+    expect(screen.getByText('NOT GIVEN')).toBeVisible();
     expect(screen.getByText('Seconds late').closest('div')).toHaveTextContent('0');
     expect(screen.getByText('Whether it compiled').closest('div')).toHaveTextContent(
       'Yes',
@@ -227,7 +340,7 @@ describe('a run task’s result', () => {
           status: 'done',
           reason: null,
           limit: null,
-          once: { reports: {}, texts: {} },
+          once: { reports: {}, outcomes: {}, texts: {} },
           inputs: {},
           runs: [],
           run_values: [],
@@ -246,55 +359,22 @@ describe('a run task’s result', () => {
 });
 
 describe('what an entry of show names', () => {
-  it('says whether a run passed when its entry names passed alone', () => {
+  it('shows a run with only what its entry names', () => {
     renderWithProviders(
       <ScoredResult
         grading={grading({
           status: 'graded',
-          runs: [
-            { ...run([]), verdict: null, passed: 1 },
-            { ...run([]), place: 2, verdict: null, passed: 0 },
-          ],
-        })}
-      />,
-    );
-    const group = screen.getByRole('region', { name: 'Group main' });
-    expect(within(group).getAllByRole('row')[1]).toHaveTextContent('Test 1Yes');
-    expect(within(group).getAllByRole('row')[2]).toHaveTextContent('Test 2No');
-    expect(group).not.toHaveTextContent(/accepted/i);
-  });
-
-  it('shows a run with only the fields its entry names, and names the first run not passed by its own place', () => {
-    renderWithProviders(
-      <ScoredResult
-        grading={grading({
-          status: 'graded',
-          runs: [
-            {
-              ...run([]),
-              group: 'samples',
-              key: { seed: 2 },
-              verdict: null,
-              passed: null,
-            },
-            {
-              ...run([]),
-              group: 'first_not_passed',
-              key: {},
-              verdict: 'wrong_answer',
-              labelled: { group: 'big', place: 3 },
-            },
-          ],
+          runs: [{ ...run([]), group: 'samples', key: { seed: 2 } }],
         })}
       />,
     );
     const samples = screen.getByRole('region', { name: 'Group samples' });
     expect(samples).toHaveTextContent('Test 1seed 2');
-    expect(samples).not.toHaveTextContent(/passed/i);
-    expect(samples).not.toHaveTextContent(/accepted/i);
-    const first = screen.getByRole('region', { name: 'Group First failed run' });
-    expect(first).toHaveTextContent('Test 3 of big');
-    expect(first).toHaveTextContent(/wrong/i);
+    expect(
+      within(samples)
+        .getAllByRole('columnheader')
+        .map((header) => header.textContent),
+    ).toEqual(['Run', 'Input']);
     expect(screen.queryByLabelText('Inputs')).toBeNull();
   });
 

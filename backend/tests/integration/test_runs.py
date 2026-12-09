@@ -7,6 +7,8 @@ the organisers read its compile log. A run that failed on the platform's
 side is delayed to its contestant and a system error to the organisers.
 """
 
+from typing import Any
+
 import httpx
 from forge.testing import FakeForge
 
@@ -26,18 +28,16 @@ from tests.integration.conftest import (
 SOURCE = b"print(sum(map(int, input().split())))\n"
 STARTER_RUN = "1704e1d77872"
 """The id of the starter's one run, a hash of its key."""
-STARTER_RUNS = (
-    "      runs:\n      - of: all\n        fields:\n        - verdict\n        - passed\n"
-)
-"""The starter's run entry: each run's verdict and `passed`, and nothing
-else of it."""
+STARTER_RUNS = "      runs:\n      - of: all\n        fields:\n        - verdict\n        - score\n"
+"""The starter's run entry: each run's verdict and score, and nothing else
+of it."""
 EVERY_FIELD = (
-    "      outputs: [compiled]\n"
+    "      outputs: [compiled, log]\n"
     "      runs:\n"
-    "        - {of: all, fields: [verdict, passed, score, time_ms, memory_kb]}\n"
+    "        - {of: all, fields: [verdict, ended, score, time_ms, memory_kb]}\n"
 )
-"""`compiled` and every field of each run's result the classic workflow
-gives, as soon as a grading ends."""
+"""`compiled`, the compile log and every field of each run's result the
+classic workflow gives, as soon as a grading ends."""
 
 
 async def _showing_every_field(client: httpx.AsyncClient, forge: FakeForge) -> None:
@@ -46,6 +46,14 @@ async def _showing_every_field(client: httpx.AsyncClient, forge: FakeForge) -> N
     await sign_in_as(client, forge, 7)
     await edit_task(client, STARTER_RUNS, EVERY_FIELD)
     await sign_in_as(client, forge, 20)
+
+
+async def _organised(client: httpx.AsyncClient, entrant: str) -> dict[str, Any]:
+    """carol's first submission's grading as an organiser reads it."""
+    read = await client.get(f"{TASK}/organise/submissions/1", params={"entrant": entrant})
+    assert read.status_code == 200, read.text
+    grading: dict[str, Any] = read.json()["grading"]
+    return grading
 
 
 async def _submitted(client: httpx.AsyncClient, forge: FakeForge, source: bytes = SOURCE) -> str:
@@ -81,13 +89,22 @@ async def test_a_run_reported_leaves_the_result_the_contestant_reads(
     result = detail.json()["grading"]
     assert (result["id"], result["status"], result["compiled"]) == (grading, "graded", 1)
     [run] = result["runs"]
-    assert (run["group"], run["place"], run["id"]) == ("all", 1, None)
-    assert (run["verdict"], run["passed"]) == ("accepted", 1)
+    assert (run["group"], run["place"], run["id"], run["state"]) == ("all", 1, None, None)
     assert {report["title"]: report for report in run["reports"]} == {
         "score": {"title": "score", "unit": None, "number": "1"},
         "Run time": {"title": "Run time", "unit": "ms", "number": "12"},
         "Memory used": {"title": "Memory used", "unit": "KB", "number": "2048"},
     }
+    # An outcome is shown at once, its word in the colour its workflow lists.
+    assert run["outcomes"] == [
+        {"word": "finished", "colour": "green", "title": "How it ended"},
+        {"word": "accepted", "colour": "green", "title": "verdict"},
+    ]
+    assert run["texts"] == {}
+    # A text is fetched by where it is shown, never by the output holding it.
+    assert result["once"]["texts"] == {"log": {"output": None, "name": None}}
+    log = await client.get(f"{TASK}/submissions/1/text", params={"name": "log"})
+    assert (log.status_code, log.text) == (200, SOLUTION_LOG)
     [score] = result["run_values"]
     assert (score["name"], score["number"], score["waiting"]) == ("score", "1", False)
     assert listed.json() == [detail.json()]
@@ -97,8 +114,8 @@ async def test_a_run_shows_only_the_fields_its_entry_names(
     client: httpx.AsyncClient, entered: FakeForge
 ) -> None:
     # #566: an entry names its fields, so the starter's shows each run's
-    # verdict and `passed` and none of the numbers its workflow gives, and
-    # `compiled` only once `outputs` lists it.
+    # verdict and score and none of the other numbers its workflow gives,
+    # and `compiled` only once `outputs` lists it.
     grading = await _submitted(client, entered)
 
     await run_pipelines(client)
@@ -106,16 +123,15 @@ async def test_a_run_shows_only_the_fields_its_entry_names(
 
     assert (result["id"], result["status"], result["compiled"]) == (grading, "graded", None)
     [run] = result["runs"]
-    assert (run["verdict"], run["passed"], run["reports"], run["texts"]) == (
-        "accepted",
-        1,
-        [],
+    assert (run["reports"], run["outcomes"], run["texts"]) == (
+        [{"title": "score", "unit": None, "number": "1"}],
+        [{"word": "accepted", "colour": "green", "title": "verdict"}],
         {},
     )
-    assert result["once"] == {"reports": {}, "texts": {}}
+    assert result["once"] == {"reports": {}, "outcomes": {}, "texts": {}}
 
 
-async def test_the_log_told_once_is_the_solutions_and_every_step_its_outcome(
+async def test_the_log_told_once_is_the_solutions(
     client: httpx.AsyncClient, entered: FakeForge
 ) -> None:
     await _submitted(client, entered)
@@ -123,10 +139,10 @@ async def test_the_log_told_once_is_the_solutions_and_every_step_its_outcome(
     await run_pipelines(client)
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
+    organised = await _organised(client, entry["by"]["entrant"])
 
-    once = entry["grading"]["result"]["once"]
-    assert once["outcomes"] == {"solution": "accepted", "compare": "accepted"}
-    log = once["texts"]["log"]
+    assert organised["facts"]["compiled"] == "1"
+    log = organised["once"]["texts"]["log"]
     read = await client.get(
         f"{TASK}/organise/submissions/1/texts/{log['output']}/{log['name']}",
         params={"entrant": entry["by"]["entrant"]},
@@ -144,14 +160,14 @@ async def test_a_source_that_does_not_compile_ends_every_run_with_nothing_run(
     result = (await client.get(f"{TASK}/submissions/1")).json()["grading"]
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
+    organised = await _organised(client, entry["by"]["entrant"])
 
     assert (result["id"], result["status"], result["compiled"]) == (grading, "graded", 0)
     [run] = result["runs"]
-    assert (run["verdict"], run["passed"], run["reports"]) == ("compile_error", 0, [])
-    once = entry["grading"]["result"]["once"]
-    # The compare after it never ran, so only the solution's outcome is told.
-    assert once["outcomes"] == {"solution": "compile_error"}
-    log = once["texts"]["log"]
+    # Nothing ran, so no run tells how it ended.
+    assert (run["reports"], run["outcomes"], run["texts"]) == ([], [], {})
+    assert organised["facts"]["compiled"] == "0"
+    log = organised["once"]["texts"]["log"]
     read = await client.get(
         f"{TASK}/organise/submissions/1/texts/{log['output']}/{log['name']}",
         params={"entrant": entry["by"]["entrant"]},
@@ -171,17 +187,22 @@ async def test_the_organisers_read_the_result_whole(
 
     [entry] = (await client.get(f"{TASK}/gradings")).json()
     form = (await client.get(f"{TASK}/workflow-form")).json()
+    organised = await _organised(client, entry["by"]["entrant"])
 
     row = entry["grading"]
     assert (row["id"], row["status"], row["latest"]) == (grading, "done", True)
-    assert "log" not in row and "progress" not in row
+    assert "log" not in row and "progress" not in row and "result" not in row
     by = entry["by"]
     assert (by["entrant_name"], by["user_id"], by["username"]) == ("carol", 20, "carol")
     assert (before["graded"], form["graded"]) == (False, True)
-    result = row["result"]
-    assert (result["schema_version"], result["error"]) == (6, None)
-    [run] = result["runs"]
-    assert (run["id"], run["verdict"], run["passed"]) == (STARTER_RUN, "accepted", 1)
+    [run] = organised["runs"]
+    assert (run["id"], run["state"]) == (STARTER_RUN, None)
+    assert {"title": "score", "unit": None, "number": "1"} in run["reports"]
+    assert {each["title"]: each["word"] for each in run["outcomes"]} == {
+        "verdict": "accepted",
+        "How it ended": "finished",
+    }
+    assert run["texts"] == {}
 
 
 async def test_a_run_that_failed_on_the_platforms_side_is_delayed_to_its_contestant(
@@ -193,10 +214,11 @@ async def test_a_run_that_failed_on_the_platforms_side_is_delayed_to_its_contest
     detail = await client.get(f"{TASK}/submissions/1")
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
+    organised = await _organised(client, entry["by"]["entrant"])
 
     assert detail.json()["grading"]["status"] == "delayed"
     row = entry["grading"]
-    assert (row["status"], row["result"]["runs"][0]["verdict"]) == ("system_error", "system_error")
+    assert (row["status"], organised["runs"][0]["state"]) == ("system_error", "system_error")
     assert row["error"]
 
 

@@ -7,6 +7,14 @@
 export type Values = Record<string, unknown>;
 export type Path = (string | number)[];
 
+let keyCount = 0;
+
+/** A key for a new list entry, unique while the page is open. */
+export function freshKey(prefix: string): string {
+  keyCount += 1;
+  return `${prefix}${String(keyCount)}`;
+}
+
 /** Whether `value` is a mapping, not a list or a scalar. */
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

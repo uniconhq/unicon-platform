@@ -216,7 +216,7 @@ export function grading(overrides: Partial<GradingResult> = {}): GradingResult {
     reason: null,
     limit: null,
     compiled: null,
-    once: { reports: {}, texts: {} },
+    once: { reports: {}, outcomes: {}, texts: {} },
     inputs: {},
     reveal_at: null,
     run_values: [],
@@ -225,7 +225,7 @@ export function grading(overrides: Partial<GradingResult> = {}): GradingResult {
   };
 }
 
-/** A run of the samples, accepted, with what it reported. */
+/** A graded run of the samples, with what it reported. */
 function sampleRun(place: number, reports: RunShown['reports']): RunShown {
   return {
     group: 'samples',
@@ -233,23 +233,20 @@ function sampleRun(place: number, reports: RunShown['reports']): RunShown {
     id: null,
     dropped: false,
     key: {},
-    verdict: 'accepted',
-    passed: 1,
+    state: null,
     reports,
+    outcomes: [],
     texts: {},
-    label: null,
-    labelled: null,
-    message: null,
   };
 }
 
 /**
  * A graded one, with the compile log written once and the two runs of the
- * samples, each accepted with what it reported.
+ * samples, each with what it reported.
  */
-export const accepted = grading({
+export const gradedSamples = grading({
   status: 'graded',
-  once: { reports: {}, texts: { log: { name: null, output: null } } },
+  once: { reports: {}, outcomes: {}, texts: { log: { name: null, output: null } } },
   runs: [
     sampleRun(1, [
       { title: 'Run time', unit: 'ms', number: '12' },

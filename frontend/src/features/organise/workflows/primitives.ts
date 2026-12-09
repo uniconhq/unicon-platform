@@ -2,12 +2,15 @@ import type { Primitive, PrimitivePort } from '@/api/types';
 import type { WithValue } from './model';
 
 /**
- * The platform's primitives as the tray and the graph read them: each
- * version with its declared ports and the limits it raises, or the reason a
- * version in a format no longer read cannot be used.
+ * The platform's primitives as the tray and the graph read them: each with
+ * its forms, each form's ports and the limits it raises.
  */
 export type PrimitiveInfo = Primitive;
 export type PortDecl = PrimitivePort;
+type Form = PrimitiveInfo['forms'][string];
+/** A primitive as one step uses it: the ports and limits of its form. */
+export type SteppedPrimitive = Omit<PrimitiveInfo, 'forms'> &
+  Pick<Form, 'limits' | 'limits_from' | 'inputs' | 'outputs'>;
 
 /** The primitives by the reference a step uses them by. */
 export function byRef(primitives: PrimitiveInfo[]): Map<string, PrimitiveInfo> {
@@ -18,8 +21,8 @@ export function byRef(primitives: PrimitiveInfo[]): Map<string, PrimitiveInfo> {
 type StepGiven = { use: string; with: Readonly<Record<string, WithValue>> };
 
 /**
- * A usable primitive's declaration as `step` uses it, or null for one the
- * platform no longer reads. A primitive of several forms is drawn as the
+ * A primitive's declaration as `step` uses it, or null when the step uses
+ * no primitive. A primitive of several forms is drawn as the
  * first form, in the declaration's order, whose inputs hold every port the
  * step gives, so a new step, or one with a required port not yet given, still
  * shows the ports to wire. This only chooses what to draw: whether the step
@@ -30,14 +33,16 @@ type StepGiven = { use: string; with: Readonly<Record<string, WithValue>> };
 export function declared(
   primitives: Map<string, PrimitiveInfo>,
   step: StepGiven,
-): PrimitiveInfo | null {
+): SteppedPrimitive | null {
   const found = primitives.get(step.use);
-  if (found === undefined || found.problem !== null) return null;
-  const forms = Object.values(found.forms);
-  if (forms.length === 0) return found;
+  if (found === undefined) return null;
+  const { forms, ...named } = found;
   const given = Object.keys(step.with);
-  const form = forms.find((each) => given.every((name) => name in each.inputs));
-  if (form === undefined) return { ...found, inputs: {}, outputs: {} };
+  const form = Object.values(forms).find((each) =>
+    given.every((name) => name in each.inputs),
+  );
+  if (form === undefined)
+    return { ...named, limits: {}, limits_from: {}, inputs: {}, outputs: {} };
   const programs = Object.entries(form.inputs).flatMap(([name, port]) => {
     const value = step.with[name];
     if (port.type !== 'programs' || value?.kind !== 'mapping') return [];
@@ -48,11 +53,22 @@ export function declared(
     );
   });
   return {
-    ...found,
+    ...named,
     description: form.description ?? found.description,
     limits: form.limits,
     limits_from: form.limits_from,
     inputs: form.inputs,
     outputs: { ...form.outputs, ...Object.fromEntries(programs) },
   };
+}
+
+/** Whether `output` of `step` is its primitive's reserved one, which forge alone reads. */
+export function isReserved(
+  primitives: Map<string, PrimitiveInfo>,
+  step: StepGiven | undefined,
+  output: string,
+): boolean {
+  return (
+    step !== undefined && declared(primitives, step)?.outputs[output]?.reserved === true
+  );
 }

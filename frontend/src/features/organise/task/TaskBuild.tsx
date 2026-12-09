@@ -17,7 +17,6 @@ import {
   groupsWithoutPart,
   heldTheOtherWay,
   readTask,
-  toolchainProblems,
   withColumn,
   withoutColumn,
   withoutPart,
@@ -27,6 +26,7 @@ import {
   type PartValues,
   type TaskValues,
 } from '../forms/task-values';
+import { toolchainProblems } from '../forms/toolchain-values';
 import { copyOf, numberProblem, type Values } from '../forms/values';
 import {
   declaredOf,
@@ -503,6 +503,7 @@ function BuildForm({
             place={place}
             values={values}
             declared={declared?.inputs ?? []}
+            words={form?.value_words ?? {}}
             files={checkFiles}
             disabled={disabled || pendingFiles > 0}
             onChange={(checks) => set({ checks })}
@@ -526,7 +527,7 @@ function BuildForm({
         toolchains={values.toolchains}
         errors={fieldErrors}
         disabled={disabled}
-        onChange={set}
+        onChange={(toolchains) => set({ toolchains })}
       />
       <SubmissionsCard
         values={values}

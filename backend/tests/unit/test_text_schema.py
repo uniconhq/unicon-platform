@@ -1,5 +1,5 @@
-"""A served answer may carry a text value, a text cell and a check that
-never began.
+"""A served answer may carry a text value, an outcome value, a text cell,
+an outcome cell and a check that never began.
 """
 
 from datetime import UTC, datetime
@@ -19,11 +19,30 @@ def test_a_text_value_a_text_cell_and_an_unchecked_check_validate() -> None:
             "self_reported": False,
         }
     )
+    verdict = RunValue.model_validate(
+        {
+            "name": "first_verdict",
+            "number": None,
+            "outcome": {"word": "accepted", "colour": "green"},
+            "waiting": False,
+            "self_reported": False,
+        }
+    )
     cell = LeaderboardCell.model_validate(
         {
             "column": "medal",
             "number": None,
             "text": "gold",
+            "hidden": False,
+            "counted": None,
+            "waiting": None,
+        }
+    )
+    word = LeaderboardCell.model_validate(
+        {
+            "column": "verdict",
+            "number": None,
+            "outcome": {"word": "accepted", "colour": "green"},
             "hidden": False,
             "counted": None,
             "waiting": None,
@@ -45,11 +64,17 @@ def test_a_text_value_a_text_cell_and_an_unchecked_check_validate() -> None:
             "index": 1,
             "failing": ["first_failed is none, not WA."],
             "runs": [],
-            "outcomes": {},
+            "steps": {},
             "values": {"first_failed": "none", "total": 40},
             "error": None,
         }
     )
 
     assert (value.text, cell.text, publication.check) == ("WA", "gold", "unchecked")
+    assert verdict.text is None
+    assert verdict.outcome is not None
+    assert (verdict.outcome.word, verdict.outcome.colour) == ("accepted", "green")
     assert failed.values == {"first_failed": "none", "total": "40"}
+    assert (cell.outcome, word.text) == (None, None)
+    assert word.outcome is not None
+    assert (word.outcome.word, word.outcome.colour) == ("accepted", "green")

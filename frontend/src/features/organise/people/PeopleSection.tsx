@@ -263,9 +263,8 @@ const ORGANISERS_OF: Record<RolePlace['kind'], string> = {
  * an admin. The admin role is offered to a manager too, and the forge refuses
  * it from one, which the section says, as it says why the last admin of a
  * scope cannot be removed or demoted. The rules are the forge's, and each
- * refusal is shown where the change was tried. The forge leaves the orgs'
- * service accounts out of every list, so they are not shown here. Someone
- * who does not observe the place is told whose list it is.
+ * refusal is shown where the change was tried. Someone who does not
+ * observe the place is told whose list it is.
  */
 export function PeopleSection({ place }: { place: RolePlace }) {
   const me = useMe();

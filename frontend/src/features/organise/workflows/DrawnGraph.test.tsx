@@ -42,15 +42,15 @@ describe('a workflow drawn', () => {
 
     const run = await screen.findByRole('group', { name: 'Step run' });
     expect(within(run).getByText('Run programs')).toBeInTheDocument();
-    expect(within(run).getByText('unicon/exec@v4')).toBeInTheDocument();
+    expect(within(run).getByText('unicon/exec')).toBeInTheDocument();
     expect(
       within(run).getByText(
-        'Compiles a program once, runs it under limits and records its output, time and memory.',
+        'Compiles a program once, runs it under limits and records its outbox, time and memory.',
       ),
     ).toBeInTheDocument();
     const check = screen.getByRole('group', { name: 'Step check' });
-    expect(within(check).getByText('Compare with the answer')).toBeInTheDocument();
-    expect(check).not.toHaveTextContent(/once|each test/i);
+    expect(within(check).getByText('Run programs')).toBeInTheDocument();
+    expect(check).not.toHaveTextContent(/each test/i);
   });
 
   it('shows a primitive without a title by its name and reference', async () => {
@@ -65,7 +65,7 @@ describe('a workflow drawn', () => {
 
     const run = await screen.findByRole('group', { name: 'Step run' });
     expect(within(run).getByText('exec')).toBeInTheDocument();
-    expect(within(run).getByText('unicon/exec@v4')).toBeInTheDocument();
+    expect(within(run).getByText('unicon/exec')).toBeInTheDocument();
   });
 
   it('marks ports in plain words, and leaves out what the author never acts on', async () => {
@@ -84,12 +84,19 @@ describe('a workflow drawn', () => {
       if (found === null || found === undefined) throw new Error(`no row ${port}`);
       return found;
     };
-    expect(row('source')).toHaveTextContent('runs this as a program');
-    expect(row('time_limit')).toHaveTextContent('sets the time limit');
+    expect(row('program')).toHaveTextContent('runs this as a program');
+    expect(row('cpu_time_limit')).toHaveTextContent('sets the time limit');
     expect(row('memory_limit')).toHaveTextContent('sets the memory limit');
-    expect(row('stdin')).toHaveTextContent('(optional)');
-    expect(within(run).queryByText('args')).toBeNull();
-    expect(run).not.toHaveTextContent(/outcome|secret|batch|raises a limit/);
+    expect(row('data')).toHaveTextContent('(optional)');
+    expect(within(run).queryByText('manifest')).toBeNull();
+    // How the program ended is drawn; the step's own outcome is not.
+    expect(row('ended')).toHaveTextContent('outcome');
+    expect(
+      within(run)
+        .queryAllByText('outcome')
+        .map((found) => found.closest('[data-side]')),
+    ).toEqual([row('ended')]);
+    expect(run).not.toHaveTextContent(/batch|raises a limit/);
     const inputs = screen.getByRole('group', { name: 'Input submission' });
     expect(inputs).not.toHaveTextContent('the entrant gives it');
     expect(inputs).toHaveTextContent('Read by run');
@@ -117,7 +124,7 @@ describe('a workflow drawn', () => {
       <DrawnGraph
         workflow={readWorkflow(
           valuesOf(
-            'steps:\n  - {id: diff, use: unicon/exec@v4, with: {source: "${{ workflow.diff/ }}"}}\n',
+            'steps:\n  - {id: diff, use: unicon/exec, with: {program: ["${{ workflow.diff/ }}"]}}\n',
           ),
         )}
         primitives={PRIMITIVES}
@@ -171,11 +178,11 @@ describe('a workflow drawn', () => {
 
     const run = await screen.findByRole('group', { name: 'Step run' });
     const head = within(run).getByRole('button', { expanded: false });
-    expect(within(run).queryByText('time_limit')).toBeNull();
+    expect(within(run).queryByText('cpu_time_limit')).toBeNull();
     await user.click(head);
 
     expect(head).toHaveAttribute('aria-expanded', 'true');
-    expect(within(run).getAllByText('time_limit')[0]).toBeInTheDocument();
+    expect(within(run).getAllByText('cpu_time_limit')[0]).toBeInTheDocument();
   });
 
   it('says a newer version of a workflow a step uses is out', async () => {

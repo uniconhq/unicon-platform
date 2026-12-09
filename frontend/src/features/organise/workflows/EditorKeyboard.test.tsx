@@ -13,7 +13,6 @@ describe('the workflow editor', () => {
       const empty = [
         'inputs:',
         '  submission: folder',
-        '  time_limit: number',
         '  memory_limit: number',
         '  input: file',
         '  answer: file',
@@ -81,33 +80,31 @@ describe('the workflow editor', () => {
         await choose(`The port ${port} of ${step}`, source);
       };
       await add('Primitives', 'Run programs', 'Step exec');
-      await add('Primitives', 'Compare with the answer', 'Step diff-check');
+      await add('Primitives', 'Run programs', 'Step exec-2');
       await add('Inputs', 'Text', 'Inputs');
       await add('Workflows', 'kenny/inner@v1', 'Step inner');
-      await wireFrom('source', 'exec', /^submission from the inputs/);
-      await wireFrom('time_limit', 'exec', /^time_limit from the inputs/);
+      await wireFrom('program', 'exec', /^submission from the inputs/);
       await wireFrom('memory_limit', 'exec', /^memory_limit from the inputs/);
-      await wireFrom('actual', 'diff-check', /^output from exec/);
-      await wireFrom('expected', 'diff-check', /^answer from the inputs/);
+      await wireFrom('program', 'exec-2', /^output from exec(?!-)/);
+      await wireFrom('memory_limit', 'exec-2', /^memory_limit from the inputs/);
 
       const saved = await savedValues(user);
       expect(saved.inputs).toMatchObject({ text: 'text' });
       expect(saved.steps).toEqual([
         {
           id: 'exec',
-          use: 'unicon/exec@v4',
+          use: 'unicon/exec',
           with: {
-            source: '${{ inputs.submission }}',
-            time_limit: '${{ inputs.time_limit }}',
+            program: ['${{ inputs.submission }}'],
             memory_limit: '${{ inputs.memory_limit }}',
           },
         },
         {
-          id: 'diff-check',
-          use: 'unicon/diff-check@v2',
+          id: 'exec-2',
+          use: 'unicon/exec',
           with: {
-            actual: '${{ steps.exec.output }}',
-            expected: '${{ inputs.answer }}',
+            program: ['${{ steps.exec.output }}'],
+            memory_limit: '${{ inputs.memory_limit }}',
           },
         },
         { id: 'inner', use: 'kenny/inner@v1', with: {} },

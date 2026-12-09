@@ -18,7 +18,7 @@ import { orderAfterWire } from './rules';
 
 type Mapping = Record<string, unknown>;
 
-const TOP_ORDER = ['description', 'inputs', 'steps', 'outputs'];
+const TOP_ORDER = ['description', 'environment', 'inputs', 'steps', 'outputs'];
 
 /** `edit` applied to a copy of `values`; it may give a new object instead. */
 function edited(values: Values, edit: (draft: Values) => Values | void): Values {
@@ -152,14 +152,43 @@ function reads(text: string, kind: Ref['kind'], name: string): boolean {
   return false;
 }
 
-/** Remove every port value and output that reads `name` of `kind`. */
+/** A port's value as a list: a list as it is, one value alone, nothing empty. */
+function itemsOf(value: unknown): unknown[] {
+  if (value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+}
+
+/** `items` written as the port's value, a list even of one; none removes the port. */
+function setItems(given: Mapping, port: string, items: unknown[]): void {
+  if (items.length === 0) delete given[port];
+  else given[port] = items;
+}
+
+/** The port's items kept by `keep`, written back only when one goes. */
+function keepItems(
+  given: Mapping,
+  port: string,
+  keep: (item: unknown) => boolean,
+): void {
+  const items = itemsOf(given[port]);
+  const kept = items.filter(keep);
+  if (kept.length < items.length) setItems(given, port, kept);
+}
+
+function isRef(item: unknown, ref: Ref): boolean {
+  const whole = typeof item === 'string' ? wholeRef(item) : null;
+  return whole !== null && sameRef(whole, ref);
+}
+
+/** Remove every port value, list item and output that reads `name` of `kind`. */
 function dropUses(draft: Values, kind: Ref['kind'], name: string): void {
   const readsIt = (value: unknown) =>
     typeof value === 'string' && reads(value, kind, name);
   for (const step of stepsIn(draft)) {
     if (!isRecord(step) || !isRecord(step.with)) continue;
     const given = step.with;
-    for (const port of Object.keys(given)) if (readsIt(given[port])) delete given[port];
+    for (const port of Object.keys(given))
+      keepItems(given, port, (item) => !readsIt(item));
   }
   const outputs = draft.outputs;
   if (!isRecord(outputs)) return;
@@ -206,6 +235,18 @@ export function setDescription(values: Values, description: string): Values {
   });
 }
 
+/** The packages the workflow's own programs use; none removes them. */
+export function setEnvironment(
+  values: Values,
+  environment: Record<string, unknown> | undefined,
+): Values {
+  return edited(values, (draft) => {
+    delete draft.environment;
+    if (environment !== undefined)
+      Object.assign(top(draft, 'environment'), environment);
+  });
+}
+
 /** The step renamed, every reference to it following. */
 export function renameStep(values: Values, index: number, id: string): Values {
   const step = readWorkflow(values).steps[index];
@@ -228,15 +269,28 @@ export function setUse(values: Values, index: number, use: string): Values {
 // Ports
 
 /**
- * The port wired from `ref`; when it reads a step listed after this one, the
- * steps reordered so every step comes after what it reads.
+ * The port wired from `ref`, added to the list it has when it takes `many`
+ * values, a list even of one; when it reads a step listed after this one,
+ * the steps reordered so every step comes after what it reads.
  */
-export function wire(values: Values, index: number, port: string, ref: Ref): Values {
+export function wire(
+  values: Values,
+  index: number,
+  port: string,
+  ref: Ref,
+  many: boolean,
+): Values {
   const before = readWorkflow(values);
   return edited(values, (draft) => {
     const node = stepAt(draft, index);
     if (node === null) return;
-    withOf(node)[port] = refText(ref);
+    const given = withOf(node);
+    if (!many) given[port] = refText(ref);
+    else {
+      const items: unknown[] = Array.isArray(given[port]) ? given[port] : [];
+      if (!items.some((item) => isRef(item, ref)))
+        setItems(given, port, [...items, refText(ref)]);
+    }
     if (ref.kind !== 'steps') return;
     const read = before.steps.findIndex((step) => step.id === ref.name);
     if (read > index) reorder(draft, orderAfterWire(readWorkflow(draft), index, read));
@@ -253,6 +307,14 @@ export function setValue(
   return edited(values, (draft) => {
     const node = stepAt(draft, index);
     if (node !== null) withOf(node)[port] = value;
+  });
+}
+
+/** The one wire from `ref` taken off the port, leaving any others. */
+export function unwire(values: Values, index: number, port: string, ref: Ref): Values {
+  return edited(values, (draft) => {
+    const given = stepAt(draft, index)?.with;
+    if (isRecord(given)) keepItems(given, port, (item) => !isRef(item, ref));
   });
 }
 

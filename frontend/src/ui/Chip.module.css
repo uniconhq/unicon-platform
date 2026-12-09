@@ -14,7 +14,7 @@
   color: var(--unicon-text-body);
 }
 
-/* The accepted and running verdicts' colours, the theme's two greens and golds. */
+/* A green, and the running status's gold. */
 .live {
   background: #e3f2e8;
   color: #156034;

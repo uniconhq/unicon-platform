@@ -460,7 +460,7 @@
         "type": "object"
       },
       "BoxOutput": {
-        "description": "One output of a run workflow drawn as a box. `type` and a number's\nmeaning are null while the port is not known. A port carries no title\nand no unit. `once` is whether it is given once for every run, which\n`show` lists under `outputs`, rather than for each run, which a run\nentry lists: null when its port does not say and the task's repeated\ninputs were not given.",
+        "description": "One output of a run workflow drawn as a box. `type` and a number's\nmeaning are null while the port is not known. A port carries no title\nand no unit. `once` is whether it is given once for every run, which\n`show` lists under `outputs`, rather than for each run, which a run\nentry lists: null when its port does not say and the task's repeated\ninputs were not given. `outcomes` are an outcome's words, each with\nits colour, null on any other output. `kind` is what a task's formula\nreads it as: a number, as one whose port is not known yet is taken, or\ntext.",
         "properties": {
           "at_least": {
             "anyOf": [
@@ -502,6 +502,14 @@
               }
             ]
           },
+          "kind": {
+            "enum": [
+              "number",
+              "text"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -516,6 +524,29 @@
               }
             ],
             "title": "Once"
+          },
+          "outcomes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "enum": [
+                    "green",
+                    "red",
+                    "amber",
+                    "yellow",
+                    "blue",
+                    "purple",
+                    "grey"
+                  ],
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcomes"
           },
           "title": {
             "anyOf": [
@@ -559,7 +590,9 @@
           "better",
           "at_least",
           "at_most",
-          "once"
+          "kind",
+          "once",
+          "outcomes"
         ],
         "title": "BoxOutput",
         "type": "object"
@@ -641,7 +674,7 @@
         "type": "object"
       },
       "CellDiff": {
-        "description": "One displayed cell of a row, its number before the regrade and\nafter, exactly, null where it was or is missing, its text before and\nafter, null where it had none, and the submissions the cell after\nleaves out as still waiting, as the leaderboard does.",
+        "description": "One displayed cell of a row, its number before the regrade and\nafter, exactly, null where it was or is missing, its text and its\noutcome's word and colour before and after, null where it had none,\nand the submissions the cell after leaves out as still waiting, as\nthe leaderboard does.",
         "properties": {
           "after": {
             "anyOf": [
@@ -676,6 +709,26 @@
           "column": {
             "title": "Column",
             "type": "string"
+          },
+          "outcome_after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "text_after": {
             "anyOf": [
@@ -713,7 +766,9 @@
           "after",
           "waiting",
           "text_before",
-          "text_after"
+          "text_after",
+          "outcome_before",
+          "outcome_after"
         ],
         "title": "CellDiff",
         "type": "object"
@@ -833,7 +888,7 @@
         "type": "object"
       },
       "CheckRun": {
-        "description": "One run of a check as its save graded it: its `id`, its `key` as\nthe plan gives it, its `verdict` and the numbers its steps reported,\nexactly.",
+        "description": "One run of a check as its save graded it: its `id`, its `key` as\nthe plan gives it, its `state`, null for a run its steps graded, the\nnumbers its steps reported, exactly, and the outcomes, each a word\nwith its colour.",
         "properties": {
           "id": {
             "title": "Id",
@@ -842,6 +897,13 @@
           "key": {
             "additionalProperties": true,
             "title": "Key",
+            "type": "object"
+          },
+          "outcomes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Outcome"
+            },
+            "title": "Outcomes",
             "type": "object"
           },
           "reports": {
@@ -855,16 +917,28 @@
             "title": "Reports",
             "type": "object"
           },
-          "verdict": {
-            "title": "Verdict",
-            "type": "string"
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "skipped",
+                  "system_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
           }
         },
         "required": [
           "id",
           "key",
-          "verdict",
-          "reports"
+          "state",
+          "reports",
+          "outcomes"
         ],
         "title": "CheckRun",
         "type": "object"
@@ -1792,7 +1866,7 @@
         "type": "object"
       },
       "FailedCheck": {
-        "description": "A check that refused its save, for the task's organisers: its\n`index` in `checks`, from 1; why it failed, a sentence each, at most\n20; its `runs`; the `outcomes` of its steps done once, and of its batch\nsteps the outcome given once for all their runs (`compile_error`, else\n`accepted`), by step; the\nnumber each value's program reported, exactly, or its text, by value;\nand the fault of its steps, null when none. Entrants never read a\ncheck.",
+        "description": "A check that refused its save, for the task's organisers: its\n`index` in `checks`, from 1; why it failed, a sentence each, at most\n20; its `runs`; the outcome of each of its steps done once, and of\neach step done per run the outcome it gives once for all its runs\n(`compile_error`, else `finished`), by step (`steps`); the number each\nvalue's program reported, exactly, or its text, by value; and the fault\nof its steps, null when none. Entrants never read a check.",
         "properties": {
           "error": {
             "anyOf": [
@@ -1816,19 +1890,19 @@
             "title": "Index",
             "type": "integer"
           },
-          "outcomes": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Outcomes",
-            "type": "object"
-          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/CheckRun"
             },
             "title": "Runs",
             "type": "array"
+          },
+          "steps": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "object"
           },
           "values": {
             "additionalProperties": {
@@ -1853,7 +1927,7 @@
           "index",
           "failing",
           "runs",
-          "outcomes",
+          "steps",
           "values",
           "error"
         ],
@@ -2092,7 +2166,7 @@
         "type": "object"
       },
       "Grading": {
-        "description": "One grading as an organiser managing its task reads it: the submission\nby its number, the publication it grades against, its attempt and\nwhether that is the submission's `latest`, the one staff cancel or\nretry, the member who submitted it, `submitted_by`, null when a\nreconcile found it at the forge, where it stands, the reason it failed,\nthe sentence staff cancelled it with, its result, its times, and whether\nthe platform made it by itself, `automatic`, retrying the attempt before\nit once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or staff cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its contestant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its entrant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the entrant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission. Its `result` is\na `RunsResult`.",
+        "description": "One grading as an organiser managing its task reads it: the submission\nby its number, the publication it grades against, its attempt and\nwhether that is the submission's `latest`, the one staff cancel or\nretry, the member who submitted it, `submitted_by`, null when a\nreconcile found it at the forge, where it stands, the reason it failed,\nthe sentence staff cancelled it with, its times, and whether\nthe platform made it by itself, `automatic`, retrying the attempt before\nit once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or staff cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its contestant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its entrant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the entrant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -2210,16 +2284,6 @@
             ],
             "title": "Regrade"
           },
-          "result": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunsResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "retry_limit": {
             "anyOf": [
               {
@@ -2278,7 +2342,6 @@
           "status",
           "error",
           "cancel_reason",
-          "result",
           "queued_at",
           "dispatched_at",
           "started_at",
@@ -3101,7 +3164,7 @@
         "type": "object"
       },
       "LeaderboardCell": {
-        "description": "One listed column of a row: its `number`, null when missing, hidden,\nwaiting or text; its `text`, null when it is a number or missing;\nwhether it is `hidden` from the caller, having read\nsomething they are not shown, told only on the caller's own row and to\nstaff and false elsewhere; the submissions it counted; and those it\nleft out as still waiting, both null unless the row is the caller's\nown or they are staff.",
+        "description": "One listed column of a row: its `number`, null when missing, hidden,\nwaiting or text; its `text`, null when it is a number, missing or an\noutcome's word; its `outcome`, an outcome's word with its colour, drawn\nas the runs table draws it;\nwhether it is `hidden` from the caller, having read\nsomething they are not shown, told only on the caller's own row and to\nstaff and false elsewhere; the submissions it counted; and those it\nleft out as still waiting, both null unless the row is the caller's\nown or they are staff.",
         "properties": {
           "column": {
             "title": "Column",
@@ -3140,6 +3203,16 @@
             ],
             "title": "Number"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text": {
             "anyOf": [
               {
@@ -3170,6 +3243,7 @@
           "column",
           "number",
           "text",
+          "outcome",
           "hidden",
           "counted",
           "waiting"
@@ -3296,7 +3370,7 @@
         "type": "object"
       },
       "LimitSource": {
-        "description": "A container limit raised to `n * scale + add` when that is more,\n`scale` and `add` exactly as the declaration writes them, `n` read\nfrom exactly one of `input`, a number input; `sum`, the sum of a number\ninput over every program of a programs port, `<port>.<input>`; and\n`max`, the largest of one. The other two are null.",
+        "description": "A container limit raised to `n * scale + add` when that is more,\n`scale` and `add` exactly as the declaration writes them, `n` read\nfrom exactly one of `input`; `sum`, the sum of an input over every\nprogram of a programs port, `<port>.<input>`; and `max`, the largest\nof one. The other two are null. The input is a number, or an enum\nwhose options the declaration gives each a number, which this leaves\nout.",
         "properties": {
           "add": {
             "examples": [
@@ -3784,23 +3858,12 @@
         "title": "NotReady",
         "type": "object"
       },
-      "OnceReports": {
-        "description": "What the steps done once reported, and what a batch step gives once\nfor all its runs: numbers, exactly, and texts; and the outcome each\nreturned, by its id, which the `compiled` fact reads: for a batch step,\nthe outcome it gives once for all its runs, `compile_error`, else\n`accepted` whatever its runs ended.",
+      "OnceShown": {
+        "description": "What a grading's steps done once reported, and what a step done per\nrun gives once for all its runs, as its reader is shown it: numbers,\nexactly, outcomes, and texts, the compile log among them; for an\nentrant, only the reports `show` lists under `outputs`, by name.",
         "properties": {
           "outcomes": {
             "additionalProperties": {
-              "enum": [
-                "accepted",
-                "wrong_answer",
-                "time_limit",
-                "memory_limit",
-                "output_limit",
-                "runtime_error",
-                "compile_error",
-                "skipped",
-                "system_error"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/Outcome"
             },
             "default": {},
             "title": "Outcomes",
@@ -3814,36 +3877,6 @@
               "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
               "type": "string"
             },
-            "title": "Reports",
-            "type": "object"
-          },
-          "texts": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TextRef"
-            },
-            "title": "Texts",
-            "type": "object"
-          }
-        },
-        "required": [
-          "reports",
-          "texts",
-          "outcomes"
-        ],
-        "title": "OnceReports",
-        "type": "object"
-      },
-      "OnceShown": {
-        "description": "What a grading's steps done once reported, and what a batch step\ngives once for all its runs, as its reader is shown it: numbers,\nexactly, and texts, the compile log among them; for an entrant, only\nthe reports `show` lists under `outputs`, by name.",
-        "properties": {
-          "reports": {
-            "additionalProperties": {
-              "examples": [
-                "82.5"
-              ],
-              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-              "type": "string"
-            },
             "default": {},
             "title": "Reports",
             "type": "object"
@@ -3859,6 +3892,7 @@
         },
         "required": [
           "reports",
+          "outcomes",
           "texts"
         ],
         "title": "OnceShown",
@@ -4164,6 +4198,7 @@
           "once": {
             "$ref": "#/components/schemas/OnceShown",
             "default": {
+              "outcomes": {},
               "reports": {},
               "texts": {}
             }
@@ -4244,6 +4279,34 @@
           "grading"
         ],
         "title": "OrganisedSubmission",
+        "type": "object"
+      },
+      "Outcome": {
+        "description": "An outcome word as shown: the word, and the colour the task's\nlatest publication lists it in, grey for a word it no longer lists.",
+        "properties": {
+          "colour": {
+            "enum": [
+              "green",
+              "red",
+              "amber",
+              "yellow",
+              "blue",
+              "purple",
+              "grey"
+            ],
+            "title": "Colour",
+            "type": "string"
+          },
+          "word": {
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "word",
+          "colour"
+        ],
+        "title": "Outcome",
         "type": "object"
       },
       "Part": {
@@ -4485,13 +4548,8 @@
         "type": "object"
       },
       "Primitive": {
-        "description": "One version of a primitive, `ref` being what a step's `use:` names.\nIts declaration is in `title` and `description`, what the editor shows\nof it, and in `batch`, `network`, `limits`, `limits_from`, `inputs` and\n`outputs`, or in `forms` when the primitive declares several and those\nfour stay empty; a version in a format the platform no longer reads has\nnone of them and `problem` instead, so no step uses it.",
+        "description": "A primitive, `ref` being what a step's `use:` names and `name` the id\na new step of it takes. Its declaration is in `title` and\n`description`, what the editor shows of it, and in `forms`, the ways to\nuse it.",
         "properties": {
-          "batch": {
-            "default": false,
-            "title": "Batch",
-            "type": "boolean"
-          },
           "description": {
             "anyOf": [
               {
@@ -4510,73 +4568,9 @@
             "title": "Forms",
             "type": "object"
           },
-          "inputs": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PrimitivePort"
-            },
-            "title": "Inputs",
-            "type": "object"
-          },
-          "limits": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "propertyNames": {
-              "enum": [
-                "time_ms",
-                "cpu_ms",
-                "memory_mb",
-                "pids",
-                "output_mb",
-                "gpus"
-              ]
-            },
-            "title": "Limits",
-            "type": "object"
-          },
-          "limits_from": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/LimitSource"
-            },
-            "propertyNames": {
-              "enum": [
-                "time_ms",
-                "cpu_ms",
-                "memory_mb",
-                "pids",
-                "output_mb",
-                "gpus"
-              ]
-            },
-            "title": "Limits From",
-            "type": "object"
-          },
           "name": {
             "title": "Name",
             "type": "string"
-          },
-          "network": {
-            "default": false,
-            "title": "Network",
-            "type": "boolean"
-          },
-          "outputs": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/PrimitivePort"
-            },
-            "title": "Outputs",
-            "type": "object"
-          },
-          "problem": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Problem"
           },
           "ref": {
             "title": "Ref",
@@ -4592,32 +4586,20 @@
               }
             ],
             "title": "Title"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
           }
         },
         "required": [
           "ref",
           "name",
-          "version",
           "title",
           "description",
-          "batch",
-          "network",
-          "limits",
-          "limits_from",
-          "inputs",
-          "outputs",
-          "forms",
-          "problem"
+          "forms"
         ],
         "title": "Primitive",
         "type": "object"
       },
       "PrimitiveForm": {
-        "description": "One way to use a primitive that declares several. The editor shows\n`description`; the ports and limits are what a step of this form gives\nand takes. Nothing here is the step's choice of form: the save picks it.",
+        "description": "One way to use a primitive. The editor shows `description`; the\nports and limits are what a step of this form gives and takes. Nothing\nhere is the step's choice of form: the save picks it.",
         "properties": {
           "description": {
             "anyOf": [
@@ -4644,7 +4626,6 @@
             "propertyNames": {
               "enum": [
                 "time_ms",
-                "cpu_ms",
                 "memory_mb",
                 "pids",
                 "output_mb",
@@ -4656,12 +4637,14 @@
           },
           "limits_from": {
             "additionalProperties": {
-              "$ref": "#/components/schemas/LimitSource"
+              "items": {
+                "$ref": "#/components/schemas/LimitSource"
+              },
+              "type": "array"
             },
             "propertyNames": {
               "enum": [
                 "time_ms",
-                "cpu_ms",
                 "memory_mb",
                 "pids",
                 "output_mb",
@@ -4706,7 +4689,7 @@
         "type": "object"
       },
       "PrimitivePort": {
-        "description": "One port: its type, the options an enum takes, the names a\n`named_files` port's files must have, whether it may be left out, on an\ninput whether the primitive runs what arrives there and whether it\nkeeps it from the program it runs, on a `number` output which way is\n`better` and the bounds every value lies within, both inclusive, on a\n`programs` port the `inputs` each program takes and the `outputs` the\nprimitive gives of each, and a sentence saying what it takes or gives\nback, none when the primitive gives none. The `outcome` port may carry\n`outcomes`: each outcome the step can report, in the declaration's\norder, with a line saying when (`accepted`: \"the source compiles\"), for\nthe step's drawer to say what it reports; none when the primitive does\nnot say, and on every other port. An input port's `accepts` lists the\ntypes a wire into it may carry; an output's is none.",
+        "description": "One port: its type, the options an enum takes, whether it may be left out,\non an input whether the primitive runs what arrives there, on a `number`\noutput which way is `better` and the bounds every value lies within,\nboth inclusive, on a `programs` port the `inputs` each program takes and\nthe `outputs` the primitive gives of each, on a file or folder input\nwhether it takes several values, a list wired one item at a time\n(`many`), and a sentence saying what it takes or gives back, none when\nthe primitive gives none. An outcome output carries `outcomes`: each\nword it may give, in the declaration's order, with the colour it is\nshown in (`finished`: green); none on every other port. `reserved` marks\nthe declaration's own `outcome` port, which forge alone reads and no\nworkflow wires. An input port's `accepts` lists the types a wire into it\nmay carry; an output's is none.",
         "properties": {
           "accepts": {
             "anyOf": [
@@ -4787,19 +4770,9 @@
             ],
             "title": "Inputs"
           },
-          "names": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Names"
+          "many": {
+            "title": "Many",
+            "type": "boolean"
           },
           "optional": {
             "title": "Optional",
@@ -4823,6 +4796,15 @@
             "anyOf": [
               {
                 "additionalProperties": {
+                  "enum": [
+                    "green",
+                    "red",
+                    "amber",
+                    "yellow",
+                    "blue",
+                    "purple",
+                    "grey"
+                  ],
                   "type": "string"
                 },
                 "type": "object"
@@ -4847,6 +4829,10 @@
             ],
             "title": "Outputs"
           },
+          "reserved": {
+            "title": "Reserved",
+            "type": "boolean"
+          },
           "runs": {
             "anyOf": [
               {
@@ -4858,10 +4844,6 @@
             ],
             "title": "Runs"
           },
-          "secret": {
-            "title": "Secret",
-            "type": "boolean"
-          },
           "type": {
             "title": "Type",
             "type": "string"
@@ -4872,10 +4854,10 @@
           "options",
           "optional",
           "runs",
-          "secret",
+          "many",
+          "reserved",
           "description",
           "outcomes",
-          "names",
           "better",
           "at_least",
           "at_most",
@@ -5079,7 +5061,7 @@
         "type": "object"
       },
       "Publication": {
-        "description": "One publication: its number among the task's publications, the version\nit froze, whether it changed how the task grades and what, and when.\nWhich workflow each of its\nworkflow names was at the forge stays out. `check` is where its save's\ncheck stands, null once it passed or on a task that is not checked;\nonce it is `refused`, `failed_checks` lists each of the task's checks\nthat did not get what it expects, empty otherwise.",
+        "description": "One publication: its number among the task's publications, the version\nit froze, whether it changed how the task grades and what, and when.\nWhich workflow each of its\nworkflow names was at the forge stays out. `check` is where its save's\ncheck stands, null once it passed or on a task that is not checked;\nonce it is `refused`, `failed_checks` lists each of the task's checks\nthat did not get what it expects, or `failed_packages` the log of each\nbuild of its packages that failed, which names the package; both empty\notherwise.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -5118,6 +5100,14 @@
             "title": "Failed Checks",
             "type": "array"
           },
+          "failed_packages": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Failed Packages",
+            "type": "array"
+          },
           "grading_changed": {
             "title": "Grading Changed",
             "type": "boolean"
@@ -5138,7 +5128,8 @@
           "changes",
           "at",
           "check",
-          "failed_checks"
+          "failed_checks",
+          "failed_packages"
         ],
         "title": "Publication",
         "type": "object"
@@ -5758,7 +5749,7 @@
         "type": "object"
       },
       "Result": {
-        "description": "The attempt of a submission's grading that counts, as its contestant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its id, attempt and\nstatus, in the contestant's words: `queued` until its run is started,\n`grading` while it is graded, `graded` once it has a result, `delayed`\nwhile it has none and its grading failed on the platform's side,\n`over_limit` once it was to be graded again with no room left under the\ntask's most submissions, and `cancelled` once staff end it; organisers\nread the grading's own status in the gradings routes. A `delayed` one\ncarries nothing else: it is tried again once by itself, and then waits\nfor staff, who grade it again or end it: then it is `cancelled`, with\n`reason`, the sentence they gave, which is null on every other status. A\ndelayed one is graded again only while its\nentrant's submissions with a result, those waiting that are not\ndelayed, and the delayed ones made before it are fewer than the task's\nmost, so the first ones to get a result count, and otherwise it is\n`over_limit`, with `limit`,\nthe most it reached (\"Not graded: you had reached the limit of 10\nsubmissions for this task.\"), and nothing else; `limit` is null on every\nother status.\n\n`run_values` holds each value of its scoring its entrant is shown,\nworked out on every read, and `runs` the runs its run entries show,\neach with the fields it names: those listed under `always` from the\nstart, those under `after_deadline` once the task reveals, and those\nunder `after_release` while staff have released the task's results,\nhidden again when they take the release back. The moments are\nseparate, so a release before the deadline shows `after_release`'s\nand not `after_deadline`'s. `once` holds what its steps done once\nreported, and what a batch step gives once for all its runs, that\n`outputs` lists, the compile log among them when listed; `compiled`\n1, or 0 when the entrant's code did not compile, while `outputs` lists\nit, null while its compile is still to run; and `inputs` the task's\nsettings `inputs` lists, a number or text as it is and a file or\nfolder as `{\"file\": <path>}` or `{\"folder\": <path>}`, fetched by its\nown route. A task with nothing shown during the contest is `submitted`\nuntil the reveal, which a page words \"Submitted, results after the\ncontest\". A grading whose runs failed for the platform is `delayed`\nwith the runs it gave, a value reading one of them `waiting`; before\nthe reveal, one that failed only on runs its entrant is not shown is\n`graded`. `reveal_at` is when the task\nreveals, until then, as what its entrant reads changes then with no\ngrading's change to say so, so a page open on it reads it again then;\nnull once it has revealed.",
+        "description": "The attempt of a submission's grading that counts, as its contestant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its id, attempt and\nstatus, in the contestant's words: `queued` until its run is started,\n`grading` while it is graded, `graded` once it has a result, `delayed`\nwhile it has none and its grading failed on the platform's side,\n`over_limit` once it was to be graded again with no room left under the\ntask's most submissions, and `cancelled` once staff end it; organisers\nread the grading's own status in the gradings routes. A `delayed` one\ncarries nothing else: it is tried again once by itself, and then waits\nfor staff, who grade it again or end it: then it is `cancelled`, with\n`reason`, the sentence they gave, which is null on every other status. A\ndelayed one is graded again only while its\nentrant's submissions with a result, those waiting that are not\ndelayed, and the delayed ones made before it are fewer than the task's\nmost, so the first ones to get a result count, and otherwise it is\n`over_limit`, with `limit`,\nthe most it reached (\"Not graded: you had reached the limit of 10\nsubmissions for this task.\"), and nothing else; `limit` is null on every\nother status.\n\n`run_values` holds each value of its scoring its entrant is shown,\nworked out on every read, and `runs` the runs its run entries show,\neach with the fields it names: those listed under `always` from the\nstart, those under `after_deadline` once the task reveals, and those\nunder `after_release` while staff have released the task's results,\nhidden again when they take the release back. The moments are\nseparate, so a release before the deadline shows `after_release`'s\nand not `after_deadline`'s. `once` holds what its steps done once\nreported, and what a step done per run gives once for all its runs, that\n`outputs` lists, the compile log among them when listed; `compiled`\n1, or 0 when the entrant's code did not compile, while `outputs` lists\nit, null while its compile is still to run; and `inputs` the task's\nsettings `inputs` lists, a number or text as it is and a file or\nfolder as `{\"file\": <path>}` or `{\"folder\": <path>}`, fetched by its\nown route. A task with nothing shown during the contest is `submitted`\nuntil the reveal, which a page words \"Submitted, results after the\ncontest\". A grading whose runs failed for the platform is `delayed`\nwith the runs it gave, a value reading one of them `waiting`; before\nthe reveal, one that failed only on runs its entrant is not shown is\n`graded`. `reveal_at` is when the task\nreveals, until then, as what its entrant reads changes then with no\ngrading's change to say so, so a page open on it reads it again then;\nnull once it has revealed.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -5800,6 +5791,7 @@
           "once": {
             "$ref": "#/components/schemas/OnceShown",
             "default": {
+              "outcomes": {},
               "reports": {},
               "texts": {}
             }
@@ -6053,27 +6045,8 @@
         "title": "RowDiff",
         "type": "object"
       },
-      "RunPlace": {
-        "description": "Where a run is told: a group of the task's, or `all`, and its place\nthere from 1.",
-        "properties": {
-          "group": {
-            "title": "Group",
-            "type": "string"
-          },
-          "place": {
-            "title": "Place",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "group",
-          "place"
-        ],
-        "title": "RunPlace",
-        "type": "object"
-      },
       "RunRegradeSummary": {
-        "description": "A regrade by what it changed: its `id`, what started it,\nthe publication it grades against, how many submissions it took,\n`total`, how many are still `running`, how many ended with no\nresult, `failed`, and how many it cannot compare, `unread`, since\nthe publication their result counted under no longer reads;\n`changed`, each submission whose values or verdicts it changed, old\nto new, in the order they were made, at most 100, with `more_changed`\ncounting the rest, an attempt compared with the one that counted when\nthe regrade began, both worked out as organisers read them, the\nextensions and marks as they stand now; and `leaderboards`, each leaderboard that reads the\ntask before and after, given to a manager or admin of the contest\nalone, null for anyone else.",
+        "description": "A regrade by what it changed: its `id`, what started it,\nthe publication it grades against, how many submissions it took,\n`total`, how many are still `running`, how many ended with no\nresult, `failed`, and how many it cannot compare, `unread`, since\nthe publication their result counted under no longer reads;\n`changed`, each submission whose values it changed, old\nto new, in the order they were made, at most 100, with `more_changed`\ncounting the rest, an attempt compared with the one that counted when\nthe regrade began, both worked out as organisers read them, the\nextensions and marks as they stand now; and `leaderboards`, each leaderboard that reads the\ntask before and after, given to a manager or admin of the contest\nalone, null for anyone else.",
         "properties": {
           "cause": {
             "$ref": "#/components/schemas/RegradeCause"
@@ -6145,7 +6118,7 @@
         "type": "object"
       },
       "RunShown": {
-        "description": "One run of a grading as its entrant sees it: the entry of `show`\nthat shows it, by its `of`, a group, `all` or `first_not_passed`, its\nplace there from 1 (\"Test 3\"), its `key`, the inputs of its test the\nentry names, a file as `{\"file\": <path>}`, and of its result only the\nfields the entry names: its verdict, `passed`, 1 when that is\n`accepted`, the numbers its steps reported, each by its title and unit,\nexactly, and its texts, with the `label` and `message`, null when not\nnamed or no step wrote one. A run\ntwo entries show is shown under each; a run no entry shows is never\nshown, even when a value shown reads it. `first_not_passed` shows, at\nplace 1, the first run in the task's order whose `passed` is not 1,\nand none when every run passed, told by `labelled`, the first group\nholding it and its place there, or its place in `all`. Organisers read\nevery run, under `all` in the task's order, with its `id`, which counts\nevery run of the task, and every field; `id` is null for an entrant. A\nrun a row holds that the task's latest publication no longer has is\n`dropped`, listed to organisers after the rest; never to an entrant.",
+        "description": "One run of a grading as its entrant sees it: the entry of `show`\nthat shows it, by its `of`, a group or `all`, its place there from 1\n(\"Test 3\"), its `key`, the inputs of its test the entry names, a file\nas `{\"file\": <path>}`, and of its result only the outputs the entry\nnames: the numbers its steps reported, each by its title and unit,\nexactly, its outcomes, each by its title with its word and colour, and\nits texts. A run two entries show is shown under each; a run no entry\nshows is never shown, even when a value shown reads it.\nOrganisers read every run, under `all` in the task's order, with its\n`id`, which counts every run of the task, its `state`, and every\noutput; `id` and `state` are null for an entrant. A run a row holds\nthat the task's latest publication no longer has is `dropped`, listed\nto organisers after the rest; never to an entrant.",
         "properties": {
           "dropped": {
             "default": false,
@@ -6172,46 +6145,13 @@
             "title": "Key",
             "type": "object"
           },
-          "label": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "labelled": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunPlace"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "message": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "passed": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Passed"
+          "outcomes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ShownOutcome"
+            },
+            "title": "Outcomes",
+            "type": "array"
           },
           "place": {
             "title": "Place",
@@ -6225,25 +6165,10 @@
             "title": "Reports",
             "type": "array"
           },
-          "texts": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TextRef"
-            },
-            "default": {},
-            "title": "Texts",
-            "type": "object"
-          },
-          "verdict": {
+          "state": {
             "anyOf": [
               {
                 "enum": [
-                  "accepted",
-                  "wrong_answer",
-                  "time_limit",
-                  "memory_limit",
-                  "output_limit",
-                  "runtime_error",
-                  "compile_error",
                   "skipped",
                   "system_error"
                 ],
@@ -6253,7 +6178,15 @@
                 "type": "null"
               }
             ],
-            "title": "Verdict"
+            "title": "State"
+          },
+          "texts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TextRef"
+            },
+            "default": {},
+            "title": "Texts",
+            "type": "object"
           }
         },
         "required": [
@@ -6261,21 +6194,29 @@
           "place",
           "id",
           "dropped",
-          "labelled",
           "key",
-          "verdict",
-          "passed",
+          "state",
           "reports",
-          "texts",
-          "label",
-          "message"
+          "outcomes",
+          "texts"
         ],
         "title": "RunShown",
         "type": "object"
       },
       "RunValue": {
-        "description": "One value of a task's scoring as its reader sees it: its name,\nits `number`, exact, null when it is missing, waiting or text; its\n`text`, null when it is a number, missing or waiting; whether\nit is `waiting` for staff, which an entrant reads as \"being checked\",\ntold only once the runs it waits on are shown; and whether it\nis `self_reported`, reading a column the entrant could set. Organisers\nalso read the first moment `show` lists it under, null when never, and\nwhat it read: `runs` by id, `values` and `facts`; each is null for an\nentrant.",
+        "description": "One value of a task's scoring as its reader sees it: its name,\nits `number`, exact, null when it is missing, waiting or text; its\n`text`, null when it is a number, missing or waiting, or an outcome;\nits `outcome`, for a value giving an outcome column's word, with that\nword's colour, null otherwise; whether\nit is `waiting` for staff, which an entrant reads as \"being checked\",\ntold only once the runs it waits on are shown; and whether it\nis `self_reported`, reading a column the entrant could set. Organisers\nalso read the first moment `show` lists it under, null when never,\nwhat it read: `runs` by id, `values` and `facts`, and, for a value whose\nprogram gave no number, why (`error`); each is null for an entrant.",
         "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
           "facts": {
             "anyOf": [
               {
@@ -6308,6 +6249,16 @@
               }
             ],
             "title": "Number"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "runs": {
             "anyOf": [
@@ -6377,144 +6328,16 @@
           "name",
           "number",
           "text",
+          "outcome",
           "waiting",
           "self_reported",
           "show",
           "runs",
           "values",
-          "facts"
-        ],
-        "title": "RunValue",
-        "type": "object"
-      },
-      "RunVerdict": {
-        "description": "One run of a grading: its id and key as the plan gives\nthem, its verdict, 1 `passed` when that is `accepted`, the numbers its\nsteps reported, exactly, and the texts, with the label and message\nshown with the verdict, null when no step wrote one.",
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "key": {
-            "additionalProperties": true,
-            "title": "Key",
-            "type": "object"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "message": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "passed": {
-            "title": "Passed",
-            "type": "integer"
-          },
-          "reports": {
-            "additionalProperties": {
-              "examples": [
-                "82.5"
-              ],
-              "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
-              "type": "string"
-            },
-            "title": "Reports",
-            "type": "object"
-          },
-          "texts": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TextRef"
-            },
-            "title": "Texts",
-            "type": "object"
-          },
-          "verdict": {
-            "enum": [
-              "accepted",
-              "wrong_answer",
-              "time_limit",
-              "memory_limit",
-              "output_limit",
-              "runtime_error",
-              "compile_error",
-              "skipped",
-              "system_error"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "key",
-          "verdict",
-          "passed",
-          "reports",
-          "texts",
-          "label",
-          "message"
-        ],
-        "title": "RunVerdict",
-        "type": "object"
-      },
-      "RunsResult": {
-        "description": "A grading's result, version 6: each run\nit grades with its verdict, what the steps done once reported, what\nstaff alone see, and, when a run's verdict is `system_error`, the\nsentence for staff saying why. Where its log went stays out.",
-        "properties": {
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "once": {
-            "$ref": "#/components/schemas/OnceReports"
-          },
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/RunVerdict"
-            },
-            "title": "Runs",
-            "type": "array"
-          },
-          "schema_version": {
-            "const": 6,
-            "title": "Schema Version",
-            "type": "integer"
-          },
-          "staff": {
-            "items": {
-              "$ref": "#/components/schemas/StaffNote"
-            },
-            "title": "Staff",
-            "type": "array"
-          }
-        },
-        "required": [
-          "schema_version",
-          "runs",
-          "once",
-          "staff",
+          "facts",
           "error"
         ],
-        "title": "RunsResult",
+        "title": "RunValue",
         "type": "object"
       },
       "SaveDraft": {
@@ -6825,7 +6648,7 @@
         "type": "object"
       },
       "ShowPreview": {
-        "description": "What an entrant would be shown at `moment` of a made-up graded\nsubmission under the draft (`result`). `hidden` counts the runs staff\nread that the entrant would not be shown, which no entrant is told.\n`sample` is each run's made-up result in the task's order, by field\nname: `verdict`, `passed` and each output, a number exactly or a text.",
+        "description": "What an entrant would be shown at `moment` of a made-up graded\nsubmission under the draft (`result`). `hidden` counts the runs staff\nread that the entrant would not be shown, which no entrant is told.\n`sample` is each run's made-up result in the task's order, by output\nname, a number exactly, an outcome with its colour, or \"text\".",
         "properties": {
           "hidden": {
             "title": "Hidden",
@@ -6853,6 +6676,9 @@
                     ],
                     "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
                     "type": "string"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Outcome"
                   },
                   {
                     "type": "string"
@@ -6940,6 +6766,39 @@
           "files"
         ],
         "title": "ShownInputFiles",
+        "type": "object"
+      },
+      "ShownOutcome": {
+        "description": "One outcome a run reported, named by the title its workflow gives\nit, or by its own name.",
+        "properties": {
+          "colour": {
+            "enum": [
+              "green",
+              "red",
+              "amber",
+              "yellow",
+              "blue",
+              "purple",
+              "grey"
+            ],
+            "title": "Colour",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word": {
+            "title": "Word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "word",
+          "colour",
+          "title"
+        ],
+        "title": "ShownOutcome",
         "type": "object"
       },
       "ShownOutput": {
@@ -7056,54 +6915,6 @@
         "title": "SortKey",
         "type": "object"
       },
-      "StaffNote": {
-        "description": "What a step wrote for staff alone, for one run or, `run` null, once:\nits message to staff and its extras, each null when it wrote none.",
-        "properties": {
-          "extras": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "run": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run"
-          },
-          "staff_message": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TextRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "step": {
-            "title": "Step",
-            "type": "string"
-          }
-        },
-        "required": [
-          "step",
-          "run",
-          "staff_message",
-          "extras"
-        ],
-        "title": "StaffNote",
-        "type": "object"
-      },
       "State": {
         "enum": [
           "draft",
@@ -7156,16 +6967,12 @@
         "type": "object"
       },
       "SubmissionChange": {
-        "description": "One submission a regrade changed: its latest attempt of the regrade,\n`grading`, which the task's gradings read in full, the submission by\n`number`, each value it changed, and the runs whose verdict it changed,\nat most 20 listed and `more_verdicts` counting the rest.",
+        "description": "One submission a regrade changed: its latest attempt of the regrade,\n`grading`, which the task's gradings read in full, the submission by\n`number`, and each value it changed.",
         "properties": {
           "grading": {
             "format": "uuid",
             "title": "Grading",
             "type": "string"
-          },
-          "more_verdicts": {
-            "title": "More Verdicts",
-            "type": "integer"
           },
           "number": {
             "title": "Number",
@@ -7177,21 +6984,12 @@
             },
             "title": "Values",
             "type": "array"
-          },
-          "verdicts": {
-            "items": {
-              "$ref": "#/components/schemas/VerdictChange"
-            },
-            "title": "Verdicts",
-            "type": "array"
           }
         },
         "required": [
           "grading",
           "number",
-          "values",
-          "verdicts",
-          "more_verdicts"
+          "values"
         ],
         "title": "SubmissionChange",
         "type": "object"
@@ -7946,7 +7744,7 @@
         "type": "object"
       },
       "TextRef": {
-        "description": "A text a step wrote, read apart and only while the result shows it.\nOrganisers are told the stored output that holds it and that output's\nname, and read it by them. An entrant is told neither, both null, since\nthe output may be another entrant's and its id says when it was made:\nthey read it by where it is shown, its run's group and place, or\nneither for what is given once, and the text's name or `label` or\n`message`.",
+        "description": "A text a step wrote, read apart and only while the result shows it.\nOrganisers are told the stored output that holds it and that output's\nname, and read it by them. An entrant is told neither, both null, since\nthe output may be another entrant's and its id says when it was made:\nthey read it by where it is shown, its run's group and place, or\nneither for what is given once, and the text's name.",
         "properties": {
           "name": {
             "anyOf": [
@@ -8363,7 +8161,7 @@
         "type": "string"
       },
       "ValueChange": {
-        "description": "One value of a submission a regrade changed: its `name`, its\nnumber `before` and `after`, exactly, null where it had none, waits\nor is text; its text `text_before` and `text_after`, null where it\nhad no text; and whether it is `waiting` after, for a run or for\nstaff. A value has\nno direction: up and down are a row's place on a leaderboard.",
+        "description": "One value of a submission a regrade changed: its `name`, its\nnumber `before` and `after`, exactly, null where it had none, waits\nor is text; its text and its outcome's word and colour before and\nafter, null where it had none; and whether it is `waiting` after, for\na run or for staff. A value has no direction: up and down are a\nrow's place on a leaderboard.",
         "properties": {
           "after": {
             "anyOf": [
@@ -8399,6 +8197,26 @@
             "title": "Name",
             "type": "string"
           },
+          "outcome_after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Outcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text_after": {
             "anyOf": [
               {
@@ -8432,59 +8250,11 @@
           "after",
           "waiting",
           "text_before",
-          "text_after"
+          "text_after",
+          "outcome_before",
+          "outcome_after"
         ],
         "title": "ValueChange",
-        "type": "object"
-      },
-      "VerdictChange": {
-        "description": "One run whose verdict a regrade changed, by id, its verdict\n`before` and `after`, null where the grading did not hold the run; or,\nwith `run` null, every one of the submission's `runs` runs, each of\nwhich changed from the same verdict to the same other one.",
-        "properties": {
-          "after": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "After"
-          },
-          "before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Before"
-          },
-          "run": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run"
-          },
-          "runs": {
-            "title": "Runs",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "run",
-          "before",
-          "after",
-          "runs"
-        ],
-        "title": "VerdictChange",
         "type": "object"
       },
       "Version": {
@@ -8638,7 +8408,7 @@
         "type": "object"
       },
       "WorkflowForm": {
-        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\nworkflow named, or one that cannot be read or is in an old form;\n`graded`, whether the task has\na graded submission; and `newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order; a workflow output stays a number. `limits` are what a task\nallows when its `task.yaml` sets none, for the form to show.",
+        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\nworkflow named, or one that cannot be read or is in an old form;\n`graded`, whether the task has\na graded submission; and `newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order, and `value_words` the words of each\nthat gives an outcome as it is, which a check may expect. `limits` are\nwhat a task allows when its `task.yaml` sets none, for the form to show.",
         "properties": {
           "graded": {
             "default": false,
@@ -8691,6 +8461,16 @@
             "title": "Text Values",
             "type": "array"
           },
+          "value_words": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Value Words",
+            "type": "object"
+          },
           "workflow": {
             "anyOf": [
               {
@@ -8720,6 +8500,7 @@
           "graded",
           "newer",
           "text_values",
+          "value_words",
           "yanked",
           "limits"
         ],
@@ -16418,7 +16199,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/regrades/{regrade}": {
       "get": {
-        "description": "Each submission whose values or verdicts the regrade changed, old to\nnew, worked out on read, a bounded few and the rest counted; how many\nare still running and how many it cannot compare; and, for a manager\nor admin of the contest, each leaderboard that reads the task before and\nafter. A regrade of another task is `not_found`, the same as none.",
+        "description": "Each submission whose values the regrade changed, old to\nnew, worked out on read, a bounded few and the rest counted; how many\nare still running and how many it cannot compare; and, for a manager\nor admin of the contest, each leaderboard that reads the task before and\nafter. A regrade of another task is `not_found`, the same as none.",
         "operationId": "readRunRegrade",
         "parameters": [
           {
@@ -17599,7 +17380,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/submissions/{number}/runs/{group}/{place}/inputs/{name}": {
       "get": {
-        "description": "A run's own input that is a file or a folder, which the submission's\nresult shows the caller now, the run named by the entry's `of` it is\nshown under and its place there, `first_not_passed` and 1 for that\nrow: the file, or each file in the folder, by its address at the\ndownload door. A run or an input the result does not show now is\n`not_found`, the same as one that is not there.",
+        "description": "A run's own input that is a file or a folder, which the submission's\nresult shows the caller now, the run named by the entry's `of` it is\nshown under and its place there: the file, or each file in the folder,\nby its address at the download door. A run or an input the result does not show now is\n`not_found`, the same as one that is not there.",
         "operationId": "listMySubmissionRunInputFiles",
         "parameters": [
           {
@@ -17616,12 +17397,12 @@
             }
           },
           {
-            "description": "The run entry's `of`: a group, `all` or `first_not_passed`",
+            "description": "The run entry's `of`: a group or `all`",
             "in": "path",
             "name": "group",
             "required": true,
             "schema": {
-              "description": "The run entry's `of`: a group, `all` or `first_not_passed`",
+              "description": "The run entry's `of`: a group or `all`",
               "maxLength": 255,
               "title": "Group",
               "type": "string"
@@ -17754,6 +17535,18 @@
             }
           },
           {
+            "description": "The text's name",
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The text's name",
+              "maxLength": 255,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
             "description": "The group the run is shown under; none for once",
             "in": "query",
             "name": "group",
@@ -17790,42 +17583,6 @@
               ],
               "description": "The run's place in that group, from 1",
               "title": "Place"
-            }
-          },
-          {
-            "description": "`texts` for a text by its name, or the run's label or message",
-            "in": "query",
-            "name": "field",
-            "required": false,
-            "schema": {
-              "default": "texts",
-              "description": "`texts` for a text by its name, or the run's label or message",
-              "enum": [
-                "texts",
-                "label",
-                "message"
-              ],
-              "title": "Field",
-              "type": "string"
-            }
-          },
-          {
-            "description": "The text's name, under `texts`",
-            "in": "query",
-            "name": "name",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maxLength": 255,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "The text's name, under `texts`",
-              "title": "Name"
             }
           }
         ],
@@ -18148,7 +17905,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/workflow-form": {
       "get": {
-        "description": "The workflow the task request names as it is saved now, a draft\nincluded, with each input it declares, in the workflow's order. A\nworkflow declares no defaults; an entrant input's `default` is the\ntask's own. A request that names no workflow or one that cannot be\nread answers with `problem`, the reason, and no inputs,\nso the form can mend it. Either way `graded` says whether the task has a\ngraded submission, and `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order; a workflow output stays a number.",
+        "description": "The workflow the task request names as it is saved now, a draft\nincluded, with each input it declares, in the workflow's order. A\nworkflow declares no defaults; an entrant input's `default` is the\ntask's own. A request that names no workflow or one that cannot be\nread answers with `problem`, the reason, and no inputs,\nso the form can mend it. Either way `graded` says whether the task has a\ngraded submission, and `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order, and `value_words` the words of each value that gives\nan outcome as it is, which a check may expect.",
         "operationId": "getTaskWorkflowForm",
         "parameters": [
           {
@@ -18615,7 +18372,7 @@
     },
     "/api/v1/primitives": {
       "get": {
-        "description": "Every primitive at every version with its declared ports, for the\neditor's palette. Every primitive is public; a session is all it needs.",
+        "description": "exec, the one primitive, with its declared ports, for the editor's\npalette. Every primitive is public; a session is all it needs.",
         "operationId": "listPrimitives",
         "responses": {
           "200": {
@@ -18949,7 +18706,7 @@
     },
     "/api/v1/workflow-copies": {
       "post": {
-        "description": "A new private workflow under `owner` holding the source's files at\nits version, with nothing written about where they came from.",
+        "description": "A new workflow under `owner` holding the source's files at\nits version, with nothing written about where they came from.",
         "operationId": "copyWorkflow",
         "requestBody": {
           "content": {

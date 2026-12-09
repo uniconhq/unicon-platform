@@ -40,8 +40,8 @@ export type InputFiles = {
 
 /**
  * What the task gives an input the workflow asks it for, as a field of the
- * input's type: a number, yes or no, one of its options, text or one of the
- * org's secrets, or a file or folder of the task by its path.
+ * input's type: a number, yes or no, one of its options, text, or a file or
+ * folder of the task by its path.
  */
 function ValueField({
   declared,
@@ -132,22 +132,14 @@ function ValueField({
     );
   }
   return (
-    <div className={classes.grid}>
-      <TextInput
-        label={input.secret ? `${label}: the org’s secret` : label}
-        value={input.value}
-        onChange={(value) => onChange({ value })}
-        description={input.secret ? 'The name the org keeps the secret under.' : hint}
-        info={info}
-        disabled={disabled}
-      />
-      <Checkbox
-        label="Use one of the org’s secrets"
-        checked={input.secret}
-        onChange={(secret) => onChange({ secret })}
-        disabled={disabled}
-      />
-    </div>
+    <TextInput
+      label={label}
+      value={input.value}
+      onChange={(value) => onChange({ value })}
+      description={hint}
+      info={info}
+      disabled={disabled}
+    />
   );
 }
 

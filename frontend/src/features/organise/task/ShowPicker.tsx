@@ -21,7 +21,6 @@ import {
   type Show,
   type ShowKind,
 } from './scoring-model';
-import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 import { Group } from '@/ui/layout';
 import classes from './task.module.css';
 
@@ -36,9 +35,7 @@ const SEEN = 'Entrants may have seen this. The save asks before hiding it.';
 
 /** What a run entry's `of` reads as in its picker. */
 function ofLabel(of: string): string {
-  if (of === 'all') return 'all, every run';
-  if (of === FIRST_NOT_PASSED) return 'The first failed run';
-  return of;
+  return of === 'all' ? 'all, every run' : of;
 }
 
 /**
@@ -60,8 +57,7 @@ function withListed(rows: ShowRow[], listed: string[]): ShowRow[] {
  * can name, in sections, and a box to tick for each moment. Always shows a part
  * at both later moments too, so it turns them on, greyed; the later two are
  * separate, either may come first, and both may be on. A run entry picks
- * runs by a group, `all` or the first run not passed, with a row for each
- * field of a run.
+ * runs by a group or `all`, with a row for each field of a run.
  */
 export function ShowPicker({
   show,
@@ -88,7 +84,7 @@ export function ShowPicker({
   settings: ShowRow[];
   /** What steps done once give, and whether it compiled. */
   outputs: ShowRow[];
-  /** What each run has: its repeated inputs, its verdict and the like, and its outputs. */
+  /** What each run has: its repeated inputs and its outputs. */
   fields: ShowRow[];
   groups: ScoreGroup[];
   runs: RunRow[];
@@ -99,7 +95,7 @@ export function ShowPicker({
   // A run entry added with no field on yet, which `show` cannot hold.
   const [added, setAdded] = useState<string[]>([]);
   const listed = runEntries(show);
-  const choices = ['all', ...groups.map((group) => group.name), FIRST_NOT_PASSED];
+  const choices = ['all', ...groups.map((group) => group.name)];
   // One whose group was since renamed or removed, with nothing on, is gone.
   const entries = [
     ...new Set([...listed, ...added.filter((of) => choices.includes(of))]),
@@ -252,8 +248,7 @@ export function ShowPicker({
       </div>
       {entries.length === 0 && (
         <BodyText size="sm" tone="secondary">
-          No runs are shown. Add runs to show a group&apos;s, every run&apos;s or the
-          first run not passed.
+          No runs are shown. Add runs to show a group&apos;s or every run&apos;s.
         </BodyText>
       )}
       {!disabled && (

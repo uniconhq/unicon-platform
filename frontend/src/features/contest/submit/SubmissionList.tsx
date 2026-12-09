@@ -4,7 +4,7 @@ import type { Submission } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Checkbox } from '@/ui/Checkbox';
 import { PageLink } from '@/ui/PageLink';
-import { verdictLabel } from '@/ui/verdicts';
+import { lookOf } from '@/ui/statuses';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { formatDateTime } from '@/lib/time';
@@ -19,7 +19,7 @@ import classes from './submit.module.css';
 
 /**
  * What a screen reader is told as the list is read again: each submission
- * whose grading has just finished, with its verdict. The table changes in
+ * whose grading has just finished, with its status. The table changes in
  * place, which a screen reader does not say on its own. The last read is
  * kept in state and compared as the component renders, so nothing is said on
  * the first read.
@@ -38,7 +38,7 @@ function useJustFinished(submissions: Submission[] | undefined): string {
               `Submission #${found.number}: ${
                 found.grading === null
                   ? 'Not graded'
-                  : verdictLabel(found.grading.status)
+                  : lookOf(found.grading.status).label
               }.`,
           )
           .join(' '),

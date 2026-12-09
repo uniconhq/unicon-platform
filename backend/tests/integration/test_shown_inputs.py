@@ -5,8 +5,8 @@ and the settings shown then; an input that is a file is fetched by its
 address at the download door, saved under its own name, and a folder by
 the address of each file it holds, by whoever reads the page, a visitor
 included where the statement is public, and anything not shown now is not
-found. The owner of a submission fetches the input of the first run it did
-not pass, and nobody else does. The preview answers what an entrant would
+found. The owner of a submission fetches the input of a run its result
+shows them, and nobody else does. The preview answers what an entrant would
 read at a moment of a made-up graded submission under the draft, with the
 runs it hides counted, for an observer of the task alone, and needs nothing
 published.
@@ -36,20 +36,15 @@ from tests.integration.conftest import (
 DOOR = "/-/downloads/door"
 DOWNLOADS = "/-/downloads/acme/spring/sum"
 SOURCE = b"print(sum(map(int, input().split())))\n"
-STARTER_RUNS = (
-    "      runs:\n      - of: all\n        fields:\n        - verdict\n        - passed\n"
-)
+STARTER_RUNS = "      runs:\n      - of: all\n        fields:\n        - verdict\n        - score\n"
 """The starter's run entry, the last lines of its `show`."""
 INPUTS_SHOWN = (
     "      inputs: [time_limit]\n"
     "      runs:\n"
-    "        - {of: all, fields: [input, verdict, passed]}\n"
+    "        - {of: all, fields: [input, verdict, score]}\n"
 )
-"""The task's time limit, and each run's input, verdict and `passed`, shown as soon
-as a grading ends, and so on the task's page from the start."""
-FIRST_NOT_PASSED = f"{STARTER_RUNS}      - {{of: first_not_passed, fields: [input, verdict]}}\n"
-"""The starter's run entry, and of each submission the input and verdict of
-the first run it did not pass."""
+"""The task's time limit, and each run's input, verdict and score, shown as
+soon as a grading ends, and so on the task's page from the start."""
 PREVIEW = f"{TASK}/show-preview"
 CHECKED = """\
 inputs:
@@ -63,22 +58,23 @@ inputs:
   memory_limit: {type: number, title: Memory limit, unit: MB}
 steps:
   - id: solution
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ inputs.code }}
+      program: ["${{ inputs.code }}"]
       language: ${{ inputs.language }}
-      stdin: ${{ inputs.input }}
-      time_limit: ${{ inputs.time_limit }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
       memory_limit: ${{ inputs.memory_limit }}
   - id: compare
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: ${{ inputs.checker }}
+      program: ["${{ inputs.checker }}"]
       language: python
       manifest: ${{ inputs.checker_manifest }}
-      time_limit: 3
+      cpu_time_limit: 3
       memory_limit: 256
-      files:
+      data:
         output: ${{ steps.solution.output }}
         answer: ${{ inputs.answer }}
 outputs:
@@ -88,7 +84,7 @@ outputs:
 of the diff script."""
 CHECKER = {
     "checker/check.py": "print('score 1')\n",
-    "checker/program.yaml": "reports:\n  score: {better: higher, at_least: 0, at_most: 1}\n",
+    "checker/program.yaml": "values:\n  score: {better: higher, at_least: 0, at_most: 1}\n",
     "checker/data/words.txt": "one\n",
 }
 
@@ -101,9 +97,8 @@ async def _showing(client: httpx.AsyncClient, forge: FakeForge, runs: str) -> No
     await sign_in_as(client, forge, 20)
 
 
-async def _submitted(client: httpx.AsyncClient, forge: FakeForge, verdict: str) -> None:
-    """carol's first submission of acme/spring/sum, graded, each run ending
-    `verdict`."""
+async def _submitted(client: httpx.AsyncClient, forge: FakeForge) -> None:
+    """carol's first submission of acme/spring/sum, graded."""
     made = await upload(client, forge, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
@@ -114,7 +109,7 @@ async def _submitted(client: httpx.AsyncClient, forge: FakeForge, verdict: str) 
         headers=ORIGIN,
     )
     assert submitted.status_code == 201, submitted.text
-    await run_pipelines(client, verdict)
+    await run_pipelines(client)
 
 
 async def _opened(client: httpx.AsyncClient, address: str) -> httpx.Response:
@@ -203,30 +198,26 @@ async def test_a_visitor_fetches_a_shown_input_where_the_statement_is_public(
     assert await entered.content.fetch(_door(opened)) == b"1 2\n"
 
 
-async def test_the_owner_fetches_the_input_of_the_first_run_their_submission_did_not_pass(
+async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows_them(
     client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
 ) -> None:
-    await _showing(client, entered, FIRST_NOT_PASSED)
-    await _submitted(client, entered, "compile_error")
+    await _showing(client, entered, INPUTS_SHOWN)
+    await _submitted(client, entered)
 
-    _, run = (await client.get(f"{TASK}/submissions/1")).json()["grading"]["runs"]
-    listed = await client.get(f"{TASK}/submissions/1/runs/first_not_passed/1/inputs/input")
-    answer = await client.get(f"{TASK}/submissions/1/runs/first_not_passed/1/inputs/answer")
-    page = (await client.get(f"{TASK}/page")).json()
+    [run] = (await client.get(f"{TASK}/submissions/1")).json()["grading"]["runs"]
+    listed = await client.get(f"{TASK}/submissions/1/runs/all/1/inputs/input")
+    answer = await client.get(f"{TASK}/submissions/1/runs/all/1/inputs/answer")
 
-    assert (run["group"], run["place"], run["verdict"]) == ("first_not_passed", 1, "compile_error")
-    assert run["labelled"] == {"group": "all", "place": 1}
-    address = f"{DOWNLOADS}/1/runs/first_not_passed/1/inputs/input"
+    assert (run["group"], run["place"], run["key"]) == ("all", 1, {"input": {"file": "1.in"}})
+    address = f"{DOWNLOADS}/1/runs/all/1/inputs/input"
     assert listed.json() == {"files": [{"path": None, "download": address}]}
     assert await entered.content.fetch(_door(await _opened(client, address))) == b"1 2\n"
     assert answer.status_code == 404
-    # A submission's own run is not on the task's page.
-    assert page["runs"] == []
     # Nobody else fetches it: another entrant has no such submission, and
     # with no session the door asks for one.
     entered.add_user(30, "dave")
     await enter(client, entered, held_setup, 30)
-    theirs = await client.get(f"{TASK}/submissions/1/runs/first_not_passed/1/inputs/input")
+    theirs = await client.get(f"{TASK}/submissions/1/runs/all/1/inputs/input")
     assert (theirs.status_code, theirs.json()["code"]) == (404, "not_found")
     assert (await _opened(client, address)).status_code == 403
     client.cookies.clear()
@@ -260,16 +251,17 @@ async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submi
     # The deadline's list alone, the values listed always beside it.
     [run] = after.json()["result"]["runs"]
     assert after.json()["hidden"] == 0
-    assert (run["group"], run["place"], run["verdict"], run["passed"]) == (
-        "all",
-        1,
-        "accepted",
-        None,
-    )
+    assert (run["group"], run["place"], run["reports"], run["texts"]) == ("all", 1, [], {})
     assert run["key"] == {"input": {"file": "1.in"}}
-    # The made-up result of each run, by field name.
+    # An outcome is its first word, in its colour.
+    assert run["outcomes"] == [{"word": "accepted", "colour": "green", "title": "verdict"}]
+    # The made-up result of each run, by output name.
     [sample] = before.json()["sample"]
-    assert (sample["verdict"], sample["passed"]) == ("accepted", "1")
+    assert (sample["verdict"], sample["ended"], sample["score"]) == (
+        {"word": "accepted", "colour": "green"},
+        {"word": "finished", "colour": "green"},
+        "1",
+    )
 
 
 async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
@@ -327,7 +319,9 @@ async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
             "  memory_limit: 256\n",
             "  memory_limit: 256\n  checker: checker/\n  checker_manifest: checker/program.yaml\n",
         )
+        # Its workflow gives no verdict.
         .replace(STARTER_RUNS, f"      inputs: [checker]\n{STARTER_RUNS}")
+        .replace("        - verdict\n", "")
     )
     body = {
         "request": {"request": yaml.safe_load(content), "token": task["token"]},

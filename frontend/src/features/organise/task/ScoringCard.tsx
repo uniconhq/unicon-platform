@@ -10,6 +10,7 @@ import { Button } from '@/ui/Button';
 import { Chip } from '@/ui/Chip';
 import { IconButton } from '@/ui/IconButton';
 import { Checkbox } from '@/ui/Checkbox';
+import { StatusBadge } from '@/ui/StatusBadge';
 import { TextInput } from '@/ui/TextInput';
 import { FormulaCard } from '../formula/FormulaCard';
 import { Card } from '@/ui/Card';
@@ -25,7 +26,7 @@ import {
 import { FieldBox } from '../contest/ContestFile';
 import type { BoxOutput } from '@/api/types';
 import type { TaskValues } from '../forms/task-values';
-import { namedTwice } from '../forms/values';
+import { freshKey, namedTwice } from '../forms/values';
 import { BuildCard, CardPart } from './BuildCard';
 import type { TaskPlace } from '../files/place';
 import { CardGraph } from '../flow/CardGraph';
@@ -40,14 +41,11 @@ import {
 import {
   FACTS,
   MOMENTS,
-  columnsOf,
-  freshKey,
   inGroup,
   momentsOf,
   inParts,
   outputColumns,
   renamedInShow,
-  runEntries,
   ticksOf,
   withTick,
   printed,
@@ -71,7 +69,6 @@ import {
 import { ShowPicker, type ShowRow } from './ShowPicker';
 import { ShowPreview } from './ShowPreview';
 import { useShowPreview } from './show-preview';
-import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 import { Group } from '@/ui/layout';
 import { isUnder } from '../problem-path';
 import tableClasses from '@/ui/table.module.css';
@@ -81,14 +78,6 @@ const SCORING: Shape = { width: 160, gap: 40 };
 
 /** What pages call the fact that a submission compiled. */
 const COMPILED = FACTS.find((fact) => fact.name === 'compiled')?.title ?? 'compiled';
-
-/** What every run gives beside its own inputs and outputs, as `show` names it. */
-const RUN_FIELDS: ShowRow[] = [
-  { name: 'verdict', label: 'Verdict' },
-  { name: 'passed', label: 'Passed' },
-  { name: 'label', label: 'Label' },
-  { name: 'message', label: 'Message' },
-];
 
 /** How far the picked workflow file has been read, for its outputs. */
 export type WorkflowRead = 'loading' | 'failed' | 'ready';
@@ -145,12 +134,7 @@ export function ScoringCard({
   const textOutputs = useMemo(
     () =>
       (outputTypes.data?.outputs ?? [])
-        .filter(
-          (output) =>
-            output.type === 'text' ||
-            output.type === 'file' ||
-            output.type === 'folder',
-        )
+        .filter((output) => output.kind === 'text')
         .map((output) => output.name),
     [outputTypes.data],
   );
@@ -158,13 +142,12 @@ export function ScoringCard({
     () => outputColumns(workflowRequest, textOutputs),
     [workflowRequest, textOutputs],
   );
-  const columns = useMemo(() => columnsOf(outputs), [outputs]);
   // A formula also reads each input set for each run, as a column of its run.
   const repeated = useMemo(
     () => testColumns(values.runs.inputs, values.inputs),
     [values.runs.inputs, values.inputs],
   );
-  const readable = useMemo(() => [...columns, ...repeated], [columns, repeated]);
+  const readable = useMemo(() => [...outputs, ...repeated], [outputs, repeated]);
   const rows = useMemo(
     () => runRows(values.runs, values.inputs),
     [values.runs, values.inputs],
@@ -321,7 +304,7 @@ export function ScoringCard({
               <thead>
                 <tr>
                   <th>Run</th>
-                  {columns.map((column) => (
+                  {outputs.map((column) => (
                     <th key={column.name}>
                       {column.title ?? column.name}
                       <div className={classes.columnKind}>
@@ -336,9 +319,18 @@ export function ScoringCard({
                 {rows.map((row, index) => (
                   <tr key={row.id}>
                     <th>{row.title}</th>
-                    {columns.map((column) => (
-                      <td key={column.name}>{sample[index]?.[column.name] ?? ''}</td>
-                    ))}
+                    {outputs.map((column) => {
+                      const given = sample[index]?.[column.name];
+                      return (
+                        <td key={column.name}>
+                          {typeof given === 'object' ? (
+                            <StatusBadge outcome={given} />
+                          ) : (
+                            given
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
@@ -436,7 +428,7 @@ export function ScoringCard({
                 readings,
                 troubles,
                 scope,
-                columns,
+                columns: outputs,
                 shown,
               })}
               wires={flowWires(values, readings)}
@@ -823,7 +815,6 @@ function showRows(
       ...repeated
         .filter((name) => !entrant.has(name))
         .map((name) => ({ name, label: titles.get(name) ?? name })),
-      ...RUN_FIELDS,
       ...(box ?? []).filter((each) => !once(each)).map(output),
     ],
   };
@@ -979,15 +970,6 @@ function flowBoxes({
             runCount(rows.filter((row) => inGroup(row, group)).length),
           ),
         ),
-        // Not a group the formulas read, so nothing wires to it.
-        ...(runEntries(show).includes(FIRST_NOT_PASSED)
-          ? [
-              {
-                ...entry(FIRST_NOT_PASSED, 'The first failed run', '1 run'),
-                pin: false,
-              },
-            ]
-          : []),
       ],
     },
     {

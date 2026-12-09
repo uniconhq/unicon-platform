@@ -284,6 +284,7 @@ describe('the task page', () => {
           inputs: [],
           yanked: null,
           text_values: [],
+          value_words: {},
           limits: { max: 50, count: 1, per: 30 },
         } satisfies WorkflowForm),
       ),

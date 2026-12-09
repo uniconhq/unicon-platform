@@ -2,8 +2,8 @@
 as its page shows it, its request at a version, reading and saving its
 draft as its request, making a version, checking a request on its own,
 copying one, a version's inputs and outputs for drawing it as a box, and
-the files a version was frozen with; and the platform's primitives with
-their declared ports.
+the files a version was frozen with; and exec, the one primitive, with
+its declared ports.
 
 Every route needs a session and no role: every workflow is public, and
 forge decides who may change one, its owner or a manager or admin of the
@@ -146,7 +146,7 @@ async def unyank_workflow_version(
     response_model=Workflow,
 )
 async def copy_workflow(session: CurrentSession, body: CopyWorkflow) -> Workflow:
-    """A new private workflow under `owner` holding the source's files at
+    """A new workflow under `owner` holding the source's files at
     its version, with nothing written about where they came from.
     """
     made = await workflows.copy(session, body.source, body.owner, body.name)
@@ -328,8 +328,8 @@ async def list_workflow_version_files(
 
 @router.get("/primitives", operation_id="listPrimitives", summary="The platform's primitives")
 async def list_primitives(session: CurrentSession) -> list[Primitive]:
-    """Every primitive at every version with its declared ports, for the
-    editor's palette. Every primitive is public; a session is all it needs.
+    """exec, the one primitive, with its declared ports, for the editor's
+    palette. Every primitive is public; a session is all it needs.
     """
     return [Primitive.of(found) for found in await workflows.primitives(session)]
 

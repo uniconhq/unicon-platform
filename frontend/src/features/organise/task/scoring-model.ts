@@ -4,6 +4,7 @@ import { readLine, type FormulaScope } from '../formula/parse';
 import { printFormula } from '../formula/print';
 import type { Tree } from '../formula/tree';
 import {
+  freshKey,
   isRecord,
   numberOf,
   scalarOf,
@@ -17,7 +18,6 @@ import type {
   RunValues,
   RunsValues,
 } from '../forms/task-values';
-import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 import { isUnder } from '../problem-path';
 
 /**
@@ -115,8 +115,6 @@ export type CheckDraft = {
   key: string;
   /** An entrant input's value. One given in parts is one entry per part, in order. */
   submit: Record<string, string | string[]>;
-  /** The verdict every run must get, or blank for none. */
-  verdict: string;
   /** Each value and what it must be. */
   values: { name: string; expected: string }[];
 };
@@ -135,13 +133,6 @@ export type RunRow = {
   /** Each input the run gives, an entrant's by its part's number. */
   cells: Record<string, string>;
 };
-
-let keyCount = 0;
-
-export function freshKey(prefix: string): string {
-  keyCount += 1;
-  return `${prefix}${String(keyCount)}`;
-}
 
 function asTree(value: unknown): Tree | null {
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
@@ -304,12 +295,10 @@ export function readScoring(settings: Values): ScoringRead {
     for (const item of checksNode.filter(isRecord)) {
       const submit = isRecord(item['submit']) ? item['submit'] : {};
       const expect = isRecord(item['expect']) ? item['expect'] : {};
-      const values: CheckDraft['values'] = [];
-      let verdict = '';
-      for (const [name, value] of Object.entries(expect)) {
-        if (name === 'verdict') verdict = textOf(value);
-        else values.push({ name, expected: textOf(value) });
-      }
+      const values = Object.entries(expect).map(([name, value]) => ({
+        name,
+        expected: textOf(value),
+      }));
       checks.push({
         key: freshKey('c'),
         submit: Object.fromEntries(
@@ -318,7 +307,6 @@ export function readScoring(settings: Values): ScoringRead {
             Array.isArray(value) ? value.map(textOf) : textOf(value),
           ]),
         ),
-        verdict,
         values,
       });
     }
@@ -479,16 +467,8 @@ export function runEntries(show: Show): string[] {
   ];
 }
 
-/**
- * The runs a run entry's `of` picks, by id: a group's, or every run for
- * `all`; null for `first_not_passed`, whose run is known only once graded.
- */
-function picked(
-  of: string,
-  runs: RunRow[],
-  groups: readonly ScoreGroup[],
-): RunRow[] | null {
-  if (of === FIRST_NOT_PASSED) return null;
+/** The runs a run entry's `of` picks, by id: a group's, or every run for `all`. */
+function picked(of: string, runs: RunRow[], groups: readonly ScoreGroup[]): RunRow[] {
   if (of === 'all') return runs;
   const group = groups.find((each) => each.name === of);
   return group === undefined ? [] : runs.filter((run) => inGroup(run, group));
@@ -516,11 +496,8 @@ export function hidesAlways(
   if (!runMoments(saved, of, field).includes('always')) return false;
   const reached = picked(of, runs, groups);
   const entries = draft.always.runs.filter((entry) => entry.fields.includes(field));
-  if (reached === null) return !entries.some((entry) => entry.of === of);
   const still = new Set(
-    entries.flatMap((entry) =>
-      (picked(entry.of, runs, groups) ?? []).map((run) => run.id),
-    ),
+    entries.flatMap((entry) => picked(entry.of, runs, groups).map((run) => run.id)),
   );
   return reached.some((run) => !still.has(run.id));
 }
@@ -631,7 +608,6 @@ function checksOf(
       if (value !== undefined) submit[input] = value;
     }
     const expect: Record<string, unknown> = {};
-    if (check.verdict.trim() !== '') expect.verdict = check.verdict.trim();
     for (const value of check.values) {
       if (value.name.trim() === '') continue;
       const number = texts.has(value.name.trim())
@@ -794,7 +770,7 @@ function pickFor(
   return matched.length === chosen.length ? picks : null;
 }
 
-/** What a workflow's `outputs` gives a run, beside `verdict` and `passed`. */
+/** What a workflow's `outputs` gives a run, each a column of it. */
 export function outputColumns(file: unknown, textValues: readonly string[]): Column[] {
   if (!isRecord(file) || !isRecord(file.outputs)) return [];
   return Object.entries(file.outputs).map(([name, entry]) => ({
@@ -823,19 +799,6 @@ export function testColumns(
       { name, title: null, unit: null, kind: type === 'text' ? 'text' : 'number' },
     ];
   });
-}
-
-export function columnsOf(outputs: Column[]): Column[] {
-  return [
-    {
-      name: 'verdict',
-      title: 'Verdict',
-      unit: null,
-      kind: 'text',
-    },
-    { name: 'passed', title: 'Passed', unit: null, kind: 'number' },
-    ...outputs,
-  ];
 }
 
 /** The line a stored tree shows, once the catalogue can print it. */

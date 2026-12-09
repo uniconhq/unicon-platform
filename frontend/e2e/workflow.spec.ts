@@ -27,25 +27,33 @@ inputs:
   memory_limit: {type: number, title: Memory limit}
   input: {type: file, title: Input}
   answer: {type: file, title: Answer}
+  checker: {type: folder, title: Checker}
 steps:
   - id: build
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: \${{ inputs.submission }}
+      program: ["\${{ inputs.submission }}"]
       language: \${{ inputs.language }}
   - id: run
-    use: unicon/exec@v4
+    use: unicon/exec
     with:
-      source: \${{ inputs.submission }}
+      program: ["\${{ inputs.submission }}"]
       language: \${{ inputs.language }}
-      stdin: \${{ inputs.input }}
-      time_limit: \${{ inputs.time_limit }}
+      data:
+        input: \${{ inputs.input }}
+      cpu_time_limit: \${{ inputs.time_limit }}
       memory_limit: \${{ inputs.memory_limit }}
   - id: check
-    use: unicon/diff-check@v2
+    use: unicon/exec
     with:
-      actual: \${{ steps.run.output }}
-      expected: \${{ inputs.answer }}
+      program: ["\${{ inputs.checker }}"]
+      language: python
+      entry: check.py
+      data:
+        output: \${{ steps.run.output }}
+        answer: \${{ inputs.answer }}
+      cpu_time_limit: 1
+      memory_limit: 64
 outputs:
   log: \${{ steps.build.log }}
 `;
@@ -69,13 +77,13 @@ const port = (
   options: null,
   optional: false,
   runs: null,
-  secret: false,
+  many: false,
+  reserved: false,
   description: null,
   at_least: null,
   at_most: null,
   better: null,
   inputs: null,
-  names: null,
   outcomes: null,
   outputs: null,
   ...more,
@@ -83,7 +91,6 @@ const port = (
 
 const LIMITS = {
   time_ms: 2000,
-  cpu_ms: 2000,
   memory_mb: 256,
   pids: 128,
   output_mb: 64,
@@ -91,8 +98,8 @@ const LIMITS = {
 };
 
 /** What exec's forms take to compile a program. */
-const SOURCE = {
-  source: port('folder', { runs: true }),
+const PROGRAM = {
+  program: port('folder', { runs: true, many: true }),
   language: port('enum', {
     options: [
       'c',
@@ -113,41 +120,17 @@ const SOURCE = {
 };
 
 /**
- * The palette as the API lists it: diff-check, and exec, its ports in the
- * order exec declares them. The editor draws an exec step as the first form
+ * The palette as the API lists it: exec, its ports in the order it
+ * declares them. The editor draws an exec step as the first form
  * holding every port it gives, which here is always the one form.
  */
 const PRIMITIVES = [
   {
-    ref: 'unicon/diff-check@v2',
-    name: 'diff-check',
-    title: 'Compare with the answer',
-    description:
-      "Compares a program's output with the answer, ignoring trailing whitespace.",
-    version: 'v2',
-    batch: true,
-    network: false,
-    limits: LIMITS,
-    limits_from: {},
-    forms: {},
-    inputs: {
-      actual: port('file', { runs: false }),
-      expected: port('file', { runs: false }),
-    },
-    outputs: { outcome: port('outcome') },
-    problem: null,
-  },
-  {
-    ref: 'unicon/exec@v4',
+    ref: 'unicon/exec',
     name: 'exec',
     title: 'Run programs',
     description:
       'Compiles one program, or several linked by pipes, once, runs them under limits, and records how each ended.',
-    version: 'v2',
-    batch: true,
-    network: false,
-    limits: {},
-    limits_from: {},
     forms: {
       one: {
         description:
@@ -155,27 +138,31 @@ const PRIMITIVES = [
         outputs_from: 'manifest',
         limits: LIMITS,
         limits_from: {
-          time_ms: {
-            input: 'time_limit',
-            scale: '2000',
-            add: '3000',
-            max: null,
-            sum: null,
-          },
-          memory_mb: {
-            input: 'memory_limit',
-            scale: '1',
-            add: '256',
-            max: null,
-            sum: null,
-          },
+          time_ms: [
+            {
+              input: 'cpu_time_limit',
+              scale: '2000',
+              add: '3000',
+              max: null,
+              sum: null,
+            },
+          ],
+          memory_mb: [
+            {
+              input: 'memory_limit',
+              scale: '1',
+              add: '256',
+              max: null,
+              sum: null,
+            },
+          ],
         },
         inputs: {
-          ...SOURCE,
-          stdin: port('file', { runs: false, optional: true }),
-          files: port('named_files', { runs: false, optional: true }),
-          args: port('text', { optional: true }),
-          time_limit: port('number'),
+          ...PROGRAM,
+          data: port('named_files', { runs: false, optional: true }),
+          manifest: port('file', { runs: false, optional: true }),
+          cpu_time_limit: port('number', { optional: true }),
+          wall_time_limit: port('number', { optional: true }),
           memory_limit: port('number'),
         },
         outputs: {
@@ -183,22 +170,19 @@ const PRIMITIVES = [
           time_ms: port('number'),
           memory_kb: port('number'),
           log: port('text'),
-          outcome: port('outcome'),
+          outcome: port('outcome', { reserved: true }),
         },
       },
       build: {
         description:
           'Compiles a program and runs nothing, so saving a task can check that its programs compile.',
         outputs_from: null,
-        limits: { ...LIMITS, time_ms: 1000, cpu_ms: 1000 },
+        limits: { ...LIMITS, time_ms: 1000 },
         limits_from: {},
-        inputs: SOURCE,
-        outputs: { log: port('text'), outcome: port('outcome') },
+        inputs: PROGRAM,
+        outputs: { log: port('text'), outcome: port('outcome', { reserved: true }) },
       },
     },
-    inputs: {},
-    outputs: {},
-    problem: null,
   },
 ] satisfies Schemas['Primitive'][];
 
@@ -474,13 +458,13 @@ test('every wire meets a handle of its boxes, open, closed and with a problem li
   }
 });
 
-/** The draft with run's optional args given, so its port is drawn. */
-async function stubGivenArgs(page: Page) {
+/** The draft with run's optional entry given, so its port is drawn. */
+async function stubGivenEntry(page: Page) {
   await serveDraft(
     page,
     CLASSIC.replace(
-      '      stdin: ${{ inputs.input }}\n',
-      '      stdin: ${{ inputs.input }}\n      args: x\n',
+      '      cpu_time_limit: ${{ inputs.time_limit }}\n',
+      '      cpu_time_limit: ${{ inputs.time_limit }}\n      entry: x\n',
     ),
   );
 }
@@ -489,7 +473,7 @@ test('a wire dragged onto a port edits the file, and a refused one says why', as
   page,
 }) => {
   await stubWorkflowApi(page);
-  await stubGivenArgs(page);
+  await stubGivenEntry(page);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/workflows/kenny/tuned');
   await expect(page.getByRole('group', { name: 'Step run' })).toBeVisible();
@@ -499,9 +483,9 @@ test('a wire dragged onto a port edits the file, and a refused one says why', as
   await drag(
     page,
     handle(page, 'input:time_limit', 'out:*'),
-    handle(page, 'step:1', 'in:args'),
+    handle(page, 'step:1', 'in:entry'),
   );
-  expect(await written(page)).toContain('args: ${{ inputs.time_limit }}');
+  expect(await written(page)).toContain('entry: ${{ inputs.time_limit }}');
 
   await openBox(page, 'run');
   await drag(
@@ -517,16 +501,19 @@ test('a wire dragged onto a port edits the file, and a refused one says why', as
   await expect(saveButton(page)).toBeDisabled();
 });
 
-/** The draft with check's expected port given nothing, so a wire dropped on check goes there. */
-async function stubOpenExpected(page: Page) {
-  await serveDraft(page, CLASSIC.replace('      expected: ${{ inputs.answer }}\n', ''));
+/** The draft with check's program given nothing, so a wire dropped on check goes there. */
+async function stubOpenProgram(page: Page) {
+  await serveDraft(
+    page,
+    CLASSIC.replace('      program: ["${{ inputs.checker }}"]\n', ''),
+  );
 }
 
 test('while a wire is dragged, a number output greys out a file port', async ({
   page,
 }) => {
   await stubWorkflowApi(page);
-  await stubOpenExpected(page);
+  await stubOpenProgram(page);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/workflows/kenny/tuned');
   await openBox(page, 'run');
@@ -542,13 +529,13 @@ test('while a wire is dragged, a number output greys out a file port', async ({
   await expect(check).toHaveAttribute('data-drop', 'refused');
   await expect(check).toHaveAttribute(
     'title',
-    'expected: This takes a file, not a number.',
+    'program: This takes a file or a folder, not a number.',
   );
   await page.mouse.up();
   await expect(
     page
       .getByRole('alert')
-      .filter({ hasText: 'expected: This takes a file, not a number.' }),
+      .filter({ hasText: 'program: This takes a file or a folder, not a number.' }),
   ).toBeVisible();
   await expect(saveButton(page)).toBeDisabled();
 });
@@ -557,9 +544,9 @@ test('an optional output dropped on a required port is written, and the check sa
   page,
 }) => {
   await stubWorkflowApi(page);
-  await stubOpenExpected(page);
+  await stubOpenProgram(page);
   // exec's output as optional, for this test only.
-  const [diff, exec] = PRIMITIVES;
+  const [exec] = PRIMITIVES;
   const one = exec?.forms.one;
   if (exec === undefined || one === undefined) throw new Error('exec has no one form');
   await page.route('**/api/v1/primitives', (route) =>
@@ -567,7 +554,6 @@ test('an optional output dropped on a required port is written, and the check sa
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify([
-        diff,
         {
           ...exec,
           forms: {
@@ -589,8 +575,8 @@ test('an optional output dropped on a required port is written, and the check sa
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        problems: portLines(request).includes('expected: ${{ steps.run.output }}')
-          ? [{ path: ['steps', 2, 'with', 'expected'], message: sentence, step: null }]
+        problems: portLines(request).includes('program: ["${{ steps.run.output }}"]')
+          ? [{ path: ['steps', 2, 'with', 'program'], message: sentence, step: null }]
           : [],
       }),
     });
@@ -605,7 +591,7 @@ test('an optional output dropped on a required port is written, and the check sa
     page.getByRole('group', { name: 'Step check' }),
   );
 
-  expect(await written(page)).toContain('expected: ${{ steps.run.output }}');
+  expect(await written(page)).toContain('program: ["${{ steps.run.output }}"]');
   await expect(page.getByRole('region', { name: 'Problems' })).toContainText(sentence);
   await expect(
     page
@@ -682,11 +668,11 @@ test('a step added from the tray opens in the drawer clear of its box, and is wi
 
   await page
     .getByRole('region', { name: 'Primitives' })
-    .getByRole('button', { name: 'Compare with the answer' })
+    .getByRole('button', { name: 'Run programs' })
     .click();
-  const added = page.getByRole('group', { name: 'Step diff-check' });
+  const added = page.getByRole('group', { name: 'Step exec' });
   await expect(added).toBeVisible();
-  const opened = page.getByRole('complementary', { name: 'Step diff-check' });
+  const opened = page.getByRole('complementary', { name: 'Step exec' });
   // The box stands clear of the drawer over the right of the window.
   const box = await added.boundingBox();
   const over = await opened.boundingBox();
@@ -698,21 +684,24 @@ test('a step added from the tray opens in the drawer clear of its box, and is wi
   // called output, so it goes to the first given nothing.
   await openBox(page, 'run');
   await drag(page, handle(page, 'step:1', 'out:output'), added);
-  expect(await written(page)).toContain('actual: ${{ steps.run.output }}');
-  await openBox(page, 'diff-check');
+  expect(await written(page)).toContain('program: ["${{ steps.run.output }}"]');
+  // A port that takes many keeps its wire and adds the next.
+  await openBox(page, 'exec');
   await drag(
     page,
-    handle(page, 'input:answer', 'out:*'),
-    handle(page, 'step:2', 'in:expected'),
+    handle(page, 'input:submission', 'out:*'),
+    handle(page, 'step:2', 'in:program'),
   );
-  expect(await written(page)).toContain('expected: ${{ inputs.answer }}');
+  expect(await written(page)).toContain(
+    'program: ["${{ steps.run.output }}","${{ inputs.submission }}"]',
+  );
 });
 
 test('a lifted wire moves to the port it is dropped on, or clears its port on nothing, and a wire dropped on a closed box finds its port', async ({
   page,
 }) => {
   await stubWorkflowApi(page);
-  await stubGivenArgs(page);
+  await stubGivenEntry(page);
   await page.setViewportSize({ width: 1600, height: 1400 });
   await page.goto('/workflows/kenny/tuned');
   const run = page.getByRole('group', { name: 'Step run' });
@@ -732,23 +721,23 @@ test('a lifted wire moves to the port it is dropped on, or clears its port on no
     await page.mouse.move(x, y, { steps: 12 });
     await page.mouse.up();
   };
-  const args = await handle(page, 'step:1', 'in:args').boundingBox();
-  if (args === null) throw new Error('no handle for args');
-  await lift('time_limit', args.x + args.width / 2, args.y + args.height / 2);
+  const entry = await handle(page, 'step:1', 'in:entry').boundingBox();
+  if (entry === null) throw new Error('no handle for entry');
+  await lift('memory_limit', entry.x + entry.width / 2, entry.y + entry.height / 2);
   const moved = await written(page);
-  expect(moved).toContain('args: ${{ inputs.time_limit }}');
-  expect(moved).not.toContain('time_limit: ${{ inputs.time_limit }}');
+  expect(moved).toContain('entry: ${{ inputs.memory_limit }}');
+  expect(moved).not.toContain('memory_limit: ${{ inputs.memory_limit }}');
 
   const face = await run.boundingBox();
   if (face === null) throw new Error('run is not drawn');
-  await lift('args', face.x - 44, face.y + face.height - 10);
-  expect(await written(page)).not.toContain('args:');
+  await lift('entry', face.x - 44, face.y + face.height - 10);
+  expect(await written(page)).not.toContain('entry: ${{ inputs.memory_limit }}');
 
   // Closed, the box takes a wire anywhere on it, to the input of its name,
   // and while the wire is dragged says which boxes would take it.
   await run.getByRole('button', { name: /^run/ }).click();
   await expect(run).not.toHaveAttribute('data-open');
-  const pin = handle(page, 'input:time_limit', 'out:*');
+  const pin = handle(page, 'input:memory_limit', 'out:*');
   await pin.hover();
   const closed = await run.boundingBox();
   if (closed === null) throw new Error('run is not drawn');
@@ -757,34 +746,35 @@ test('a lifted wire moves to the port it is dropped on, or clears its port on no
   await expect(run).toHaveAttribute('data-drop', 'offered');
   await expect(page.getByRole('group', { name: 'Step check' })).toHaveAttribute(
     'data-drop',
-    'refused',
+    'offered',
   );
   await page.mouse.up();
-  expect(await written(page)).toContain('time_limit: ${{ inputs.time_limit }}');
+  expect(await written(page)).toContain('memory_limit: ${{ inputs.memory_limit }}');
 
   // Else to the first input given nothing.
   await openBox(page, 'build');
   await drag(page, handle(page, 'step:0', 'out:log'), run);
   expect(await written(page)).toContain('entry: ${{ steps.build.log }}');
 
-  // Refused, it names the port it would have gone to, which the box hides:
-  // args, passing over files, which takes named files and no single wire.
-  await drag(page, handle(page, 'input:submission', 'out:*'), run);
+  // Refused, it names the port it would have gone to, which the box hides.
+  await drag(page, handle(page, 'input:time_limit', 'out:*'), run);
   await expect(
     page.getByRole('alert').filter({
-      hasText:
-        'args: This takes text, a number, true or false or one of a list, not a file.',
+      hasText: 'manifest: This takes a file, not a number.',
     }),
   ).toBeVisible();
 });
 
-test('only a wire that is a port’s whole value, into an open box, can be lifted', async ({
+test('only a wire that is a port’s whole value or one of its list, into an open box, can be lifted', async ({
   page,
 }) => {
   await stubWorkflowApi(page);
   const draft = CLASSIC.replace(
-    '      stdin: ${{ inputs.input }}\n',
-    '      stdin: ${{ inputs.input }}\n      files:\n        answer: ${{ inputs.answer }}\n        given: ${{ steps.build.log }}\n',
+    '        input: ${{ inputs.input }}\n',
+    '        input: ${{ inputs.input }}\n        answer: ${{ inputs.answer }}\n        given: ${{ steps.build.log }}\n',
+  ).replace(
+    '      program: ["${{ inputs.submission }}"]\n      language: ${{ inputs.language }}\n      data:',
+    '      program:\n        - ${{ inputs.submission }}\n        - ${{ inputs.checker }}\n      language: ${{ inputs.language }}\n      data:',
   );
   await serveDraft(page, draft);
   await page.goto('/workflows/kenny/tuned');
@@ -799,9 +789,19 @@ test('only a wire that is a port’s whole value, into an open box, can be lifte
 
   await openBox(page, 'run');
   await expect(lifts('input:time_limit')).toHaveCount(1);
+  await expect(lifts('input:checker')).toHaveCount(1);
   // One of the values a mapping holds is changed in the drawer.
   await expect(lifts('input:answer')).toHaveCount(0);
   await expect(lifts('step:0')).toHaveCount(0);
+
+  // Lifted off onto nothing, one wire of a list goes and the other stays.
+  const run = await page.getByRole('group', { name: 'Step run' }).boundingBox();
+  if (run === null) throw new Error('run is not drawn');
+  await lifts('input:checker').hover({ force: true });
+  await page.mouse.down();
+  await page.mouse.move(run.x - 44, run.y + run.height - 10, { steps: 12 });
+  await page.mouse.up();
+  expect(await written(page)).toContain('program: ["${{ inputs.submission }}"]');
 });
 
 test('a step added below the window is scrolled into it', async ({ page }) => {
@@ -901,11 +901,11 @@ test('every port of a step opens its menu with the mouse', async ({ page }) => {
   await expect(page.getByRole('group', { name: 'Step run' })).toBeVisible();
 
   for (const [step, port] of [
-    ['build', 'source'],
+    ['build', 'program'],
     ['build', 'language'],
-    ['run', 'source'],
-    ['run', 'stdin'],
-    ['check', 'actual'],
+    ['run', 'program'],
+    ['run', 'data'],
+    ['check', 'data'],
   ] as const) {
     await openBox(page, step);
     await page.getByRole('button', { name: `The port ${port} of ${step}` }).click();
@@ -932,7 +932,7 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
     });
   const draft = 'steps:\n  - {id: build, use: kenny/inner@v1}\n';
   const inner = 'steps:\n  - {id: compile, use: kenny/deep@v1}\n';
-  const deep = 'steps:\n  - {id: link, use: unicon/exec@v4}\n';
+  const deep = 'steps:\n  - {id: link, use: unicon/exec}\n';
   const box = {
     inputs: [
       {

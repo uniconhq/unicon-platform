@@ -44,6 +44,7 @@ const GRADEBOOK: components['schemas']['Leaderboard'] = {
           column: 'points',
           number: '62',
           text: null,
+          outcome: null,
           hidden: false,
           counted: [{ task: 'sum', number: 4 }],
           waiting: null,

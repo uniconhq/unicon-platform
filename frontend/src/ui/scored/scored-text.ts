@@ -1,8 +1,5 @@
 import type { GradingResult, RunShown } from '@/api/types';
 
-/** `of` for the first run of a submission that did not pass. */
-export const FIRST_NOT_PASSED = 'first_not_passed';
-
 /** The runs under each entry's `of`, in the order they first come. */
 export function groupsOf<Run extends { group: string }>(
   runs: Run[],
@@ -21,24 +18,9 @@ export function groupsOf<Run extends { group: string }>(
   return order.map((name) => ({ name, runs: by.get(name) ?? [] }));
 }
 
-/** What an entry's runs are headed: its group, or the first failed run. */
-export function entryTitle(of: string): string {
-  return of === FIRST_NOT_PASSED ? 'First failed run' : of;
-}
-
-/**
- * What a run is called: its place under its entry, or, for the first run
- * not passed, the place it has in its own group.
- */
-export function runTitle(run: {
-  place: number;
-  labelled?: RunShown['labelled'];
-}): string {
-  const at = run.labelled ?? null;
-  if (at === null) return `Test ${String(run.place)}`;
-  return at.group === 'all'
-    ? `Test ${String(at.place)}`
-    : `Test ${String(at.place)} of ${at.group}`;
+/** What a run is called: its place under its entry. */
+export function runTitle(run: { place: number }): string {
+  return `Test ${String(run.place)}`;
 }
 
 /** A number of submissions in words: "1 submission", "10 submissions". */

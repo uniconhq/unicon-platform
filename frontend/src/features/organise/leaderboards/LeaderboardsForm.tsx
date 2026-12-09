@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { $api } from '@/api/query';
-import type { DefinitionError } from '@/api/types';
+import type { DefinitionError, Outcome } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { IconButton } from '@/ui/IconButton';
@@ -1096,6 +1096,7 @@ function PreviewRow({
       column: string;
       number: string | null;
       text: string | null;
+      outcome: Outcome | null;
       hidden: boolean;
       waiting: { task: string }[] | null;
     }[];
@@ -1114,6 +1115,7 @@ function PreviewRow({
           key={cell.column}
           number={cell.number}
           text={cell.text}
+          outcome={cell.outcome}
           hidden={cell.hidden}
           waiting={cell.waiting !== null && cell.waiting.length > 0}
         />

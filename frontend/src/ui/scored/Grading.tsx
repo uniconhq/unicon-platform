@@ -1,13 +1,13 @@
 import { Group } from '@mantine/core';
 import type { GradingResult } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
-import { VerdictBadge } from '@/ui/VerdictBadge';
+import { StatusBadge } from '@/ui/StatusBadge';
 import { ScoredResult, type TextAsk } from './ScoredResult';
 import type { ReadFiles } from './ShownInputs';
 import { DELAYED_SENTENCE, cancelReason, overLimitSentence } from './scored-text';
 
 /**
- * What the grading holds for the entrant: its verdict, the values and runs
+ * What the grading holds for the entrant: its status, the values and runs
  * the task shows, and what its steps done once reported, such as a compile
  * log. A grading the organisers cancelled holds their sentence instead,
  * and says the submission no longer counts against the task's limit: a cancel
@@ -30,7 +30,7 @@ export function Grading({
     return (
       <>
         <Group gap={8}>
-          <VerdictBadge verdict="delayed" />
+          <StatusBadge status="delayed" />
         </Group>
         <BodyText>{DELAYED_SENTENCE}</BodyText>
         <ScoredResult grading={grading} readText={readText} readFiles={readFiles} />
@@ -41,7 +41,7 @@ export function Grading({
     return (
       <>
         <Group gap={8}>
-          <VerdictBadge verdict="over_limit" />
+          <StatusBadge status="over_limit" />
         </Group>
         <BodyText>{overLimitSentence('you', grading.limit)}</BodyText>
         <BodyText tone="secondary">
@@ -55,7 +55,7 @@ export function Grading({
     return (
       <>
         <Group gap={8}>
-          <VerdictBadge verdict="cancelled" />
+          <StatusBadge status="cancelled" />
         </Group>
         <BodyText>
           Cancelled by the organisers{reason === null ? '.' : `: ${reason}`}
@@ -72,7 +72,7 @@ export function Grading({
   return (
     <>
       <Group gap={8}>
-        <VerdictBadge verdict={grading.status} />
+        <StatusBadge status={grading.status} />
         {/* Entrants' pages speak of a submission, not of its gradings' attempts. */}
         {grading.attempt > 1 && <BodyText tone="secondary">Graded again</BodyText>}
       </Group>

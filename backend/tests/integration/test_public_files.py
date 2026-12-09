@@ -43,7 +43,7 @@ STARTER_SHOW = (
     "      - of: all\n"
     "        fields:\n"
     "        - verdict\n"
-    "        - passed\n"
+    "        - score\n"
 )
 """The starter's `show`, which names no file: none ever does."""
 

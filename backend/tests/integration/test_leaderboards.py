@@ -79,10 +79,10 @@ async def _settings(
 
 
 async def _graded(
-    client: httpx.AsyncClient, forge: FakeForge, key: str, outcome: str = "accepted"
+    client: httpx.AsyncClient, forge: FakeForge, key: str, verdict: str = "accepted"
 ) -> None:
     """A submission by the signed-in contestant, its pipeline run with its
-    one run ending `outcome`.
+    one run judged `verdict`.
     """
     made = await upload(client, forge, f"print({key!r})\n".encode())
     submitted = await client.post(
@@ -97,7 +97,7 @@ async def _graded(
         headers=ORIGIN,
     )
     assert submitted.status_code == 201, submitted.text
-    await run_pipelines(client, verdict=outcome)
+    await run_pipelines(client, verdict=verdict)
 
 
 def _standings(carols: str, told: bool, staff: bool = False) -> dict[str, Any]:
@@ -131,6 +131,7 @@ def _standings(carols: str, told: bool, staff: bool = False) -> dict[str, Any]:
                         "column": "score",
                         "number": "1",
                         "text": None,
+                        "outcome": None,
                         "hidden": False,
                         "counted": counted,
                         "waiting": waiting,
@@ -181,6 +182,7 @@ async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
             "column": "tries",
             "number": "1",
             "text": None,
+            "outcome": None,
             "hidden": False,
             "counted": [{"task": "sum", "number": 1}],
             "waiting": [],
@@ -252,7 +254,7 @@ async def test_a_row_marks_its_own_submissions_up_to_the_tasks_marks_until_its_c
     await _settings(client, entered, MARKED, marks=1)
     await _graded(client, entered, "key-0001-aaaa")
     clock.advance(timedelta(minutes=1))
-    await _graded(client, entered, "key-0002-bbbb", outcome="wrong_answer")
+    await _graded(client, entered, "key-0002-bbbb", verdict="wrong_answer")
 
     page = await client.get(f"{TASK}/page")
     held = await client.get(MARKS)
@@ -375,7 +377,14 @@ async def test_organisers_read_a_submission_scored_with_everything_filled_in(
         {},
         {},
     )
-    assert (grading["status"], run["id"], run["verdict"]) == ("done", STARTER_RUN, "accepted")
+    assert (grading["status"], run["id"], run["state"]) == ("done", STARTER_RUN, None)
+    assert (run["outcomes"], run["texts"]) == (
+        [
+            {"word": "finished", "colour": "green", "title": "How it ended"},
+            {"word": "accepted", "colour": "green", "title": "verdict"},
+        ],
+        {},
+    )
     assert run["key"] == {"input": {"file": "1.in"}, "answer": {"file": "1.ans"}}
     by_title = {report["title"]: report for report in run["reports"]}
     assert by_title["Run time"] == {"title": "Run time", "unit": "ms", "number": "12"}

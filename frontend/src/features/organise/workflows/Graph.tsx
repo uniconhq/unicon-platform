@@ -51,7 +51,7 @@ import {
 import { NOTICE_MS } from './notice';
 import { refsOf, type OutputEntry, type Ref, type Workflow } from './model';
 import type { Pinned, Warning } from './pins';
-import { declared, type PrimitiveInfo } from './primitives';
+import { declared, type PrimitiveInfo, type SteppedPrimitive } from './primitives';
 import { outputType } from './rules';
 import {
   boxName,
@@ -261,7 +261,7 @@ function fedBy(
 function rowView(
   seen: Seen,
   box: Box,
-  primitive: PrimitiveInfo | null,
+  primitive: SteppedPrimitive | null,
   port: string,
   row: number,
   side: Side,
@@ -349,7 +349,7 @@ function headOf(
   seen: Seen,
   box: Box,
   step: Workflow['steps'][number] | undefined,
-  primitive: PrimitiveInfo | null,
+  primitive: SteppedPrimitive | null,
 ): HeadView {
   const { workflow } = seen;
   if (box.kind === 'step')
@@ -1127,15 +1127,15 @@ export function Graph({
   const menus = label !== undefined && entries !== undefined;
   const lifts = !readOnly && onLift !== undefined;
   // A wire's end is lifted off an open step's port, where it is the port's
-  // whole value: lifting one of the values a mapping or list holds would take
+  // value or one of its list: lifting one of a mapping's values would take
   // the others with it, and a closed box's wires all end on its one pin.
   const liftable = (key: string, port: string) => {
     const box = boxes.get(key);
-    return (
-      box?.open === true &&
-      box.step !== null &&
-      workflow.steps[box.step]?.with[port]?.kind === 'wire'
-    );
+    const kind =
+      box?.open === true && box.step !== null
+        ? workflow.steps[box.step]?.with[port]?.kind
+        : undefined;
+    return kind === 'wire' || kind === 'list';
   };
   const wires = useMemo(
     () => new Map(layout.wires.map((wire) => [wire.key, wire])),

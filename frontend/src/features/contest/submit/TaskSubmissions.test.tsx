@@ -8,7 +8,7 @@ import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { fakeTimerUser, passTime, withFakeTimers } from '@/test/timers';
 import {
-  accepted,
+  gradedSamples,
   grading,
   inputField,
   languageField,
@@ -605,7 +605,7 @@ describe('the submit panel', () => {
           release: { released: true, visible: true, open: false, closed: 'closed' },
         },
       },
-      listing([submission(1, accepted)]),
+      listing([submission(1, gradedSamples)]),
     );
 
     expect(
@@ -673,7 +673,7 @@ describe('the submissions list', () => {
     const turns = [
       [fresh(grading())],
       [fresh(grading({ status: 'grading' }))],
-      [fresh(accepted)],
+      [fresh(gradedSamples)],
     ];
     let asked = 0;
     open(
@@ -745,7 +745,7 @@ describe('the submissions list', () => {
     open(
       {},
       listing([
-        submission(1, accepted),
+        submission(1, gradedSamples),
         submission(2, grading({ status: 'cancelled' })),
         submission(3, grading({ status: 'over_limit' })),
         submission(4, grading({ status: 'grading' })),
@@ -758,7 +758,7 @@ describe('the submissions list', () => {
       expect.stringMatching(/^#4.*GRADING$/),
       expect.stringMatching(/^#3.*OVER THE LIMIT/),
       expect.stringMatching(/^#2.*CANCELLED$/),
-      expect.stringMatching(/^#1.*GRADEDPassed 2 of 2 tests$/),
+      expect.stringMatching(/^#1.*GRADED$/),
     ]);
   });
 
@@ -770,19 +770,21 @@ describe('the submissions list', () => {
           name: 'score',
           number: '7.50',
           text: null,
+          outcome: null,
           waiting: false,
           self_reported: false,
           show: null,
           facts: null,
           runs: null,
           values: null,
+          error: null,
         },
       ],
     });
     open(
       {},
       listing([
-        submission(1, accepted),
+        submission(1, gradedSamples),
         submission(2, grading({ status: 'graded', compiled: 0 })),
         submission(3, valued),
         submission(4, grading({ status: 'queued' })),
@@ -799,13 +801,13 @@ describe('the submissions list', () => {
       ['QUEUED', ''],
       ['GRADED', `score: ${formatExact('7.50')}`],
       ['GRADED', 'Did not compile'],
-      ['GRADED', 'Passed 2 of 2 tests'],
+      ['GRADED', ''],
     ]);
     expect(within(list).queryByRole('columnheader', { name: 'Points' })).toBeNull();
   });
 
   it('leaves points out of the list on a task that gives none', async () => {
-    open({}, listing([submission(1, accepted)]));
+    open({}, listing([submission(1, gradedSamples)]));
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(within(list).queryByRole('columnheader', { name: 'Points' })).toBeNull();
@@ -814,7 +816,7 @@ describe('the submissions list', () => {
 
 describe('a submission opened from the list, nothing of it shown yet', () => {
   it('says no points are shown yet and when they are, never a shown 0', async () => {
-    const hidden = grading({ ...accepted });
+    const hidden = grading({ ...gradedSamples });
     const user = userEvent.setup();
     open({ graded: hidden });
 
@@ -829,7 +831,7 @@ describe('a submission opened from the list', () => {
   it('shows each run by its group with what it reported, and reads the log written once when opened', async () => {
     const user = userEvent.setup();
     open(
-      { graded: accepted },
+      { graded: gradedSamples },
       http.get(`${TASK_API}/submissions/:number/text`, () =>
         HttpResponse.text('Compiled cleanly.'),
       ),
@@ -841,7 +843,7 @@ describe('a submission opened from the list', () => {
     const samples = await within(detail).findByRole('region', {
       name: 'Group samples',
     });
-    expect(within(samples).getAllByText('ACCEPTED')).toHaveLength(2);
+    expect(within(samples).getAllByRole('row')).toHaveLength(3);
     expect(
       within(samples).getByRole('columnheader', { name: 'Run time (ms)' }),
     ).toBeVisible();
@@ -888,15 +890,17 @@ describe('a submission opened from the list', () => {
           name: 'score',
           number: null,
           text: null,
+          outcome: null,
           waiting: true,
           self_reported: false,
           show: 'always',
           facts: null,
           runs: null,
           values: null,
+          error: null,
         },
       ],
-      runs: accepted.runs,
+      runs: gradedSamples.runs,
     });
     open({ graded: delayed, at: `${PAGE}?submission=1` });
 
@@ -939,7 +943,7 @@ describe('a submission opened from the list', () => {
   });
 
   it('says a submission graded again in an entrant’s words, not as an attempt', async () => {
-    const again = { ...accepted, attempt: 3 };
+    const again = { ...gradedSamples, attempt: 3 };
     open({ graded: again, at: `${PAGE}?submission=1` });
 
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
@@ -949,7 +953,7 @@ describe('a submission opened from the list', () => {
 
   it('lists the files it was made with, each a download through the door', async () => {
     open(
-      { graded: accepted, at: `${PAGE}?submission=1` },
+      { graded: gradedSamples, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
@@ -972,7 +976,7 @@ describe('a submission opened from the list', () => {
 
   it('names each file with its input, and lists each value given', async () => {
     open(
-      { graded: accepted, at: `${PAGE}?submission=1` },
+      { graded: gradedSamples, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
@@ -1008,7 +1012,7 @@ describe('a submission opened from the list', () => {
         page: {
           inputs: [inputField(), inputField({ ...languageField, label: 'Language' })],
         },
-        graded: accepted,
+        graded: gradedSamples,
         at: `${PAGE}?submission=1`,
       },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
@@ -1062,7 +1066,7 @@ describe('a submission opened from the list', () => {
             }),
           ],
         },
-        graded: accepted,
+        graded: gradedSamples,
         at: `${PAGE}?submission=1`,
       },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
@@ -1100,7 +1104,7 @@ describe('a submission opened from the list', () => {
 
   it('names each file by its path under its input, so files of one name differ', async () => {
     open(
-      { graded: accepted, at: `${PAGE}?submission=1` },
+      { graded: gradedSamples, at: `${PAGE}?submission=1` },
       http.get(`${TASK_API}/submissions/:number/files`, () =>
         HttpResponse.json({
           number: 1,
@@ -1131,7 +1135,7 @@ describe('a submission opened from the list', () => {
   it('shows a graded submission’s log as text, never as markup', async () => {
     const stopped = grading({
       status: 'graded',
-      once: { reports: {}, texts: { log: { name: null, output: null } } },
+      once: { reports: {}, outcomes: {}, texts: { log: { name: null, output: null } } },
     });
     const user = userEvent.setup();
     open(

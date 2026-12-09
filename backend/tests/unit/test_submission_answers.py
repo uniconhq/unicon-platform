@@ -39,7 +39,7 @@ def test_a_grading_being_run_carries_its_status_alone() -> None:
         "runs": [],
         "reveal_at": None,
         "run_values": [],
-        "once": {"reports": {}, "texts": {}},
+        "once": {"reports": {}, "outcomes": {}, "texts": {}},
         "compiled": None,
         "inputs": {},
     }
@@ -57,20 +57,21 @@ def test_a_grading_staff_cancelled_carries_their_sentence() -> None:
     )
 
 
-def test_a_grading_carries_each_run_with_exact_numbers_its_texts_and_reveal() -> None:
+def test_a_grading_carries_each_run_with_exact_numbers_outcomes_texts_and_reveal() -> None:
     run = {
         "group": "sample_tests",
         "place": 1,
         "key": {"input": {"file": "samples/1.in"}, "seed": 2},
-        "verdict": "accepted",
-        "passed": 1,
         "reports": [
             {"title": "Run time", "unit": "ms", "number": 12},
             {"title": "Memory used", "unit": "KB", "number": Decimal("2048")},
         ],
+        "outcomes": [
+            {"title": "Verdict", "word": "accepted", "colour": "green"},
+            {"title": "How it ended", "word": "stopped", "colour": "grey"},
+        ],
         # An entrant is sent where a text is, never the output holding it.
-        "texts": {"log": {}},
-        "message": {},
+        "texts": {"log": {}, "detail": {}},
     }
     result = Result(GRADING, 1, SubmissionState.GRADED, runs=(run,), reveal_at=REVEAL)
 
@@ -83,28 +84,30 @@ def test_a_grading_carries_each_run_with_exact_numbers_its_texts_and_reveal() ->
             "place": 1,
             "id": None,
             "dropped": False,
-            "labelled": None,
             "key": {"input": {"file": "samples/1.in"}, "seed": 2},
-            "verdict": "accepted",
-            "passed": 1,
+            "state": None,
             "reports": [
                 {"title": "Run time", "unit": "ms", "number": "12"},
                 {"title": "Memory used", "unit": "KB", "number": "2048"},
             ],
-            "texts": {"log": {"output": None, "name": None}},
-            "label": None,
-            "message": {"output": None, "name": None},
+            "outcomes": [
+                {"word": "accepted", "colour": "green", "title": "Verdict"},
+                {"word": "stopped", "colour": "grey", "title": "How it ended"},
+            ],
+            "texts": {
+                "log": {"output": None, "name": None},
+                "detail": {"output": None, "name": None},
+            },
         }
     ]
 
 
 def test_a_run_is_served_with_only_the_fields_its_entry_names() -> None:
-    # #566: a run entry names its fields, so a run may show neither its
-    # verdict nor `passed`, and `first_not_passed` tells where its run is.
+    # #566: a run entry names its fields, so a run may show none of its
+    # outputs.
     run = {
-        "group": "first_not_passed",
-        "place": 1,
-        "labelled": {"group": "sample_tests", "place": 2},
+        "group": "sample_tests",
+        "place": 2,
         "key": {"input": {"file": "samples/2.in"}},
         "reports": [],
         "texts": {},
@@ -120,8 +123,8 @@ def test_a_run_is_served_with_only_the_fields_its_entry_names() -> None:
     answer = ResultAnswer.model_validate(result, from_attributes=True).model_dump(mode="json")
 
     [served] = answer["runs"]
-    assert (served["verdict"], served["passed"], served["reports"]) == (None, None, [])
-    assert served["labelled"] == {"group": "sample_tests", "place": 2}
+    assert (served["group"], served["place"]) == ("sample_tests", 2)
+    assert (served["reports"], served["outcomes"], served["texts"]) == ([], [], {})
     assert answer["inputs"] == {"time_limit": 2, "header": {"file": "include/grid.h"}}
 
 
@@ -132,22 +135,46 @@ def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
         "place": 1,
         "id": "3",
         "key": {},
-        "verdict": "accepted",
-        "passed": 1,
         "reports": [],
-        "label": log,
+        "texts": {"verdict": log},
     }
     result = Result(
         GRADING,
         1,
         GradingStatus.DONE,
-        runs=(run, {**run, "place": 2, "id": "9", "dropped": True}),
+        runs=(run, {**run, "place": 2, "id": "9", "state": "system_error", "dropped": True}),
         run_values=(
             ValueShown("score", Fraction(1, 3), False, True, "always", ("3",), ("tests",), ()),
             ValueShown("late", None, True, False),
             ValueShown("first_failed", None, False, False, "always", (), (), (), "WA"),
+            ValueShown(
+                "first_verdict",
+                None,
+                False,
+                False,
+                "always",
+                (),
+                (),
+                (),
+                outcome={"word": "accepted", "colour": "green"},
+            ),
+            ValueShown(
+                "mean",
+                None,
+                False,
+                False,
+                "always",
+                (),
+                (),
+                (),
+                error="The program of mean ended crashed.",
+            ),
         ),
-        once={"reports": {"setup_ms": 40}, "texts": {"log": log}},
+        once={
+            "reports": {"setup_ms": 40},
+            "outcomes": {"built": {"word": "finished", "colour": "green"}},
+            "texts": {"log": log},
+        },
         compiled=1,
         facts={"seconds_late": Fraction(1800), "compiled": Fraction(1)},
     )
@@ -159,40 +186,79 @@ def test_a_gradings_values_once_and_compiled_are_served_exactly() -> None:
             "name": "score",
             "number": "0." + "3" * 30,
             "text": None,
+            "outcome": None,
             "waiting": False,
             "self_reported": True,
             "show": "always",
             "runs": ["3"],
             "values": ["tests"],
             "facts": [],
+            "error": None,
         },
         {
             "name": "late",
             "number": None,
             "text": None,
+            "outcome": None,
             "waiting": True,
             "self_reported": False,
             "show": None,
             "runs": None,
             "values": None,
             "facts": None,
+            "error": None,
         },
         {
             "name": "first_failed",
             "number": None,
             "text": "WA",
+            "outcome": None,
             "waiting": False,
             "self_reported": False,
             "show": "always",
             "runs": [],
             "values": [],
             "facts": [],
+            "error": None,
+        },
+        {
+            "name": "first_verdict",
+            "number": None,
+            "text": None,
+            "outcome": {"word": "accepted", "colour": "green"},
+            "waiting": False,
+            "self_reported": False,
+            "show": "always",
+            "runs": [],
+            "values": [],
+            "facts": [],
+            "error": None,
+        },
+        {
+            "name": "mean",
+            "number": None,
+            "text": None,
+            "outcome": None,
+            "waiting": False,
+            "self_reported": False,
+            "show": "always",
+            "runs": [],
+            "values": [],
+            "facts": [],
+            "error": "The program of mean ended crashed.",
         },
     ]
-    assert answer["runs"][0]["label"] == log
+    assert answer["runs"][0]["texts"] == {"verdict": log}
     assert answer["runs"][0]["key"] == {}
-    assert [each["dropped"] for each in answer["runs"]] == [False, True]
-    assert answer["once"] == {"reports": {"setup_ms": "40"}, "texts": {"log": log}}
+    assert [(each["state"], each["dropped"]) for each in answer["runs"]] == [
+        (None, False),
+        ("system_error", True),
+    ]
+    assert answer["once"] == {
+        "reports": {"setup_ms": "40"},
+        "outcomes": {"built": {"word": "finished", "colour": "green"}},
+        "texts": {"log": log},
+    }
     assert (answer["compiled"], answer["facts"]) == (1, {"seconds_late": "1800", "compiled": "1"})
 
 
@@ -201,8 +267,6 @@ def test_numbers_are_served_as_exact_decimals_and_text_stays_text() -> None:
         "group": "all",
         "place": 1,
         "key": {},
-        "verdict": "accepted",
-        "passed": 1,
         "reports": [
             {"title": "loss", "number": Decimal("0.1000000000000000000000000001")},
             {"title": "total", "number": 10**20},

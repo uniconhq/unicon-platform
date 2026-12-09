@@ -1,6 +1,6 @@
 import type { GradingResult } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
-import { VerdictBadge } from '@/ui/VerdictBadge';
+import { StatusBadge } from '@/ui/StatusBadge';
 import { DELAYED_SENTENCE, cancelReason } from '@/ui/scored/scored-text';
 import { overLimitSentence } from '@/ui/scored/scored-text';
 
@@ -13,7 +13,7 @@ export function SubmissionStatus({ grading }: { grading: GradingResult | null })
   if (grading === null) return <BodyText tone="secondary">Not graded</BodyText>;
   return (
     <>
-      <VerdictBadge verdict={grading.status} />
+      <StatusBadge status={grading.status} />
       {grading.status === 'delayed' && (
         <BodyText tone="secondary">{DELAYED_SENTENCE}</BodyText>
       )}

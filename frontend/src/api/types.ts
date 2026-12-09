@@ -20,6 +20,8 @@ export type TaskStanding = Schemas['TaskStanding'];
 /** What taking a task out of its contest does: remove it, or withdraw it. */
 export type TakeOut = Schemas['TakeOut'];
 export type Publication = Schemas['Publication'];
+/** One run of a check that refused its save, its outcomes each with its colour. */
+export type CheckRun = Schemas['CheckRun'];
 export type DefinitionError = Schemas['DefinitionError'];
 export type TreeEntry = Schemas['TreeEntry'];
 export type FileContent = Schemas['FileContent'];
@@ -95,6 +97,10 @@ export type OrganisedSubmission = Schemas['OrganisedSubmission'];
 /** A submission's grading as organisers read it, every value and run filled in. */
 export type OrganisedResult = Schemas['OrganisedResult'];
 export type RunShown = Schemas['RunShown'];
+/** An outcome's word, with the colour the server shows it in. */
+export type Outcome = Schemas['Outcome'];
+/** The colours an outcome's word, and so a status, is shown in. */
+export type Colour = Outcome['colour'];
 /** A run whose inputs a task's page shows before any submission. */
 export type TaskRun = Schemas['TaskRun'];
 /** One file of an input a task or a result shows, by its address at the download door. */
@@ -102,8 +108,6 @@ export type ShownFile = Schemas['ShownFile'];
 export type RunValue = Schemas['RunValue'];
 export type OnceShown = Schemas['OnceShown'];
 export type Grading = Schemas['Grading'];
-/** A finished grading's runs, and what its steps done once returned. */
-export type RunsResult = Schemas['RunsResult'];
 export type Rejudged = Schemas['Rejudged'];
 /** A task's latest regrade of many, summed up by what it did to each submission. */
 export type RegradeSummary = Schemas['RegradeSummary'];
@@ -129,10 +133,10 @@ export type SubmissionState = GradingResult['status'];
 /** The marks a row holds on a task, the most it may hold, and its close. */
 export type Marks = Schemas['Marks'];
 
-/** The runner's list of outcomes, which each run takes one of. */
-export type Outcome = Schemas['RunVerdict']['verdict'];
+/** Why a run was not graded: skipped, or a system error. */
+export type RunState = NonNullable<Schemas['RunShown']['state']>;
 
-/** A primitive at one version, with its declared ports. */
+/** A primitive, with the ports of each of its forms. */
 export type Primitive = Schemas['Primitive'];
 export type PrimitivePort = Schemas['PrimitivePort'];
 /** A workflow a person may read, and whether they may edit it. */

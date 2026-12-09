@@ -15,14 +15,16 @@ import {
   renameInput,
   renameStep,
   setDescription,
+  setEnvironment,
   setEntry,
   setInput,
   setValue,
+  unwire,
   wire,
 } from './edit';
 import { readWorkflow, refText } from './model';
 
-const [, diff, , exec] = PRIMITIVES;
+const [exec] = PRIMITIVES;
 
 const BASE: Values = {
   inputs: {
@@ -34,22 +36,24 @@ const BASE: Values = {
   steps: [
     {
       id: 'run',
-      use: 'unicon/exec@v4',
+      use: 'unicon/exec',
       with: {
-        source: '${{ inputs.submission }}',
+        program: ['${{ inputs.submission }}'],
         language: 'c',
-        stdin: '${{ inputs.input }}',
-        args: '--limit ${{ inputs.time_limit }}',
-        time_limit: '${{ inputs.time_limit }}',
+        manifest: '${{ inputs.input }}',
+        entry: '--limit ${{ inputs.time_limit }}',
+        cpu_time_limit: '${{ inputs.time_limit }}',
         memory_limit: 256,
       },
     },
     {
       id: 'check',
-      use: 'unicon/diff-check@v2',
+      use: 'unicon/exec',
       with: {
-        actual: '${{ steps.run.output }}',
-        expected: '${{ inputs.answer }}',
+        program: ['${{ workflow.diff/ }}'],
+        language: 'python',
+        manifest: '${{ steps.run.output }}',
+        data: { answer: '${{ inputs.answer }}' },
       },
     },
   ],
@@ -73,13 +77,13 @@ describe('editing the draft’s values', () => {
 
   it('gives a port a number, a boolean or text', () => {
     let values = setValue(BASE, 0, 'memory_limit', 512);
-    values = setValue(values, 0, 'self_reported', true);
-    values = setValue(values, 0, 'args', '2026-10-09');
+    values = setValue(values, 0, 'stops_others', true);
+    values = setValue(values, 0, 'entry', '2026-10-09');
 
     expect(given(values, 0)).toMatchObject({
       memory_limit: 512,
-      self_reported: true,
-      args: '2026-10-09',
+      stops_others: true,
+      entry: '2026-10-09',
     });
     expect(readWorkflow(values).steps[0]?.with.memory_limit).toEqual({
       kind: 'literal',
@@ -90,7 +94,7 @@ describe('editing the draft’s values', () => {
   it('keeps a step with no id at its own place', () => {
     const values: Values = {
       inputs: { a: 'file' },
-      steps: [{ use: 'unicon/exec@v4' }, { id: 'b', use: 'unicon/exec@v4' }],
+      steps: [{ use: 'unicon/exec' }, { id: 'b', use: 'unicon/exec' }],
     };
 
     expect(ids(values)).toEqual(['', 'b']);
@@ -112,47 +116,94 @@ describe('editing the draft’s values', () => {
   it('adds a step named for its primitive, at the end, with nothing given yet', () => {
     const once = addStep(BASE, exec!);
     const again = addStep(once, exec!);
-    const check = addStep(BASE, diff!);
 
     expect(ids(again)).toEqual(['run', 'check', 'exec', 'exec-2']);
     expect((again.steps as Values[])[3]).toEqual({
       id: 'exec-2',
-      use: 'unicon/exec@v4',
+      use: 'unicon/exec',
       with: {},
     });
-    expect(ids(check)).toEqual(['run', 'check', 'diff-check']);
   });
 
   it('adds the first step to a draft with no steps', () => {
     expect(addStep({}, exec!)).toEqual({
-      steps: [{ id: 'exec', use: 'unicon/exec@v4', with: {} }],
+      steps: [{ id: 'exec', use: 'unicon/exec', with: {} }],
     });
   });
 
   it('wires a port and gives one a value or nothing', () => {
-    const wired = wire(BASE, 0, 'entry', { kind: 'inputs', name: 'submission' });
+    const wired = wire(BASE, 0, 'entry', { kind: 'inputs', name: 'submission' }, false);
     const valued = setValue(BASE, 0, 'language', 'cpp');
-    const cleared = clearPort(BASE, 0, 'args');
+    const cleared = clearPort(BASE, 0, 'entry');
 
     expect(given(wired, 0).entry).toBe('${{ inputs.submission }}');
     expect(given(valued, 0).language).toBe('cpp');
-    expect(given(cleared, 0)).not.toHaveProperty('args');
+    expect(given(cleared, 0)).not.toHaveProperty('entry');
+  });
+
+  it('wires a port that takes many as a list even of one, never the same one twice', () => {
+    const submission = { kind: 'inputs' as const, name: 'submission' };
+    const answer = { kind: 'inputs' as const, name: 'answer' };
+    const once = wire(BASE, 0, 'program', submission, true);
+    const twice = wire(once, 0, 'program', answer, true);
+
+    expect(given(once, 0).program).toEqual(['${{ inputs.submission }}']);
+    expect(given(wire(BASE, 0, 'program', answer, true), 1).program).toEqual([
+      '${{ workflow.diff/ }}',
+    ]);
+    expect(given(twice, 0).program).toEqual([
+      '${{ inputs.submission }}',
+      '${{ inputs.answer }}',
+    ]);
+    expect(wire(twice, 0, 'program', submission, true)).toEqual(twice);
+    expect(readWorkflow(twice).steps[0]?.with.program).toEqual({
+      kind: 'list',
+      items: [
+        { kind: 'wire', ref: submission },
+        { kind: 'wire', ref: answer },
+      ],
+    });
+  });
+
+  it('replaces the wire of a port that takes one', () => {
+    const wired = wire(BASE, 0, 'manifest', { kind: 'inputs', name: 'answer' }, false);
+
+    expect(given(wired, 0).manifest).toBe('${{ inputs.answer }}');
+  });
+
+  it('removes one wire of a list, leaving the rest as a list, and the port with the last', () => {
+    const submission = { kind: 'inputs' as const, name: 'submission' };
+    const answer = { kind: 'inputs' as const, name: 'answer' };
+    const two = wire(BASE, 0, 'program', answer, true);
+    const one = unwire(two, 0, 'program', submission);
+
+    expect(given(one, 0).program).toEqual(['${{ inputs.answer }}']);
+    expect(given(unwire(one, 0, 'program', answer), 0)).not.toHaveProperty('program');
+    expect(given(removeInput(two, 'answer'), 0).program).toEqual([
+      '${{ inputs.submission }}',
+    ]);
   });
 
   it('gives a step with no with a mapping for its first port', () => {
-    const added = addStep({ steps: [{ id: 'a', use: 'unicon/exec@v4' }] }, diff!);
-    const wired = wire(added, 0, 'stdin', { kind: 'inputs', name: 'input' });
+    const added = addStep({ steps: [{ id: 'a', use: 'unicon/exec' }] }, exec!);
+    const wired = wire(added, 0, 'manifest', { kind: 'inputs', name: 'input' }, false);
 
-    expect(given(wired, 0)).toEqual({ stdin: '${{ inputs.input }}' });
+    expect(given(wired, 0)).toEqual({ manifest: '${{ inputs.input }}' });
   });
 
   it('moves the steps when a step comes to read a later one', () => {
     const added = addStep(BASE, exec!);
-    const moved = wire(added, 0, 'entry', {
-      kind: 'steps',
-      name: 'exec',
-      output: 'log',
-    });
+    const moved = wire(
+      added,
+      0,
+      'entry',
+      {
+        kind: 'steps',
+        name: 'exec',
+        output: 'log',
+      },
+      false,
+    );
 
     expect(ids(moved)).toEqual(['exec', 'run', 'check']);
     expect(given(moved, 1).entry).toBe('${{ steps.exec.log }}');
@@ -162,7 +213,11 @@ describe('editing the draft’s values', () => {
     const removed = removeStep(BASE, 0);
 
     expect(ids(removed)).toEqual(['check']);
-    expect(given(removed, 0)).toEqual({ expected: '${{ inputs.answer }}' });
+    expect(given(removed, 0)).toEqual({
+      program: ['${{ workflow.diff/ }}'],
+      language: 'python',
+      data: { answer: '${{ inputs.answer }}' },
+    });
     expect(removed.outputs).toEqual({});
   });
 
@@ -170,7 +225,7 @@ describe('editing the draft’s values', () => {
     const step = renameStep(BASE, 0, 'solution');
     const input = renameInput(BASE, 'time_limit', 'limit');
 
-    expect(given(step, 1).actual).toBe('${{ steps.solution.output }}');
+    expect(given(step, 1).manifest).toBe('${{ steps.solution.output }}');
     expect(step.outputs).toEqual({ log: '${{ steps.solution.log }}' });
     expect(Object.keys(input.inputs as Values)).toEqual([
       'submission',
@@ -179,8 +234,8 @@ describe('editing the draft’s values', () => {
       'answer',
     ]);
     expect(given(input, 0)).toMatchObject({
-      args: '--limit ${{ inputs.limit }}',
-      time_limit: '${{ inputs.limit }}',
+      entry: '--limit ${{ inputs.limit }}',
+      cpu_time_limit: '${{ inputs.limit }}',
     });
   });
 
@@ -224,8 +279,8 @@ describe('editing the draft’s values', () => {
   it('removes an input with every port reading it', () => {
     const removed = removeInput(BASE, 'time_limit');
 
-    expect(given(removed, 0)).not.toHaveProperty('args');
-    expect(given(removed, 0)).not.toHaveProperty('time_limit');
+    expect(given(removed, 0)).not.toHaveProperty('entry');
+    expect(given(removed, 0)).not.toHaveProperty('cpu_time_limit');
     expect(readWorkflow(removed).inputs.map((each) => each.id)).toEqual([
       'submission',
       'input',
@@ -241,6 +296,20 @@ describe('editing the draft’s values', () => {
     expect(said.description).toBe('Runs it once.');
     expect(twice.description).toBe('Compiles it.\nThen runs it once.');
     expect(setDescription(twice, '   ')).not.toHaveProperty('description');
+  });
+
+  it("writes the workflow's own packages after its description, and removes them with none", () => {
+    const said = setDescription(BASE, 'Runs it once.');
+    const given = setEnvironment(said, { python: { packages: ['six'] } });
+    const changed = setEnvironment(given, { r: { version: '4.4' } });
+
+    expect(Object.keys(given).slice(0, 3)).toEqual([
+      'description',
+      'environment',
+      'inputs',
+    ]);
+    expect(changed.environment).toEqual({ r: { version: '4.4' } });
+    expect(setEnvironment(changed, undefined)).not.toHaveProperty('environment');
   });
 
   it('writes an output short, or with what its number means', () => {
@@ -305,19 +374,25 @@ describe('editing the draft’s values', () => {
       from: { kind: 'steps', name: 'exec', output: 'time_ms' },
     });
     values = addStep(values, exec!);
-    values = addStep(values, diff!);
+    values = addStep(values, exec!);
     values = setInput(values, 'submission', { type: 'file' });
     values = setInput(values, 'input', { type: 'file' });
-    values = wire(values, 0, 'source', { kind: 'inputs', name: 'submission' });
-    values = wire(values, 0, 'stdin', { kind: 'inputs', name: 'input' });
-    values = wire(values, 1, 'actual', {
-      kind: 'steps',
-      name: 'exec',
-      output: 'output',
-    });
+    values = wire(values, 0, 'program', { kind: 'inputs', name: 'submission' }, true);
+    values = wire(values, 0, 'manifest', { kind: 'inputs', name: 'input' }, false);
+    values = wire(
+      values,
+      1,
+      'manifest',
+      {
+        kind: 'steps',
+        name: 'exec',
+        output: 'output',
+      },
+      false,
+    );
 
     expect(Object.keys(values)).toEqual(['inputs', 'steps', 'outputs']);
-    expect(ids(values)).toEqual(['exec', 'diff-check']);
+    expect(ids(values)).toEqual(['exec', 'exec-2']);
     expect(readWorkflow(values).inputs.map((input) => input.id)).toEqual(
       readWorkflow(valuesOf(CLASSIC))
         .inputs.map((input) => input.id)
@@ -330,11 +405,11 @@ describe('editing the draft’s values', () => {
       steps: [
         {
           id: 'compare',
-          use: 'unicon/exec@v4',
+          use: 'unicon/exec',
           with: {
-            source: '${{ workflow.diff/ }}',
+            program: ['${{ workflow.diff/ }}'],
             manifest: '${{ workflow.diff/program.yaml }}',
-            files: {
+            data: {
               output: '${{ steps.solution.output }}',
               answer: '${{ inputs.answer }}',
             },
@@ -350,7 +425,7 @@ describe('editing the draft’s values', () => {
       },
     };
     const workflow = readWorkflow(values);
-    expect(workflow.steps[0]?.with.files?.kind).toBe('mapping');
+    expect(workflow.steps[0]?.with.data?.kind).toBe('mapping');
     expect(workflow.steps[0]?.with.manifest).toMatchObject({
       kind: 'wire',
       ref: { kind: 'workflow', name: 'diff/program.yaml' },
@@ -364,9 +439,15 @@ describe('editing the draft’s values', () => {
   });
 
   it('writes a workflow-owned folder wire', () => {
-    const values = wire(BASE, 0, 'source', { kind: 'workflow', name: 'checker/' });
+    const values = wire(
+      BASE,
+      0,
+      'program',
+      { kind: 'workflow', name: 'checker/' },
+      false,
+    );
 
-    expect(readWorkflow(values).steps[0]?.with.source).toEqual({
+    expect(readWorkflow(values).steps[0]?.with.program).toEqual({
       kind: 'wire',
       ref: { kind: 'workflow', name: 'checker/' },
     });
@@ -379,11 +460,11 @@ describe('an input given by the workflow, and a file given by the task', () => {
     steps: [
       {
         id: 'check',
-        use: 'unicon/exec@v4',
+        use: 'unicon/exec',
         with: {
-          stdin: '${{ inputs.input }}',
-          files: { answer: '${{ inputs.answer }}' },
-          args: '--answer ${{ inputs.answer }}',
+          manifest: '${{ inputs.input }}',
+          data: { answer: '${{ inputs.answer }}' },
+          entry: '--answer ${{ inputs.answer }}',
         },
       },
     ],
@@ -394,9 +475,9 @@ describe('an input given by the workflow, and a file given by the task', () => {
 
     expect(values.inputs).toEqual({ input: 'file' });
     expect(given(values, 0)).toEqual({
-      stdin: '${{ inputs.input }}',
-      files: { answer: '${{ workflow.data/answer.txt }}' },
-      args: '--answer ${{ workflow.data/answer.txt }}',
+      manifest: '${{ inputs.input }}',
+      data: { answer: '${{ workflow.data/answer.txt }}' },
+      entry: '--answer ${{ workflow.data/answer.txt }}',
     });
   });
 
@@ -409,7 +490,7 @@ describe('an input given by the workflow, and a file given by the task', () => {
     );
 
     expect((back.inputs as Values).answer).toBe('file');
-    expect(given(back, 0).files).toEqual({ answer: '${{ inputs.answer }}' });
+    expect(given(back, 0).data).toEqual({ answer: '${{ inputs.answer }}' });
     expect(JSON.stringify(back)).not.toContain('workflow.');
   });
 
@@ -418,8 +499,8 @@ describe('an input given by the workflow, and a file given by the task', () => {
       steps: [
         {
           id: 'diff',
-          use: 'unicon/exec@v4',
-          with: { source: '${{ workflow.diff/ }}' },
+          use: 'unicon/exec',
+          with: { program: ['${{ workflow.diff/ }}'] },
         },
       ],
     };
@@ -427,20 +508,20 @@ describe('an input given by the workflow, and a file given by the task', () => {
 
     expect(Object.keys(back)).toEqual(['inputs', 'steps']);
     expect(readWorkflow(back).inputs).toMatchObject([{ id: 'diff', type: 'folder' }]);
-    expect(given(back, 0).source).toBe('${{ inputs.diff }}');
+    expect(given(back, 0).program).toEqual(['${{ inputs.diff }}']);
   });
 
   it('moves the readers of one file to another, and no other reference', () => {
     const values = setValue(
       inputToFile(READS, 'answer', 'a.txt'),
       0,
-      'stdin',
+      'manifest',
       '${{ workflow.a.txt.bak }}',
     );
     const moved = moveFile(values, 'a.txt', 'b.txt');
 
-    expect(given(moved, 0).files).toEqual({ answer: '${{ workflow.b.txt }}' });
-    expect(given(moved, 0).stdin).toBe('${{ workflow.a.txt.bak }}');
+    expect(given(moved, 0).data).toEqual({ answer: '${{ workflow.b.txt }}' });
+    expect(given(moved, 0).manifest).toBe('${{ workflow.a.txt.bak }}');
   });
 
   it('names an input after a path’s last part, without its extension', () => {

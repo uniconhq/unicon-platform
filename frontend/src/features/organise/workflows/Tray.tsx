@@ -6,24 +6,8 @@ import { WorkflowSearch } from './WorkflowSearch';
 import { boxOptions, parseUse, formatUse, type BoxDecl, type UseRef } from './boxes';
 import { VALUE_TYPES, type ValueType } from './model';
 import type { PrimitiveInfo } from './primitives';
-import { versionNumber } from './versions';
 import { needsWords, primitiveTitle, typeWords } from './words';
 import classes from './workflows.module.css';
-
-/** The newest with no problem, in the platform's order. An older version is chosen in the step's drawer. */
-function newest(primitives: PrimitiveInfo[]): PrimitiveInfo[] {
-  const found = new Map<string, PrimitiveInfo>();
-  for (const primitive of primitives) {
-    if (primitive.problem !== null) continue;
-    const held = found.get(primitive.name);
-    if (
-      held === undefined ||
-      (versionNumber(primitive.version) ?? 0) > (versionNumber(held.version) ?? 0)
-    )
-      found.set(primitive.name, primitive);
-  }
-  return [...found.values()];
-}
 
 function TrayGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -91,7 +75,6 @@ export function Tray({
     choice.reset();
     setSearching(false);
   };
-  const steps = newest(primitives);
   return (
     <section className={classes.trays} aria-label="Add to the workflow">
       <BodyText size="sm" tone="secondary">
@@ -104,12 +87,12 @@ export function Tray({
           ))}
         </TrayGroup>
         <TrayGroup title="Primitives">
-          {steps.length === 0 && (
+          {primitives.length === 0 && (
             <BodyText size="sm" tone="secondary">
               Unicon has no primitive this page can use.
             </BodyText>
           )}
-          {steps.map((primitive) => (
+          {primitives.map((primitive) => (
             <TrayButton
               key={primitive.ref}
               name={primitiveTitle(primitive)}

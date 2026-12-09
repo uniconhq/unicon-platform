@@ -9,22 +9,22 @@ alone.
 A submission's files are downloaded through the download door
 (`unicon/api/door.py`), so their bytes never pass through here.
 
-A result shows where each text a step wrote is, a run's label, message
-and texts and those given once that `show` lists, the compile log among
-them, but never the stored output that holds it, which may be
-another entrant's and says when it was made. The caller reads one at a time by where it is
+A result shows where each text a step wrote is, a run's texts and those
+given once that `show` lists, the compile log among them, but never the
+stored output that holds it, which may be another entrant's and says when
+it was made. The caller reads one at a time by where it is
 shown, a run's group and place, or neither for what is given once, and
 the text, and only while their result shows it to them; any other is no
 such text. A text is plain text the browser is told not to guess the type
 of and that runs nothing, as a run log is.
 
 A run's input that is a file or a folder, which the caller's result shows
-them now, under `first_not_passed` among others, is fetched the same way,
-by the run's group and place: its route answers with each file's address
-at the download door, which serves it to the submission's owner alone.
+them now, is fetched the same way, by the run's group and place: its route
+answers with each file's address at the download door, which serves it to
+the submission's owner alone.
 """
 
-from typing import Annotated, Literal
+from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Query, Response, status
@@ -138,6 +138,7 @@ async def read_my_submission_text(
     session: CurrentSession,
     scope: TaskAtPath,
     number: Number,
+    name: Annotated[str, Query(max_length=255, description="The text's name")],
     group: Annotated[
         str | None,
         Query(max_length=255, description="The group the run is shown under; none for once"),
@@ -146,13 +147,6 @@ async def read_my_submission_text(
         int | None,
         Query(ge=1, le=NUMBER_MAX, description="The run's place in that group, from 1"),
     ] = None,
-    field: Annotated[
-        Literal["texts", "label", "message"],
-        Query(description="`texts` for a text by its name, or the run's label or message"),
-    ] = "texts",
-    name: Annotated[
-        str | None, Query(max_length=255, description="The text's name, under `texts`")
-    ] = None,
 ) -> Response:
     """A text the submission's result shows the caller now, where it shows
     it: a run's, by the group and place it is shown at, or the steps done
@@ -160,7 +154,7 @@ async def read_my_submission_text(
     is not there.
     """
     found = await submissions.read_text(
-        session, tasks.task_id_of(scope), number, TextAt(group, place, field, name)
+        session, tasks.task_id_of(scope), number, TextAt(group, place, name)
     )
     return Response(content=found, media_type=TEXT, headers=TEXT_HEADERS)
 
@@ -179,7 +173,7 @@ async def list_my_submission_run_input_files(
         str,
         Path(
             max_length=255,
-            description="The run entry's `of`: a group, `all` or `first_not_passed`",
+            description="The run entry's `of`: a group or `all`",
         ),
     ],
     place: Annotated[
@@ -189,9 +183,8 @@ async def list_my_submission_run_input_files(
 ) -> ShownInputFiles:
     """A run's own input that is a file or a folder, which the submission's
     result shows the caller now, the run named by the entry's `of` it is
-    shown under and its place there, `first_not_passed` and 1 for that
-    row: the file, or each file in the folder, by its address at the
-    download door. A run or an input the result does not show now is
+    shown under and its place there: the file, or each file in the folder,
+    by its address at the download door. A run or an input the result does not show now is
     `not_found`, the same as one that is not there.
     """
     task = tasks.task_id_of(scope)

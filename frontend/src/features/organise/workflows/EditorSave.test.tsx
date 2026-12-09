@@ -124,8 +124,8 @@ describe('saving and publishing a workflow', () => {
     const { user, backend } = openEditor({
       problems: () => [
         {
-          path: ['steps', 1, 'use'],
-          message: 'unicon/diff-check@v2 is not a primitive Unicon knows.',
+          path: ['steps', 1, 'with', 'language'],
+          message: 'cobol is not one of the languages exec takes.',
         },
       ],
       handlers: [
@@ -141,9 +141,7 @@ describe('saving and publishing a workflow', () => {
 
     const refused = await within(dialog).findByRole('alert');
     expect(refused).toHaveTextContent('No version was made');
-    expect(refused).toHaveTextContent(
-      'unicon/diff-check@v2 is not a primitive Unicon knows.',
-    );
+    expect(refused).toHaveTextContent('cobol is not one of the languages exec takes.');
     expect(backend.state.versions).toEqual([]);
   });
 
@@ -180,8 +178,8 @@ describe('saving and publishing a workflow', () => {
     const { user } = openEditor({
       problems: () => [
         {
-          path: ['steps', 1, 'use'],
-          message: 'unicon/diff-check@v2 is not a primitive Unicon knows.',
+          path: ['steps', 1, 'with', 'language'],
+          message: 'cobol is not one of the languages exec takes.',
         },
       ],
       handlers: [
@@ -193,7 +191,9 @@ describe('saving and publishing a workflow', () => {
     await user.click(barButton('Publish version'));
     const dialog = await findDialog('Publish v1');
     await user.click(within(dialog).getByRole('button', { name: 'Publish v1' }));
-    await user.click(await within(dialog).findByRole('button', { name: 'Step check' }));
+    await user.click(
+      await within(dialog).findByRole('button', { name: 'Step check, language' }),
+    );
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(stepPanel('check')).toBeInTheDocument();
@@ -352,10 +352,10 @@ describe('saving and publishing a workflow', () => {
   it('saves nothing over someone else’s save, and reloads the draft they saved', async () => {
     const { user, backend } = openEditor();
 
-    await user.click(await portButton(user, 'run', 'stdin'));
+    await user.click(await portButton(user, 'run', 'cpu_time_limit'));
     await user.click(
-      within(await openMenu('The port stdin of run')).getByRole('menuitem', {
-        name: /^answer from the inputs/,
+      within(await openMenu('The port cpu_time_limit of run')).getByRole('menuitem', {
+        name: /^memory_limit from the inputs/,
       }),
     );
     backend.state.values = theirs();
@@ -374,10 +374,10 @@ describe('saving and publishing a workflow', () => {
     await waitFor(() => expect(barButton('Save')).toBeDisabled());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(toolButton('Undo')).toBeDisabled();
-    await user.click(await portButton(user, 'run', 'stdin'));
+    await user.click(await portButton(user, 'run', 'cpu_time_limit'));
     await user.click(
-      within(await openMenu('The port stdin of run')).getByRole('menuitem', {
-        name: /^answer from the inputs/,
+      within(await openMenu('The port cpu_time_limit of run')).getByRole('menuitem', {
+        name: /^memory_limit from the inputs/,
       }),
     );
     const saved = await savedValues(user);
@@ -393,11 +393,11 @@ describe('saving and publishing a workflow', () => {
     try {
       const { user, backend } = openEditor();
 
-      await user.click(await portButton(user, 'run', 'stdin'));
+      await user.click(await portButton(user, 'run', 'cpu_time_limit'));
       openStream();
       await user.click(
-        within(await openMenu('The port stdin of run')).getByRole('menuitem', {
-          name: /^answer from the inputs/,
+        within(await openMenu('The port cpu_time_limit of run')).getByRole('menuitem', {
+          name: /^memory_limit from the inputs/,
         }),
       );
       backend.state.values = theirs();
@@ -414,8 +414,8 @@ describe('saving and publishing a workflow', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(
         'The workflow kenny/tuned has changed since you opened it.',
       );
-      expect(runOf(backend.state.saves[0]?.request ?? null).stdin).toBe(
-        '${{ inputs.answer }}',
+      expect(runOf(backend.state.saves[0]?.request ?? null).cpu_time_limit).toBe(
+        '${{ inputs.memory_limit }}',
       );
       expect(backend.state.saves).toEqual([
         expect.objectContaining({ token: 'token-1' }),

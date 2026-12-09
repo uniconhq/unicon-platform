@@ -3,7 +3,7 @@ cancelled with, a mark entered for a submission's value and what was
 kept, a task's grading queue, a grading as an organiser reads it, one
 among a task's or a contest's with its task and who submitted it, what a
 rejudge did, a task's latest regrade of many summed up and what it did to
-one submission, and a regrade by the values and verdicts it changed. Who
+one submission, and a regrade by the values it changed. Who
 submitted and a contest's queue depth go out as the forge's own
 `Submitter` and `QueueDepth`. A username the feed is narrowed by keeps the
 forge's rule for one.
@@ -12,7 +12,7 @@ forge's rule for one.
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 
 from forge.api.gradings import GradingStatus, Submitter
 from forge.api.regrades import ChangeKind, RegradeCause
@@ -21,66 +21,12 @@ from pydantic import BaseModel, Field, field_validator
 from unicon.schemas.exact import Exact
 from unicon.schemas.leaderboards import Counted, Header, LeaderboardRowOwner, SortKey
 from unicon.schemas.publications import PublicationNumber
-from unicon.schemas.submissions import Outcome, TextRef
+from unicon.schemas.submissions import Outcome
 
 USERNAME_PATTERN = r"^[A-Za-z0-9](?:[-._]?[A-Za-z0-9])*$"
 """Letters, digits, `-`, `_` and `.`, beginning and ending with a letter or
 a digit, no two of `-`, `_` and `.` side by side: Forgejo's rule."""
 USERNAME_MAX = 40
-
-
-class RunVerdict(BaseModel):
-    """One run of a grading: its id and key as the plan gives
-    them, its verdict, 1 `passed` when that is `accepted`, the numbers its
-    steps reported, exactly, and the texts, with the label and message
-    shown with the verdict, null when no step wrote one.
-    """
-
-    id: str
-    key: dict[str, Any]
-    verdict: Outcome
-    passed: int
-    reports: dict[str, Exact]
-    texts: dict[str, TextRef]
-    label: TextRef | None = None
-    message: TextRef | None = None
-
-
-class OnceReports(BaseModel):
-    """What the steps done once reported, and what a batch step gives once
-    for all its runs: numbers, exactly, and texts; and the outcome each
-    returned, by its id, which the `compiled` fact reads: for a batch step,
-    the outcome it gives once for all its runs, `compile_error`, else
-    `accepted` whatever its runs ended.
-    """
-
-    reports: dict[str, Exact]
-    texts: dict[str, TextRef]
-    outcomes: dict[str, Outcome] = {}
-
-
-class StaffNote(BaseModel):
-    """What a step wrote for staff alone, for one run or, `run` null, once:
-    its message to staff and its extras, each null when it wrote none."""
-
-    step: str
-    run: str | None
-    staff_message: TextRef | None = None
-    extras: TextRef | None = None
-
-
-class RunsResult(BaseModel):
-    """A grading's result, version 6: each run
-    it grades with its verdict, what the steps done once reported, what
-    staff alone see, and, when a run's verdict is `system_error`, the
-    sentence for staff saying why. Where its log went stays out.
-    """
-
-    schema_version: Literal[6]
-    runs: list[RunVerdict]
-    once: OnceReports
-    staff: list[StaffNote]
-    error: str | None
 
 
 class CancelRequest(BaseModel):
@@ -219,10 +165,10 @@ class RegradeSummary(BaseModel):
 class ValueChange(BaseModel):
     """One value of a submission a regrade changed: its `name`, its
     number `before` and `after`, exactly, null where it had none, waits
-    or is text; its text `text_before` and `text_after`, null where it
-    had no text; and whether it is `waiting` after, for a run or for
-    staff. A value has
-    no direction: up and down are a row's place on a leaderboard."""
+    or is text; its text and its outcome's word and colour before and
+    after, null where it had none; and whether it is `waiting` after, for
+    a run or for staff. A value has no direction: up and down are a
+    row's place on a leaderboard."""
 
     name: str
     before: Exact | None
@@ -230,38 +176,26 @@ class ValueChange(BaseModel):
     waiting: bool
     text_before: str | None = None
     text_after: str | None = None
-
-
-class VerdictChange(BaseModel):
-    """One run whose verdict a regrade changed, by id, its verdict
-    `before` and `after`, null where the grading did not hold the run; or,
-    with `run` null, every one of the submission's `runs` runs, each of
-    which changed from the same verdict to the same other one."""
-
-    run: str | None
-    before: str | None
-    after: str | None
-    runs: int
+    outcome_before: Outcome | None = None
+    outcome_after: Outcome | None = None
 
 
 class SubmissionChange(BaseModel):
     """One submission a regrade changed: its latest attempt of the regrade,
     `grading`, which the task's gradings read in full, the submission by
-    `number`, each value it changed, and the runs whose verdict it changed,
-    at most 20 listed and `more_verdicts` counting the rest."""
+    `number`, and each value it changed."""
 
     grading: uuid.UUID
     number: int
     values: list[ValueChange]
-    verdicts: list[VerdictChange]
-    more_verdicts: int
 
 
 class CellDiff(BaseModel):
     """One displayed cell of a row, its number before the regrade and
-    after, exactly, null where it was or is missing, its text before and
-    after, null where it had none, and the submissions the cell after
-    leaves out as still waiting, as the leaderboard does."""
+    after, exactly, null where it was or is missing, its text and its
+    outcome's word and colour before and after, null where it had none,
+    and the submissions the cell after leaves out as still waiting, as
+    the leaderboard does."""
 
     column: str
     before: Exact | None
@@ -269,6 +203,8 @@ class CellDiff(BaseModel):
     waiting: list[Counted]
     text_before: str | None = None
     text_after: str | None = None
+    outcome_before: Outcome | None = None
+    outcome_after: Outcome | None = None
 
 
 class RowDiff(BaseModel):
@@ -307,7 +243,7 @@ class RunRegradeSummary(BaseModel):
     `total`, how many are still `running`, how many ended with no
     result, `failed`, and how many it cannot compare, `unread`, since
     the publication their result counted under no longer reads;
-    `changed`, each submission whose values or verdicts it changed, old
+    `changed`, each submission whose values it changed, old
     to new, in the order they were made, at most 100, with `more_changed`
     counting the rest, an attempt compared with the one that counted when
     the regrade began, both worked out as organisers read them, the
@@ -334,7 +270,7 @@ class Grading(BaseModel):
     whether that is the submission's `latest`, the one staff cancel or
     retry, the member who submitted it, `submitted_by`, null when a
     reconcile found it at the forge, where it stands, the reason it failed,
-    the sentence staff cancelled it with, its result, its times, and whether
+    the sentence staff cancelled it with, its times, and whether
     the platform made it by itself, `automatic`, retrying the attempt before
     it once that failed.
 
@@ -354,8 +290,7 @@ class Grading(BaseModel):
     reached the limit of 10 submissions for this task."); null otherwise,
     when a retry would grade it. `regrade` is the regrade of many the
     attempt belongs to, null for none; `change`, given only on the feed read
-    by `regrade`, what that regrade did to the submission. Its `result` is
-    a `RunsResult`.
+    by `regrade`, what that regrade did to the submission.
     """
 
     id: uuid.UUID
@@ -368,7 +303,6 @@ class Grading(BaseModel):
     status: GradingStatus
     error: str | None
     cancel_reason: str | None
-    result: RunsResult | None
     queued_at: datetime
     dispatched_at: datetime | None
     started_at: datetime | None

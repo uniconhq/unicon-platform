@@ -179,7 +179,9 @@ async def test_the_owner_reads_saves_and_versions_a_workflow(
     assert body["versions"] == []
     draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
     request = draft["request"]
-    request["steps"][1]["with"]["time_limit"] = 4
+    request["steps"][1]["with"]["cpu_time_limit"] = 4
+    # The packages the workflow's own programs use go with it.
+    request["environment"] = {"python": {"packages": ["six"]}}
     saved = await client.put(
         "/api/v1/workflows/bob/tuned/draft",
         json={"request": request, "token": draft["token"]},
@@ -209,7 +211,7 @@ async def test_a_check_takes_the_request_and_answers_each_problem_at_its_path(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
     await sign_in_as(client, acme, 8)
-    named = {"inputs": {"Bad": {"type": "number"}}, "steps": [{"id": "a", "use": "unicon/exec@v4"}]}
+    named = {"inputs": {"Bad": {"type": "number"}}, "steps": [{"id": "a", "use": "unicon/exec"}]}
 
     checked = await client.post("/api/v1/workflows/check", json={"request": named}, headers=ORIGIN)
     neither = await client.post("/api/v1/workflows/check", json={}, headers=ORIGIN)
@@ -275,7 +277,7 @@ async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
     await _own(client, acme)
     draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
     broken = draft["request"]
-    broken["steps"][1]["with"]["files"]["output"] = "${{ steps.solver.output }}"
+    broken["steps"][1]["with"]["data"]["output"] = "${{ steps.solver.output }}"
     saved = await client.put(
         "/api/v1/workflows/bob/tuned/draft",
         json={"request": broken, "token": draft["token"]},
@@ -291,7 +293,7 @@ async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
     assert refused.json()["code"] == "invalid_definition"
     assert refused.json()["errors"] == [
         {
-            "path": ["steps", 1, "with", "files", "output"],
+            "path": ["steps", 1, "with", "data", "output"],
             "message": "There is no step called solver before this one.",
         }
     ]
@@ -301,9 +303,15 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
     await sign_in_as(client, acme, 8)
+    # A workflow's input takes one value, so each program is a plain
+    # reference here.
     unknown = {
         **CLASSIC_REQUEST,
-        "steps": [{**step, "use": "unicon/exec@v9"} for step in CLASSIC_REQUEST["steps"]],
+        "steps": [
+            {**step, "use": "acme/nothing@v1", "with": {**step["with"], "program": program}}
+            for step in CLASSIC_REQUEST["steps"]
+            for program in step["with"]["program"]
+        ],
     }
 
     good = await client.post(
@@ -317,7 +325,7 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
         ["steps", 0, "use"],
         ["steps", 1, "use"],
     ]
-    assert "cannot open unicon/exec@v9" in bad.json()["problems"][0]["message"]
+    assert "cannot open acme/nothing@v1" in bad.json()["problems"][0]["message"]
 
 
 async def test_anyone_signed_in_reads_a_workflow_and_only_its_owner_changes_it(
@@ -382,28 +390,31 @@ async def test_the_primitives_are_listed_with_their_ports(
 
     assert listed.status_code == 200
     by_ref = {item["ref"]: item for item in listed.json()}
-    assert sorted(by_ref) == ["unicon/exec@v4"]
-    # A primitive given in forms has no ports of its own: each form has its
-    # ports and limits.
-    run = by_ref["unicon/exec@v4"]
-    assert (run["batch"], run["title"], run["inputs"], run["outputs"]) == (
-        True,
-        "Run programs",
-        {},
-        {},
-    )
+    assert sorted(by_ref) == ["unicon/exec"]
+    assert "version" not in by_ref["unicon/exec"]
+    # Each form has its ports and limits.
+    run = by_ref["unicon/exec"]
+    assert (run["name"], run["title"]) == ("exec", "Run programs")
+    assert "inputs" not in run and "outputs" not in run
     assert sorted(run["forms"]) == ["build", "one", "programs"]
+    # Forge gives each program its packages, on either form.
     assert all("environment" not in form["inputs"] for form in run["forms"].values())
+    programs = run["forms"]["programs"]["inputs"]["programs"]["inputs"]
+    assert "environment" not in programs and "language" in programs
     build = run["forms"]["build"]
-    assert build["inputs"]["source"] == {
+    assert build["inputs"]["program"] == {
         "type": "folder",
         "options": None,
-        "optional": False,
+        "optional": True,
         "runs": True,
-        "secret": False,
-        "description": "The program's source files, with their layout.",
+        "many": True,
+        "reserved": False,
+        "description": (
+            "The program's code, one file or folder or several, put in one folder, "
+            "where two may not hold the same name; with none, only its language's "
+            "packages are made ready."
+        ),
         "outcomes": None,
-        "names": None,
         "better": None,
         "at_least": None,
         "at_most": None,
@@ -414,47 +425,33 @@ async def test_the_primitives_are_listed_with_their_ports(
     }
     assert build["inputs"]["entry"]["optional"] is True
     assert build["outputs"]["outcome"]["accepts"] is None
-    assert build["limits"]["memory_mb"] == 1728
-    # The outcome port says what each outcome the step reports means, in
-    # the declaration's order, for the step's drawer.
+    # Only the declaration's own outcome port is reserved.
+    assert build["outputs"]["outcome"]["reserved"] is True
+    assert run["forms"]["one"]["outputs"]["log"]["reserved"] is False
+    assert build["limits"]["memory_mb"] == 64
+    # An outcome lists its words with their colours, in the declaration's
+    # order.
     assert build["outputs"]["outcome"]["outcomes"] == {
-        "accepted": "the source compiles",
-        "compile_error": "it does not",
+        "finished": "green",
+        "compile_error": "purple",
     }
-    assert run["problem"] is None
     one = run["forms"]["one"]
     assert one["outputs_from"] == "manifest"
-    assert one["inputs"]["source"]["runs"] is True
+    assert one["inputs"]["program"]["runs"] is True
     assert one["outputs"]["log"]["type"] == "text"
-    assert one["limits_from"]["time_ms"] == {
-        "input": "time_limit",
+    assert one["limits_from"]["time_ms"] == [
+        {"input": "cpu_time_limit", "sum": None, "max": None, "scale": "2000", "add": "3000"},
+        {"input": "wall_time_limit", "sum": None, "max": None, "scale": "1000", "add": "3000"},
+    ]
+    # exec's own room; the compile box comes from the language.
+    assert one["limits"]["memory_mb"] == 64
+    assert one["limits_from"]["memory_mb"][1] == {
+        "input": "language",
         "sum": None,
         "max": None,
-        "scale": "2000",
-        "add": "3000",
+        "scale": "1",
+        "add": "64",
     }
-    assert one["limits"]["memory_mb"] == 1728
-
-
-async def test_a_retired_primitive_left_at_the_forge_is_listed_with_why(
-    client: httpx.AsyncClient, acme: FakeForge
-) -> None:
-    """Bootstrap never deletes a version, so a stack not reset still holds
-    the compile primitive."""
-    acme.primitives.add("compile", {"v3": b"title: Compile\n"})
-    await sign_in_as(client, acme, 8)
-
-    listed = await client.get("/api/v1/primitives")
-
-    by_ref = {item["ref"]: item for item in listed.json()}
-    assert sorted(by_ref) == ["unicon/compile@v3", "unicon/exec@v4"]
-    retired = by_ref["unicon/compile@v3"]
-    assert (retired["inputs"], retired["forms"], retired["problem"]) == (
-        {},
-        {},
-        "unicon/compile and unicon/exec@v1, unicon/exec@v2 and unicon/exec@v3 are retired; "
-        "use unicon/exec@v4.",
-    )
 
 
 @pytest.mark.parametrize(
@@ -532,24 +529,26 @@ async def test_someone_else_may_not_change_a_persons_workflow(
     assert refused.json()["code"] == "forbidden"
 
 
-_NOOP = (
-    "image: ghcr.io/uniconhq/primitive-noop@sha256:" + ("0" * 64) + "\n"
-    "command: [run]\n"
-    "schema_version: 6\n"
-    "limits: {time_ms: 1, cpu_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}\n"
-    "inputs:\n"
-    "  note: {type: text, optional: true}\n"
-    "outputs:\n"
-    "  outcome: outcome\n"
-    "  time_ms: {type: number, better: lower, at_least: 0}\n"
-)
 _HELD: dict[str, Any] = {
     "description": "Holds a run until its limit.",
     "inputs": {
+        "code": {"type": "folder", "title": "Code"},
         "cap": {"type": "number", "title": "Limit", "unit": "seconds"},
         "note": {"type": "text", "optional": True, "title": "Note"},
     },
-    "steps": [{"id": "run", "use": "unicon/noop@v1", "with": {"note": "${{ inputs.note }}"}}],
+    "steps": [
+        {
+            "id": "run",
+            "use": "unicon/exec",
+            "with": {
+                "program": ["${{ inputs.code }}"],
+                "language": "python",
+                "entry": "${{ inputs.note }}",
+                "cpu_time_limit": "${{ inputs.cap }}",
+                "memory_limit": 256,
+            },
+        }
+    ],
     "outputs": {"time_ms": "${{ steps.run.time_ms }}"},
 }
 
@@ -571,7 +570,6 @@ async def _save(
 async def test_a_box_answers_a_workflow_version_and_one_not_there(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
-    acme.primitives.add("noop", {"v1": _NOOP.encode()})
     await sign_in_as(client, acme, 8)
     made = await client.post(
         "/api/v1/workflows", json={"owner": "bob", "name": "held"}, headers=ORIGIN
@@ -605,6 +603,15 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
         "run": True,
         "inputs": [
             {
+                "name": "code",
+                "type": "folder",
+                "options": None,
+                "optional": False,
+                "title": "Code",
+                "unit": None,
+                "accepts": ["file", "folder"],
+            },
+            {
                 "name": "cap",
                 "type": "number",
                 "options": None,
@@ -633,7 +640,9 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
                 "better": "lower",
                 "at_least": "0",
                 "at_most": None,
+                "kind": "number",
                 "once": None,
+                "outcomes": None,
             }
         ],
         "newer_version": "v2",
@@ -649,7 +658,9 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
         "memory_limit",
     ]
     assert [each["name"] for each in classic.json()["outputs"]] == [
+        "verdict",
         "score",
+        "ended",
         "time_ms",
         "memory_kb",
         "log",
@@ -658,16 +669,42 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
     # once, which `show` lists under `outputs`, or for each run; without
     # them, only an output whose port says so is known to be once.
     assert {each["name"]: each["once"] for each in classic.json()["outputs"]} == {
+        "verdict": None,
         "score": None,
+        "ended": None,
         "time_ms": None,
         "memory_kb": None,
         "log": True,
     }
     assert {each["name"]: each["once"] for each in repeated.json()["outputs"]} == {
+        "verdict": False,
         "score": False,
+        "ended": False,
         "time_ms": False,
         "memory_kb": False,
         "log": True,
+    }
+    # A formula reads a number as a number, and an outcome or a text as text.
+    assert {each["name"]: each["kind"] for each in classic.json()["outputs"]} == {
+        "verdict": "text",
+        "score": "number",
+        "ended": "text",
+        "time_ms": "number",
+        "memory_kb": "number",
+        "log": "text",
+    }
+    # An outcome lists its words with their colours.
+    outcomes = {each["name"]: each["outcomes"] for each in classic.json()["outputs"]}
+    assert (outcomes["verdict"], outcomes["score"]) == (
+        {"accepted": "green", "wrong_answer": "red"},
+        None,
+    )
+    assert outcomes["ended"] == {
+        "finished": "green",
+        "time_limit": "amber",
+        "memory_limit": "amber",
+        "output_limit": "amber",
+        "crashed": "red",
     }
 
     await sign_in_as(client, acme, 7)
@@ -680,7 +717,6 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
 async def test_checking_a_draft_that_holds_its_own_workflow_names_the_step(
     client: httpx.AsyncClient, acme: FakeForge
 ) -> None:
-    acme.primitives.add("noop", {"v1": _NOOP.encode()})
     await sign_in_as(client, acme, 8)
     await client.post("/api/v1/workflows", json={"owner": "bob", "name": "held"}, headers=ORIGIN)
     token = (await client.get("/api/v1/workflows/bob/held/draft")).json()["token"]

@@ -2,7 +2,6 @@ import type { GradingResult, SubmissionState, Submission } from '@/api/types';
 import { formatExact } from '@/lib/exact';
 import { serverNow } from '@/lib/time';
 import { BEING_CHECKED, MISSING } from '@/ui/number/words';
-import { FIRST_NOT_PASSED } from '@/ui/scored/scored-text';
 
 /**
  * How often a contestant's submissions are read again: soon while a grading
@@ -115,31 +114,19 @@ export function newestFirst(submissions: Submission[]): Submission[] {
 /**
  * What a submission came to, in one line for its row of the list: that it
  * did not compile; else each value it is shown, by name, as the submission
- * shows it; else how many of the tests it is shown it passed. Empty while
- * nothing of it is shown, which its status already says.
+ * shows it. Empty while no value is shown, which its status already says.
  */
 export function resultLine(grading: GradingResult | null): string {
   if (grading === null) return '';
   if (grading.compiled === 0) return 'Did not compile';
-  if (grading.run_values.length > 0) {
-    return grading.run_values
-      .map((value) => {
-        const shown = value.waiting
-          ? BEING_CHECKED
-          : value.number !== null
-            ? formatExact(value.number)
-            : (value.text ?? MISSING);
-        return `${value.name}: ${shown}`;
-      })
-      .join(' · ');
-  }
-  // Only the runs whose show names `passed` say whether they passed; the
-  // first run not passed is a run already counted under its own entry.
-  const told = grading.runs.flatMap((run) =>
-    run.passed === null || run.group === FIRST_NOT_PASSED ? [] : [run.passed],
-  );
-  const tests = told.length;
-  if (tests === 0) return '';
-  const passed = told.reduce((sum, each) => sum + each, 0);
-  return `Passed ${String(passed)} of ${String(tests)} ${tests === 1 ? 'test' : 'tests'}`;
+  return grading.run_values
+    .map((value) => {
+      const shown = value.waiting
+        ? BEING_CHECKED
+        : value.number !== null
+          ? formatExact(value.number)
+          : (value.text ?? value.outcome?.word ?? MISSING);
+      return `${value.name}: ${shown}`;
+    })
+    .join(' · ');
 }

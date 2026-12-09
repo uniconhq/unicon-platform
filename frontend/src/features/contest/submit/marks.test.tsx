@@ -3,7 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import type { Marks } from '@/api/types';
-import { accepted, grading, submission, TASK_API, taskPage } from '@/test/contestant';
+import {
+  gradedSamples,
+  grading,
+  submission,
+  TASK_API,
+  taskPage,
+} from '@/test/contestant';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { passTime, withFakeTimers } from '@/test/timers';
@@ -12,8 +18,8 @@ const PAGE = '/contests/acme/spring/tasks/sum';
 
 const listed = [
   submission(3, grading()),
-  submission(2, accepted),
-  submission(1, accepted),
+  submission(2, gradedSamples),
+  submission(1, gradedSamples),
 ];
 
 /**

@@ -13,63 +13,54 @@ function stepOf(use: string, given: Record<string, unknown>) {
 }
 
 describe('a primitive as a step declares it', () => {
-  it('is its own declaration when it has no forms', () => {
-    const step = stepOf('unicon/diff-check@v2', {});
-    expect(declared(primitives, step)).toBe(primitives.get('unicon/diff-check@v2'));
-  });
-
-  it('is nothing for a version the platform no longer reads', () => {
-    expect(declared(primitives, stepOf('unicon/exec@v1', {}))).toBeNull();
+  it('is nothing for a step that uses a workflow', () => {
+    expect(declared(primitives, stepOf('acme/inner@v1', {}))).toBeNull();
   });
 
   it('is the first form whose inputs hold every port the step gives', () => {
     const one = declared(
       primitives,
-      stepOf('unicon/exec@v4', {
-        source: 'a',
+      stepOf('unicon/exec', {
+        program: ['a'],
         language: 'c',
-        stdin: 'b',
-        time_limit: 1,
+        data: { input: 'b' },
+        cpu_time_limit: 1,
         memory_limit: 256,
       }),
     );
     expect(Object.keys(one?.inputs ?? {})).toEqual([
-      'source',
+      'program',
       'language',
       'entry',
-      'stdin',
-      'files',
-      'loads',
+      'data',
       'manifest',
-      'self_reported',
-      'args',
-      'time_limit',
+      'cpu_time_limit',
+      'wall_time_limit',
       'memory_limit',
     ]);
     expect(Object.keys(one?.outputs ?? {})).toEqual([
       'output',
       'time_ms',
+      'wall_time_ms',
       'memory_kb',
-      'label',
-      'message',
-      'staff_message',
-      'extras',
+      'values_error',
+      'ended',
       'log',
       'outcome',
     ]);
     expect(one?.description).toBe(
-      'Compiles a program once, runs it under limits and records its output, time and memory.',
+      'Compiles a program once, runs it under limits and records its outbox, time and memory.',
     );
   });
 
   it('is the first form for a new step, a half-wired one, or one given only what compiles a program', () => {
-    const one = primitives.get('unicon/exec@v4')?.forms.one;
+    const one = primitives.get('unicon/exec')?.forms.one;
     for (const given of [
       {},
-      { source: 'a', time_limit: 1 },
-      { source: 'a', language: 'c' },
+      { program: ['a'], cpu_time_limit: 1 },
+      { program: ['a'], language: 'c' },
     ]) {
-      const drawn = declared(primitives, stepOf('unicon/exec@v4', given));
+      const drawn = declared(primitives, stepOf('unicon/exec', given));
       expect(drawn?.inputs).toBe(one?.inputs);
       expect(drawn?.outputs).toEqual(one?.outputs);
     }
@@ -78,10 +69,10 @@ describe('a primitive as a step declares it', () => {
   it('gives each program of a programs form its outputs, by the name the step gives it', () => {
     const programs = declared(
       primitives,
-      stepOf('unicon/exec@v4', {
+      stepOf('unicon/exec', {
         programs: {
-          entrant: { source: 'a', language: 'c', time_limit: 1 },
-          judge: { source: 'b', language: 'python', time_limit: 2 },
+          entrant: { program: ['a'], language: 'c', cpu_time_limit: 1 },
+          judge: { program: ['b'], language: 'python', cpu_time_limit: 2 },
         },
       }),
     );
@@ -90,7 +81,9 @@ describe('a primitive as a step declares it', () => {
       'outcome',
       ...['entrant', 'judge'].flatMap((program) =>
         [
+          'output',
           'time_ms',
+          'wall_time_ms',
           'memory_kb',
           'ended',
           'signal',
@@ -105,7 +98,7 @@ describe('a primitive as a step declares it', () => {
   it('has no ports when no one form holds every port the step gives', () => {
     const none = declared(
       primitives,
-      stepOf('unicon/exec@v4', { source: 'a', language: 'c', programs: {} }),
+      stepOf('unicon/exec', { program: ['a'], language: 'c', programs: {} }),
     );
     expect(none?.inputs).toEqual({});
     expect(none?.outputs).toEqual({});

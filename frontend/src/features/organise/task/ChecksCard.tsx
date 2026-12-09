@@ -7,30 +7,15 @@ import { TextInput } from '@/ui/TextInput';
 import { Group } from '@/ui/layout';
 import { FieldBox } from '../contest/ContestFile';
 import { NumberField } from '../forms/fields';
+import { freshKey } from '../forms/values';
 import { BuildCard, CardPart } from './BuildCard';
 import { FileSetting } from './FileSetting';
 import { choices, offeredOf, YES_NO } from './input-choices';
 import { stageInputFiles, stageStoredUpload, type StagedInput } from './input-files';
-import {
-  entrantInputs,
-  freshKey,
-  inParts,
-  partName,
-  type CheckDraft,
-} from './scoring-model';
+import { entrantInputs, inParts, partName, type CheckDraft } from './scoring-model';
 import { inputTitle } from './build-data';
 import type { TaskPlace } from '../files/place';
 import classes from './task.module.css';
-
-const VERDICTS = [
-  'accepted',
-  'wrong_answer',
-  'time_limit',
-  'memory_limit',
-  'output_limit',
-  'runtime_error',
-  'compile_error',
-];
 
 /**
  * How a check's file is chosen: it waits for the task's save, as a
@@ -122,13 +107,14 @@ function CheckField({
 }
 
 /**
- * Made-up submissions the save grades, each with the verdict or the values
- * it should get. A task with none saves as any other.
+ * Made-up submissions the save grades, each with the values it should get.
+ * A task with none saves as any other.
  */
 export function ChecksCard({
   place,
   values,
   declared,
+  words,
   files,
   disabled,
   onChange,
@@ -137,6 +123,8 @@ export function ChecksCard({
   place: TaskPlace;
   values: TaskValues;
   declared: readonly DeclaredInput[];
+  /** The words of each value that gives an outcome, which a check may expect. */
+  words: Readonly<Record<string, readonly string[]>>;
   files: CheckFiles;
   disabled: boolean;
   onChange: (checks: CheckDraft[]) => void;
@@ -185,6 +173,12 @@ export function ChecksCard({
         check.key === key ? { ...check, ...change } : check,
       ),
     );
+  const expect = (check: CheckDraft, at: number, text: string) =>
+    update(check.key, {
+      values: check.values.map((item, index) =>
+        index === at ? { ...item, expected: text } : item,
+      ),
+    });
   return (
     <BuildCard
       id="checks"
@@ -198,67 +192,74 @@ export function ChecksCard({
         <CardPart
           key={check.key}
           title={`Check ${String(index + 1)}`}
-          line="The entrant's inputs, and the verdict or values it should get."
+          line="The entrant's inputs, and the values it should get."
         >
-          <div className={classes.grid}>
-            {once.map((input) => field(check, input, titleOf(input, declared), null))}
-            {parted.flatMap((input) =>
-              input.parts.map((part, at) =>
-                field(
-                  check,
-                  input,
-                  `${titleOf(input, declared)}, ${partName(at + 1, part)}`,
-                  at,
+          <FieldBox name={`check-${String(index)}`}>
+            <div className={classes.grid}>
+              {once.map((input) => field(check, input, titleOf(input, declared), null))}
+              {parted.flatMap((input) =>
+                input.parts.map((part, at) =>
+                  field(
+                    check,
+                    input,
+                    `${titleOf(input, declared)}, ${partName(at + 1, part)}`,
+                    at,
+                  ),
                 ),
-              ),
-            )}
-          </div>
-          <div className={classes.grid}>
-            <FieldBox name={`check-${String(index)}`}>
-              <Select
-                label="Verdict every run gets"
-                value={check.verdict}
-                placeholder="No verdict"
-                disabled={disabled}
-                options={VERDICTS.map((verdict) => ({
-                  value: verdict,
-                  label: verdict,
-                }))}
-                onChange={(verdict) => update(check.key, { verdict })}
-              />
-            </FieldBox>
-            {check.values.map((expected, at) => (
-              <Group key={`${expected.name}:${String(at)}`} gap={8} align="end">
-                <Select
-                  label="Value"
-                  value={expected.name}
-                  disabled={disabled}
-                  options={values.scoreValues
-                    .filter((value) => value.name !== '')
-                    .map((value) => ({ value: value.name, label: value.name }))}
-                  onChange={(name) =>
-                    update(check.key, {
-                      values: check.values.map((item, index) =>
-                        index === at ? { ...item, name } : item,
-                      ),
-                    })
-                  }
-                />
-                <TextInput
-                  label="Should be"
-                  value={expected.expected}
-                  disabled={disabled}
-                  onChange={(text) =>
-                    update(check.key, {
-                      values: check.values.map((item, index) =>
-                        index === at ? { ...item, expected: text } : item,
-                      ),
-                    })
-                  }
-                />
-              </Group>
-            ))}
-          </div>
+              )}
+            </div>
+            <div className={classes.grid}>
+              {check.values.map((expected, at) => {
+                const listed = words[expected.name];
+                // A saved word not listed is offered too, so it never reads as unset.
+                const offered =
+                  listed === undefined ||
+                  expected.expected === '' ||
+                  listed.includes(expected.expected)
+                    ? listed
+                    : [expected.expected, ...listed];
+                return (
+                  <Group key={`${expected.name}:${String(at)}`} gap={8} align="end">
+                    <Select
+                      label="Value"
+                      value={expected.name}
+                      disabled={disabled}
+                      options={values.scoreValues
+                        .filter((value) => value.name !== '')
+                        .map((value) => ({ value: value.name, label: value.name }))}
+                      onChange={(name) =>
+                        update(check.key, {
+                          values: check.values.map((item, index) =>
+                            index === at ? { ...item, name } : item,
+                          ),
+                        })
+                      }
+                    />
+                    {offered !== undefined ? (
+                      <Select
+                        label="Should be"
+                        value={expected.expected}
+                        disabled={disabled}
+                        options={offered.map((word) => ({
+                          value: word,
+                          label: word,
+                        }))}
+                        placeholder="Not set"
+                        onChange={(text) => expect(check, at, text)}
+                      />
+                    ) : (
+                      <TextInput
+                        label="Should be"
+                        value={expected.expected}
+                        disabled={disabled}
+                        onChange={(text) => expect(check, at, text)}
+                      />
+                    )}
+                  </Group>
+                );
+              })}
+            </div>
+          </FieldBox>
           {!disabled && (
             <div className={classes.ownWidth}>
               <Button
@@ -297,10 +298,7 @@ export function ChecksCard({
             variant="secondary"
             disabled={disabled}
             onClick={() =>
-              set([
-                ...values.checks,
-                { key: freshKey('c'), submit: {}, verdict: '', values: [] },
-              ])
+              set([...values.checks, { key: freshKey('c'), submit: {}, values: [] }])
             }
           >
             Add a check

@@ -27,22 +27,6 @@
   margin: 0;
 }
 
-/* A text the run reported, such as a log, as it wrote it: kept as it is, and scrolled inside itself. */
-.pre {
-  margin: 0;
-  padding: 10px 12px;
-  max-height: 360px;
-  overflow: auto;
-  border-radius: var(--mantine-radius-sm);
-  background: var(--unicon-chrome);
-  border: 1px solid var(--unicon-border);
-  font-family: var(--mantine-font-family-monospace);
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--unicon-text-body);
-  white-space: pre;
-}
-
 /* The files of a shown input, each a download, wrapping at any width. */
 .files {
   margin: 0;

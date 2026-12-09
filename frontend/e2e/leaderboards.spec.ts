@@ -263,6 +263,7 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
       graded: false,
       yanked: null,
       text_values: [],
+      value_words: {},
       limits: { max: 50, count: 1, per: 30 },
     } satisfies Schemas['WorkflowForm']),
   );

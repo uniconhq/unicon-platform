@@ -1,5 +1,5 @@
 import { refsOf, type Ref, type Workflow } from './model';
-import type { BoxDecl } from './boxes';
+import type { BoxDecl, StepOutput } from './boxes';
 import { declared, type PrimitiveInfo } from './primitives';
 import { typeArticle } from './words';
 
@@ -67,6 +67,8 @@ export type StepInput = {
   optional: boolean;
   /** The types a wire into it may carry, as the server says. */
   accepts: string[];
+  /** Whether it takes several wires, as a list. */
+  many: boolean;
 };
 
 /**
@@ -86,23 +88,34 @@ export function stepInputs(
       options: port.options,
       optional: port.optional,
       accepts: port.accepts ?? [],
+      many: port.many,
     }));
   const boxed = boxes.get(step.use);
-  return boxed?.run === true ? boxed.inputs : null;
+  // A workflow's input takes one value.
+  return boxed?.run === true
+    ? boxed.inputs.map((input) => ({ ...input, many: false }))
+    : null;
 }
 
-/** The outputs a step declares, by name and type, from its primitive or the workflow it runs. */
+/**
+ * The outputs a step declares, by name and type, an outcome with its words'
+ * colours, from its primitive or the workflow it runs. A primitive's
+ * reserved output is forge's alone, so it is not among them.
+ */
 export function stepOutputs(
   primitives: Map<string, PrimitiveInfo>,
   boxes: ReadonlyMap<string, BoxDecl>,
   step: Workflow['steps'][number],
-): { name: string; type: string | null }[] {
+): StepOutput[] {
   const primitive = declared(primitives, step);
   if (primitive !== null)
-    return Object.entries(primitive.outputs).map(([name, port]) => ({
-      name,
-      type: port.type,
-    }));
+    return Object.entries(primitive.outputs)
+      .filter(([, port]) => !port.reserved)
+      .map(([name, port]) => ({
+        name,
+        type: port.type,
+        outcomes: port.outcomes,
+      }));
   const boxed = boxes.get(step.use);
   return boxed?.run === true ? boxed.outputs : [];
 }

@@ -13,9 +13,9 @@ describe('theme', () => {
     expect(theme.primaryShade).toEqual({ light: 6, dark: 4 });
   });
 
-  it('never uses the brand pink for a verdict', () => {
+  it('never uses the brand pink for a status', () => {
     const sunset = new Set(theme.colors?.sunset ?? []);
-    for (const [name, pair] of Object.entries(uniconTokens.verdict)) {
+    for (const [name, pair] of Object.entries(uniconTokens.status)) {
       for (const scheme of ['dark', 'light'] as const) {
         for (const color of pair[scheme]) {
           expect(sunset.has(color), `${name}.${scheme} ${color}`).toBe(false);

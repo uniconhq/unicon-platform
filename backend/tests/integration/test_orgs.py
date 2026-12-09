@@ -158,16 +158,16 @@ async def test_a_failed_org_answers_with_the_refusal_and_leaves_the_name_free(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def gone(*args: object, **kwargs: object) -> object:
-        raise Unavailable("the CI went away")
+        raise Unavailable("the forge went away")
 
-    monkeypatch.setattr(forge.grading, "set_up_org", gone)
+    monkeypatch.setattr(forge.orgs, "grant_role", gone)
     await sign_in(client, forge)
 
     failed = await client.post("/api/v1/orgs", json={"name": "acme"}, headers=ORIGIN)
 
     assert failed.status_code == 503
     assert failed.json()["code"] == "forge_unavailable"
-    assert "the CI went away" not in failed.text
+    assert "the forge went away" not in failed.text
     me = (await client.get("/api/v1/me")).json()
     assert all(held["names"]["org"] != "acme" for held in me["roles"])
 

@@ -54,6 +54,7 @@ export type Placed = {
 
 const WHOLE: Record<string, string> = {
   '': 'The workflow',
+  environment: 'Toolchains',
   inputs: 'Inputs',
   steps: 'Steps',
   outputs: 'Outputs',

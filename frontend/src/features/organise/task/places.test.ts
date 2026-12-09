@@ -61,7 +61,7 @@ describe('where a refused setting or file of the task is changed', () => {
       `${PAGE}?card=scoring&field=group-`,
     ],
     [
-      ['checks', 0, 'expect', 'verdict'],
+      ['checks', 0, 'expect', 'score'],
       'Checks: check 1',
       `${PAGE}?card=checks&field=check-0`,
     ],

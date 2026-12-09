@@ -15,7 +15,6 @@ function held(input: InputValues): string {
     maxSize,
     parts,
     value,
-    secret,
     give,
   } = input;
   return JSON.stringify([
@@ -29,7 +28,6 @@ function held(input: InputValues): string {
     maxSize,
     parts,
     value,
-    secret,
     give,
   ]);
 }

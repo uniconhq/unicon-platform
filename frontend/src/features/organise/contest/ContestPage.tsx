@@ -32,8 +32,8 @@ import { StatusCard } from './StatusCard';
 
 type Path = { org: string; contest: string };
 
-/** One badge: state, the date that matters and, once the server clock is known, the time left. */
-function StatusBadge({ home }: { home: ContestHome }) {
+/** The contest's state, the date that matters and, once the server clock is known, the time left. */
+function ContestStatus({ home }: { home: ContestHome }) {
   const { at, measured, byDevice } = useServerClock();
   // Until the clock is measured, where the contest stands is the server's word at the read.
   const now = new Date(measured ? at : Date.parse(home.now));
@@ -77,7 +77,7 @@ export function ContestPage() {
     <Page>
       <PageHeader
         title={home?.name ?? contest}
-        meta={home !== undefined && <StatusBadge home={home} />}
+        meta={home !== undefined && <ContestStatus home={home} />}
         links={
           <PageLink to={contestHomePath(org, contest)}>View as an entrant</PageLink>
         }

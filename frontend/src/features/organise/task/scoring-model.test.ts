@@ -14,7 +14,6 @@ import { readTask, writeTask } from '../forms/task-values';
 import type { Values } from '../forms/values';
 import { declared, requestOf } from '@/test/task-values';
 import {
-  columnsOf,
   testColumns,
   printed,
   emptyShow,
@@ -40,10 +39,10 @@ const catalogue = specCatalogue();
 const scope: FormulaScope = {
   where: 'task',
   names: ['spread', 'weighted', 'by_file'],
-  each: ['all.passed', 'all.verdict'],
+  each: ['all.time_ms', 'all.name'],
   sets: ['all'],
-  texts: ['all.verdict'],
-  fields: { passed: 'number', verdict: 'text' },
+  texts: ['all.name'],
+  fields: { time_ms: 'number', name: 'text' },
 };
 
 /**
@@ -56,7 +55,7 @@ scoring:
   values:
     spread: {block: exec, program: programs/mean/, language: python, over: {runs: all}}
     weighted: {block: count, over: {runs: all}, weights: {seed: {1: 2}}}
-    by_file: {block: sum, over: {runs: all}, of: {run: [all, passed]}, weights: {input: {tests/7.in: 3}}}
+    by_file: {block: sum, over: {runs: all}, of: {run: [all, time_ms]}, weights: {input: {tests/7.in: 3}}}
 `;
 
 function open(text: string): Values {
@@ -71,7 +70,7 @@ describe('an exec value and weights', () => {
     expect(lines).toEqual([
       'exec("programs/mean/", python, all)',
       'count(all, weights: {seed: {1: 2}})',
-      'sum(all.passed, weights: {input: {"tests/7.in": 3}})',
+      'sum(all.time_ms, weights: {input: {"tests/7.in": 3}})',
     ]);
     for (const value of read.scoreValues) {
       const reading = valueTree(
@@ -114,7 +113,7 @@ inputs:
   mode: {entrant: {label: Mode}}
 checks:
   - submit: {code: solutions/ok.py, n: 5, strict: true, mode: "7"}
-    expect: {verdict: accepted}
+    expect: {score: 1}
 `;
 
 describe('a check', () => {
@@ -140,7 +139,7 @@ describe('a check', () => {
     expect(doc['checks']).toEqual([
       {
         submit: { code: 'solutions/ok.py', n: 6, strict: false, mode: '7' },
-        expect: { verdict: 'accepted' },
+        expect: { score: 1 },
       },
     ]);
   });
@@ -170,7 +169,7 @@ describe('renaming a value', () => {
     };
     const line =
       'score + sum(all.score) + first(all).score + if(otherwise(1, 0), 1, 0)';
-    const text = `${line} + count(all, all.verdict == "score")`;
+    const text = `${line} + count(all, all.name == "score")`;
     const total = withLine(
       { key: 't', name: 'total', text: '', tree: null },
       text,
@@ -185,7 +184,7 @@ describe('renaming a value', () => {
     );
     expect(next?.[1]?.text).toBe(
       'points + sum(all.score) + first(all).score + if(otherwise(1, 0), 1, 0) + ' +
-        'count(all, all.verdict == "score")',
+        'count(all, all.name == "score")',
     );
   });
 });
@@ -204,12 +203,11 @@ const SHOWN = [
   '      inputs: [time_limit, memory_limit]',
   '      outputs: [log]',
   '      runs:',
-  '        - {of: sample, fields: [input, answer, verdict, score, time_ms]}',
-  '        - {of: first_not_passed, fields: [verdict]}',
+  '        - {of: sample, fields: [input, answer, score, time_ms]}',
   '    after_deadline:',
   '      values: [bonus]',
   '      runs:',
-  '        - {of: all, fields: [input, answer, verdict, score]}',
+  '        - {of: all, fields: [input, answer, score]}',
   '    after_release:',
   '      values: [bonus]',
   '',
@@ -269,9 +267,8 @@ describe('a show', () => {
       show = withMoment(show, 'inputs', name, 'always', false);
     show = withMoment(show, 'outputs', 'log', 'always', false);
     for (const [of, fields, moment] of [
-      ['sample', ['input', 'answer', 'verdict', 'score', 'time_ms'], 'always'],
-      ['first_not_passed', ['verdict'], 'always'],
-      ['all', ['input', 'answer', 'verdict', 'score'], 'after_deadline'],
+      ['sample', ['input', 'answer', 'score', 'time_ms'], 'always'],
+      ['all', ['input', 'answer', 'score'], 'after_deadline'],
     ] as const) {
       for (const field of fields) show = withRunMoment(show, of, field, moment, false);
     }
@@ -300,11 +297,11 @@ describe('a show', () => {
 
   it('turns a run field on and off as a name, its entry going with its last field', () => {
     let show = emptyShow();
-    show = withRunMoment(show, 'sample', 'verdict', 'after_deadline', true);
+    show = withRunMoment(show, 'sample', 'time_ms', 'after_deadline', true);
     show = withRunMoment(show, 'sample', 'score', 'after_release', true);
     show = withRunMoment(show, 'sample', 'score', 'after_deadline', true);
     expect(show.after_deadline.runs).toEqual([
-      { of: 'sample', fields: ['verdict', 'score'] },
+      { of: 'sample', fields: ['time_ms', 'score'] },
     ]);
     expect(runMoments(show, 'sample', 'score')).toEqual([
       'after_deadline',
@@ -313,8 +310,8 @@ describe('a show', () => {
     show = withRunMoment(show, 'sample', 'score', 'always', true);
     expect(runMoments(show, 'sample', 'score')).toEqual(['always']);
     expect(show.after_release.runs).toEqual([]);
-    expect(show.after_deadline.runs).toEqual([{ of: 'sample', fields: ['verdict'] }]);
-    show = withRunMoment(show, 'sample', 'verdict', 'after_deadline', false);
+    expect(show.after_deadline.runs).toEqual([{ of: 'sample', fields: ['time_ms'] }]);
+    show = withRunMoment(show, 'sample', 'time_ms', 'after_deadline', false);
     expect(show.after_deadline.runs).toEqual([]);
   });
 
@@ -364,19 +361,6 @@ describe('a show', () => {
     const savedAll = withRunMoment(emptyShow(), 'all', 'score', 'always', true);
     const narrowed = withRunMoment(emptyShow(), 'sample', 'score', 'always', true);
     expect(hidesAlways(savedAll, narrowed, { ...field, of: 'all' })).toBe(true);
-    const failing = withRunMoment(
-      emptyShow(),
-      'first_not_passed',
-      'score',
-      'always',
-      true,
-    );
-    expect(
-      hidesAlways(failing, emptyShow(), { ...field, of: 'first_not_passed' }),
-    ).toBe(true);
-    expect(hidesAlways(failing, failing, { ...field, of: 'first_not_passed' })).toBe(
-      false,
-    );
   });
 });
 
@@ -485,10 +469,10 @@ describe('what the forge said of a group or a value', () => {
     show.always.inputs = ['token'];
     show.after_release.runs = [
       { of: 'samples', fields: [] },
-      { of: 'all', fields: ['verdict', 'log'] },
+      { of: 'all', fields: ['score', 'log'] },
     ];
     const troubles = showTroublesOf(show, [
-      { path: ['scoring', 'show', 'always', 'inputs', 0], message: 'A secret.' },
+      { path: ['scoring', 'show', 'always', 'inputs', 0], message: 'A setting.' },
       {
         path: ['scoring', 'show', 'after_release', 'runs', 0, 'fields', 1],
         message: 'A file.',
@@ -497,7 +481,7 @@ describe('what the forge said of a group or a value', () => {
       { path: ['scoring', 'show', 'always', 'outputs', 3], message: 'No such row.' },
     ]);
     expect([...troubles]).toEqual([
-      [showSpot('inputs', 'token'), 'A secret.'],
+      [showSpot('inputs', 'token'), 'A setting.'],
       [showSpot('runs', 'all', 'log'), 'A file.'],
       [showSpot('runs', 'all'), 'Of.'],
     ]);
@@ -506,21 +490,19 @@ describe('what the forge said of a group or a value', () => {
 
 describe('the columns of a run', () => {
   it('hold each input set for each run, a number input a number and a text input text', () => {
-    const columns = columnsOf([]).concat(
-      testColumns(
-        ['seed', 'name', 'code'],
-        [
-          { id: 'seed', type: 'number' },
-          { id: 'name', type: 'text' },
-          { id: 'code', type: 'file' },
-        ],
-      ),
+    const columns = testColumns(
+      ['seed', 'name', 'code'],
+      [
+        { id: 'seed', type: 'number' },
+        { id: 'name', type: 'text' },
+        { id: 'code', type: 'file' },
+      ],
     );
     const values = [{ key: 'v', name: 'top', text: '', tree: null }];
     const read = (line: string) =>
       readLine(line, scopeOf([], values, columns, catalogue), catalogue);
     expect(read('max(all.seed)').problems).toEqual([]);
-    const name = read('otherwise(first(all, all.verdict != "accepted").name, "none")');
+    const name = read('otherwise(first(all, all.seed > 1).name, "none")');
     expect(name.problems).toEqual([]);
     expect(name.kind).toBe('text');
     expect(read('max(all.code)').problems).not.toEqual([]);
@@ -540,7 +522,7 @@ scoring:
     two: {seed: [1, 2]}
     named: {name: "1"}
   values:
-    total: {block: sum, over: {runs: all}, of: {run: [all, passed]}, weights: {name: {"1": 2}}}
+    total: {block: sum, over: {runs: all}, of: {run: [all, seed]}, weights: {name: {"1": 2}}}
     tries: {block: count, over: {runs: all}, weights: {seed: {1: 2}}}
     medal: {block: if, test: {value: total}, then: {text: "1"}, else: {text: "0"}}
     other: 1

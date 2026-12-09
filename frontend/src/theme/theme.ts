@@ -1,9 +1,9 @@
 import { createTheme, type MantineColorsTuple } from '@mantine/core';
+import type { Colour } from '@/api/types';
 
 /**
- * The design handoff's theme, unchanged in its values. The only edits are the
- * font family names and the surface and text maps. Colours, type scale and
- * radii are decided values, not placeholders.
+ * The design handoff's colours, type scale and radii, decided values. The
+ * status tones are keyed by the outcome colours the server sends.
  */
 
 const sunset: MantineColorsTuple = [
@@ -121,14 +121,11 @@ export type TextColors = {
   onAccent: string;
 };
 
-export type VerdictName =
-  'accepted' | 'rejected' | 'running' | 'limit' | 'error' | 'finished' | 'queued';
-
-/** [background, foreground] per colour scheme. */
-type VerdictColors = Record<VerdictName, Record<ColorSchemeName, [string, string]>>;
+/** [background, foreground] per colour scheme, by the colours an outcome's word may take. */
+type StatusColors = Record<Colour, Record<ColorSchemeName, [string, string]>>;
 
 export type UniconThemeOther = {
-  verdict: VerdictColors;
+  status: StatusColors;
   surface: Record<ColorSchemeName, Surfaces>;
   text: Record<ColorSchemeName, TextColors>;
   /** The mark's gradient, bottom-left to top-right. */
@@ -148,14 +145,14 @@ declare module '@mantine/core' {
  * tree read the same object the provider does, not a second copy.
  */
 export const uniconTokens: UniconThemeOther = {
-  verdict: {
-    accepted: { dark: ['#1d3326', '#6ede9b'], light: ['#e3f2e8', '#156034'] },
-    rejected: { dark: ['#3a1d1f', '#f4676a'], light: ['#fdeaea', '#a81f1f'] },
-    running: { dark: ['#3a3117', '#ffc93c'], light: ['#faeecd', '#6f4e05'] },
-    limit: { dark: ['#3a2c17', '#f0a13c'], light: ['#fbe9d3', '#7d4905'] },
-    error: { dark: ['#26203a', '#b79cf0'], light: ['#efeafc', '#44295c'] },
-    finished: { dark: ['#172a3a', '#7cb8f0'], light: ['#e3eefa', '#1d4f80'] },
-    queued: { dark: ['#232323', '#9a9a9a'], light: ['#ececea', '#4a4a4a'] },
+  status: {
+    green: { dark: ['#1d3326', '#6ede9b'], light: ['#e3f2e8', '#156034'] },
+    red: { dark: ['#3a1d1f', '#f4676a'], light: ['#fdeaea', '#a81f1f'] },
+    amber: { dark: ['#3a2c17', '#f0a13c'], light: ['#fbe9d3', '#7d4905'] },
+    yellow: { dark: ['#3a3117', '#ffc93c'], light: ['#faeecd', '#6f4e05'] },
+    blue: { dark: ['#172a3a', '#7cb8f0'], light: ['#e3eefa', '#1d4f80'] },
+    purple: { dark: ['#26203a', '#b79cf0'], light: ['#efeafc', '#44295c'] },
+    grey: { dark: ['#232323', '#9a9a9a'], light: ['#ececea', '#4a4a4a'] },
   },
 
   surface: {
@@ -219,7 +216,7 @@ export const theme = createTheme({
    * The handoff's type scale in Mantine's own five slots. Mantine's defaults
    * are a different ladder, and every component it draws for you reads them.
    *
-   *   xs 12  mono: code, verdicts, ids
+   *   xs 12  mono: code, statuses, ids
    *   sm 13  table cells, helper text, most chrome
    *   md 14  body prose
    *   lg 15  section headings

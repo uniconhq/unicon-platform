@@ -18,9 +18,9 @@ export const NEW_ORG = {
 };
 
 /**
- * Makes an org and opens its page. The org, its teams, its event push and
- * its service account are made before the create answers, which takes a few
- * seconds, so the button stays busy until then. The person who asked becomes
+ * Makes an org and opens its page. The org, its teams and its event push
+ * are made before the create answers, which takes a few seconds, so the
+ * button stays busy until then. The person who asked becomes
  * its first admin, so their roles are read again before the org's page needs
  * them.
  */

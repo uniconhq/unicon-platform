@@ -4,6 +4,7 @@ import type { components } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Page, PageHeader } from '@/ui/Page';
 import { Loaded } from '@/ui/feedback/Loaded';
+import { ShownValue } from '@/ui/number/ShownValue';
 import { MISSING } from '@/ui/number/words';
 import { useContestParams } from '@/lib/route-params';
 
@@ -54,11 +55,7 @@ function Regrade({
               boards.map((board) => (
                 <BoardDiff key={board.leaderboard} board={board} />
               ))}
-            <Changes
-              changed={data.changed}
-              more={data.more_changed}
-              values={boards === null || boards.length === 0}
-            />
+            <Changes changed={data.changed} more={data.more_changed} />
           </Page>
         );
       }}
@@ -81,12 +78,18 @@ function BoardDiff({ board }: { board: Diff }) {
               {moved(row.place_before, row.place_after)}
               {row.regrading.length > 0 ? ' regrading' : ''}
             </td>
-            {row.cells.map((cell) => (
-              <td key={cell.column}>
-                {`${cell.column} ${shown(cell.before, cell.text_before)} → ${shown(cell.after, cell.text_after)}`}
-                {cell.waiting.length > 0 ? ' waiting' : ''}
-              </td>
-            ))}
+            {row.cells.map((cell) => {
+              const decimals = board.headers.find(
+                (header) => header.name === cell.column,
+              )?.decimals;
+              return (
+                <td key={cell.column}>
+                  {cell.column}{' '}
+                  <BeforeAfter change={cell} decimals={decimals ?? undefined} />
+                  {cell.waiting.length > 0 ? ' waiting' : ''}
+                </td>
+              );
+            })}
           </tr>
         ))}
       </tbody>
@@ -100,47 +103,59 @@ function moved(before: number | null, after: number | null): string {
   return from === to ? `stayed at ${to}` : `moved from ${from} to ${to}`;
 }
 
-function shown(number: string | null, text: string | null): string {
-  return number ?? text ?? MISSING;
+/** A cell or a value before the regrade and after, each side as every page shows it. */
+function BeforeAfter({
+  change,
+  decimals,
+}: {
+  change: Pick<
+    Change['values'][number],
+    | 'before'
+    | 'after'
+    | 'text_before'
+    | 'text_after'
+    | 'outcome_before'
+    | 'outcome_after'
+  >;
+  decimals?: number;
+}) {
+  return (
+    <>
+      <ShownValue
+        number={change.before}
+        text={change.text_before}
+        outcome={change.outcome_before}
+        decimals={decimals}
+      />
+      {' → '}
+      <ShownValue
+        number={change.after}
+        text={change.text_after}
+        outcome={change.outcome_after}
+        decimals={decimals}
+      />
+    </>
+  );
 }
 
-function Changes({
-  changed,
-  more,
-  values,
-}: {
-  changed: Change[];
-  more: number;
-  values: boolean;
-}) {
-  const rows = changed.filter(
-    (item) =>
-      (values && item.values.length > 0) ||
-      item.verdicts.length > 0 ||
-      item.more_verdicts > 0,
-  );
-  if (rows.length === 0 && more === 0) return null;
+/** Each submission whose values changed. */
+function Changes({ changed, more }: { changed: Change[]; more: number }) {
+  if (changed.length === 0 && more === 0) return null;
   return (
     <ul aria-label="Changed submissions">
-      {rows.map((item) => (
+      {changed.map((item) => (
         <li key={item.number}>
           {`Submission ${String(item.number)}`}
-          {values &&
-            item.values.map(
-              (value) =>
-                ` ${value.name} ${shown(value.before, value.text_before)} → ${shown(value.after, value.text_after)}${value.waiting ? ' waiting' : ''}`,
-            )}
-          {item.verdicts.map((verdict) => ` ${verdictWords(verdict)}`)}
-          {item.more_verdicts > 0 ? ` ${String(item.more_verdicts)} more runs` : ''}
+          {item.values.map((value) => (
+            <span key={value.name}>
+              {` ${value.name} `}
+              <BeforeAfter change={value} />
+              {value.waiting ? ' waiting' : ''}
+            </span>
+          ))}
         </li>
       ))}
       {more > 0 && <li>{`${String(more)} more submissions changed.`}</li>}
     </ul>
   );
-}
-
-function verdictWords(verdict: Change['verdicts'][number]): string {
-  const who =
-    verdict.run === null ? `${String(verdict.runs)} runs` : `Run ${verdict.run}`;
-  return `${who} ${verdict.before ?? MISSING} → ${verdict.after ?? MISSING}`;
 }

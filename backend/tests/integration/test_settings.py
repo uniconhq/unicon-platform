@@ -120,6 +120,7 @@ async def test_two_leaderboards_with_one_key_are_refused_at_that_key(
 async def test_an_observer_reads_the_values_and_may_not_save_them(
     client: httpx.AsyncClient, sum_task: FakeForge
 ) -> None:
+    sum_task.add_user(9, "carol")
     await sum_task.orgs.grant_role(9, SPRING, Role.OBSERVER)
     await sign_in_as(client, sum_task, 9)
     settings = await read(client, f"{CONTEST}/settings")
@@ -132,6 +133,7 @@ async def test_an_observer_reads_the_values_and_may_not_save_them(
 async def test_reading_the_settings_needs_a_role_there(
     client: httpx.AsyncClient, sum_task: FakeForge
 ) -> None:
+    sum_task.add_user(9, "carol")
     await sign_in_as(client, sum_task, 9)
 
     refused = await client.get(f"{CONTEST}/settings")

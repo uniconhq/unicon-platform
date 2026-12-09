@@ -19,6 +19,7 @@ from forge.api import leaderboards
 from pydantic import BaseModel
 
 from unicon.schemas.exact import Exact
+from unicon.schemas.submissions import Outcome
 
 
 class LeaderboardAudience(BaseModel):
@@ -60,7 +61,9 @@ class Counted(BaseModel):
 
 class LeaderboardCell(BaseModel):
     """One listed column of a row: its `number`, null when missing, hidden,
-    waiting or text; its `text`, null when it is a number or missing;
+    waiting or text; its `text`, null when it is a number, missing or an
+    outcome's word; its `outcome`, an outcome's word with its colour, drawn
+    as the runs table draws it;
     whether it is `hidden` from the caller, having read
     something they are not shown, told only on the caller's own row and to
     staff and false elsewhere; the submissions it counted; and those it
@@ -70,6 +73,7 @@ class LeaderboardCell(BaseModel):
     column: str
     number: Exact | None
     text: str | None = None
+    outcome: Outcome | None = None
     hidden: bool
     counted: list[Counted] | None
     waiting: list[Counted] | None
@@ -168,6 +172,7 @@ def leaderboard_of(leaderboard: leaderboards.LeaderboardView) -> dict[str, Any]:
                         "column": cell.column,
                         "number": cell.number,
                         "text": cell.text,
+                        "outcome": cell.outcome,
                         "hidden": cell.hidden,
                         "counted": counted_of(cell.counted) if row.told else None,
                         "waiting": counted_of(cell.waiting) if row.told else None,

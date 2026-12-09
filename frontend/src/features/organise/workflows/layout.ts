@@ -10,7 +10,7 @@ import {
 } from '../flow/graph';
 import { BOX } from '../flow/box';
 import { refsOf, wireRefs, type Ref, type Workflow } from './model';
-import { declared, type PrimitiveInfo } from './primitives';
+import { declared, isReserved, type PrimitiveInfo } from './primitives';
 import { refWords } from './words';
 
 /**
@@ -189,7 +189,9 @@ function stepPorts(
     ]);
     const outputs =
       primitive !== null
-        ? Object.keys(primitive.outputs).filter((output) => output !== 'outcome')
+        ? Object.entries(primitive.outputs)
+            .filter(([, port]) => !port.reserved)
+            .map(([name]) => name)
         : [...(box?.outputs ?? [])];
     right.push(outputs);
   });
@@ -201,7 +203,7 @@ function stepPorts(
     if (
       outputs !== undefined &&
       !outputs.includes(ref.output) &&
-      ref.output !== 'outcome'
+      !isReserved(primitives, workflow.steps[index], ref.output)
     )
       outputs.push(ref.output);
   };
@@ -368,7 +370,12 @@ export function layoutWorkflow(
     if (source === null) return;
     if (ref.kind === 'steps') {
       const index = indexes.get(ref.name);
-      if (index === undefined || index >= before || ref.output === 'outcome') return;
+      if (
+        index === undefined ||
+        index >= before ||
+        isReserved(primitives, steps[index], ref.output)
+      )
+        return;
       wires.push({
         source,
         target,

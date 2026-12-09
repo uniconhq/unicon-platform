@@ -14,24 +14,11 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from forge.api.submissions import GradingStatus, SubmissionState, SubmittedInput
+from forge.api.types import Colour, RunState
 from pydantic import BaseModel, field_validator, model_validator
 
 from unicon.schemas.exact import Exact, exactly
 
-Outcome = Literal[
-    "accepted",
-    "wrong_answer",
-    "time_limit",
-    "memory_limit",
-    "output_limit",
-    "runtime_error",
-    "compile_error",
-    "skipped",
-    "system_error",
-]
-"""The runner's list of outcomes, which each run's verdict and each step done
-once take one of. Forge keeps a result only once it matches the runner's
-schema, so every outcome read back is on it."""
 NUMBER_MAX = 2**31 - 1
 """The largest number a submission can have, the most the database's
 integer holds, so a larger one is refused before forge is asked."""
@@ -82,8 +69,7 @@ class TextRef(BaseModel):
     name, and read it by them. An entrant is told neither, both null, since
     the output may be another entrant's and its id says when it was made:
     they read it by where it is shown, its run's group and place, or
-    neither for what is given once, and the text's name or `label` or
-    `message`.
+    neither for what is given once, and the text's name.
     """
 
     output: str | None = None
@@ -101,79 +87,83 @@ class ShownOutput(BaseModel):
     number: Exact
 
 
-class RunPlace(BaseModel):
-    """Where a run is told: a group of the task's, or `all`, and its place
-    there from 1.
-    """
+class Outcome(BaseModel):
+    """An outcome word as shown: the word, and the colour the task's
+    latest publication lists it in, grey for a word it no longer lists."""
 
-    group: str
-    place: int
+    word: str
+    colour: Colour
+
+
+class ShownOutcome(Outcome):
+    """One outcome a run reported, named by the title its workflow gives
+    it, or by its own name."""
+
+    title: str
 
 
 class RunShown(BaseModel):
     """One run of a grading as its entrant sees it: the entry of `show`
-    that shows it, by its `of`, a group, `all` or `first_not_passed`, its
-    place there from 1 ("Test 3"), its `key`, the inputs of its test the
-    entry names, a file as `{"file": <path>}`, and of its result only the
-    fields the entry names: its verdict, `passed`, 1 when that is
-    `accepted`, the numbers its steps reported, each by its title and unit,
-    exactly, and its texts, with the `label` and `message`, null when not
-    named or no step wrote one. A run
-    two entries show is shown under each; a run no entry shows is never
-    shown, even when a value shown reads it. `first_not_passed` shows, at
-    place 1, the first run in the task's order whose `passed` is not 1,
-    and none when every run passed, told by `labelled`, the first group
-    holding it and its place there, or its place in `all`. Organisers read
-    every run, under `all` in the task's order, with its `id`, which counts
-    every run of the task, and every field; `id` is null for an entrant. A
-    run a row holds that the task's latest publication no longer has is
-    `dropped`, listed to organisers after the rest; never to an entrant.
+    that shows it, by its `of`, a group or `all`, its place there from 1
+    ("Test 3"), its `key`, the inputs of its test the entry names, a file
+    as `{"file": <path>}`, and of its result only the outputs the entry
+    names: the numbers its steps reported, each by its title and unit,
+    exactly, its outcomes, each by its title with its word and colour, and
+    its texts. A run two entries show is shown under each; a run no entry
+    shows is never shown, even when a value shown reads it.
+    Organisers read every run, under `all` in the task's order, with its
+    `id`, which counts every run of the task, its `state`, and every
+    output; `id` and `state` are null for an entrant. A run a row holds
+    that the task's latest publication no longer has is `dropped`, listed
+    to organisers after the rest; never to an entrant.
     """
 
     group: str
     place: int
     id: str | None = None
     dropped: bool = False
-    labelled: RunPlace | None = None
     key: dict[str, Any]
-    verdict: Outcome | None = None
-    passed: int | None = None
+    state: RunState | None = None
     reports: list[ShownOutput] = []
+    outcomes: list[ShownOutcome] = []
     texts: dict[str, TextRef] = {}
-    label: TextRef | None = None
-    message: TextRef | None = None
 
 
 class RunValue(BaseModel):
     """One value of a task's scoring as its reader sees it: its name,
     its `number`, exact, null when it is missing, waiting or text; its
-    `text`, null when it is a number, missing or waiting; whether
+    `text`, null when it is a number, missing or waiting, or an outcome;
+    its `outcome`, for a value giving an outcome column's word, with that
+    word's colour, null otherwise; whether
     it is `waiting` for staff, which an entrant reads as "being checked",
     told only once the runs it waits on are shown; and whether it
     is `self_reported`, reading a column the entrant could set. Organisers
-    also read the first moment `show` lists it under, null when never, and
-    what it read: `runs` by id, `values` and `facts`; each is null for an
-    entrant.
+    also read the first moment `show` lists it under, null when never,
+    what it read: `runs` by id, `values` and `facts`, and, for a value whose
+    program gave no number, why (`error`); each is null for an entrant.
     """
 
     name: str
     number: Exact | None
     text: str | None = None
+    outcome: Outcome | None = None
     waiting: bool
     self_reported: bool
     show: Moment | None = None
     runs: list[str] | None = None
     values: list[str] | None = None
     facts: list[str] | None = None
+    error: str | None = None
 
 
 class OnceShown(BaseModel):
-    """What a grading's steps done once reported, and what a batch step
-    gives once for all its runs, as its reader is shown it: numbers,
-    exactly, and texts, the compile log among them; for an entrant, only
-    the reports `show` lists under `outputs`, by name."""
+    """What a grading's steps done once reported, and what a step done per
+    run gives once for all its runs, as its reader is shown it: numbers,
+    exactly, outcomes, and texts, the compile log among them; for an
+    entrant, only the reports `show` lists under `outputs`, by name."""
 
     reports: dict[str, Exact] = {}
+    outcomes: dict[str, Outcome] = {}
     texts: dict[str, TextRef] = {}
 
 
@@ -224,7 +214,7 @@ class Result(Scored):
     hidden again when they take the release back. The moments are
     separate, so a release before the deadline shows `after_release`'s
     and not `after_deadline`'s. `once` holds what its steps done once
-    reported, and what a batch step gives once for all its runs, that
+    reported, and what a step done per run gives once for all its runs, that
     `outputs` lists, the compile log among them when listed; `compiled`
     1, or 0 when the entrant's code did not compile, while `outputs` lists
     it, null while its compile is still to run; and `inputs` the task's
@@ -295,14 +285,14 @@ class ShowPreview(BaseModel):
     """What an entrant would be shown at `moment` of a made-up graded
     submission under the draft (`result`). `hidden` counts the runs staff
     read that the entrant would not be shown, which no entrant is told.
-    `sample` is each run's made-up result in the task's order, by field
-    name: `verdict`, `passed` and each output, a number exactly or a text.
+    `sample` is each run's made-up result in the task's order, by output
+    name, a number exactly, an outcome with its colour, or "text".
     """
 
     moment: Moment
     hidden: int
     result: Result
-    sample: list[dict[str, Exact | str]]
+    sample: list[dict[str, Exact | Outcome | str]]
 
 
 class SubmittedFile(BaseModel):

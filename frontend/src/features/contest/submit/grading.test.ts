@@ -11,7 +11,7 @@ const done: GradingResult = {
   reason: null,
   limit: null,
   compiled: null,
-  once: { reports: {}, texts: {} },
+  once: { reports: {}, outcomes: {}, texts: {} },
   inputs: {},
   reveal_at: null,
   run_values: [],
@@ -99,24 +99,23 @@ describe('what a submission came to, in its row', () => {
     id: null,
     dropped: false,
     key: {},
-    verdict: 'accepted' as const,
-    passed: 1,
+    state: null,
     reports: [],
+    outcomes: [],
     texts: {},
-    label: null,
-    labelled: null,
-    message: null,
   };
   const value = {
     name: 'score',
     number: null,
     text: null,
+    outcome: null,
     waiting: false,
     self_reported: false,
     show: null,
     facts: null,
     runs: null,
     values: null,
+    error: null,
   };
 
   it('is nothing with no grading or nothing of it shown', () => {
@@ -137,43 +136,17 @@ describe('what a submission came to, in its row', () => {
         run_values: [
           { ...value, number: '7' },
           { ...value, name: 'note', text: 'fast' },
+          { ...value, name: 'verdict', outcome: { word: 'accepted', colour: 'green' } },
           { ...value, name: 'style', waiting: true },
           { ...value, name: 'bonus' },
         ],
       }),
-    ).toBe('score: 7 · note: fast · style: being checked · bonus: –');
+    ).toBe(
+      'score: 7 · note: fast · verdict: accepted · style: being checked · bonus: –',
+    );
   });
 
-  it('says how many of its tests passed when it is shown no value', () => {
-    expect(
-      resultLine({
-        ...done,
-        runs: [run, { ...run, place: 2, verdict: 'wrong_answer', passed: 0 }],
-      }),
-    ).toBe('Passed 1 of 2 tests');
-    expect(resultLine({ ...done, runs: [run] })).toBe('Passed 1 of 1 test');
-  });
-
-  it('counts only the tests whose show names passed', () => {
-    expect(
-      resultLine({
-        ...done,
-        runs: [run, { ...run, place: 2, verdict: null, passed: null }],
-      }),
-    ).toBe('Passed 1 of 1 test');
-    expect(resultLine({ ...done, runs: [{ ...run, passed: null }] })).toBe('');
-  });
-
-  it('does not count the first run not passed again', () => {
-    expect(
-      resultLine({
-        ...done,
-        runs: [
-          run,
-          { ...run, place: 2, passed: 0 },
-          { ...run, group: 'first_not_passed', place: 1, passed: 0 },
-        ],
-      }),
-    ).toBe('Passed 1 of 2 tests');
+  it('is nothing when it is shown runs but no value', () => {
+    expect(resultLine({ ...done, runs: [run] })).toBe('');
   });
 });

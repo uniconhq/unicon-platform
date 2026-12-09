@@ -4,9 +4,7 @@ import type {
   FileContent,
   ListedContest,
   ListedTask,
-  Outcome,
   Publication,
-  RunsResult,
   SaveEffect,
   Settings,
   TaskRequest,
@@ -140,32 +138,6 @@ export function published(overrides: Partial<Published> = {}): Published {
   };
 }
 
-/**
- * A finished grading's result: a run for each verdict, in order, and the
- * outcome of each step done once, by its id.
- */
-export function runsResult(
-  verdicts: Outcome[],
-  once: Record<string, Outcome> = {},
-): RunsResult {
-  return {
-    schema_version: 6,
-    error: null,
-    once: { outcomes: once, reports: {}, texts: {} },
-    runs: verdicts.map((verdict, at) => ({
-      id: `run-${String(at + 1)}`,
-      key: {},
-      label: null,
-      message: null,
-      passed: verdict === 'accepted' ? 1 : 0,
-      reports: {},
-      texts: {},
-      verdict,
-    })),
-    staff: [],
-  };
-}
-
 export const publications: Publication[] = [
   {
     number: 1,
@@ -175,6 +147,7 @@ export const publications: Publication[] = [
     at: '2026-09-20T10:00:00Z',
     check: null,
     failed_checks: [],
+    failed_packages: [],
   },
   {
     number: 2,
@@ -184,6 +157,7 @@ export const publications: Publication[] = [
     at: '2026-09-21T10:00:00Z',
     check: null,
     failed_checks: [],
+    failed_packages: [],
   },
 ];
 

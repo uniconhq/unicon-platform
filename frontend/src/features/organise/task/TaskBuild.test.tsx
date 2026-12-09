@@ -38,6 +38,7 @@ import {
 } from '@/test/live';
 import { specCatalogue } from '@/test/catalogue';
 import { INPUTS_SHOWN_KEY } from '../workflows/inputs-shown';
+import { uniconTokens } from '@/theme/theme';
 
 /** The names of the files handed to the browser to save, in turn. */
 const saved = vi.hoisted((): string[] => []);
@@ -54,7 +55,7 @@ inputs:
   language: {entrant: {options: [cpp, python], default: cpp}}
   checker: checker/checker.cpp
   time_limit: 2
-  token: {secret: judge-token}
+  token: judge-token
 submissions:
   max: 50
   rate: {count: 1, per: 30}
@@ -85,6 +86,7 @@ const UNREAD: WorkflowForm = {
   newer: null,
   yanked: null,
   text_values: [],
+  value_words: {},
   limits: { max: 50, count: 1, per: 30 },
 };
 
@@ -110,6 +112,7 @@ const CHECKED: WorkflowForm = {
   ],
   yanked: null,
   text_values: [],
+  value_words: {},
   limits: { max: 50, count: 1, per: 30 },
 };
 
@@ -376,12 +379,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     fill(fieldIn(inputs, 'memory_limit', 'memory_limit'), '256');
     fill(fieldIn(inputs, 'strict', 'strict'), 'true');
     fill(fieldIn(inputs, 'greeting', 'greeting'), '42');
-    expect(
-      within(within(inputs).getByRole('group', { name: 'token' })).getByRole(
-        'checkbox',
-        { name: 'Use one of the org’s secrets' },
-      ),
-    ).toBeChecked();
+    expect(fieldIn(inputs, 'token', 'token')).toHaveValue('judge-token');
 
     const bar = await screen.findByRole('region', { name: 'Save the task' });
     expect(within(bar).getByRole('list', { name: 'What changed' })).toHaveTextContent(
@@ -399,7 +397,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
       language: { entrant: { options: ['cpp', 'python', 'java'], default: 'cpp' } },
       checker: 'checker/checker.cpp',
       time_limit: 3,
-      token: { secret: 'judge-token' },
+      token: 'judge-token',
       memory_limit: 256,
       strict: true,
       greeting: '42',
@@ -933,7 +931,7 @@ runs:
       language: { entrant: { options: ['cpp', 'python'], default: 'cpp' } },
       checker: 'checker/checker.cpp',
       time_limit: 2,
-      token: { secret: 'judge-token' },
+      token: 'judge-token',
     });
   });
 
@@ -945,7 +943,7 @@ inputs:
   submission: entrant
   checker: checker/checker.cpp
   time_limit: 2
-  token: {secret: judge-token}
+  token: judge-token
 runs:
   - {answer: tests/1.ans, greeting: hi}
 `,
@@ -987,7 +985,7 @@ runs:
       submission: 'entrant',
       checker: 'checker/checker.cpp',
       time_limit: 2,
-      token: { secret: 'judge-token' },
+      token: 'judge-token',
     });
     expect(saved['runs']).toEqual([{ answer: 'tests/1.ans', greeting: 'hi' }]);
   });
@@ -1340,6 +1338,7 @@ function runForm(workflow: string, inputs: DeclaredInput[]): WorkflowForm {
     inputs,
     yanked: null,
     text_values: [],
+    value_words: {},
     limits: { max: 50, count: 1, per: 30 },
   };
 }
@@ -1581,7 +1580,7 @@ scoring:
     hard: {route: 3}
 checks:
   - submit: {route: [a.txt, b.txt, c.txt]}
-    expect: {verdict: accepted}
+    expect: {score: 1}
 `,
       form: runForm('unicon/tour@v1', [
         declared('input', 'file'),
@@ -1619,7 +1618,7 @@ scoring:
     hard: {input: 2.in, route: 2}
 checks:
   - submit: {route: [a.txt, b.txt]}
-    expect: {verdict: accepted}
+    expect: {score: 1}
 `,
       form: runForm('unicon/tour@v1', [
         declared('input', 'file'),
@@ -1706,7 +1705,14 @@ runs:
 
 /** A box like unicon/checked's: what a run reports, and a log written once. */
 function checkedBox(
-  more: { name: string; type: string; once: boolean; title?: string }[] = [],
+  more: {
+    name: string;
+    type: string;
+    kind: 'number' | 'text';
+    once: boolean;
+    title?: string;
+    outcomes?: Record<string, string>;
+  }[] = [],
 ) {
   return http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
     HttpResponse.json({
@@ -1715,8 +1721,8 @@ function checkedBox(
       newer_version: null,
       description: null,
       outputs: [
-        { name: 'fraction', type: 'number', once: false },
-        { name: 'time_ms', type: 'number', unit: 'ms', once: false },
+        { name: 'fraction', type: 'number', kind: 'number', once: false },
+        { name: 'time_ms', type: 'number', kind: 'number', unit: 'ms', once: false },
         ...more,
       ].map((output) => ({
         title: null,
@@ -1728,6 +1734,26 @@ function checkedBox(
       })),
     }),
   );
+}
+
+/** The checked workflow with a verdict each run, accepted or wrong_answer. */
+function verdictWorkflow() {
+  return [
+    http.get('/api/v1/workflows/:owner/:name/versions/:version', () =>
+      HttpResponse.json(
+        versionOf(`${CHECKED_YAML}  verdict: {from: "\${{ steps.check.verdict }}"}\n`),
+      ),
+    ),
+    checkedBox([
+      {
+        name: 'verdict',
+        type: 'outcome',
+        kind: 'text',
+        once: false,
+        outcomes: { accepted: 'green', wrong_answer: 'red' },
+      },
+    ]),
+  ];
 }
 
 /** The box for a part of what entrants see, at a moment. */
@@ -1891,6 +1917,7 @@ runs:
             {
               name: 'log',
               type: 'file',
+              kind: 'text',
               title: 'Compile log',
               unit: null,
               better: null,
@@ -1920,7 +1947,7 @@ runs:
   show:
     always:
       values: [total]
-      runs: [{of: samples, fields: [verdict]}]
+      runs: [{of: samples, fields: [fraction]}]
 `,
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
@@ -1928,7 +1955,9 @@ runs:
       ]),
     });
     server.use(
-      checkedBox([{ name: 'log', type: 'file', once: true, title: 'Compile log' }]),
+      checkedBox([
+        { name: 'log', type: 'file', kind: 'text', once: true, title: 'Compile log' },
+      ]),
     );
     await openTask();
     const result = await screen.findByRole('list', { name: 'Result' });
@@ -1946,15 +1975,15 @@ runs:
     await waitFor(() => expect(result).toHaveTextContent('Compile log'));
 
     const grid = screen.getByRole('table', { name: 'What entrants see' });
-    for (const part of ['total', 'foot', 'log', 'compiled', 'input', 'verdict']) {
+    for (const part of ['total', 'foot', 'log', 'compiled', 'input', 'fraction']) {
       expect(grid.querySelectorAll(`[data-show-part="${part}"]`)).toHaveLength(1);
     }
     expect(cell('total', 'Always')).toBeChecked();
     expect(cell('total', 'After the deadline')).toBeChecked();
     expect(cell('total', 'After the deadline')).toBeDisabled();
     expect(cell('foot', 'Always')).not.toBeChecked();
-    expect(cell('Verdict of samples', 'Always')).toBeChecked();
-    expect(cell('Passed of samples', 'Always')).not.toBeChecked();
+    expect(cell('fraction of samples', 'Always')).toBeChecked();
+    expect(cell('time_ms (ms) of samples', 'Always')).not.toBeChecked();
     expect(
       within(grid).getByRole('rowgroup', { name: 'Runs: samples' }),
     ).toHaveTextContent('time_ms (ms)');
@@ -1971,7 +2000,7 @@ runs:
     await openTask();
     const scoring = await screen.findByRole('region', { name: 'Scoring' });
     await userEvent.click(within(scoring).getByRole('button', { name: 'Add a value' }));
-    await typeLine('value_1', 'otherwise(first(all, all.passed == 0).verdict, "none")');
+    await typeLine('value_1', 'if(sum(all.fraction) == 0, "none", "some")');
     fill(within(scoring).getByRole('textbox', { name: 'Name' }), 'first_failed');
     fireEvent.blur(within(scoring).getByRole('textbox', { name: 'Name' }));
 
@@ -1982,41 +2011,122 @@ runs:
       new File(['print(1)\n'], 'solution.py'),
     );
     expect(await within(checks).findByText('solution.py, 9 B')).toBeVisible();
-    expect(
-      within(
-        within(checks).getByRole('combobox', { name: 'Verdict every run gets' }),
-      ).getByRole('option', { name: 'output_limit' }),
-    ).toBeInTheDocument();
-    await userEvent.selectOptions(
-      within(checks).getByRole('combobox', { name: 'Verdict every run gets' }),
-      'accepted',
+    await userEvent.click(
+      within(checks).getByRole('button', { name: 'Add a value it should get' }),
     );
+    await userEvent.selectOptions(
+      within(checks).getByRole('combobox', { name: 'Value' }),
+      'first_failed',
+    );
+    fill(within(checks).getByRole('textbox', { name: 'Should be' }), 'none');
     await save();
 
     expect(written(sent[0])).toMatchObject({
       scoring: {
         values: {
           first_failed: {
-            block: 'otherwise',
-            of: [
-              {
-                run: [
-                  {
-                    block: 'first',
-                    from: { runs: 'all' },
-                    where: { block: 'eq', of: [{ run: ['all', 'passed'] }, 0] },
-                  },
-                  'verdict',
-                ],
-              },
-              { text: 'none' },
-            ],
+            block: 'if',
+            test: {
+              block: 'eq',
+              of: [
+                {
+                  block: 'sum',
+                  over: { runs: 'all' },
+                  of: { run: ['all', 'fraction'] },
+                },
+                0,
+              ],
+            },
+            then: { text: 'none' },
+            else: { text: 'some' },
           },
         },
       },
-      checks: [{ submit: { code: 'solution.py' }, expect: { verdict: 'accepted' } }],
+      checks: [{ submit: { code: 'solution.py' }, expect: { first_failed: 'none' } }],
     });
     expect(sent[0]?.changes.map((change) => change.path)).toContain('solution.py');
+  });
+
+  it('reads an outcome as its word, and offers a check only the listed words', async () => {
+    const { sent } = taskBackend({
+      content: `${ISLANDS}scoring:
+  values:
+    first_verdict: {run: [{block: first, from: {runs: all}}, verdict]}
+    first_accepted: {block: eq, of: [{value: first_verdict}, {text: accepted}]}
+`,
+      form: {
+        ...runForm('unicon/classic@v6', [declared('code', 'file')]),
+        value_words: { first_verdict: ['accepted', 'wrong_answer'] },
+      },
+    });
+    server.use(...verdictWorkflow());
+    await openTask();
+    const checks = await screen.findByRole('region', { name: 'Checks' });
+    await userEvent.click(within(checks).getByRole('button', { name: 'Add a check' }));
+    await userEvent.upload(
+      within(checks).getByLabelText('Solution: choose its file'),
+      new File(['print(1)\n'], 'solution.py'),
+    );
+    expect(await within(checks).findByText('solution.py, 9 B')).toBeVisible();
+    await userEvent.click(
+      within(checks).getByRole('button', { name: 'Add a value it should get' }),
+    );
+    await userEvent.selectOptions(
+      within(checks).getByRole('combobox', { name: 'Value' }),
+      'first_verdict',
+    );
+    const words = within(checks).getByRole('combobox', { name: 'Should be' });
+    expect(
+      within(words)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Not set', 'accepted', 'wrong_answer']);
+    await userEvent.selectOptions(words, 'wrong_answer');
+    await save();
+
+    expect(written(sent[0])).toMatchObject({
+      checks: [
+        { submit: { code: 'solution.py' }, expect: { first_verdict: 'wrong_answer' } },
+      ],
+    });
+  });
+
+  it('still shows a check’s word when its value changes to one that does not list it', async () => {
+    taskBackend({
+      content: `${ISLANDS}scoring:
+  values:
+    first_verdict: {run: [{block: first, from: {runs: all}}, verdict]}
+    first_accepted: {block: eq, of: [{value: first_verdict}, {text: accepted}]}
+`,
+      form: {
+        ...runForm('unicon/classic@v6', [declared('code', 'file')]),
+        value_words: { first_verdict: ['accepted', 'wrong_answer'] },
+      },
+    });
+    server.use(...verdictWorkflow());
+    await openTask();
+    const checks = await screen.findByRole('region', { name: 'Checks' });
+    await userEvent.click(within(checks).getByRole('button', { name: 'Add a check' }));
+    await userEvent.click(
+      within(checks).getByRole('button', { name: 'Add a value it should get' }),
+    );
+    await userEvent.selectOptions(
+      within(checks).getByRole('combobox', { name: 'Value' }),
+      'first_accepted',
+    );
+    fill(within(checks).getByRole('textbox', { name: 'Should be' }), 'stopped');
+    await userEvent.selectOptions(
+      within(checks).getByRole('combobox', { name: 'Value' }),
+      'first_verdict',
+    );
+
+    const words = within(checks).getByRole('combobox', { name: 'Should be' });
+    expect(words).toHaveDisplayValue('stopped');
+    expect(
+      within(words)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Not set', 'stopped', 'accepted', 'wrong_answer']);
   });
 
   it('drops a removed part from show, moves a renamed group, and turns off a name no part has', async () => {
@@ -2026,12 +2136,12 @@ runs:
     samples: {input: sample.in}
     big: {input: sample.in}
   values:
-    total: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+    total: {block: sum, over: {runs: all}, of: {run: [all, fraction]}}
     extra: 1
   show:
     always:
       values: [total, extra, gone]
-      runs: [{of: samples, fields: [verdict]}, {of: big, fields: [passed]}]
+      runs: [{of: samples, fields: [time_ms]}, {of: big, fields: [fraction]}]
 `,
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
@@ -2058,7 +2168,7 @@ runs:
       scoring: {
         groups: { tests: { input: 'sample.in' } },
         show: {
-          always: { values: ['total'], runs: [{ of: 'tests', fields: ['verdict'] }] },
+          always: { values: ['total'], runs: [{ of: 'tests', fields: ['time_ms'] }] },
         },
       },
     });
@@ -2149,6 +2259,7 @@ runs:
         declared('input', 'file'),
       ]),
     });
+    server.use(checkedBox());
     await openTask();
     const scoring = await screen.findByRole('region', { name: 'Scoring' });
     await userEvent.click(cell('total', 'Always'));
@@ -2165,16 +2276,16 @@ runs:
       within(entry).getByRole('combobox', { name: 'Runs of' }),
       'samples',
     );
-    await userEvent.click(cell('Passed of samples', 'After the deadline'));
+    await userEvent.click(cell('fraction of samples', 'After the deadline'));
     await userEvent.click(within(scoring).getByRole('button', { name: 'Add runs' }));
-    await userEvent.click(cell('Label of all', 'After release'));
+    await userEvent.click(cell('time_ms (ms) of all', 'After release'));
     await save();
     expect(written(sent[0])).toMatchObject({
       scoring: {
         show: {
           always: { values: ['total'] },
-          after_deadline: { runs: [{ of: 'samples', fields: ['passed'] }] },
-          after_release: { runs: [{ of: 'all', fields: ['label'] }] },
+          after_deadline: { runs: [{ of: 'samples', fields: ['fraction'] }] },
+          after_release: { runs: [{ of: 'all', fields: ['time_ms'] }] },
         },
       },
     });
@@ -2188,7 +2299,7 @@ runs:
   show:
     always:
       values: [total]
-      runs: [{of: gone, fields: [verdict]}]
+      runs: [{of: gone, fields: [time_ms]}]
 `,
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
@@ -2247,12 +2358,12 @@ runs:
   groups:
     samples: {input: sample.in}
   values:
-    total: {block: sum, over: {runs: all}, of: {run: [all, passed]}}
+    total: {block: sum, over: {runs: all}, of: {run: [all, fraction]}}
   show:
     always:
       values: [total]
     after_deadline:
-      runs: [{of: samples, fields: [verdict]}]
+      runs: [{of: samples, fields: [time_ms]}]
 `,
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
@@ -2270,7 +2381,7 @@ runs:
       scoring: {
         show: {
           always: { values: ['total'] },
-          after_deadline: { runs: [{ of: 'totals', fields: ['verdict'] }] },
+          after_deadline: { runs: [{ of: 'totals', fields: ['time_ms'] }] },
         },
       },
     });
@@ -2298,10 +2409,7 @@ scoring:
     await openTask();
     const scoring = await screen.findByRole('region', { name: 'Scoring' });
     await userEvent.click(within(scoring).getByRole('button', { name: 'Add a value' }));
-    await typeLine(
-      'value_2',
-      'otherwise(first(all, all.verdict != "accepted").name, "none")',
-    );
+    await typeLine('value_2', 'otherwise(first(all, all.seed > 1).name, "none")');
     const bar = await screen.findByRole('region', { name: 'Save the task' });
     await waitFor(() => {
       expect(within(bar).getByRole('button', { name: 'Save' })).toBeEnabled();
@@ -2393,7 +2501,7 @@ scoring:
     taskBackend({
       content: `${ISLANDS.replace(
         '  code: {entrant: {label: Solution}}\n',
-        '  code: {entrant: {label: Solution}}\n  time_limit: 2\n  token: {secret: judge-token}\n',
+        '  code: {entrant: {label: Solution}}\n  time_limit: 2\n  token: judge-token\n',
       )}scoring:
   groups: {samples: {input: sample.in}}
   show:
@@ -2409,8 +2517,9 @@ scoring:
     });
     server.use(
       checkedBox([
-        { name: 'log', type: 'file', once: true, title: 'Compile log' },
-        { name: 'lines', type: 'number', once: true },
+        { name: 'log', type: 'file', kind: 'text', once: true, title: 'Compile log' },
+        { name: 'lines', type: 'number', kind: 'number', once: true },
+        { name: 'verdict', type: 'text', kind: 'text', once: false },
       ]),
     );
     await openTask();
@@ -2431,24 +2540,16 @@ scoring:
       [...entry.querySelectorAll('[data-show-part]')].map((row) =>
         row.getAttribute('data-show-part'),
       ),
-    ).toEqual([
-      'input',
-      'verdict',
-      'passed',
-      'label',
-      'message',
-      'fraction',
-      'time_ms',
-    ]);
+    ).toEqual(['input', 'fraction', 'time_ms', 'verdict']);
     expect(cell('Time limit', 'Always')).toBeEnabled();
     expect(grid.querySelector('[data-show-part="code"]')).toBeNull();
   });
 
-  it('sends a secret and a file to show, and shows the forge’s word on each row', async () => {
+  it('sends a setting and a file to show, and shows the forge’s word on each row', async () => {
     const { sent } = taskBackend({
       content: `${ISLANDS.replace(
         '  code: {entrant: {label: Solution}}\n',
-        '  code: {entrant: {label: Solution}}\n  token: {secret: judge-token}\n',
+        '  code: {entrant: {label: Solution}}\n  token: judge-token\n',
       )}scoring:
   groups: {samples: {input: sample.in}}
   show:
@@ -2465,7 +2566,7 @@ scoring:
           errors: [
             {
               path: ['scoring', 'show', 'always', 'inputs', 0],
-              message: 'A secret is never shown. Remove it.',
+              message: 'The forge’s word on token.',
             },
             {
               path: ['scoring', 'show', 'always', 'outputs', 0],
@@ -2479,7 +2580,10 @@ scoring:
         }),
     });
     server.use(
-      checkedBox([{ name: 'log', type: 'file', once: true, title: 'Compile log' }]),
+      checkedBox([
+        { name: 'log', type: 'file', kind: 'text', once: true, title: 'Compile log' },
+        { name: 'verdict', type: 'text', kind: 'text', once: false },
+      ]),
     );
     await openTask();
     const grid = await screen.findByRole('table', { name: 'What entrants see' });
@@ -2500,7 +2604,7 @@ scoring:
     });
     await waitFor(() =>
       expect(grid.querySelector('[data-show-part="token"]')).toHaveTextContent(
-        'A secret is never shown. Remove it.',
+        'The forge’s word on token.',
       ),
     );
     expect(grid.querySelector('[data-show-part="log"]')).toHaveTextContent(
@@ -2510,7 +2614,7 @@ scoring:
     expect(entry.querySelector('[data-show-part="verdict"]')).toHaveTextContent(
       'The forge’s word on verdict.',
     );
-    expect(entry.querySelector('[data-show-part="passed"]')).not.toHaveTextContent(
+    expect(entry.querySelector('[data-show-part="fraction"]')).not.toHaveTextContent(
       'The forge’s word',
     );
   });
@@ -2682,7 +2786,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
       reason: null,
       reveal_at: null,
       inputs: {},
-      once: { reports: {}, texts: {} },
+      once: { reports: {}, outcomes: {}, texts: {} },
       runs: [],
       run_values: listed.map((name) => ({
         name,
@@ -2715,7 +2819,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
           hidden: 2,
           moment: body.moment,
           result: resultOf(listed),
-          sample: [{ verdict: 'wrong_answer', passed: '0' }],
+          sample: [{ fraction: '0.5', time_ms: '12' }],
         });
       }),
     );
@@ -2759,8 +2863,35 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     await openTask();
     const table = await screen.findByRole('table', { name: 'A sample result' });
     await waitFor(() =>
-      expect(within(table).getAllByRole('row')[1]).toHaveTextContent('wrong_answer0'),
+      expect(within(table).getAllByRole('row')[1]).toHaveTextContent('0.512'),
     );
+  });
+
+  it('shows a sample outcome by its word in its colour', async () => {
+    taskBackend({ content: islands, form });
+    server.use(
+      ...verdictWorkflow(),
+      http.post(`${TASK_API}/show-preview`, () =>
+        HttpResponse.json({
+          hidden: 0,
+          moment: 'always',
+          result: resultOf([]),
+          sample: [
+            {
+              fraction: '0.5',
+              time_ms: '12',
+              verdict: { word: 'accepted', colour: 'green' },
+            },
+          ],
+        }),
+      ),
+    );
+    await openTask();
+    const table = await screen.findByRole('table', { name: 'A sample result' });
+    const word = await within(table).findByText('accepted');
+    expect(word.closest('.mantine-Badge-root')).toHaveStyle({
+      backgroundColor: uniconTokens.status.green.dark[0],
+    });
   });
 
   it('asks again once a save changes the draft, though the show it sends is the same', async () => {
@@ -2865,6 +2996,35 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('shows the log of each package build that refused it', async () => {
+    taskBackend({
+      content: ISLANDS,
+      form: runForm('unicon/classic@v6', [
+        declared('code', 'file'),
+        declared('input', 'file'),
+      ]),
+    });
+    const latest = publications[1];
+    const log = 'the package typed-ast 1.5.5 did not build on this machine:\nno gcc';
+    server.use(
+      http.get(TASK_API, () =>
+        HttpResponse.json({
+          ...publishedTask,
+          latest:
+            latest === undefined
+              ? null
+              : { ...latest, check: 'refused', failed_packages: [log] },
+        }),
+      ),
+    );
+    await openTask();
+    const built = await screen.findByRole('list', {
+      name: 'Packages that did not build',
+    });
+    expect(built).toHaveTextContent('the package typed-ast 1.5.5 did not build');
+    expect(screen.queryByRole('list', { name: 'Failed checks' })).toBeNull();
+  });
+
   it('turns a checking publication refused on the checks nudge, and does not poll', async () => {
     taskBackend({
       content: ISLANDS,
@@ -2891,16 +3051,19 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
                     ? [
                         {
                           index: 1,
-                          failing: ['Run sample got wrong_answer, not accepted.'],
+                          failing: ['score is 0, not 100.'],
                           runs: [
                             {
                               id: 'run-1',
                               key: { input: 'sample.in' },
-                              reports: { passed: '0' },
-                              verdict: 'wrong_answer',
+                              reports: { time_ms: '12' },
+                              outcomes: {
+                                verdict: { word: 'wrong_answer', colour: 'red' },
+                              },
+                              state: null,
                             },
                           ],
-                          outcomes: {},
+                          steps: {},
                           values: {},
                           error: null,
                         },
@@ -2920,7 +3083,12 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
     expect(reads).toHaveLength(settled);
     refused = true;
     nudge('checks');
-    expect(await screen.findByText('run-1: wrong_answer')).toBeVisible();
+    const run = (await screen.findByText(/^run-1:/)).closest('li');
+    expect(run).toHaveTextContent('run-1: time_ms 12 · verdict wrong_answer');
+    // The outcome is a badge in the colour the server sends.
+    expect(
+      within(run!).getByText('wrong_answer').closest('.mantine-Badge-root'),
+    ).toHaveStyle({ backgroundColor: uniconTokens.status.red.dark[0] });
     expect(screen.getAllByText(/was refused/).length).toBeGreaterThan(0);
     expect(reads.length).toBeGreaterThan(settled);
   });
@@ -3046,6 +3214,11 @@ environment:
     fill(language!, 'cpp');
     const [, conda] = within(card).getAllByRole('textbox', { name: /^Conda packages/ });
     fill(conda!, 'gtest\neigen');
+    await userEvent.click(within(card).getByRole('button', { name: 'Add a language' }));
+    const [, , rust] = within(card).getAllByRole('textbox', { name: 'Language' });
+    fill(rust!, 'rust');
+    const [, , edition] = within(card).getAllByRole('textbox', { name: 'Edition' });
+    fill(edition!, '2021');
     const bar = await screen.findByRole('region', { name: 'Save the task' });
     expect(within(bar).getByRole('list', { name: 'What changed' })).toHaveTextContent(
       'Toolchains',
@@ -3056,6 +3229,7 @@ environment:
     expect(written(sent[0])['environment']).toEqual({
       python: { version: '3.15', conda: ['pandas'], packages: ['numpy>=2.3'] },
       cpp: { conda: ['gtest', 'eigen'] },
+      rust: { edition: '2021' },
     });
   });
 

@@ -10,11 +10,12 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from forge.api.publications import TaskRequest as ForgeTaskRequest
-from forge.api.types import Uploaded
+from forge.api.types import RunState, Uploaded
 from pydantic import BaseModel, BeforeValidator, model_validator
 
 from unicon.schemas.exact import Exact, Values
 from unicon.schemas.files import Encoding, written_content
+from unicon.schemas.submissions import Outcome
 
 
 class DefinitionError(BaseModel):
@@ -52,29 +53,30 @@ not checked.
 
 class CheckRun(BaseModel):
     """One run of a check as its save graded it: its `id`, its `key` as
-    the plan gives it, its `verdict` and the numbers its steps reported,
-    exactly."""
+    the plan gives it, its `state`, null for a run its steps graded, the
+    numbers its steps reported, exactly, and the outcomes, each a word
+    with its colour."""
 
     id: str
     key: dict[str, Any]
-    verdict: str
+    state: RunState | None
     reports: dict[str, Exact]
+    outcomes: dict[str, Outcome]
 
 
 class FailedCheck(BaseModel):
     """A check that refused its save, for the task's organisers: its
     `index` in `checks`, from 1; why it failed, a sentence each, at most
-    20; its `runs`; the `outcomes` of its steps done once, and of its batch
-    steps the outcome given once for all their runs (`compile_error`, else
-    `accepted`), by step; the
-    number each value's program reported, exactly, or its text, by value;
-    and the fault of its steps, null when none. Entrants never read a
-    check."""
+    20; its `runs`; the outcome of each of its steps done once, and of
+    each step done per run the outcome it gives once for all its runs
+    (`compile_error`, else `finished`), by step (`steps`); the number each
+    value's program reported, exactly, or its text, by value; and the fault
+    of its steps, null when none. Entrants never read a check."""
 
     index: int
     failing: list[str]
     runs: list[CheckRun]
-    outcomes: dict[str, str]
+    steps: dict[str, str]
     values: dict[str, Exact | str]
     error: str | None
 
@@ -86,7 +88,9 @@ class Publication(BaseModel):
     workflow names was at the forge stays out. `check` is where its save's
     check stands, null once it passed or on a task that is not checked;
     once it is `refused`, `failed_checks` lists each of the task's checks
-    that did not get what it expects, empty otherwise.
+    that did not get what it expects, or `failed_packages` the log of each
+    build of its packages that failed, which names the package; both empty
+    otherwise.
     """
 
     number: int
@@ -96,6 +100,7 @@ class Publication(BaseModel):
     at: datetime
     check: Check | None = None
     failed_checks: list[FailedCheck] = []
+    failed_packages: list[str] = []
 
 
 class FileChange(BaseModel):

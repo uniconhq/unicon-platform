@@ -2,10 +2,9 @@ import { useState, type ReactNode } from 'react';
 import type { FeedEntry, Grading } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
-import { verdictLabel } from '@/ui/verdicts';
 import { formatDateTime } from '@/lib/time';
 import { taskPath } from '@/lib/organiser-paths';
-import { STATUS, bySubmission, nameOf, resultOf, submitterOf } from './feed';
+import { STATUS, bySubmission, nameOf, submitterOf } from './feed';
 import { overLimitSentence } from '@/ui/scored/scored-text';
 import { changeOf } from './regrades';
 import { ScoredView } from './ScoredView';
@@ -51,8 +50,9 @@ function standsLine(grading: Grading): string | null {
 
 /**
  * Where an attempt stands: its status, why one over the limit was not
- * graded, the reason a system error gave the organisers, the sentence a cancel told the entrant, the earlier result
- * that stands while it has none, and what a finished run came to.
+ * graded, the reason a system error gave the organisers, the sentence a
+ * cancel told the entrant, and the earlier result that stands while it has
+ * none.
  */
 function StatusCell({ entry }: { entry: FeedEntry }) {
   const { grading } = entry;
@@ -72,9 +72,6 @@ function StatusCell({ entry }: { entry: FeedEntry }) {
         </BodyText>
       )}
       {stands !== null && <BodyText tone="secondary">{stands}</BodyText>}
-      {grading.status === 'done' && grading.result !== null && (
-        <BodyText tone="secondary">{verdictLabel(resultOf(grading.result))}</BodyText>
-      )}
     </>
   );
 }
