@@ -82,7 +82,6 @@ const UNREAD: WorkflowForm = {
   workflow: 'unicon/checked@v1',
   inputs: [],
   problem: 'The workflow unicon/checked@v1 cannot be read.',
-  graded: false,
   newer: null,
   yanked: null,
   text_values: [],
@@ -94,11 +93,16 @@ const UNREAD: WorkflowForm = {
 const CHECKED: WorkflowForm = {
   workflow: 'unicon/checked@v1',
   problem: null,
-  graded: false,
   newer: null,
   inputs: [
     declared('submission', 'file'),
-    declared('language', 'enum', { options: ['cpp', 'python', 'java'] }),
+    declared('language', 'enum', {
+      options: [
+        { id: 'cpp', name: 'C++' },
+        { id: 'python', name: 'Python' },
+        { id: 'java', name: 'Java' },
+      ],
+    }),
     declared('checker', 'file'),
     declared('time_limit', 'number', {
       title: 'Time limit',
@@ -138,6 +142,11 @@ const TUNABLE_YAML = CHECKED_YAML.replace('  checker: file\n', '').replace(
   '',
 );
 
+/** What my-org/tunable declares, as the server answers it. */
+const TUNABLE_INPUTS = CHECKED.inputs.filter(
+  (input) => input.id !== 'checker' && input.id !== 'token',
+);
+
 const WORKFLOWS: WorkflowItem[] = [
   workflowItem({
     owner: 'unicon',
@@ -169,7 +178,7 @@ function taskBackend(
   } = {},
 ) {
   const { answer = () => HttpResponse.json(PUBLISHED), form = UNREAD } = options;
-  let declaredNow = form;
+
   let current = taskRequestOf(requestOf(options.content ?? TASK), 'token-task');
   const sent: SaveRequest[] = [];
   server.use(
@@ -182,14 +191,16 @@ function taskBackend(
       if (sent.length > 0) await options.readAfterSave;
       return HttpResponse.json(current);
     }),
-    http.get(`${TASK_API}/workflow-form`, () => HttpResponse.json(declaredNow)),
+    http.get(`${TASK_API}/workflow-form`, () => HttpResponse.json(form)),
     http.get('/api/v1/workflows', () => HttpResponse.json(WORKFLOWS)),
     http.get('/api/v1/workflow-search', () =>
       HttpResponse.json({ items: WORKFLOWS, next: null }),
     ),
     http.get('/api/v1/workflows/:owner/:name/versions/:version', ({ params }) =>
       HttpResponse.json(
-        versionOf(params['name'] === 'tunable' ? TUNABLE_YAML : CHECKED_YAML),
+        params['name'] === 'tunable'
+          ? versionOf(TUNABLE_YAML, TUNABLE_INPUTS)
+          : versionOf(CHECKED_YAML, CHECKED.inputs),
       ),
     ),
     http.post(`${TASK_API}/save`, async ({ request }) => {
@@ -227,10 +238,9 @@ function taskBackend(
       ),
     );
   }
-  /** Someone else saving the task: its request and what its workflow declares. */
-  const elsewhere = (now: { content: string; form: WorkflowForm }) => {
-    current = taskRequestOf(requestOf(now.content), 'token-theirs');
-    declaredNow = now.form;
+  /** Someone else saving the task. */
+  const elsewhere = (content: string) => {
+    current = taskRequestOf(requestOf(content), 'token-theirs');
   };
   return { sent, elsewhere };
 }
@@ -372,7 +382,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     fireEvent.click(
       within(within(inputs).getByRole('group', { name: 'language' })).getByRole(
         'checkbox',
-        { name: 'java' },
+        { name: 'Java' },
       ),
     );
     fill(fieldIn(inputs, 'Time limit (seconds)', /^Time limit/), '3');
@@ -1120,11 +1130,8 @@ describe('the cards while the task is being changed', { timeout: 30_000 }, () =>
     fill(fieldIn(inputs, 'Time limit (seconds)', /^Time limit/), '3');
     fill(within(submissions).getByLabelText('Most submissions'), '20');
 
-    // Someone else saves the task meanwhile, and a submission is graded.
-    elsewhere({
-      content: TASK.replace('time_limit: 2', 'time_limit: 5'),
-      form: { ...CHECKED, graded: true },
-    });
+    // Someone else saves the task meanwhile.
+    elsewhere(TASK.replace('time_limit: 2', 'time_limit: 5'));
     await afterAnswers(comeBackToTab);
 
     const cards = screen.getByRole('region', { name: 'Inputs' });
@@ -1333,7 +1340,6 @@ function runForm(workflow: string, inputs: DeclaredInput[]): WorkflowForm {
   return {
     workflow,
     problem: null,
-    graded: false,
     newer: null,
     inputs,
     yanked: null,
@@ -1353,7 +1359,12 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
       content: 'name: Islands\nworkflow: unicon/classic@v6\n',
       form: runForm('unicon/classic@v6', [
         declared('code', 'file'),
-        declared('language', 'enum', { options: ['cpp', 'python'] }),
+        declared('language', 'enum', {
+          options: [
+            { id: 'cpp', name: 'C++' },
+            { id: 'python', name: 'Python' },
+          ],
+        }),
         declared('time_limit', 'number'),
         declared('memory_limit', 'number'),
         declared('input', 'file'),
@@ -1367,8 +1378,8 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     fill(fieldIn(inputs, 'code', 'Maximum size'), '1MB');
     await who(inputs, 'language', 'The entrant gives it');
     const language = within(inputs).getByRole('group', { name: 'language' });
-    await userEvent.click(within(language).getByRole('checkbox', { name: 'cpp' }));
-    await userEvent.click(within(language).getByRole('checkbox', { name: 'python' }));
+    await userEvent.click(within(language).getByRole('checkbox', { name: 'C++' }));
+    await userEvent.click(within(language).getByRole('checkbox', { name: 'Python' }));
     await userEvent.selectOptions(
       within(language).getByRole('combobox', { name: 'Default' }),
       'cpp',
@@ -2208,7 +2219,7 @@ runs:
     expect(entry.querySelector('[data-show-part="gone"]')).toHaveTextContent('gone');
   });
 
-  it('greys the later moments under Always only, and writes a name on at both under both', async () => {
+  it('greys the later moments under Always only, and keeps one moment for each name', async () => {
     const { sent } = taskBackend({
       content: `${ISLANDS}scoring:
   values: {total: 1, foot: 2}
@@ -2225,7 +2236,7 @@ runs:
     expect(cell('total', 'Always')).toBeEnabled();
     await userEvent.click(cell('total', 'After release'));
     expect(cell('total', 'After the deadline')).toBeEnabled();
-    expect(cell('total', 'After the deadline')).toBeChecked();
+    expect(cell('total', 'After the deadline')).not.toBeChecked();
     expect(cell('total', 'After release')).toBeChecked();
 
     await userEvent.click(cell('foot', 'Always'));
@@ -2238,7 +2249,6 @@ runs:
       scoring: {
         show: {
           always: { values: ['foot'] },
-          after_deadline: { values: ['total'] },
           after_release: { values: ['total'] },
         },
       },
@@ -2470,9 +2480,7 @@ scoring:
     await userEvent.click(cell('Whether it compiled', 'After release'));
     expect(fact()).toHaveTextContent('Whether it compiledAfter release');
     await userEvent.click(cell('Whether it compiled', 'After the deadline'));
-    expect(fact()).toHaveTextContent(
-      'Whether it compiledAfter the deadline or release',
-    );
+    expect(fact()).toHaveTextContent('Whether it compiledAfter the deadline');
     await userEvent.click(cell('Whether it compiled', 'Always'));
     expect(fact()).toHaveTextContent('Whether it compiledAlways');
   });
@@ -2725,24 +2733,43 @@ scoring:
     ).toBeVisible();
   });
 
-  it('warns on its row before what was shown always is hidden, once a submission is graded', async () => {
+  it('warns on each part the server says the draft hides of what entrants are shown', async () => {
     taskBackend({
       content:
         'name: Islands\nworkflow: unicon/classic@v6\nscoring:\n  values: {total: 1}\n  show:\n    always:\n      values: [total]\n      outputs: [compiled]\n',
-      form: {
-        ...runForm('unicon/classic@v6', [declared('code', 'file')]),
-        graded: true,
-      },
+      form: runForm('unicon/classic@v6', [declared('code', 'file')]),
     });
+    const asked: unknown[] = [];
+    server.use(
+      http.post(`${TASK_API}/show-hidden`, async ({ request }) => {
+        const { show } = (await request.json()) as { show: Record<string, unknown> };
+        asked.push(show);
+        const moved = JSON.stringify(show).includes('after_release');
+        return HttpResponse.json({
+          values: [],
+          inputs: [],
+          outputs: moved ? ['compiled'] : [],
+          runs: moved ? ['verdict'] : [],
+        });
+      }),
+    );
     await openTask();
     const grid = await screen.findByRole('table', { name: 'What entrants see' });
     const seen = 'Entrants may have seen this. The save asks before hiding it.';
     expect(grid).not.toHaveTextContent(seen);
     await userEvent.click(cell('Whether it compiled', 'Always'));
     await userEvent.click(cell('Whether it compiled', 'After release'));
-    expect(grid.querySelector('[data-show-part="compiled"]')).toHaveTextContent(seen);
+    await waitFor(() =>
+      expect(grid.querySelector('[data-show-part="compiled"]')).toHaveTextContent(seen),
+    );
     expect(grid.querySelector('[data-show-part="total"]')).not.toHaveTextContent(seen);
     expect(within(grid).getAllByText(seen)).toHaveLength(1);
+    // A run field is named once, with no run entry left to mark.
+    expect(screen.getByText(/^Entrants may have seen .* of some runs\./)).toBeVisible();
+    expect(asked.at(-1)).toEqual({
+      always: { values: ['total'] },
+      after_release: { outputs: ['compiled'] },
+    });
   });
 
   it('shows the summary and sends confirm and asked when a save asks first', async () => {
@@ -2865,6 +2892,32 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     await waitFor(() =>
       expect(within(table).getAllByRole('row')[1]).toHaveTextContent('0.512'),
     );
+  });
+
+  it('opens a text as the entrant’s page does, with a stand-in for what the step wrote', async () => {
+    taskBackend({ content: islands, form });
+    server.use(
+      ...verdictWorkflow(),
+      http.post(`${TASK_API}/show-preview`, () =>
+        HttpResponse.json({
+          hidden: 0,
+          moment: 'always',
+          result: {
+            ...resultOf([]),
+            once: { reports: {}, outcomes: {}, texts: { log: { name: 'log' } } },
+          },
+          sample: [],
+        }),
+      ),
+    );
+    await openTask();
+    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    await userEvent.click(
+      await within(preview).findByRole('button', { name: 'Show log' }),
+    );
+    expect(
+      await within(preview).findByText('An entrant sees the text the step wrote here.'),
+    ).toBeVisible();
   });
 
   it('shows a sample outcome by its word in its colour', async () => {
@@ -3212,6 +3265,8 @@ environment:
     await userEvent.click(within(card).getByRole('button', { name: 'Add a language' }));
     const [, language] = within(card).getAllByRole('textbox', { name: 'Language' });
     fill(language!, 'cpp');
+    // The language is named as the server names it.
+    expect(await within(card).findByText('C++')).toBeVisible();
     const [, conda] = within(card).getAllByRole('textbox', { name: /^Conda packages/ });
     fill(conda!, 'gtest\neigen');
     await userEvent.click(within(card).getByRole('button', { name: 'Add a language' }));

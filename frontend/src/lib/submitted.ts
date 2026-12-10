@@ -45,15 +45,23 @@ export function submittedItems(
 ): { files: SubmittedFile[]; values: SubmittedValue[] } {
   const files: SubmittedFile[] = [];
   const values: SubmittedValue[] = [];
-  const add = (key: string, label: string, given: SubmittedPart) => {
+  const add = (
+    key: string,
+    label: string,
+    given: SubmittedPart,
+    field?: InputField,
+  ) => {
     for (const { path, href } of given.files)
       files.push({ key: `${key}:${path}`, label, path, href });
-    if (given.value !== null) values.push({ key, label, value: String(given.value) });
+    if (given.value === null) return;
+    // An option is shown by the name the server gives it.
+    const option = field?.options?.find((each) => each.id === given.value);
+    values.push({ key, label, value: option?.name ?? String(given.value) });
   };
   for (const [id, input] of Object.entries(inputs)) {
     const field = fields.find((each) => each.id === id);
     const label = field?.label ?? id;
-    add(id, label, input);
+    add(id, label, input, field);
     const rows = field === undefined ? null : partsOf(field);
     const parts = Object.entries(input.parts ?? {})
       .map(([number, part]) => ({ number: Number(number), part }))
@@ -61,7 +69,7 @@ export function submittedItems(
       .sort((a, b) => a.number - b.number);
     for (const { number, part } of parts) {
       const title = partTitle(rows?.[number - 1]?.title, number - 1);
-      add(`${id}.${String(number)}`, `${label}, ${title}`, part);
+      add(`${id}.${String(number)}`, `${label}, ${title}`, part, field);
     }
   }
   return { files, values };

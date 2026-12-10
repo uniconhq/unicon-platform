@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { valuesOf } from '@/test/workflows';
 import { readWorkflow } from './model';
-import { pinned, warnings } from './pins';
+import { pinned, placed, warnings } from './pins';
 
 const WORKFLOW = readWorkflow(
   valuesOf(
@@ -27,7 +27,7 @@ const problem = (path: Path) => ({
 });
 
 function lines(paths: Path[]) {
-  return warnings(pinned(paths.map(problem), 3, ['n'], ['out']), WORKFLOW, (use) =>
+  return warnings(pinned(paths.map(problem), 3, 0, ['n'], ['out']), WORKFLOW, (use) =>
     use === 'kenny/inner@v1' ? 'v2' : null,
   );
 }
@@ -63,5 +63,18 @@ describe('the line under a box’s head', () => {
 
     expect(found.get('input:n')).toMatchObject({ kind: 'problem' });
     expect(found.get('outputs')).toMatchObject({ kind: 'problem' });
+  });
+});
+
+describe('a link’s problem', () => {
+  it('is pinned to the link it names and opens it; one about every link heads the page', () => {
+    const linked = readWorkflow({ steps: [], links: ['a -> b'] });
+    const problems = [problem(['links', 0]), problem(['links'])];
+
+    expect(pinned(problems, 0, 1, [], []).links.get(0)).toEqual([problems[0]]);
+    expect(placed(problems, linked)).toEqual([
+      { problem: problems[0], where: 'Link 1', opens: { kind: 'link', index: 0 } },
+      { problem: problems[1], where: 'Links', opens: null },
+    ]);
   });
 });

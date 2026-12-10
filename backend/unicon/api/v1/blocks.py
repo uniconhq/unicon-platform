@@ -7,7 +7,7 @@ It holds nothing of any task, so it needs no session.
 from fastapi import APIRouter
 from forge.api import blocks
 
-from unicon.schemas.blocks import Block, Catalogue
+from unicon.schemas.blocks import Block, Catalogue, Language
 
 router = APIRouter(tags=["blocks"])
 
@@ -23,5 +23,5 @@ async def list_blocks() -> Catalogue:
         leaderboard_leaves=list(blocks.LEADERBOARD_LEAVES),
         leaderboard_facts=list(blocks.FACTS),
         skip=blocks.SKIP,
-        languages=list(blocks.LANGUAGES),
+        languages=[Language(id=each, name=blocks.language_name(each)) for each in blocks.LANGUAGES],
     )

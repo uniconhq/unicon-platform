@@ -72,6 +72,7 @@ const stuck: Grading = {
   change: null,
   last_good: null,
   submitted_by: null,
+  scored: false,
 };
 
 const waiting: Grading = {

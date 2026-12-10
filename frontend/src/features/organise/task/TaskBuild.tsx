@@ -29,7 +29,6 @@ import {
 import { toolchainProblems } from '../forms/toolchain-values';
 import { copyOf, numberProblem, type Values } from '../forms/values';
 import {
-  declaredOf,
   inputTitle,
   formOf,
   refParts,
@@ -121,11 +120,12 @@ function BuildForm({
     useWorkflowVersion(refParts(picked) === null ? null : picked),
   );
   const workflowRequest = version.state === 'ready' ? version.data.request : undefined;
+  const versionInputs = version.state === 'ready' ? version.data.inputs : undefined;
   // The saved workflow is as the backend reads it, which says when it cannot
-  // be used; another one chosen is read from its own request.
+  // be used; another one chosen is read from its version.
   const fromVersion = useMemo(
-    () => (workflowRequest === undefined ? null : declaredOf(workflowRequest)),
-    [workflowRequest],
+    () => (versionInputs === undefined ? null : { inputs: versionInputs }),
+    [versionInputs],
   );
   const declared = useMemo((): Declared | null => {
     if (picked !== saved) return fromVersion;
@@ -492,7 +492,6 @@ function BuildForm({
             titles={titles}
             workflowRequest={workflowRequest ?? null}
             workflowRead={workflowRead}
-            graded={form?.graded === true}
             disabled={disabled}
             errors={fieldErrors}
             sentShow={sent?.values.show ?? values.show}

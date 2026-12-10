@@ -18,9 +18,10 @@ const REASON_MAX = 500;
 
 /**
  * What a latest attempt offers a manager of its task: Retry once it has
- * finished, drawn as the thing to do for a system error, and Cancel for a
- * system error alone. A submission the organisers cancelled is offered
- * neither, since a cancel is final.
+ * finished, drawn as the thing to do for a system error, Score again for a
+ * done one the task scores with its programs, and Cancel for a system
+ * error alone. A submission the organisers cancelled is offered
+ * none, since a cancel is final.
  */
 export function AttemptActions({
   task,
@@ -44,6 +45,16 @@ export function AttemptActions({
           onClick={() => onAsk({ kind: 'retry', task, entry })}
         >
           Retry
+        </Button>
+      )}
+      {status === 'done' && entry.grading.scored && (
+        <Button
+          size="xs"
+          variant="secondary"
+          label={`Score ${name} again`}
+          onClick={() => onAsk({ kind: 'score', task, entry })}
+        >
+          Score again
         </Button>
       )}
       {status === 'system_error' && (
@@ -82,6 +93,7 @@ function titleOf(asking: Asking): string {
   }
   const number = String(asking.entry.grading.submission_number);
   if (asking.kind === 'retry') return `Grade submission ${number} again?`;
+  if (asking.kind === 'score') return `Score submission ${number} again?`;
   return endsAttempt(asking)
     ? `Keep submission ${number}’s earlier result?`
     : `Cancel submission ${number}?`;
@@ -91,6 +103,7 @@ function titleOf(asking: Asking): string {
 function confirmOf(asking: Asking): string {
   if (asking.kind === 'rejudge') return 'Rejudge';
   if (asking.kind === 'retry') return 'Grade it again';
+  if (asking.kind === 'score') return 'Score it again';
   return endsAttempt(asking) ? 'Keep the earlier result' : 'Cancel the submission';
 }
 
@@ -124,6 +137,23 @@ function Consequence({ asking }: { asking: Asking }) {
         submission={submission}
         limit={grading.retry_limit}
       />
+    );
+  }
+  if (asking.kind === 'score') {
+    return (
+      <>
+        <BodyText>
+          The values the task’s programs work out for {submission} to {asking.task} are
+          worked out again from this grading’s runs. The grading itself does not run
+          again. For when scoring went wrong, such as a program that failed on Unicon’s
+          side.
+        </BodyText>
+        <BodyText tone="secondary">
+          Until the new scores are in, {entrant} and the leaderboards keep seeing the
+          current ones. If the new scoring fails, its values wait until it is scored
+          again.
+        </BodyText>
+      </>
     );
   }
   if (asking.kind === 'retry') {
@@ -210,6 +240,7 @@ function OverLimitRetry({
 const REFUSED_HEADING: Record<Asking['kind'], string> = {
   cancel: 'Couldn’t cancel',
   retry: 'Couldn’t retry',
+  score: 'Couldn’t score again',
   rejudge: 'Couldn’t rejudge',
 };
 

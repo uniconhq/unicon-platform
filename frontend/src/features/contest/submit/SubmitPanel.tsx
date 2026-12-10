@@ -219,7 +219,7 @@ function OneField({
       if (options.length === 1) {
         return (
           <BodyText>
-            {label}: {options[0]}
+            {label}: {options[0]?.name}
           </BodyText>
         );
       }
@@ -228,7 +228,10 @@ function OneField({
           <Select
             label={label}
             value={entry.option}
-            options={options.map((option) => ({ value: option, label: option }))}
+            options={options.map((option) => ({
+              value: option.id,
+              label: option.name,
+            }))}
             placeholder="Choose one"
             onChange={(option) => onChange({ kind: 'choice', option })}
             required

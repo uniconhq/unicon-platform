@@ -11,7 +11,7 @@ from decimal import Decimal
 from typing import Any, Literal
 
 from forge.api import leaderboards
-from forge.api.contest_home import ContestVisibility, State
+from forge.api.contest_home import ContestVisibility, Option, State
 from forge.api.entrants import Status
 from forge.api.release import TaskRelease
 from pydantic import BaseModel, field_validator, model_validator
@@ -138,7 +138,7 @@ class InputField(BaseModel):
     id: str
     type: InputType
     label: str
-    options: list[str] | None
+    options: list[Option] | None
     default: Value | None
     min: Exact | None
     max: Exact | None

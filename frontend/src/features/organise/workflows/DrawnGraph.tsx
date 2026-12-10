@@ -7,7 +7,7 @@ import type { Workflow } from './model';
 import { pinned } from './pins';
 import { byRef } from './primitives';
 
-const NO_PROBLEMS = pinned([], 0, [], []);
+const NO_PROBLEMS = pinned([], 0, 0, [], []);
 
 /**
  * A workflow version's steps drawn as the editor draws a draft, with nothing

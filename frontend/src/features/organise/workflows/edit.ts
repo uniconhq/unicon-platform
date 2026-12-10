@@ -1,9 +1,11 @@
 import { isRecord, type Values } from '../forms/values';
 import {
+  linkText,
   readWorkflow,
   refText,
   sameRef,
   wholeRef,
+  type Link,
   type Ref,
   type OutputEntry,
   type Workflow,
@@ -18,7 +20,7 @@ import { orderAfterWire } from './rules';
 
 type Mapping = Record<string, unknown>;
 
-const TOP_ORDER = ['description', 'environment', 'inputs', 'steps', 'outputs'];
+const TOP_ORDER = ['description', 'environment', 'inputs', 'steps', 'links', 'outputs'];
 
 /** `edit` applied to a copy of `values`; it may give a new object instead. */
 function edited(values: Values, edit: (draft: Values) => Values | void): Values {
@@ -213,15 +215,62 @@ export function addStep(values: Values, primitive: PrimitiveInfo): Values {
   return addUse(values, primitive.ref, primitive.name);
 }
 
-/** The step removed, with every wire from it and every output reading it. */
+/** The step removed, with every wire from it, every output reading it and its links. */
 export function removeStep(values: Values, index: number): Values {
   const workflow = readWorkflow(values);
   const step = workflow.steps[index];
   if (step === undefined) return values;
   return edited(values, (draft) => {
     stepsIn(draft).splice(index, 1);
-    if (!workflow.steps.some((other, at) => at !== index && other.id === step.id))
-      dropUses(draft, 'steps', step.id);
+    if (workflow.steps.some((other, at) => at !== index && other.id === step.id))
+      return;
+    dropUses(draft, 'steps', step.id);
+    relink(draft, workflow.links, (link) =>
+      link.from === step.id || link.to === step.id ? null : link,
+    );
+  });
+}
+
+/** Each link that reads as one passed through `change`; null removes it, and no links remove `links:`. */
+function relink(
+  draft: Values,
+  links: Link[],
+  change: (link: NonNullable<Link>, index: number) => Link,
+): void {
+  if (!Array.isArray(draft.links)) return;
+  const written = draft.links as unknown[];
+  const kept = written.flatMap((raw, index) => {
+    const link = links[index];
+    if (link === null || link === undefined) return [raw];
+    const changed = change(link, index);
+    return changed === null ? [] : [linkText(changed)];
+  });
+  if (kept.length === 0) delete draft.links;
+  else draft.links = kept;
+}
+
+/** A link from the step `from` to `to`; one the other way already makes it both ways. */
+export function addLink(values: Values, from: string, to: string): Values {
+  const { links } = readWorkflow(values);
+  const at = links.findIndex(
+    (link) =>
+      link !== null &&
+      ((link.from === from && link.to === to) ||
+        (link.from === to && link.to === from)),
+  );
+  const found = links[at];
+  if (found === null || found === undefined)
+    return edited(values, (draft) => {
+      top(draft, 'links', true).push(linkText({ from, to, both: false }));
+    });
+  return setLink(values, at, { ...found, both: found.both || found.from !== from });
+}
+
+/** The link at `index` made `link`, or removed when null. */
+export function setLink(values: Values, index: number, link: Link): Values {
+  const { links } = readWorkflow(values);
+  return edited(values, (draft) => {
+    relink(draft, links, (found, at) => (at === index ? link : found));
   });
 }
 
@@ -255,6 +304,11 @@ export function renameStep(values: Values, index: number, id: string): Values {
     const node = stepAt(draft, index);
     if (node !== null) node.id = id;
     rewriteStrings(draft, (value) => renamed(value, 'steps', step.id, id));
+    relink(draft, readWorkflow(values).links, (link) => ({
+      ...link,
+      from: link.from === step.id ? id : link.from,
+      to: link.to === step.id ? id : link.to,
+    }));
   });
 }
 

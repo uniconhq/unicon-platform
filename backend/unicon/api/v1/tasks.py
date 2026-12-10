@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, status
 from forge.api import contests, publications, release, results, submissions, tasks
 from forge.api.access import Organiser
 from forge.api.publications import Draft, Preparing, Published
-from forge.api.types import ConflictToken, Edit, Role, ScopeKind
+from forge.api.types import ConflictToken, Edit, Role, ScopeKind, VersionId
 from forge.api.types import Named as NamedRecord
 
 from unicon.api.deps import CurrentSession
@@ -43,11 +43,17 @@ from unicon.schemas.files import token_of
 from unicon.schemas.publications import (
     Preparation,
     Publication,
+    RestoreRequest,
     SaveRequest,
     SaveResult,
     TaskRequest,
 )
-from unicon.schemas.submissions import ShowPreview, ShowPreviewRequest
+from unicon.schemas.submissions import (
+    ShowHidden,
+    ShowHiddenRequest,
+    ShowPreview,
+    ShowPreviewRequest,
+)
 
 CREATED = status.HTTP_201_CREATED
 CONTEST = PREFIX[ScopeKind.CONTEST]
@@ -238,8 +244,7 @@ async def get_task_workflow_form(organiser: TaskObserver) -> publications.Workfl
     workflow declares no defaults; an entrant input's `default` is the
     task's own. A request that names no workflow or one that cannot be
     read answers with `problem`, the reason, and no inputs,
-    so the form can mend it. Either way `graded` says whether the task has a
-    graded submission, and `newer` names the workflow's latest version when
+    so the form can mend it. `newer` names the workflow's latest version when
     it comes after the one the task names, which the task keeps until it is
     saved naming another. `text_values` names the values that give text, in
     the file's order, and `value_words` the words of each value that gives
@@ -307,6 +312,30 @@ async def save_task(organiser: TaskManager, body: SaveRequest) -> Published | Dr
 
 
 @router.post(
+    f"{TASK}/restore",
+    operation_id="restoreTask",
+    summary="Save the task as it was at an older version",
+    response_model=SaveResult,
+)
+async def restore_task(
+    organiser: TaskManager, body: RestoreRequest
+) -> Published | Draft | Preparing:
+    """The task's request and files as they were at `version`, saved again
+    as a new save with a save's checks and answers: an uploaded file points
+    at its old upload, and a file added since is removed. A version the
+    task never had is `not_found`.
+    """
+    return await publications.restore(
+        organiser,
+        tasks.task_id_of(organiser.scope),
+        VersionId(body.version),
+        confirm=body.confirm,
+        asked=body.asked,
+        keep_as_draft=body.keep_as_draft,
+    )
+
+
+@router.post(
     f"{TASK}/show-preview",
     operation_id="previewTaskShow",
     summary="What an entrant would be shown of a made-up submission under a draft show",
@@ -326,6 +355,23 @@ async def preview_task_show(
     return await submissions.preview(
         organiser, tasks.task_id_of(organiser.scope), body.show, body.moment
     )
+
+
+@router.post(
+    f"{TASK}/show-hidden",
+    operation_id="readTaskShowHidden",
+    summary="What a draft show would hide of what entrants are shown now",
+    response_model=ShowHidden,
+)
+async def task_show_hidden(
+    organiser: TaskObserver, body: ShowHiddenRequest
+) -> submissions.ShowHidden:
+    """What the draft `show` hides, or shows later, of what entrants are
+    shown now under the publication they are on, the question the save asks
+    before it hides anything. A draft that does not read is
+    `invalid_definition`, as the preview's. Nothing is saved.
+    """
+    return await submissions.show_hidden(organiser, tasks.task_id_of(organiser.scope), body.show)
 
 
 @router.get(

@@ -62,7 +62,6 @@ async function stub(page: Page) {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/workflow-form')) {
       return json(route, {
-        graded: false,
         inputs: [],
         newer: null,
         problem: null,

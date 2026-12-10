@@ -108,6 +108,9 @@ export function staleAfterWrite(place: Place): QueryKey[] {
     contest: (path) => [
       $api.queryOptions('get', CONTEST_TREE, { params: { path } }).queryKey,
       fileQuery(place, 'contest.yaml').queryKey,
+      $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/history', {
+        params: { path, query: { path: 'contest.yaml' } },
+      }).queryKey,
       settingsQuery({ kind: 'contest', ...path }).queryKey,
       $api.queryOptions('get', '/api/v1/orgs/{org}/contests/{contest}/home', {
         params: { path },

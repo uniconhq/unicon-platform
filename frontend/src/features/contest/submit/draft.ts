@@ -59,11 +59,11 @@ export function pathOf(input: InputField, file: File): string {
 
 /** The option an enum input starts with: its default, its only one, or none chosen yet. */
 function firstOption(input: InputField): string {
-  const options = input.options ?? [];
-  if (typeof input.default === 'string' && options.includes(input.default)) {
+  const ids = (input.options ?? []).map((option) => option.id);
+  if (typeof input.default === 'string' && ids.includes(input.default)) {
     return input.default;
   }
-  return options.length === 1 ? (options[0] ?? '') : '';
+  return ids.length === 1 ? (ids[0] ?? '') : '';
 }
 
 /** An input as the panel starts it: no files, or the input's default, in each part it has. */
@@ -178,9 +178,9 @@ function oneProblem(input: InputField, entry: OneEntry): string | null {
       return null;
     case 'choice': {
       const options = input.options ?? [];
-      return options.includes(entry.option)
+      return options.some((option) => option.id === entry.option)
         ? null
-        : `Choose one of ${options.join(', ')}.`;
+        : `Choose one of ${options.map((option) => option.name).join(', ')}.`;
     }
     case 'text':
       break;

@@ -68,7 +68,7 @@ import {
 } from './scoring-model';
 import { ShowPicker, type ShowRow } from './ShowPicker';
 import { ShowPreview } from './ShowPreview';
-import { useShowPreview } from './show-preview';
+import { useShowHidden, useShowPreview } from './show-preview';
 import { Group } from '@/ui/layout';
 import { isUnder } from '../problem-path';
 import tableClasses from '@/ui/table.module.css';
@@ -95,7 +95,6 @@ export function ScoringCard({
   titles,
   workflowRequest,
   workflowRead,
-  graded,
   disabled,
   errors,
   sentShow,
@@ -110,8 +109,6 @@ export function ScoringCard({
   workflowRequest: unknown;
   /** Until it reads, a formula is not checked, so no output is called unknown. */
   workflowRead: WorkflowRead;
-  /** A graded submission exists, so what is shown always has been seen. */
-  graded: boolean;
   disabled: boolean;
   /** What the forge said of the last save, each at its path. */
   errors: DefinitionError[];
@@ -160,8 +157,7 @@ export function ScoringCard({
   // Forge's made-up result of each run, by field name, in the runs' order.
   const sample = preview.state === 'ready' ? preview.data.sample : [];
   const [chosen, setChosen] = useState<string | null>(null);
-  // `show` as read, so hiding what was shown always is warned of.
-  const [savedShow] = useState(values.show);
+  const hidden = useShowHidden(place, values.show);
   const [wasName, setWasName] = useState<Record<string, string>>({});
   const remember = (key: string, name: string) =>
     setWasName((known) => (key in known ? known : { ...known, [key]: name }));
@@ -594,19 +590,17 @@ export function ScoringCard({
       </CardPart>
       <CardPart
         title="What entrants see"
-        line="Nothing is shown unless it is turned on here. Always shows it at both later moments too. After the deadline and After release are separate, and either can come first."
+        line="Nothing is shown unless it is turned on here. Each part has one moment. Always shows it at both later moments too."
       >
         <ShowPicker
           show={values.show}
-          saved={savedShow}
-          graded={graded}
+          hidden={hidden}
           disabled={disabled}
           values={shown.values}
           settings={shown.settings}
           outputs={shown.outputs}
           fields={shown.fields}
           groups={values.scoreGroups}
-          runs={rows}
           troubles={showTroublesOf(sentShow, errors)}
           onChange={(show) => onChange({ show })}
         />

@@ -13,17 +13,19 @@ in parts, each part's files downloaded and, when the submit's answer was
 lost, its uploads used up.
 """
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Mapping
 from datetime import timedelta
 from typing import Any
 
 import pytest
+import yaml
 from sqlalchemy import select
 
 from forge.db.tables import Grading, Upload
 from forge.domain.content import Edit, blob_id
 from forge.domain.definitions import Part
 from forge.domain.errors import (
+    AdminOnly,
     ConfirmationRequired,
     InvalidInputs,
     NotFound,
@@ -385,6 +387,48 @@ async def test_a_task_whose_latest_runs_cannot_be_worked_out_again_is_refused(
     assert len(acme.fake.calls_to("publish")) == 1
 
 
+async def test_a_task_restored_to_an_old_version_saves_it_again_as_a_new_one(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _published(setup, acme, sum_task, "islands")
+    first_version = (await acme.fake.content.list_files(PLATFORM, sum_task)).version
+    text = TASKS["islands"][0].replace("name: Islands", "name: Islands again")
+    changed = await _save(
+        setup,
+        acme,
+        sum_task,
+        {
+            "task.yaml": text.encode(),
+            "statement.md": b"Solve it faster.\n",
+            "notes.txt": b"added later\n",
+        },
+        confirm=True,
+    )
+    assert isinstance(changed, Published) and changed.number == 2
+
+    # The title is an admin's, so a manager may not put the old one back.
+    await acme.fake.orgs.grant_role(8, Scope("acme", "spring"), Role.MANAGER)
+    manager = await organiser(setup, acme.fake, 8, Scope("acme", "spring"), Role.MANAGER)
+    with pytest.raises(AdminOnly):
+        await task_save.restore(setup, manager, sum_task, first_version, confirm=True)
+    restored = await prepared(
+        setup,
+        acme.ada,
+        sum_task,
+        await task_save.restore(setup, acme.ada, sum_task, first_version, confirm=True),
+    )
+
+    assert isinstance(restored, Published) and restored.number == 3
+    head = await acme.fake.content.list_files(PLATFORM, sum_task)
+    assert "notes.txt" not in head.tokens
+    statement = await acme.fake.content.read_file(PLATFORM, sum_task, "statement.md")
+    assert statement.content == b"Solve the task.\n"
+    async with setup.unit_of_work() as ctx:
+        now = await task_files.read_at(ctx, sum_task, head.version)
+        then = await task_files.read_at(ctx, sum_task, first_version)
+    assert now.request == then.request
+
+
 async def test_a_task_whose_scoring_is_empty_is_refused(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
@@ -503,7 +547,8 @@ async def test_what_was_shown_under_a_graded_publication_is_not_hidden_again(
             await _save(setup, acme, sum_task, {"task.yaml": text_after.encode()})
         assert len(asked.value.hiding) == 1
         assert named in asked.value.hiding[0]
-        assert "since" in asked.value.hiding[0] and "seen or kept" in asked.value.hiding[0]
+        assert asked.value.hiding[0].startswith("Under the publication entrants are on, saved ")
+        assert "seen or kept" in asked.value.hiding[0]
         assert (await acme.fake.content.list_files(PLATFORM, sum_task)).version == before.version
         assert isinstance(
             await _save(
@@ -523,6 +568,55 @@ async def test_what_was_shown_under_a_graded_publication_is_not_hidden_again(
     )
     listed = await _save(setup, acme, sum_task, {"task.yaml": each.encode()}, confirm=True)
     assert isinstance(listed, Published)
+
+
+async def test_the_grid_and_the_save_ask_against_the_live_publication_alone(
+    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    published = await _published(setup, acme, sum_task, "islands")
+    text = TASKS["islands"][0]
+    narrowed = text.replace(
+        "fields: [input, answer, verdict, score, time_ms]",
+        "fields: [input, verdict, score, time_ms]",
+    )
+    moved = text.replace(
+        "{of: sample_tests, fields: [input, answer, verdict, score, time_ms]}",
+        "{of: sample_tests, fields: [input, verdict, score, time_ms]}, {of: all, fields: [answer]}",
+    )
+
+    def hides(changed: str) -> Awaitable[submissions.ShowHidden]:
+        show = yaml.safe_load(changed)["scoring"]["show"]
+        return submissions.show_hidden(setup, acme.ada, sum_task, show)
+
+    # Nothing has been shown while nothing is graded.
+    assert await hides(narrowed) == submissions.ShowHidden()
+
+    async def graded(*_: object) -> set[str]:
+        return {published.publication}
+
+    monkeypatch.setattr(task_save.sources, "_graded_under", graded)
+    assert await hides(narrowed) == submissions.ShowHidden(runs=("answer",))
+    # Another entry showing the same runs' field hides nothing.
+    assert await hides(moved) == submissions.ShowHidden()
+
+    with pytest.raises(ConfirmationRequired) as asked:
+        await _save(setup, acme, sum_task, {"task.yaml": narrowed.encode()})
+    assert isinstance(
+        await _save(
+            setup,
+            acme,
+            sum_task,
+            {"task.yaml": narrowed.encode()},
+            confirm=True,
+            asked=asked.value.extra["asked"],
+        ),
+        Published,
+    )
+    await checked(setup, sum_task)
+    # Entrants are now on the narrowed show, so nothing more is hidden.
+    assert await hides(narrowed) == submissions.ShowHidden()
+    again = await _save(setup, acme, sum_task, {"statement.md": b"Solve it.\n"})
+    assert isinstance(again, Published)
 
 
 async def test_only_public_files_are_served_beside_the_statement_whatever_show_lists(

@@ -78,9 +78,10 @@ export function workflowDraftOf(
   return { request, token, revision: null };
 }
 
-/** A workflow version as the server answers it: its request. */
+/** A workflow version as the server answers it: its request and the inputs it declares. */
 export function workflowVersionOf(
   text: string,
+  inputs: components['schemas']['DeclaredInput'][] = [],
 ): components['schemas']['VersionContent'] {
-  return { request: parse(text, { version: '1.2', schema: 'core' }) as Values };
+  return { request: parse(text, { version: '1.2', schema: 'core' }) as Values, inputs };
 }

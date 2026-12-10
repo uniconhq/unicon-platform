@@ -105,6 +105,7 @@ export function VersionGraph({
         owner={owner}
         name={name}
         version={version}
+        request={request}
         workflow={workflow}
         primitives={map}
         boxes={boxes}

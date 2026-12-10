@@ -367,10 +367,8 @@ export function runMoments(show: Show, of: string, field: string): Moment[] {
 }
 
 /**
- * `show` with `name` listed under `moment`, or not. `always` already shows
- * it at both later moments, which may not list it again, so turning it on
- * takes it out of them; while it is on, the later moments are left as they
- * are. The later moments never touch each other.
+ * `show` with `name` listed under `moment`, or not. A name has one moment,
+ * so turning one on takes it out of the others.
  */
 export function withMoment(
   show: Show,
@@ -380,16 +378,12 @@ export function withMoment(
   on: boolean,
 ): Show {
   const next = structuredClone(show);
-  const list = (at: Moment) => next[at][kind];
-  if (!on) {
-    next[moment][kind] = list(moment).filter((each) => each !== name);
-    return next;
-  }
-  if (moment !== 'always' && list('always').includes(name)) return show;
-  if (!list(moment).includes(name)) next[moment][kind] = [...list(moment), name];
-  if (moment === 'always') {
-    for (const later of ['after_deadline', 'after_release'] as const) {
-      next[later][kind] = list(later).filter((each) => each !== name);
+  for (const { value: at } of MOMENTS) {
+    const list = next[at][kind];
+    if (at === moment && on) {
+      if (!list.includes(name)) next[at][kind] = [...list, name];
+    } else if (at === moment || on) {
+      next[at][kind] = list.filter((each) => each !== name);
     }
   }
   return next;
@@ -416,12 +410,9 @@ export function withRunMoment(
         next[at].runs = runs.filter((each) => each !== entry);
     }
   };
-  if (on && moment !== 'always' && runMoments(show, of, field).includes('always'))
-    return show;
-  set(moment, on);
-  if (on && moment === 'always') {
-    set('after_deadline', false);
-    set('after_release', false);
+  for (const { value: at } of MOMENTS) {
+    if (at === moment) set(at, on);
+    else if (on) set(at, false);
   }
   return next;
 }
@@ -465,41 +456,6 @@ export function runEntries(show: Show): string[] {
       MOMENTS.flatMap(({ value }) => show[value].runs.map((entry) => entry.of)),
     ),
   ];
-}
-
-/** The runs a run entry's `of` picks, by id: a group's, or every run for `all`. */
-function picked(of: string, runs: RunRow[], groups: readonly ScoreGroup[]): RunRow[] {
-  if (of === 'all') return runs;
-  const group = groups.find((each) => each.name === of);
-  return group === undefined ? [] : runs.filter((run) => inGroup(run, group));
-}
-
-/**
- * Whether the draft stops showing always what `saved` showed always: a
- * value, a setting or an output by its name; a run's field by the runs it
- * reached, so moving it to an entry that picks the same runs hides nothing.
- */
-export function hidesAlways(
-  saved: Show,
-  draft: Show,
-  part:
-    | { kind: ShowKind; name: string }
-    | { kind: 'runs'; of: string; field: string; runs: RunRow[]; groups: ScoreGroup[] },
-): boolean {
-  if (part.kind !== 'runs') {
-    return (
-      saved.always[part.kind].includes(part.name) &&
-      !draft.always[part.kind].includes(part.name)
-    );
-  }
-  const { of, field, runs, groups } = part;
-  if (!runMoments(saved, of, field).includes('always')) return false;
-  const reached = picked(of, runs, groups);
-  const entries = draft.always.runs.filter((entry) => entry.fields.includes(field));
-  const still = new Set(
-    entries.flatMap((entry) => picked(entry.of, runs, groups).map((run) => run.id)),
-  );
-  return reached.some((run) => !still.has(run.id));
 }
 
 /** The tree a value writes: the line's, once it has been edited, else the one read. */

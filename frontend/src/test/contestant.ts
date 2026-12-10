@@ -134,7 +134,7 @@ export const languageField = inputField({
   id: 'language',
   type: 'enum',
   label: 'language',
-  options: ['python'],
+  options: [{ id: 'python', name: 'Python' }],
 });
 
 export const taskPage: TaskPage = {

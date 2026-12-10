@@ -40,8 +40,6 @@ from forge.domain.run_task import (
     hidden_again,
     manifest_files,
     members,
-    most_shown,
-    openness,
     self_reported_question,
     shown_under,
     unreleased,
@@ -52,7 +50,7 @@ from forge.domain.types import Type
 from forge.domain.workflow_definition import RunWorkflow, run_workflow_of
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
 from forge.services.entrant_view import shown_now
-from forge.testing import RUN_WORKFLOWS
+from forge.testing import RUN_WORKFLOWS, check_written
 from tests.conftest import sibling
 
 
@@ -145,24 +143,24 @@ inputs:
   time_limit: number
   judge_time_limit: number
 steps:
-  - id: game
+  - id: entrant
     use: unicon/exec
     with:
-      programs:
-        entrant:
-          program: ["${{ inputs.code }}"]
-          language: python
-          cpu_time_limit: ${{ inputs.time_limit }}
-          memory_limit: 256
-        judge:
-          program: ["${{ inputs.judge }}"]
-          language: python
-          manifest: ${{ inputs.judge_manifest }}
-          cpu_time_limit: ${{ inputs.judge_time_limit }}
-          memory_limit: 256
-      links: [entrant -> judge, judge -> entrant]
+      program: ["${{ inputs.code }}"]
+      language: python
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: 256
+  - id: judge
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.judge }}"]
+      language: python
+      manifest: ${{ inputs.judge_manifest }}
+      cpu_time_limit: ${{ inputs.judge_time_limit }}
+      memory_limit: 256
+links: [entrant <-> judge]
 outputs:
-  moves: {from: "${{ steps.game.judge.moves }}", unit: moves}
+  moves: {from: "${{ steps.judge.moves }}", unit: moves}
 """
 """An interactive workflow whose judge's manifest is the task's, so what
 reads its reports is checked at the task's save."""
@@ -308,8 +306,9 @@ def check(
     machine: Machine = PLATFORM_MACHINE,
 ) -> RunTaskCheck:
     definition = parse_task(task)
-    parsed = workflow_of(workflow)
-    checked = check_run_workflow(parsed, primitives, WorkflowFiles(frozenset(files), files))
+    parsed, checked = check_written(
+        workflow_of(workflow), primitives, WorkflowFiles(frozenset(files), files)
+    )
     assert checked.problems == []
     return check_run_task(
         definition,
@@ -980,7 +979,7 @@ def test_manifests_that_disagree_on_a_columns_type_are_refused(
 
     assert (
         "judge/program.yaml declares moves as a number and judge/text.yaml as text, but step "
-        "game writes moves as one output of every run. Give it one type in every file."
+        "judge writes moves as one output of every run. Give it one type in every file."
     ) in [problem["message"] for problem in found.problems]
     assert found.task is None
 
@@ -1043,7 +1042,7 @@ def test_manifests_that_disagree_on_a_value_the_workflow_does_not_read_are_refus
 
     assert [problem["message"] for problem in found.problems] == [
         "judge/program.yaml declares note as a number and judge/text.yaml as text, but step "
-        "game writes note as one output of every run. Give it one type in every file."
+        "judge writes note as one output of every run. Give it one type in every file."
     ]
 
 
@@ -1075,7 +1074,7 @@ def test_the_judge_needs_a_longer_time_limit_than_its_peer(
     found = judged(primitives, JUDGED_TASK.replace("judge_time_limit: 3", "judge_time_limit: 1"))
 
     assert at(found, "inputs.judge_time_limit") == [
-        "In the step game, judge is given a manifest, so it judges, and needs a longer wall "
+        "judge is given a manifest, so it judges, and needs a longer wall "
         "time limit than entrant: 3 seconds is not more than 3. A wall time limit left out is "
         "twice the CPU limit and a second, and entrant's should run out first."
     ]
@@ -1370,21 +1369,23 @@ def test_each_scoring_refusal_names_its_path(
     assert any(words in message for message in at(found, path)), found.problems
 
 
-def test_a_name_under_both_later_moments_is_shown_at_whichever_comes_first(
+def test_a_name_under_both_later_moments_is_refused_at_the_second(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     both = ISLANDS.replace(
-        "      runs: [{of: all, fields: [verdict, score, time_ms]}]\n",
-        "      runs: [{of: all, fields: [verdict, score, time_ms]}]\n"
-        "    after_release:\n"
+        ISLANDS_AFTER,
+        ISLANDS_AFTER + "    after_release:\n"
         "      values: [st1]\n"
-        "      inputs: [time_limit]\n"
         "      runs: [{of: all, fields: [score]}]\n",
     )
 
-    task = ok(islands(primitives, both))
+    found = islands(primitives, both)
 
-    assert task.show.after_release.values == ["st1"]
+    said = "st1 is already shown after the deadline. Show it at one moment: remove this one."
+    assert at(found, "scoring.show.after_release.values[0]") == [said]
+    assert at(found, "scoring.show.after_release.runs[0].fields[0]") == [
+        said.replace("st1", "score")
+    ]
 
 
 def test_a_number_is_one_key_however_it_is_written(
@@ -1599,38 +1600,6 @@ def test_what_was_shown_cannot_be_hidden_or_shown_later() -> None:
     assert len(hidden_again(before, _scoring(later), {"r3": ISLANDS_KEYS["r3"]})) == 3
 
 
-def test_what_was_shown_is_every_moment_any_publication_showed_it_at() -> None:
-    first = ShownUnder(
-        {("values", "a"): frozenset({ALWAYS}), ("values", "b"): frozenset({AFTER_RELEASE})}
-    )
-    second = ShownUnder({("values", "b"): frozenset({AFTER_DEADLINE})})
-
-    assert most_shown([first, second]) == ShownUnder(
-        {
-            ("values", "a"): frozenset({ALWAYS}),
-            ("values", "b"): frozenset({AFTER_DEADLINE, AFTER_RELEASE}),
-        }
-    )
-
-
-def test_a_name_under_both_later_moments_counts_as_shown_at_whichever_came_first() -> None:
-    both = ISLANDS.replace(
-        ISLANDS_AFTER, ISLANDS_AFTER + "    after_release:\n      values: [total]\n"
-    )
-    before = shown_under(_scoring(both), ISLANDS_KEYS)
-    deadline_only = _scoring(ISLANDS)
-
-    assert before.shown[("values", "total")] == {AFTER_DEADLINE, AFTER_RELEASE}
-    # Before the deadline, with results released, the release came first.
-    assert [
-        problem["message"].split(",")[0]
-        for problem in hidden_again(
-            before, deadline_only, ISLANDS_KEYS, openness(released=True, revealed=False)
-        )
-    ] == ["Entrants have been shown total once results are released"]
-    assert hidden_again(before, deadline_only, ISLANDS_KEYS) == []
-
-
 def test_what_after_release_listed_counts_as_not_shown_without_a_release() -> None:
     shown = ShownUnder(
         {
@@ -1695,7 +1664,8 @@ def test_a_value_listed_sooner_than_what_it_reads_is_refused(
     # A name show does not list is free to read, and so is one listed as
     # soon or sooner.
     ok(islands(primitives, RELEASING))
-    ok(islands(primitives, RELEASING.replace("values: [st2]", "values: [st1, st2, total]")))
+    together = RELEASING.replace("      values: [st1]\n", "", 1)
+    ok(islands(primitives, together.replace("values: [st2]", "values: [st1, st2, total]")))
 
 
 def test_an_entered_mark_under_after_release_is_not_given_away_by_a_value_shown_sooner(

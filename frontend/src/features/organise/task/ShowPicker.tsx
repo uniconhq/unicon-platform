@@ -4,9 +4,9 @@ import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
 import { IconButton } from '@/ui/IconButton';
 import { Select } from '@/ui/Select';
+import type { ShowHidden } from '@/api/types';
 import {
   MOMENTS,
-  hidesAlways,
   momentsOf,
   renamedInShow,
   runEntries,
@@ -16,7 +16,6 @@ import {
   withRunMoment,
   withoutInShow,
   type Moment,
-  type RunRow,
   type ScoreGroup,
   type Show,
   type ShowKind,
@@ -30,8 +29,16 @@ export type ShowRow = {
   label: string;
 };
 
-/** The one warning, on a row: it was shown always, and entrants have been graded. */
+/** The one warning, on a row the server says the draft hides of what entrants are shown. */
 const SEEN = 'Entrants may have seen this. The save asks before hiding it.';
+
+/** The one warning for run fields, which may have been shown under any entry. */
+function runsSeen(names: string[], fields: ShowRow[]): string {
+  const labels = names.map(
+    (name) => fields.find((field) => field.name === name)?.label ?? name,
+  );
+  return `Entrants may have seen ${labels.join(', ')} of some runs. The save asks before hiding it.`;
+}
 
 /** What a run entry's `of` reads as in its picker. */
 function ofLabel(of: string): string {
@@ -54,30 +61,26 @@ function withListed(rows: ShowRow[], listed: string[]): ShowRow[] {
 
 /**
  * What entrants see of a submission, and when: a row for each part `show`
- * can name, in sections, and a box to tick for each moment. Always shows a part
- * at both later moments too, so it turns them on, greyed; the later two are
- * separate, either may come first, and both may be on. A run entry picks
- * runs by a group or `all`, with a row for each field of a run.
+ * can name, in sections, and a box to tick for each moment. A part has one
+ * moment; Always shows it at both later moments too, so it turns them on,
+ * greyed. A run entry picks runs by a group or `all`, with a row for each
+ * field of a run.
  */
 export function ShowPicker({
   show,
-  saved,
-  graded,
+  hidden,
   disabled,
   values,
   settings,
   outputs,
   fields,
   groups,
-  runs,
   troubles,
   onChange,
 }: {
   show: Show;
-  /** `show` as the card read it, so hiding what was shown always is warned of. */
-  saved: Show;
-  /** A graded submission exists, so what was shown always has been seen. */
-  graded: boolean;
+  /** What the server says `show` hides of what entrants are shown now. */
+  hidden: ShowHidden | undefined;
   disabled: boolean;
   values: ShowRow[];
   /** The task's settings, which every run shares. */
@@ -87,7 +90,6 @@ export function ShowPicker({
   /** What each run has: its repeated inputs and its outputs. */
   fields: ShowRow[];
   groups: ScoreGroup[];
-  runs: RunRow[];
   /** What the last save said of each row, by `showSpot`. */
   troubles: ReadonlyMap<string, string>;
   onChange: (show: Show) => void;
@@ -126,11 +128,7 @@ export function ShowPicker({
             row={row}
             moments={momentsOf(show, kind, row.name)}
             trouble={troubles.get(showSpot(kind, row.name))}
-            warn={
-              graded && hidesAlways(saved, show, { kind, name: row.name })
-                ? SEEN
-                : undefined
-            }
+            warn={hidden?.[kind].includes(row.name) === true ? SEEN : undefined}
             disabled={disabled}
             onToggle={(moment, on) =>
               onChange(withMoment(show, kind, row.name, moment, on))
@@ -223,18 +221,6 @@ export function ShowPicker({
                     named={`${row.label} of ${of}`}
                     moments={runMoments(show, of, row.name)}
                     trouble={troubles.get(showSpot('runs', of, row.name))}
-                    warn={
-                      graded &&
-                      hidesAlways(saved, show, {
-                        kind: 'runs',
-                        of,
-                        field: row.name,
-                        runs,
-                        groups,
-                      })
-                        ? SEEN
-                        : undefined
-                    }
                     disabled={disabled}
                     onToggle={(moment, on) =>
                       onChange(withRunMoment(show, of, row.name, moment, on))
@@ -246,6 +232,11 @@ export function ShowPicker({
           })}
         </table>
       </div>
+      {hidden !== undefined && hidden.runs.length > 0 && (
+        <BodyText size="sm" tone="secondary">
+          {runsSeen(hidden.runs, fields)}
+        </BodyText>
+      )}
       {entries.length === 0 && (
         <BodyText size="sm" tone="secondary">
           No runs are shown. Add runs to show a group&apos;s or every run&apos;s.
@@ -284,7 +275,7 @@ function Row({
   moments: Moment[];
   /** What the last save said of it. */
   trouble: string | undefined;
-  warn: string | undefined;
+  warn?: string;
   disabled: boolean;
   onToggle: (moment: Moment, on: boolean) => void;
 }) {

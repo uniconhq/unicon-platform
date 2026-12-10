@@ -42,7 +42,10 @@ const language = inputField({
   id: 'language',
   type: 'enum',
   label: 'Language',
-  options: ['c', 'cpp'],
+  options: [
+    { id: 'c', name: 'C' },
+    { id: 'cpp', name: 'C++' },
+  ],
 });
 
 describe('the panel inputs', () => {
@@ -51,7 +54,15 @@ describe('the panel inputs', () => {
       solution,
       program,
       language,
-      inputField({ id: 'level', type: 'enum', options: ['a', 'b'], default: 'b' }),
+      inputField({
+        id: 'level',
+        type: 'enum',
+        options: [
+          { id: 'a', name: 'a' },
+          { id: 'b', name: 'b' },
+        ],
+        default: 'b',
+      }),
       inputField({ id: 'alpha', type: 'number', default: '0.5' }),
       inputField({ id: 'fast', type: 'boolean', default: true }),
     ]);
@@ -104,7 +115,7 @@ describe('the checks before anything is sent', () => {
     expect(refused?.extensions['errors']).toEqual([
       { input: 'submission', message: 'This input needs a file.' },
       { input: 'program', message: 'This input needs at least one file.' },
-      { input: 'language', message: 'Choose one of c, cpp.' },
+      { input: 'language', message: 'Choose one of C, C++.' },
     ]);
   });
 
@@ -307,7 +318,12 @@ describe('what a submit sends', () => {
         inputField({ id: 'note', type: 'text', parts }),
         inputField({ id: 'seed', type: 'number', parts }),
         inputField({ id: 'file', type: 'file', parts }),
-        inputField({ id: 'choice', type: 'enum', options: ['python'], parts }),
+        inputField({
+          id: 'choice',
+          type: 'enum',
+          options: [{ id: 'python', name: 'Python' }],
+          parts,
+        }),
       ],
       {
         flag: {

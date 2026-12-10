@@ -139,7 +139,7 @@ export function SettingsText({
           readOnly
         />
       )}
-      <ContestChanges place={place} />
+      <ContestChanges place={place} manages={manages} />
     </div>
   );
 }

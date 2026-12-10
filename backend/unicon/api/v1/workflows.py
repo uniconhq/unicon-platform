@@ -39,6 +39,7 @@ from unicon.schemas.workflows import (
     CreateVersion,
     CreateWorkflow,
     DefinitionProblem,
+    Pipe,
     Primitive,
     SaveDraft,
     Version,
@@ -88,14 +89,20 @@ async def list_workflows(session: CurrentSession) -> list[WorkflowItem]:
 async def check_workflow(session: CurrentSession, body: CheckDefinition) -> Checked:
     """Every problem a version of the request would be refused for, each
     at its place in the request, against the primitives its steps use as
-    the caller reads them. Nothing is written. Given `owner` and `name`, a
-    draft that would hold that workflow is refused, and the problem carries
-    `step`.
+    the caller reads them, and the pipes its links make. Nothing is
+    written. Given `owner` and `name`, a draft that would hold that
+    workflow is refused, and the problem carries `step`.
     """
     found = await workflows.check(
         session, body.request, owner=body.owner, name=body.name, paths=body.paths
     )
-    return Checked(problems=[DefinitionProblem(**problem) for problem in found])
+    return Checked(
+        problems=[DefinitionProblem(**problem) for problem in found],
+        pipes=[
+            Pipe.model_validate(pipe, from_attributes=True)
+            for pipe in workflows.pipes(body.request)
+        ],
+    )
 
 
 @router.get("/workflow-search", operation_id="searchWorkflows", summary="Search visible workflows")

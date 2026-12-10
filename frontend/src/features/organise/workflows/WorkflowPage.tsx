@@ -180,12 +180,12 @@ function VersionView({
         onRetry={() => void checked.refetch()}
       />
     );
-  if (checked.data.length > 0)
+  if (checked.data.problems.length > 0)
     return (
       <>
         {bar(null)}
         <Unopenable label={ref}>
-          <DefinitionErrors errors={checked.data} />
+          <DefinitionErrors errors={checked.data.problems} />
         </Unopenable>
       </>
     );

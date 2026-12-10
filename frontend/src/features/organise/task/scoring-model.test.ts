@@ -17,7 +17,6 @@ import {
   testColumns,
   printed,
   emptyShow,
-  hidesAlways,
   momentsOf,
   readScoring,
   renamed,
@@ -197,6 +196,7 @@ const SHOWN = [
   '  values:',
   '    points: 1',
   '    bonus: 2',
+  '    extra: 3',
   '  show:',
   '    always:',
   '      values: [points]',
@@ -209,7 +209,7 @@ const SHOWN = [
   '      runs:',
   '        - {of: all, fields: [input, answer, score]}',
   '    after_release:',
-  '      values: [bonus]',
+  '      values: [extra]',
   '',
 ].join('\n');
 
@@ -224,13 +224,7 @@ describe('a show', () => {
       'always',
       false,
     );
-    const back = withMoment(
-      withMoment(toggled, 'values', 'bonus', 'after_deadline', true),
-      'values',
-      'bonus',
-      'after_release',
-      true,
-    );
+    const back = withMoment(toggled, 'values', 'bonus', 'after_deadline', true);
     expect(back).toEqual(before.show);
     writeScoring(doc, before, { ...before, show: back }, (value) => value.tree);
     expect(doc).toEqual(open(SHOWN));
@@ -259,7 +253,7 @@ describe('a show', () => {
     for (const [moment, name] of [
       ['always', 'points'],
       ['after_deadline', 'bonus'],
-      ['after_release', 'bonus'],
+      ['after_release', 'extra'],
     ] as const) {
       show = withMoment(show, 'values', name, moment, false);
     }
@@ -277,21 +271,14 @@ describe('a show', () => {
     expect(doc['scoring']).not.toHaveProperty('show');
   });
 
-  it('turns both later moments on with Always, which they never do to each other', () => {
+  it('keeps one moment for each name, turning one on taking it out of the others', () => {
     let show = emptyShow();
     show = withMoment(show, 'values', 'score', 'after_deadline', true);
     expect(momentsOf(show, 'values', 'score')).toEqual(['after_deadline']);
     show = withMoment(show, 'values', 'score', 'after_release', true);
-    // Both later ones on write the name under both.
-    expect(show.after_deadline.values).toEqual(['score']);
-    expect(show.after_release.values).toEqual(['score']);
-    show = withMoment(show, 'values', 'score', 'after_deadline', false);
     expect(momentsOf(show, 'values', 'score')).toEqual(['after_release']);
-
     show = withMoment(show, 'values', 'score', 'always', true);
-    // Always shows it then already, so the later moments do not list it again.
     expect(momentsOf(show, 'values', 'score')).toEqual(['always']);
-    expect(withMoment(show, 'values', 'score', 'after_deadline', true)).toBe(show);
     expect(withMoment(show, 'values', 'score', 'always', false)).toEqual(emptyShow());
   });
 
@@ -303,64 +290,15 @@ describe('a show', () => {
     expect(show.after_deadline.runs).toEqual([
       { of: 'sample', fields: ['time_ms', 'score'] },
     ]);
-    expect(runMoments(show, 'sample', 'score')).toEqual([
-      'after_deadline',
-      'after_release',
-    ]);
+    // One moment: the deadline took it out of the release.
+    expect(runMoments(show, 'sample', 'score')).toEqual(['after_deadline']);
+    expect(show.after_release.runs).toEqual([]);
     show = withRunMoment(show, 'sample', 'score', 'always', true);
     expect(runMoments(show, 'sample', 'score')).toEqual(['always']);
     expect(show.after_release.runs).toEqual([]);
     expect(show.after_deadline.runs).toEqual([{ of: 'sample', fields: ['time_ms'] }]);
     show = withRunMoment(show, 'sample', 'time_ms', 'after_deadline', false);
     expect(show.after_deadline.runs).toEqual([]);
-  });
-
-  it('calls it hiding only when a part shown always stops reaching what it reached', () => {
-    const rows = ['sample.in', 'big.in'].map((input, index) => ({
-      id: String(index),
-      title: input,
-      cells: { input },
-    }));
-    const sample: ScoreGroup = {
-      key: 'g',
-      name: 'sample',
-      picks: { input: ['sample.in'] },
-      none: false,
-    };
-    const saved = withRunMoment(
-      withMoment(emptyShow(), 'values', 'score', 'always', true),
-      'sample',
-      'score',
-      'always',
-      true,
-    );
-    const field = {
-      kind: 'runs' as const,
-      field: 'score',
-      runs: rows,
-      groups: [sample],
-    };
-    expect(hidesAlways(saved, emptyShow(), { kind: 'values', name: 'score' })).toBe(
-      true,
-    );
-    expect(
-      hidesAlways(saved, withMoment(saved, 'values', 'score', 'after_deadline', true), {
-        kind: 'values',
-        name: 'score',
-      }),
-    ).toBe(false);
-    // Moving a field from sample to all reaches every run sample did.
-    const moved = withRunMoment(
-      withRunMoment(saved, 'sample', 'score', 'always', false),
-      'all',
-      'score',
-      'always',
-      true,
-    );
-    expect(hidesAlways(saved, moved, { ...field, of: 'sample' })).toBe(false);
-    const savedAll = withRunMoment(emptyShow(), 'all', 'score', 'always', true);
-    const narrowed = withRunMoment(emptyShow(), 'sample', 'score', 'always', true);
-    expect(hidesAlways(savedAll, narrowed, { ...field, of: 'all' })).toBe(true);
   });
 });
 

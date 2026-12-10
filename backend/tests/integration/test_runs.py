@@ -180,13 +180,11 @@ async def test_the_organisers_read_the_result_whole(
 ) -> None:
     grading = await _submitted(client, entered)
     await sign_in_as(client, entered, 7)
-    before = (await client.get(f"{TASK}/workflow-form")).json()
     await sign_in_as(client, entered, 20)
     await run_pipelines(client)
     await sign_in_as(client, entered, 7)
 
     [entry] = (await client.get(f"{TASK}/gradings")).json()
-    form = (await client.get(f"{TASK}/workflow-form")).json()
     organised = await _organised(client, entry["by"]["entrant"])
 
     row = entry["grading"]
@@ -194,7 +192,6 @@ async def test_the_organisers_read_the_result_whole(
     assert "log" not in row and "progress" not in row and "result" not in row
     by = entry["by"]
     assert (by["entrant_name"], by["user_id"], by["username"]) == ("carol", 20, "carol")
-    assert (before["graded"], form["graded"]) == (False, True)
     [run] = organised["runs"]
     assert (run["id"], run["state"]) == (STARTER_RUN, None)
     assert {"title": "score", "unit": None, "number": "1"} in run["reports"]

@@ -166,11 +166,7 @@ async def test_the_workflow_form_gives_the_inputs_of_the_workflow_the_task_names
 
     assert form.status_code == 200, form.text
     body = form.json()
-    assert (body["workflow"], body["problem"], body["graded"]) == (
-        "unicon/classic@v6",
-        None,
-        False,
-    )
+    assert (body["workflow"], body["problem"]) == ("unicon/classic@v6", None)
     assert [(found["id"], found["type"]) for found in body["inputs"]] == [
         ("code", "folder"),
         ("language", "enum"),
@@ -182,22 +178,21 @@ async def test_the_workflow_form_gives_the_inputs_of_the_workflow_the_task_names
     language = body["inputs"][1]
     assert language["optional"] is False
     assert language["options"] == [
-        "c",
-        "cpp",
-        "java",
-        "kotlin",
-        "python",
-        "javascript",
-        "typescript",
-        "csharp",
-        "rust",
-        "r",
-        "ruby",
+        {"id": "c", "name": "C"},
+        {"id": "cpp", "name": "C++"},
+        {"id": "java", "name": "Java"},
+        {"id": "kotlin", "name": "Kotlin"},
+        {"id": "python", "name": "Python"},
+        {"id": "javascript", "name": "JavaScript"},
+        {"id": "typescript", "name": "TypeScript"},
+        {"id": "csharp", "name": "C#"},
+        {"id": "rust", "name": "Rust"},
+        {"id": "r", "name": "R"},
+        {"id": "ruby", "name": "Ruby"},
     ]
     time_limit = body["inputs"][4]
     assert (time_limit["title"], time_limit["unit"]) == ("Time limit", "seconds")
     assert sorted(body) == [
-        "graded",
         "inputs",
         "limits",
         "newer",

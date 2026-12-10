@@ -165,11 +165,12 @@ function EntrantFields({
   const options = declared.options ?? [];
   const chosen = chosenOf(input.options);
   const offered = offeredOf(declared, input);
-  const strays = chosen.filter((option) => !options.includes(option));
+  const strays = chosen.filter((option) => !options.some((each) => each.id === option));
   const toggle = (option: string, on: boolean) =>
     onChange({
       options: options
-        .filter((kept) => (kept === option ? on : chosen.includes(kept)))
+        .filter((kept) => (kept.id === option ? on : chosen.includes(kept.id)))
+        .map((kept) => kept.id)
         .join(', '),
     });
 
@@ -248,10 +249,10 @@ function EntrantFields({
           <div className={classes.grid}>
             {options.map((option) => (
               <Checkbox
-                key={option}
-                label={option}
-                checked={chosen.includes(option)}
-                onChange={(on) => toggle(option, on)}
+                key={option.id}
+                label={option.name}
+                checked={chosen.includes(option.id)}
+                onChange={(on) => toggle(option.id, on)}
                 disabled={disabled}
               />
             ))}

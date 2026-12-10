@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { $api } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
 import type { WorkflowItem } from '@/api/types';
@@ -8,19 +8,28 @@ import { Button } from '@/ui/Button';
 import { Modal } from '@/ui/Modal';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import type { Values } from '../forms/values';
 import { ListedVersionFile, SavedFolder } from '../files/FilePreview';
 import type { VersionPlace } from '../files/place';
 import type { BoxDecl } from './boxes';
+import { checkQuery } from './check';
 import { Drawer } from './Drawer';
 import { drawerTitle, type Selected } from './lines';
 import type { Workflow } from './model';
-import { FilePanel, InputsPanel, LockedPanel, OutputsPanel, StepPanel } from './Panels';
+import {
+  FilePanel,
+  InputsPanel,
+  LinkPanel,
+  LockedPanel,
+  OutputsPanel,
+  StepPanel,
+} from './Panels';
 import { pinned } from './pins';
 import type { PrimitiveInfo } from './primitives';
 import type { Staging } from './staged-upload';
 import { fileType } from './words';
 
-const NO_PROBLEMS = pinned([], 0, [], []);
+const NO_PROBLEMS = pinned([], 0, 0, [], []);
 const NOTHING = () => undefined;
 
 /**
@@ -28,12 +37,14 @@ const NOTHING = () => undefined;
  * fields locked, as a version never changes. A version passed every check
  * when it was published, so it has no problems to show. A workflow file's
  * box downloads the file, or each file of the folder, as the version holds it,
- * and Files on the bar lists every file of the version.
+ * and Files on the bar lists every file of the version. A link shows the
+ * pipes forge says it makes.
  */
 export function VersionDrawer({
   owner,
   name,
   version,
+  request,
   workflow,
   primitives,
   boxes,
@@ -43,12 +54,17 @@ export function VersionDrawer({
   owner: string;
   name: string;
   version: string;
+  request: Values;
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
   boxes: ReadonlyMap<string, BoxDecl>;
   selected: Selected | null;
   onClose: () => void;
 }) {
+  const checked = useQuery({
+    ...checkQuery(request),
+    enabled: selected?.kind === 'link',
+  });
   const staging: Staging = {
     place: { kind: 'workflow', owner, name },
     changes: [],
@@ -69,6 +85,16 @@ export function VersionDrawer({
         fitting={() => []}
         onRemoved={NOTHING}
         onZoom={NOTHING}
+        onLink={NOTHING}
+      />
+    ) : selected.kind === 'link' ? (
+      <LinkPanel
+        workflow={workflow}
+        index={selected.index}
+        pipes={checked.data?.pipes ?? []}
+        pinned={NO_PROBLEMS}
+        change={NOTHING}
+        onRemoved={NOTHING}
       />
     ) : selected.kind === 'input' ? (
       <InputsPanel

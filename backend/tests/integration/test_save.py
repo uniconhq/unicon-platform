@@ -302,6 +302,35 @@ async def test_a_change_kept_as_a_draft_is_published_by_an_empty_confirmed_save(
     assert (await client.get(TASK)).json()["draft"] is False
 
 
+async def test_a_task_restored_to_an_older_version_asks_first_and_publishes_it_again(
+    client: httpx.AsyncClient, running: FakeForge
+) -> None:
+    before = (await client.get(TASK)).json()["head"]
+    faster = await _save(
+        client, request=await _request(client, "time_limit: 2", "time_limit: 1"), confirm=True
+    )
+    assert faster.json()["number"] == 2
+    await run_pipelines(client, pipelines=("save",))
+
+    asked = await client.post(f"{TASK}/restore", json={"version": before}, headers=ORIGIN)
+    assert (asked.status_code, asked.json()["code"]) == (409, "confirmation_required")
+    restored = await prepared(
+        client,
+        await client.post(
+            f"{TASK}/restore",
+            json={"version": before, "confirm": True, "asked": asked.json()["asked"]},
+            headers=ORIGIN,
+        ),
+    )
+
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["number"] == 3
+    request = (await read(client, f"{TASK}/request"))["request"]
+    assert "time_limit: 2" in request_text(request).decode()
+    unknown = await client.post(f"{TASK}/restore", json={"version": "0" * 40}, headers=ORIGIN)
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "not_found")
+
+
 async def test_a_save_with_a_stale_token_is_a_conflict(
     client: httpx.AsyncClient, sum_task: FakeForge
 ) -> None:

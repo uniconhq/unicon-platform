@@ -290,6 +290,35 @@ async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
     assert unpublished.status_code == 200, unpublished.text
 
 
+async def test_the_grid_asks_what_a_draft_hides_of_what_entrants_are_shown_now(
+    client: httpx.AsyncClient, entered: FakeForge
+) -> None:
+    await sign_in_as(client, entered, 7)
+    same = {
+        "always": {"values": ["score"], "runs": [{"of": "all", "fields": ["verdict", "score"]}]}
+    }
+
+    async def hidden(show: dict[str, Any]) -> httpx.Response:
+        return await client.post(f"{TASK}/show-hidden", json={"show": show}, headers=ORIGIN)
+
+    emptied, kept, wrong = (
+        await hidden({}),
+        await hidden(same),
+        await hidden({"always": {"values": ["nothing"]}}),
+    )
+
+    # The running contest has served the task, so what it shows has been shown.
+    assert emptied.status_code == 200, emptied.text
+    assert emptied.json() == {
+        "values": ["score"],
+        "inputs": [],
+        "outputs": [],
+        "runs": ["verdict", "score"],
+    }
+    assert kept.json() == {"values": [], "inputs": [], "outputs": [], "runs": []}
+    assert (wrong.status_code, wrong.json()["code"]) == (422, "invalid_definition")
+
+
 async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
     """acme/spring/sum on acme/checked@v1, its checker the folder `checker/`
     and shown always among its settings, saved by ada, with carol signed in

@@ -175,6 +175,12 @@ const noContests = [
   http.get('/api/v1/contests', () => HttpResponse.json([])),
 ];
 
+/** A draft show that hides nothing entrants were shown, until a test says what it hides. */
+const nothingHidden = http.post(
+  '/api/v1/orgs/:org/contests/:contest/tasks/:task/show-hidden',
+  () => HttpResponse.json({ values: [], inputs: [], outputs: [], runs: [] }),
+);
+
 /** A preview of a task's show that shows nothing, until a test says what it shows. */
 const nothingPreviewed = http.post(
   '/api/v1/orgs/:org/contests/:contest/tasks/:task/show-preview',
@@ -303,7 +309,6 @@ const emptyOrganising = [
       newer: null,
       problem: null,
       inputs: [],
-      graded: false,
       yanked: null,
       text_values: [],
       value_words: {},
@@ -395,6 +400,7 @@ export const server = setupServer(
   ...noInvites,
   noGradings,
   nothingPreviewed,
+  nothingHidden,
   ...emptyOrganising,
   ...noThreads,
   ...noBoards,

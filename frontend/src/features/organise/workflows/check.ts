@@ -4,8 +4,9 @@ import type { Values } from '../forms/values';
 /**
  * The forge's check of a draft's request as a version would be checked,
  * without writing anything: every problem at its path in the request, none
- * when it would make a version. Each answer is kept, as it doesn't change
- * while the page is open; a call for a request since edited is cancelled.
+ * when it would make a version, and the pipes its links make. Each answer is
+ * kept, as it doesn't change while the page is open; a call for a request
+ * since edited is cancelled.
  */
 export function checkQuery(request: Values, paths?: readonly string[]) {
   const ordered = paths === undefined ? undefined : [...paths].sort();
@@ -16,7 +17,7 @@ export function checkQuery(request: Values, paths?: readonly string[]) {
         body: { request, ...(ordered === undefined ? {} : { paths: ordered }) },
         signal,
       });
-      return data?.problems ?? [];
+      return { problems: data?.problems ?? [], pipes: data?.pipes ?? [] };
     },
     staleTime: Infinity,
     retry: false,

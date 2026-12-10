@@ -81,6 +81,74 @@ describe("a contest's stored settings, on its Settings page (M43)", () => {
     ).toHaveLength(1);
   });
 
+  it('restores an older version as a new change once the server’s question is answered', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      signedIn,
+      taskList,
+      ...repoFiles,
+      http.get(`${CONTEST_API}/history`, () =>
+        HttpResponse.json([
+          {
+            version: 'b2',
+            message: 'Open',
+            author: 'kenny',
+            author_id: 7,
+            at: '2026-09-12T09:00:00Z',
+          },
+          {
+            version: 'a1',
+            message: 'Make',
+            author: 'kenny',
+            author_id: 7,
+            at: '2026-09-11T09:00:00Z',
+          },
+        ]),
+      ),
+      http.post(`${CONTEST_API}/files/:path/rollback`, async ({ request }) => {
+        const body = (await request.json()) as { confirm: boolean };
+        sent.push(body);
+        return body.confirm
+          ? HttpResponse.json({ version: 'c3c3c3c3', notes: [] })
+          : problem(409, 'confirmation_required', {
+              detail: 'The contest is running. Save this change now?',
+              changes: ['The contest ends later.'],
+              asked: 'b2:1',
+            });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(CONTEST_SETTINGS);
+
+    const part = await stored();
+    await user.click(await within(part).findByRole('button', { name: 'Every change' }));
+    const changes = await within(part).findByRole('list', {
+      name: 'Changes to the settings',
+    });
+    expect(within(changes).getAllByRole('button', { name: /^Restore/ })).toHaveLength(
+      1,
+    );
+    await user.click(
+      within(changes).getByRole('button', { name: /^Restore the settings/ }),
+    );
+    await user.click(
+      await within(changes).findByRole('button', { name: 'Save the change' }),
+    );
+
+    expect(await within(changes).findByRole('status')).toHaveTextContent(
+      'Saved as version c3c3c3c.',
+    );
+    expect(sent).toEqual([
+      { version: 'a1', token: expect.any(String) as string, confirm: false },
+      {
+        version: 'a1',
+        token: expect.any(String) as string,
+        confirm: true,
+        asked: 'b2:1',
+      },
+    ]);
+  });
+
   it('scrolls to them from View file once the form above them has loaded', async () => {
     // The test's document draws nothing, so it has no scrolling of its own.
     const scrolled: Element[] = [];

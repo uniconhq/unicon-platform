@@ -49,21 +49,8 @@ function withOf(values: Values, id: string): Values {
   return (step?.with ?? {}) as Values;
 }
 
-/** CLASSIC with a step that runs the submission as one of programs side by side. */
-const GAME = CLASSIC.replace(
-  'outputs:\n',
-  [
-    '  - id: game',
-    '    use: unicon/exec',
-    '    with:',
-    '      programs:',
-    '        entrant:',
-    '          program: ["${{ inputs.submission }}"]',
-    '          language: c',
-    'outputs:',
-    '',
-  ].join('\n'),
-);
+/** CLASSIC with its two steps linked, run checking run's output as it goes. */
+const GAME = CLASSIC.replace('outputs:\n', 'links: [run -> check]\noutputs:\n');
 
 // Most tests read the inputs' and files' boxes, which a browser shows once it
 // chooses to.
@@ -157,36 +144,108 @@ describe('the workflow editor', () => {
     ).not.toContainEqual(expect.stringMatching(/^outcome/));
   });
 
-  it('says a step’s limits are its own where it does not run the entrant’s program (M56)', async () => {
-    const { user } = openEditor({ draft: GAME });
+  it('links a step with another from its drawer', async () => {
+    const { user } = openEditor();
 
-    const game = await openStep(user, 'game');
-    expect(within(game).getByText('Details').closest('details')).toHaveTextContent(
-      'What this step gets each time it runs: up to 10 seconds, 1136 MB of memory, 1056 processes, 64 MB of output. These are the step’s own limits, not the entrant’s program’s.',
+    const run = await openStep(user, 'run');
+    expect(within(run).queryByRole('checkbox', { name: /Stop the others/ })).toBeNull();
+    await user.selectOptions(
+      within(run).getByRole('combobox', { name: 'Link it with' }),
+      'check',
     );
+
+    expect((await savedValues(user)).links).toEqual(['run -> check']);
   });
 
-  it('offers to clear a list a port takes as one value, such as its links', async () => {
-    const linked = GAME.replace(
-      '          language: c\n',
-      [
-        '          language: c',
-        '        judge:',
-        '          program: ["${{ inputs.checker }}"]',
-        '          language: c',
-        '      links: [entrant -> judge]',
-        '',
-      ].join('\n'),
-    );
-    const { user } = openEditor({ draft: linked });
+  it('opens a link with the pipes forge names, turns it round, and removes it', async () => {
+    const { user } = openEditor({
+      draft: GAME,
+      pipes: (values) =>
+        (values.links as string[]).flatMap((link, index) => {
+          const [writer = '', , reader = ''] = link.split(' ');
+          return [
+            {
+              link: index,
+              writer,
+              reader,
+              written: `/pipes/to_${reader}`,
+              read: `/pipes/from_${writer}`,
+            },
+          ];
+        }),
+    });
 
-    await user.click(await portButton(user, 'game', 'links'));
+    const run = await openStep(user, 'run');
+    await user.click(within(run).getByRole('button', { name: 'The link with check' }));
+    const link = drawer('Link');
+    expect(await within(link).findByRole('listitem')).toHaveTextContent(
+      'run writes to /pipes/to_check, and check reads it from /pipes/from_run.',
+    );
+
+    await user.click(within(link).getByRole('radio', { name: 'check to run' }));
+    expect(within(link).queryByText(/to_check/)).toBeNull();
+    expect(await within(link).findByRole('listitem')).toHaveTextContent(
+      'check writes to /pipes/to_run, and run reads it from /pipes/from_check.',
+    );
+    expect((await savedValues(user)).links).toEqual(['check -> run']);
     await user.click(
-      within(await openMenu('The port links of game')).getByRole('menuitem', {
-        name: 'Clear the value',
+      within(drawer('Link')).getByRole('button', { name: 'Remove the link' }),
+    );
+    expect(noDrawer()).toBe(true);
+    expect(await savedValues(user)).not.toHaveProperty('links');
+  });
+
+  it('says a link’s problem in its drawer', async () => {
+    const message = 'run and check are linked above already.';
+    const { user } = openEditor({
+      draft: GAME,
+      problems: () => [{ path: ['links', 0], message }],
+    });
+
+    const run = await openStep(user, 'run');
+    await user.click(within(run).getByRole('button', { name: 'The link with check' }));
+    expect(
+      await within(drawer('Link')).findByRole('list', {
+        name: 'Problems with this link',
+      }),
+    ).toHaveTextContent(message);
+  });
+
+  it('ticks Stop the others on a linked step, which shows its program’s ports', async () => {
+    const { user } = openEditor({ draft: GAME });
+
+    const check = await openStep(user, 'check');
+    expect(within(check).queryByText('stops_others', { exact: false })).toBeNull();
+    await user.click(
+      within(check).getByRole('checkbox', { name: 'Stop the others when this ends' }),
+    );
+
+    expect(withOf(await savedValues(user), 'check')).toMatchObject({
+      stops_others: true,
+    });
+  });
+
+  it('keeps Stop the others after the link goes, so it can be unticked', async () => {
+    const { user } = openEditor({ draft: GAME });
+
+    const check = await openStep(user, 'check');
+    await user.click(
+      within(check).getByRole('checkbox', { name: 'Stop the others when this ends' }),
+    );
+    await user.click(within(check).getByRole('button', { name: 'The link with run' }));
+    await user.click(
+      within(drawer('Link')).getByRole('button', { name: 'Remove the link' }),
+    );
+    const unlinked = await openStep(user, 'check');
+    await user.click(
+      within(unlinked).getByRole('checkbox', {
+        name: 'Stop the others when this ends',
       }),
     );
-    expect(withOf(await savedValues(user), 'game')).not.toHaveProperty('links');
+
+    const saved = await savedValues(user);
+    expect(saved).not.toHaveProperty('links');
+    expect(withOf(saved, 'check')).not.toHaveProperty('stops_others');
   });
 
   it('says the outcome a step reports and lists how each of its outputs ended, each word in its colour', async () => {

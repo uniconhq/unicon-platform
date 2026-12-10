@@ -290,7 +290,8 @@ class Grading(BaseModel):
     reached the limit of 10 submissions for this task."); null otherwise,
     when a retry would grade it. `regrade` is the regrade of many the
     attempt belongs to, null for none; `change`, given only on the feed read
-    by `regrade`, what that regrade did to the submission.
+    by `regrade`, what that regrade did to the submission. `scored` says
+    whether the grading has scoring, so staff may score it again.
     """
 
     id: uuid.UUID
@@ -313,6 +314,7 @@ class Grading(BaseModel):
     retry_limit: int | None
     regrade: uuid.UUID | None
     change: RegradeChange | None
+    scored: bool
 
 
 class FeedEntry(BaseModel):

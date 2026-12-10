@@ -37,12 +37,12 @@ describe('the task page', () => {
         HttpResponse.json({
           ...publishedTask,
           toolchains: {
-            cpp: { picked: 'gxx 14.3.0', version: '14' },
-            python: { picked: 'python 3.14.3', version: null },
-            kotlin: { picked: 'kotlin 2.4.0', version: '2.4' },
-            csharp: { picked: 'dotnet 10.0.1', version: null },
-            javascript: { picked: 'nodejs 26.1.0', version: '26' },
-            r: { picked: 'r-base 4.5.3', version: '4.5' },
+            cpp: { name: 'C++', tool: 'gcc 14.3.0', version: '14' },
+            python: { name: 'Python', tool: '3.14.3', version: null },
+            kotlin: { name: 'Kotlin', tool: '2.4.0', version: '2.4' },
+            csharp: { name: 'C#', tool: '.NET 10.0.1', version: null },
+            javascript: { name: 'JavaScript', tool: 'Node.js 26.1.0', version: '26' },
+            r: { name: 'R', tool: '4.5.3', version: '4.5' },
           },
         }),
       ),
@@ -280,7 +280,6 @@ describe('the task page', () => {
           workflow: 'unicon/classic@v6',
           newer: null,
           problem: null,
-          graded: false,
           inputs: [],
           yanked: null,
           text_values: [],
@@ -402,7 +401,6 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
           workflow: 'unicon/classic@v6',
           newer: null,
           problem: null,
-          graded: false,
           inputs: [
             declared('time_limit', 'number', { title: 'Time limit', unit: 'seconds' }),
           ],
@@ -619,6 +617,60 @@ describe("the task's publications", () => {
     expect(oldest).toHaveTextContent('Publication 1');
     expect(oldest).toHaveTextContent('changed how submissions are graded');
     expect(within(list).getByText('grade.yml added')).toBeVisible();
+  });
+
+  it('restores a publication the task is not at as a new save, asked first', async () => {
+    const sent: unknown[] = [];
+    server.use(
+      signedIn,
+      taskState,
+      publicationList,
+      ...repoFiles,
+      http.post(`${TASK_API}/restore`, async ({ request }) => {
+        const body = (await request.json()) as { confirm: boolean };
+        sent.push(body);
+        return body.confirm
+          ? HttpResponse.json({ version: '4d5e', errors: [], held_back: [] })
+          : problem(409, 'confirmation_required', {
+              detail: 'The contest is running. Publish this change now?',
+              changes: [],
+              asked: '2b3c:2',
+            });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(`${TASK}/publications`);
+
+    const list = await screen.findByRole('list', { name: 'Publications' });
+    // The task is at publication 2, so only publication 1 is offered.
+    expect(
+      await within(list).findByRole('button', { name: 'Restore publication 1' }),
+    ).toBeVisible();
+    expect(
+      within(list).queryByRole('button', { name: 'Restore publication 2' }),
+    ).toBeNull();
+    await user.click(
+      within(list).getByRole('button', { name: 'Restore publication 1' }),
+    );
+    expect(
+      await within(list).findByRole('button', { name: 'Keep as draft' }),
+    ).toBeVisible();
+    await user.click(
+      await within(list).findByRole('button', { name: 'Publish the change' }),
+    );
+
+    expect(await within(list).findByRole('status')).toHaveTextContent(
+      'Saved as a draft.',
+    );
+    expect(sent).toEqual([
+      { version: '1a2b3c4d5e6f7a8b9c0d', confirm: false, keep_as_draft: false },
+      {
+        version: '1a2b3c4d5e6f7a8b9c0d',
+        confirm: true,
+        asked: '2b3c:2',
+        keep_as_draft: false,
+      },
+    ]);
   });
 
   it('says so when there are none yet', async () => {

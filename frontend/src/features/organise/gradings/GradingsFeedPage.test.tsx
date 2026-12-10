@@ -32,6 +32,7 @@ const grading: Grading = {
   change: null,
   last_good: null,
   submitted_by: null,
+  scored: false,
 };
 
 const ada = { entrant: 'e-ada', entrant_name: 'ada', user_id: 11, username: 'ada' };
@@ -426,6 +427,8 @@ describe('acting on the feed', () => {
     const name = 'A submission 1 by Lovelaces (grace), attempt 1';
     expect(await screen.findByRole('button', { name: `Retry ${name}` })).toBeVisible();
     expect(screen.queryByRole('button', { name: `Cancel ${name}` })).toBeNull();
+    // Nothing of the task is worked out by a program, so there is no scoring to run.
+    expect(screen.queryByRole('button', { name: `Score ${name} again` })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: `Retry ${name}` }));
     const dialog = await screen.findByRole('dialog', {
       name: 'Grade submission 1 again?',
@@ -459,6 +462,41 @@ describe('acting on the feed', () => {
         name: 'Cancel A submission 1 by Lovelaces (grace), attempt 2',
       }),
     ).toBeNull();
+  });
+
+  it('scores a done grading again once asked, without a new attempt', async () => {
+    const scoredRow = {
+      ...sortByTeam,
+      grading: { ...sortByTeam.grading, scored: true },
+    };
+    const asked: string[] = [];
+    server.use(
+      signedIn,
+      taskList,
+      http.post(
+        `${CONTEST_API}/tasks/:task/gradings/:grading/score-again`,
+        ({ params }) => {
+          asked.push(`${String(params.task)}/${String(params.grading)}`);
+          return HttpResponse.json(scoredRow.grading);
+        },
+      ),
+    );
+    feedAnswering(() => [scoredRow]);
+    renderApp(FEED);
+
+    const name = 'A submission 1 by Lovelaces (grace), attempt 1';
+    await userEvent.click(
+      await screen.findByRole('button', { name: `Score ${name} again` }),
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Score submission 1 again?',
+    });
+    expect(dialog).toHaveTextContent('The grading itself does not run again.');
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Score it again' }),
+    );
+    await waitFor(() => expect(asked).toEqual(['sort/g-sort-1']));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it('cancels a system error only once asked, with the sentence the entrant reads, once given', async () => {

@@ -14,6 +14,7 @@ import { PageLink } from '@/ui/PageLink';
 import { Group } from '@/ui/layout';
 import { taskPath } from '@/lib/organiser-paths';
 import { savedBy } from './published';
+import { RestoreVersion } from '../files/RestoreVersion';
 import { TitleForm } from './TitleForm';
 import { ResultsControls } from './ResultsControls';
 import { TaskInContest } from '../contest/TaskEntry';
@@ -125,10 +126,20 @@ export function TaskGradingsPage() {
   );
 }
 
-/** Every publication of the task, newest first, with what each changed. */
+/**
+ * Every publication of the task, newest first, with what each changed, and
+ * each the task is not at now offered to restore as a new save.
+ */
 export function TaskPublicationsPage() {
   const { place, may } = useTaskPlace();
   const { org, contest, task } = place;
+  const state = $api.useQuery(
+    'get',
+    '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}',
+    {
+      params: { path: { org, contest, task } },
+    },
+  );
   const view = queryView(
     $api.useQuery(
       'get',
@@ -176,6 +187,14 @@ export function TaskPublicationsPage() {
                         ))}
                       </ul>
                     )}
+                    {state.data !== undefined &&
+                      state.data.head !== publication.version && (
+                        <RestoreVersion
+                          place={place}
+                          version={publication.version}
+                          label={`Restore publication ${String(publication.number)}`}
+                        />
+                      )}
                   </li>
                 ))}
               </ol>

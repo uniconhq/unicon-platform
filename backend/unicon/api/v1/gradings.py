@@ -7,7 +7,8 @@ its contestant reads, when a regrade would only repeat the fault; retrying a
 submission's latest attempt once it is finished as a new attempt against the
 publication it graded against, a stuck one included, whose old run is
 cancelled, as often as staff like after the one retry the platform makes by
-itself of a grading that fails; and rejudging every submission's latest
+itself of a grading that fails; scoring a done one again, its grading kept;
+and rejudging every submission's latest
 attempt against the task's current publication. A failed or cancelled
 attempt never takes a result away: a submission counts its latest attempt
 that finished with a result. A delayed submission is graded again, by a
@@ -291,6 +292,21 @@ async def retry_grading(organiser: TaskManager, grading: uuid.UUID) -> gradings.
     graded.
     """
     return await gradings.retry(organiser, await _of_this_task(organiser, grading))
+
+
+@router.post(
+    "/gradings/{grading}/score-again",
+    operation_id="scoreGradingAgain",
+    summary="Run a done grading's scoring again, the grading kept",
+    response_model=Grading,
+)
+async def score_grading_again(organiser: TaskManager, grading: uuid.UUID) -> gradings.GradingRecord:
+    """The grading, its scoring queued again at the publication it last
+    scored against, any of it still open stopped. One that is not done is
+    `wrong_status` with its status as `current`; an earlier attempt, or a
+    grading with no scoring, is `conflict`.
+    """
+    return await gradings.score_again(organiser, await _of_this_task(organiser, grading))
 
 
 @router.post(

@@ -1,8 +1,9 @@
 import type { Workflow } from './model';
 
-/** What a box stands for: a step, an input, a file of the workflow, the outputs. */
+/** What a box or a link stands for: a step, an input, a file of the workflow, the outputs, a link. */
 export type Selected =
   | { kind: 'step'; index: number }
+  | { kind: 'link'; index: number }
   | { kind: 'input'; id: string }
   | { kind: 'file'; path: string }
   | { kind: 'outputs' }
@@ -22,8 +23,8 @@ export function selectionOf(key: string | null | undefined): Selected | null {
   const kind = key.slice(0, at);
   const rest = key.slice(at + 1);
   if (at < 0 || rest === '') return null;
-  if (kind === 'step' && /^\d+$/.test(rest))
-    return { kind: 'step', index: Number(rest) };
+  if ((kind === 'step' || kind === 'link') && /^\d+$/.test(rest))
+    return { kind, index: Number(rest) };
   if (kind === 'input') return { kind: 'input', id: rest };
   if (kind === 'file') return { kind: 'file', path: rest };
   return null;
@@ -37,6 +38,7 @@ export function drawerTitle(
   if (selected === null) return null;
   if (selected.kind === 'step')
     return `Step ${workflow.steps[selected.index]?.id || '(no name)'}`;
+  if (selected.kind === 'link') return 'Link';
   if (selected.kind === 'input') return 'Inputs';
   if (selected.kind === 'file') return 'Workflow file';
   if (selected.kind === 'files') return 'Files';

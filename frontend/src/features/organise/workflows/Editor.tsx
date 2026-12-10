@@ -29,6 +29,7 @@ import {
   type UseRef,
 } from './boxes';
 import {
+  addLink,
   addStep,
   addUse,
   clearPort,
@@ -60,7 +61,7 @@ import { useInputsShown } from './inputs-shown';
 import { layoutWorkflow, type Box } from './layout';
 import { drawerTitle, selectionOf, type Selected } from './lines';
 import { readWorkflow, refsOf, type Ref, type ValueType, type Workflow } from './model';
-import { FilePanel, InputsPanel, OutputsPanel, StepPanel } from './Panels';
+import { FilePanel, InputsPanel, LinkPanel, OutputsPanel, StepPanel } from './Panels';
 import { pinned as pinProblems, placed, warnings, type Placed } from './pins';
 import { Problems } from './Problems';
 import { byRef, type PrimitiveInfo } from './primitives';
@@ -150,6 +151,7 @@ function boxOf(selected: Selected | null): string | null {
   if (selected.kind === 'outputs') return 'outputs';
   if (selected.kind === 'files') return null;
   if (selected.kind === 'step') return `step:${String(selected.index)}`;
+  if (selected.kind === 'link') return `link:${String(selected.index)}`;
   if (selected.kind === 'file') return `file:${selected.path}`;
   return `input:${selected.id}`;
 }
@@ -157,10 +159,17 @@ function boxOf(selected: Selected | null): string | null {
 /**
  * What the author chose, a step held by its id and its place: an edit, an
  * undo or a merge that moves the step in the list leaves it chosen, and a
- * rename, which keeps its place, too.
+ * rename, which keeps its place, too. A link is held so by the steps it joins.
  */
 type Chosen =
-  Exclude<Selected, { kind: 'step' }> | { kind: 'step'; id: string; index: number };
+  | Exclude<Selected, { kind: 'step' } | { kind: 'link' }>
+  | { kind: 'step'; id: string; index: number }
+  | { kind: 'link'; ends: string | null; index: number };
+
+/** The steps a link joins, either way round. */
+function endsOf(link: Workflow['links'][number] | undefined): string | null {
+  return link == null ? null : [link.from, link.to].sort().join(' ');
+}
 
 function chosenStep(chosen: Chosen | null, workflow: Workflow): Selected | null {
   // An input removed, by its drawer, an undo or a merge, is no longer chosen.
@@ -177,6 +186,13 @@ function chosenStep(chosen: Chosen | null, workflow: Workflow): Selected | null 
     )
       ? chosen
       : null;
+  if (chosen?.kind === 'link') {
+    const found = workflow.links.findIndex(
+      (link) => chosen.ends !== null && endsOf(link) === chosen.ends,
+    );
+    const index = found >= 0 ? found : chosen.index;
+    return index < workflow.links.length ? { kind: 'link', index } : null;
+  }
   if (chosen?.kind !== 'step') return chosen;
   const found = workflow.steps.findIndex((step) => step.id === chosen.id);
   const index = found >= 0 ? found : chosen.index;
@@ -309,12 +325,15 @@ export function Editor({
     return [...paths].sort();
   }, [savedFiles.data, fileChanges]);
   const { check, checking } = useCheck(values, checkedPaths);
-  const problems = useMemo(() => check.data ?? [], [check.data]);
+  const problems = useMemo(() => check.data?.problems ?? [], [check.data]);
+  // A link's pipes are matched by its place, so an old answer could name the old way round.
+  const pipes = checking ? [] : (check.data?.pipes ?? []);
   const pins = useMemo(
     () =>
       pinProblems(
         problems,
         workflow.steps.length,
+        workflow.links.length,
         workflow.inputs.map((input) => input.id),
         workflow.outputs.map((entry) => entry.name),
       ),
@@ -348,7 +367,13 @@ export function Editor({
     setChosen(
       next?.kind === 'step'
         ? { kind: 'step', id: steps[next.index]?.id ?? '', index: next.index }
-        : next,
+        : next?.kind === 'link'
+          ? {
+              kind: 'link',
+              ends: endsOf(workflow.links[next.index]),
+              index: next.index,
+            }
+          : next,
     );
   };
   /**
@@ -760,6 +785,16 @@ export function Editor({
           setStack([]);
         }}
         onZoom={() => openBox(selected.index)}
+        onLink={(index) => select({ kind: 'link', index })}
+      />
+    ) : selected.kind === 'link' ? (
+      <LinkPanel
+        workflow={workflow}
+        index={selected.index}
+        pipes={pipes}
+        pinned={pins}
+        change={edit}
+        onRemoved={() => select(null)}
       />
     ) : selected.kind === 'input' ? (
       <InputsPanel
@@ -982,6 +1017,7 @@ export function Editor({
           }}
           onDrop={connect}
           onLift={lift}
+          onLink={(from, to) => edit((current) => addLink(current, from, to))}
           reveal={reveal}
           cover={selected === null ? 0 : DRAWER_WIDTH}
         />

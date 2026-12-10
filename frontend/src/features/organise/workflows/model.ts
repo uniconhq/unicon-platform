@@ -3,7 +3,7 @@ import { isRecord } from '../forms/values';
 /**
  * A workflow as the editor reads its request (SIMPLER-CORE.md
  * section 7): the inputs it declares, the steps in order with what each port
- * is given, and what one run gives, its outputs. The reading is
+ * is given, the links between steps, and what one run gives, its outputs. The reading is
  * forgiving, since the page draws a draft with problems as well as a good
  * one: a key of the wrong shape is skipped and the check says why, never the
  * reader.
@@ -54,7 +54,12 @@ type Step = {
   id: string;
   use: string;
   with: Record<string, WithValue>;
+  /** Named in one of the workflow's links. */
+  linked: boolean;
 };
+
+/** One of `links:`, `from -> to`, or both ways; null when it does not read as one. */
+export type Link = { from: string; to: string; both: boolean } | null;
 
 export type OutputEntry = {
   name: string;
@@ -75,10 +80,25 @@ export type Workflow = {
   description: string | null;
   inputs: InputDecl[];
   steps: Step[];
+  /** In the order of `links:`, so an edit lands on the one drawn. */
+  links: Link[];
   outputs: OutputEntry[];
 };
 
 const WHOLE = /^\s*\$\{\{\s*([^{}]*?)\s*\}\}\s*$/;
+const LINK = /^(\S+) (->|<->) (\S+)$/;
+
+/** A link as the request writes it. */
+export function linkText(link: NonNullable<Link>): string {
+  return `${link.from} ${link.both ? '<->' : '->'} ${link.to}`;
+}
+
+function linkOf(raw: unknown): Link {
+  const found = typeof raw === 'string' ? LINK.exec(raw) : null;
+  if (found === null) return null;
+  const [, from = '', arrow, to = ''] = found;
+  return { from, to, both: arrow === '<->' };
+}
 
 /** The reference inside `${{ ... }}`, or null when it is not one. */
 function parseRef(expression: string): Ref | null {
@@ -210,8 +230,8 @@ function entryOf(name: string, raw: unknown): OutputEntry {
  * kept with an empty id, so every step stands at its own place in `steps:`
  * and an edit or a problem at `steps[n]` lands on the box drawn for it.
  */
-function stepOf(raw: unknown): Step {
-  if (!isRecord(raw)) return { id: '', use: '', with: {} };
+function stepOf(raw: unknown, linked: ReadonlySet<string>): Step {
+  if (!isRecord(raw)) return { id: '', use: '', with: {}, linked: false };
   const id = text(raw.id) ?? '';
   const given = isRecord(raw.with) ? raw.with : {};
   return {
@@ -220,6 +240,7 @@ function stepOf(raw: unknown): Step {
     with: Object.fromEntries(
       Object.entries(given).map(([port, value]) => [port, withValue(value)]),
     ),
+    linked: id !== '' && linked.has(id),
   };
 }
 
@@ -229,10 +250,17 @@ export function readWorkflow(file: unknown): Workflow {
   const inputs = isRecord(top.inputs) ? top.inputs : {};
   const listed = isRecord(top.outputs) ? top.outputs : {};
   const said = typeof top.description === 'string' ? top.description.trim() : '';
+  const links = (Array.isArray(top.links) ? top.links : []).map(linkOf);
+  const linked = new Set(
+    links.flatMap((link) => (link === null ? [] : [link.from, link.to])),
+  );
   return {
     description: said === '' ? null : said,
     inputs: Object.entries(inputs).map(([id, raw]) => inputOf(id, raw)),
-    steps: (Array.isArray(top.steps) ? top.steps : []).map(stepOf),
+    steps: (Array.isArray(top.steps) ? top.steps : []).map((step) =>
+      stepOf(step, linked),
+    ),
+    links,
     outputs: Object.entries(listed).map(([name, raw]) => entryOf(name, raw)),
   };
 }

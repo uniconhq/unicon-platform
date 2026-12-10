@@ -70,6 +70,7 @@ async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
     cancelled = await client.post(cancel, json=REASON, headers=ORIGIN)
     again = await client.post(cancel, json=REASON, headers=ORIGIN)
     retried = await client.post(f"{TASK}/gradings/{grading}/retry", headers=ORIGIN)
+    rescored = await client.post(f"{TASK}/gradings/{grading}/score-again", headers=ORIGIN)
     listed = await client.get(f"{TASK}/gradings")
     await sign_in_as(client, entered, 20)
     mine = await client.get(f"{TASK}/submissions/1")
@@ -93,7 +94,9 @@ async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
     assert (again.status_code, again.json()["current"]) == (409, "cancelled")
     assert (retried.status_code, retried.json()["code"]) == (409, "wrong_status")
     assert retried.json()["current"] == "cancelled"
+    assert (rescored.status_code, rescored.json()["current"]) == (409, "cancelled")
     assert listed.json()[0]["grading"]["cancel_reason"] == REASON["reason"]
+    assert listed.json()[0]["grading"]["scored"] is False
     assert mine.json()["grading"]["status"] == "cancelled"
     assert mine.json()["grading"]["reason"] == REASON["reason"]
 

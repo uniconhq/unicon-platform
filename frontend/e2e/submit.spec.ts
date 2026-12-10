@@ -35,7 +35,10 @@ const LANGUAGE = input({
   id: 'language',
   type: 'enum',
   label: 'Language',
-  options: ['python', 'cpp'],
+  options: [
+    { id: 'python', name: 'Python' },
+    { id: 'cpp', name: 'C++' },
+  ],
 });
 
 const THREE_INPUTS = [
@@ -338,7 +341,10 @@ test('a task whose enum has one option says which, with nothing to choose', asyn
   page,
 }) => {
   await stubApi(page, {
-    inputs: [input({}), { ...LANGUAGE, label: 'language', options: ['python'] }],
+    inputs: [
+      input({}),
+      { ...LANGUAGE, label: 'language', options: [{ id: 'python', name: 'Python' }] },
+    ],
   });
   await page.goto(PAGE);
 

@@ -24,6 +24,8 @@ import { refWords } from './words';
  * - A box starts in its column by the step that first reads it, then in
  *   the order of `steps:` and `inputs:`.
  * - Only a step's wire is labelled: an input or a file names itself.
+ * - A link is a line between two steps' boxes, which the boxes' places do
+ *   not count: two linked steps read each other at once.
  *
  * Box keys, which the page and its tests find boxes by: `step:<index>` for
  * a step, by its place in `steps:`; `input:<name>` for an input;
@@ -86,9 +88,25 @@ type Wire = {
   colour: string;
 };
 
+/**
+ * A link between two steps' boxes, from the higher to the lower: `down` and
+ * `up` say which ends it runs to.
+ */
+type LinkLine = {
+  /** `link:<index>`, by its place in `links:`. */
+  key: string;
+  from: string;
+  to: string;
+  down: boolean;
+  up: boolean;
+  label: string;
+};
+
 export type Layout = {
   columns: number;
   boxes: Box[];
+  /** Placed after the boxes, so a link moves none of them. */
+  links: LinkLine[];
   /**
    * The inputs and files the steps read while they are hidden: each closed
    * and placed nowhere, for a step's tab to pop out.
@@ -475,9 +493,31 @@ export function layoutWorkflow(
       colour: slot.colour,
     };
   });
+  const stepKeys = new Map<string, Box>();
+  for (const box of boxes)
+    if (box.step !== null && !stepKeys.has(steps[box.step]?.id ?? ''))
+      stepKeys.set(steps[box.step]?.id ?? '', box);
+  const links = workflow.links.flatMap((link, index): LinkLine[] => {
+    const a = link === null ? undefined : stepKeys.get(link.from);
+    const b = link === null ? undefined : stepKeys.get(link.to);
+    if (link === null || a === undefined || b === undefined || a === b) return [];
+    const down = a.y < b.y || (a.y === b.y && a.x <= b.x);
+    const [upper, lower] = down ? [a, b] : [b, a];
+    return [
+      {
+        key: `link:${String(index)}`,
+        from: upper.key,
+        to: lower.key,
+        down: link.both || down,
+        up: link.both || !down,
+        label: `Link ${link.from} ${link.both ? 'and' : 'to'} ${link.to}`,
+      },
+    ];
+  });
   return {
     columns: laid.columns,
     boxes,
+    links,
     hidden,
     slots,
     wires: laid.wires.map(({ wire, points, colour }) => ({

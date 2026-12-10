@@ -295,6 +295,24 @@ class ShowPreview(BaseModel):
     sample: list[dict[str, Exact | Outcome | str]]
 
 
+class ShowHiddenRequest(BaseModel):
+    """A draft `show`, as `scoring.show` in `task.yaml` holds it."""
+
+    show: dict[str, Any]
+
+
+class ShowHidden(BaseModel):
+    """What a draft `show` hides of what entrants are shown now, or shows
+    later: values, settings and outputs by name, and each field of a run
+    hidden of at least one run. Empty while nothing has been shown.
+    """
+
+    values: list[str]
+    inputs: list[str]
+    outputs: list[str]
+    runs: list[str]
+
+
 class SubmittedFile(BaseModel):
     """One submitted file: its path in the submission and where the download
     door serves it."""

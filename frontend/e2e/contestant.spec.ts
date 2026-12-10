@@ -230,7 +230,7 @@ async function stubContestantApi(page: Page, signedIn: boolean) {
             id: 'language',
             type: 'enum',
             label: 'language',
-            options: ['python'],
+            options: [{ id: 'python', name: 'Python' }],
             default: null,
             min: null,
             max: null,

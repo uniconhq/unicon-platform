@@ -5,9 +5,12 @@ import { byRef, declared } from './primitives';
 
 const primitives = byRef(PRIMITIVES);
 
-/** The one step of a workflow that uses `use` with `given`. */
-function stepOf(use: string, given: Record<string, unknown>) {
-  const [step] = readWorkflow({ steps: [{ id: 'game', use, with: given }] }).steps;
+/** The one step of a workflow that uses `use` with `given`, linked to itself when `linked`. */
+function stepOf(use: string, given: Record<string, unknown>, linked = false) {
+  const [step] = readWorkflow({
+    steps: [{ id: 'game', use, with: given }],
+    links: linked ? ['game -> other'] : [],
+  }).steps;
   if (step === undefined) throw new Error('the step is read');
   return step;
 }
@@ -66,32 +69,23 @@ describe('a primitive as a step declares it', () => {
     }
   });
 
-  it('gives each program of a programs form its outputs, by the name the step gives it', () => {
-    const programs = declared(
+  it('gives a linked step the ports of one program run side by side', () => {
+    const linked = declared(
       primitives,
-      stepOf('unicon/exec', {
-        programs: {
-          entrant: { program: ['a'], language: 'c', cpu_time_limit: 1 },
-          judge: { program: ['b'], language: 'python', cpu_time_limit: 2 },
-        },
-      }),
+      stepOf('unicon/exec', { program: ['a'], stops_others: true }, true),
     );
-    expect(Object.keys(programs?.outputs ?? {})).toEqual([
+    expect(linked?.inputs).toHaveProperty('stops_others');
+    expect(Object.keys(linked?.outputs ?? {})).toEqual([
+      'output',
+      'time_ms',
+      'wall_time_ms',
+      'memory_kb',
+      'ended',
+      'signal',
+      'ended_at',
+      'stopped_by',
+      'log',
       'facts',
-      'outcome',
-      ...['entrant', 'judge'].flatMap((program) =>
-        [
-          'output',
-          'time_ms',
-          'wall_time_ms',
-          'memory_kb',
-          'ended',
-          'signal',
-          'ended_at',
-          'stopped_by',
-          'log',
-        ].map((output) => `${program}.${output}`),
-      ),
     ]);
   });
 

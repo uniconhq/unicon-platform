@@ -35,6 +35,6 @@ async def test_the_saved_environment_prepares_and_publishes_through_the_task_rou
 
     state = (await client.get(TASK)).json()
     assert state["toolchains"] == {
-        "cpp": {"picked": "gxx 16", "version": "16"},
-        "python": {"picked": "python 3.15.2", "version": None},
+        "cpp": {"name": "C++", "tool": "gcc 16", "version": "16"},
+        "python": {"name": "Python", "tool": "3.15.2", "version": None},
     }

@@ -86,6 +86,8 @@ export type InputField = Schemas['InputField'];
 export type WorkflowForm = Schemas['WorkflowForm'];
 /** One input a workflow declares. Who gives it, and whether it repeats, are the task's. */
 export type DeclaredInput = Schemas['DeclaredInput'];
+/** One choice of an enum input: the `id` sent and the `name` shown. */
+export type Option = Schemas['Option'];
 export type TaskEntry = Schemas['TaskEntry'];
 
 export type Upload = Schemas['Upload'];
@@ -116,6 +118,8 @@ export type RegradeChangeKind = Schemas['ChangeKind'];
 /** One attempt in a contest's gradings feed, with its task and who submitted. */
 export type FeedEntry = Schemas['FeedEntry'];
 /** What an entrant would be shown at a moment under a draft show, as staff preview it. */
+export type ShowHidden = Schemas['ShowHidden'];
+export type ShowHiddenRequest = Schemas['ShowHiddenRequest'];
 export type ShowPreview = Schemas['ShowPreview'];
 export type ShowPreviewRequest = Schemas['ShowPreviewRequest'];
 export type Submitter = Schemas['Submitter'];
@@ -149,3 +153,4 @@ export type BoxOutput = Schemas['BoxOutput'];
 export type WorkflowDraft = Schemas['WorkflowDraft'];
 /** One problem a version would be refused for, at its path in the values. */
 export type DefinitionProblem = Schemas['DefinitionProblem'];
+export type Pipe = Schemas['Pipe'];

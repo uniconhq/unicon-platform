@@ -5,7 +5,7 @@ import type { Workflow } from './model';
 import { pinned, warnings } from './pins';
 import type { PrimitiveInfo } from './primitives';
 
-const NO_PROBLEMS = pinned([], 0, [], []);
+const NO_PROBLEMS = pinned([], 0, 0, [], []);
 
 export function useDrawnLayout(
   workflow: Workflow,

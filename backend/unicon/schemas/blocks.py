@@ -108,6 +108,13 @@ class Block(BaseModel):
         )
 
 
+class Language(BaseModel):
+    """A language a program may be written in: its `id` and the `name` shown."""
+
+    id: str
+    name: str
+
+
 class Catalogue(BaseModel):
     """Everything a value's or a column's tree may be made of. `blocks` in
     the catalogue's order. `leaves` the keys a task's value writes a leaf
@@ -134,4 +141,4 @@ class Catalogue(BaseModel):
     leaderboard_leaves: list[str]
     leaderboard_facts: list[str]
     skip: str
-    languages: list[str]
+    languages: list[Language]

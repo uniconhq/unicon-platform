@@ -6,14 +6,17 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import type { Pipe } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
 import { FileDrop } from '@/ui/FileDrop';
+import { RadioGroup } from '@/ui/RadioGroup';
 import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { Stack } from '@/ui/layout';
 import {
+  addLink,
   clearPort,
   entryFields,
   fileToInput,
@@ -30,6 +33,7 @@ import {
   renameStep,
   setEntry,
   setInput,
+  setLink,
   setUse,
   setValue,
   unwire,
@@ -88,6 +92,8 @@ import classes from './workflows.module.css';
 type Change = (edit: (values: Values) => Values) => void;
 
 const SCALARS = ['text', 'number', 'boolean', 'enum'];
+/** A linked step's input that a tick sets, not a port row. */
+const STOPS_OTHERS = 'stops_others';
 /** A port's choice of a value written in the drawer, which no reference is written as. */
 const FIXED = 'fixed';
 
@@ -491,6 +497,7 @@ export function StepPanel({
   change,
   onRemoved,
   onZoom,
+  onLink,
 }: {
   workflow: Workflow;
   primitives: Map<string, PrimitiveInfo>;
@@ -506,18 +513,34 @@ export function StepPanel({
   onRemoved: () => void;
   /** Shows the inside of the workflow the step runs. */
   onZoom: () => void;
+  /** Opens the link at its place in `links:`. */
+  onLink: (index: number) => void;
 }) {
+  const editing = useContext(Editing);
   const step = workflow.steps[index];
   if (step === undefined) return null;
   const primitive = declared(primitives, step);
   const use = primitive === null ? parseUse(step.use) : null;
   const box = primitive === null ? boxes.get(step.use) : undefined;
   const newer = box?.newer ?? null;
-  const shapes: PortShape[] = (stepInputs(primitives, boxes, step) ?? []).map(
-    (input) => ({
+  // Kept after its links go, so it can be unticked.
+  const stops = step.linked === true || STOPS_OTHERS in step.with;
+  const shapes: PortShape[] = (stepInputs(primitives, boxes, step) ?? [])
+    .filter((input) => !(stops && input.name === STOPS_OTHERS))
+    .map((input) => ({
       ...input,
       line: primitive === null ? undefined : portLine(primitive, input.name),
-    }),
+    }));
+  const links = workflow.links.flatMap((link, at) =>
+    link !== null && (link.from === step.id || link.to === step.id)
+      ? [{ at, other: link.from === step.id ? link.to : link.from }]
+      : [],
+  );
+  const unlinked = workflow.steps.filter(
+    (other) =>
+      other.id !== '' &&
+      other.id !== step.id &&
+      !links.some((link) => link.other === other.id),
   );
   const outputs = stepOutputs(primitives, boxes, step).map((output) => ({
     ...output,
@@ -654,6 +677,59 @@ export function StepPanel({
           <Gives outputs={outputs} />
         </>
       )}
+      {primitive !== null && (editing || links.length > 0) && (
+        <>
+          <Part>Linked steps</Part>
+          <BodyText size="sm" tone="secondary">
+            Linked steps run at the same time and talk through pipes.
+          </BodyText>
+          {links.map((link) =>
+            editing ? (
+              <div key={link.at}>
+                <Button size="xs" variant="secondary" onClick={() => onLink(link.at)}>
+                  The link with {link.other}
+                </Button>
+              </div>
+            ) : (
+              <BodyText key={link.at} size="sm">
+                Linked with {link.other}
+              </BodyText>
+            ),
+          )}
+          {stops && (
+            <Checkbox
+              label="Stop the others when this ends"
+              checked={
+                step.with[STOPS_OTHERS]?.kind === 'literal' &&
+                step.with[STOPS_OTHERS].value === true
+              }
+              onChange={(checked) =>
+                change((values) =>
+                  checked
+                    ? setValue(values, index, STOPS_OTHERS, true)
+                    : clearPort(values, index, STOPS_OTHERS),
+                )
+              }
+            />
+          )}
+          {unlinked.length > 0 && (
+            <EditOnly>
+              <Select
+                label="Link it with"
+                value=""
+                placeholder="Another step"
+                options={unlinked.map((other) => ({
+                  value: other.id,
+                  label: other.id,
+                }))}
+                onChange={(other) => {
+                  if (other !== '') change((values) => addLink(values, step.id, other));
+                }}
+              />
+            </EditOnly>
+          )}
+        </>
+      )}
       {primitive !== null && (
         <Details primitive={primitive} step={step} workflow={workflow} />
       )}
@@ -671,6 +747,108 @@ export function StepPanel({
           </Button>
         </div>
       </EditOnly>
+    </section>
+  );
+}
+
+/**
+ * A link between two steps: which way it runs, the pipes it makes as forge
+ * names them, and its remove. One not written as a link says only that.
+ */
+export function LinkPanel({
+  workflow,
+  index,
+  pipes,
+  pinned,
+  change,
+  onRemoved,
+}: {
+  workflow: Workflow;
+  index: number;
+  /** Every pipe the workflow's links make, from the last check. */
+  pipes: readonly Pipe[];
+  pinned: Pinned;
+  change: Change;
+  onRemoved: () => void;
+}) {
+  const link = workflow.links[index];
+  if (link === undefined) return null;
+  const problems = pinned.links.get(index) ?? [];
+  const listed = problems.length > 0 && (
+    <ul className={classes.problems} aria-label="Problems with this link">
+      {problems.map((problem) => (
+        <li key={problem.message}>{problem.message}</li>
+      ))}
+    </ul>
+  );
+  const remove = (
+    <EditOnly>
+      <div>
+        <Button
+          size="xs"
+          variant="danger"
+          onClick={() => {
+            change((values) => setLink(values, index, null));
+            onRemoved();
+          }}
+        >
+          Remove the link
+        </Button>
+      </div>
+    </EditOnly>
+  );
+  if (link === null)
+    return (
+      <section className={classes.panel} aria-label="A link">
+        <BodyText size="sm">
+          This link is not written as a -&gt; b, or a &lt;-&gt; b for both ways.
+        </BodyText>
+        {listed}
+        {remove}
+      </section>
+    );
+  const { from, to } = link;
+  const shown = pipes.filter((pipe) => pipe.link === index);
+  return (
+    <section
+      className={classes.panel}
+      aria-label={`The link between ${from} and ${to}`}
+    >
+      <RadioGroup
+        label="Which way it runs"
+        value={link.both ? 'both' : 'one'}
+        options={[
+          { value: 'one', label: `${from} to ${to}` },
+          { value: 'back', label: `${to} to ${from}` },
+          { value: 'both', label: 'Both ways' },
+        ]}
+        onChange={(chosen) =>
+          change((values) =>
+            setLink(
+              values,
+              index,
+              chosen === 'back'
+                ? { from: to, to: from, both: false }
+                : { from, to, both: chosen === 'both' },
+            ),
+          )
+        }
+      />
+      {listed}
+      {shown.length > 0 && (
+        <>
+          <Part>Pipes</Part>
+          <ul className={classes.detailList}>
+            {shown.map((pipe) => (
+              <li key={pipe.written + pipe.writer}>
+                {pipe.writer} writes to <code>{pipe.written}</code>, and {pipe.reader}{' '}
+                reads it from <code>{pipe.read}</code>.
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {remove}
     </section>
   );
 }

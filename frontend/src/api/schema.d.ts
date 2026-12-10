@@ -1650,6 +1650,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/{grading}/score-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a done grading's scoring again, the grading kept
+         * @description The grading, its scoring queued again at the publication it last
+         *     scored against, any of it still open stopped. One that is not done is
+         *     `wrong_status` with its status as `current`; an earlier attempt, or a
+         *     grading with no scoring, is `conflict`.
+         */
+        post: operations["scoreGradingAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/history": {
         parameters: {
             query?: never;
@@ -2240,6 +2263,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save the task as it was at an older version
+         * @description The task's request and files as they were at `version`, saved again
+         *     as a new save with a save's checks and answers: an uploaded file points
+         *     at its old upload, and a file added since is removed. A version the
+         *     task never had is `not_found`.
+         */
+        post: operations["restoreTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/results/hide": {
         parameters: {
             query?: never;
@@ -2394,6 +2440,29 @@ export interface paths {
          *     group's last test or a file an input names keeps the save as a draft.
          */
         post: operations["saveTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/show-hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a draft show would hide of what entrants are shown now
+         * @description What the draft `show` hides, or shows later, of what entrants are
+         *     shown now under the publication they are on, the question the save asks
+         *     before it hides anything. A draft that does not read is
+         *     `invalid_definition`, as the preview's. Nothing is saved.
+         */
+        post: operations["readTaskShowHidden"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2649,8 +2718,7 @@ export interface paths {
          *     workflow declares no defaults; an entrant input's `default` is the
          *     task's own. A request that names no workflow or one that cannot be
          *     read answers with `problem`, the reason, and no inputs,
-         *     so the form can mend it. Either way `graded` says whether the task has a
-         *     graded submission, and `newer` names the workflow's latest version when
+         *     so the form can mend it. `newer` names the workflow's latest version when
          *     it comes after the one the task names, which the task keeps until it is
          *     saved naming another. `text_values` names the values that give text, in
          *     the file's order, and `value_words` the words of each value that gives
@@ -3304,9 +3372,9 @@ export interface paths {
          * Check a request on its own
          * @description Every problem a version of the request would be refused for, each
          *     at its place in the request, against the primitives its steps use as
-         *     the caller reads them. Nothing is written. Given `owner` and `name`, a
-         *     draft that would hold that workflow is refused, and the problem carries
-         *     `step`.
+         *     the caller reads them, and the pipes its links make. Nothing is
+         *     written. Given `owner` and `name`, a draft that would hold that
+         *     workflow is refused, and the problem carries `step`.
          */
         post: operations["checkWorkflow"];
         delete?: never;
@@ -3622,7 +3690,7 @@ export interface components {
             /** Facts */
             facts: string[];
             /** Languages */
-            languages: string[];
+            languages: components["schemas"]["Language"][];
             /** Leaderboard Facts */
             leaderboard_facts: string[];
             /** Leaderboard Leaves */
@@ -3705,10 +3773,12 @@ export interface components {
         };
         /**
          * Checked
-         * @description Every problem a version would be refused for; none means it would be
-         *     made.
+         * @description Every problem a version would be refused for, none when it would be
+         *     made, and the pipes the request's links make.
          */
         Checked: {
+            /** Pipes */
+            pipes: components["schemas"]["Pipe"][];
             /** Problems */
             problems: components["schemas"]["DefinitionProblem"][];
         };
@@ -3965,7 +4035,8 @@ export interface components {
          *     each none when it gives none. Who gives it, and whether it repeats, are
          *     the task's (SIMPLER-CORE.md 8), so the form reads each as given once by
          *     the task until it says. A workflow gives no defaults: an entrant input's
-         *     `default` is the task's, in `task.yaml`.
+         *     `default` is the task's, in `task.yaml`. An option of an input that gives
+         *     a program's language is named as a language.
          */
         DeclaredInput: {
             /** Help */
@@ -3975,7 +4046,7 @@ export interface components {
             /** Optional */
             optional: boolean;
             /** Options */
-            options: string[] | null;
+            options: components["schemas"]["Option"][] | null;
             /** Title */
             title: string | null;
             /** Type */
@@ -4326,7 +4397,8 @@ export interface components {
          *     reached the limit of 10 submissions for this task."); null otherwise,
          *     when a retry would grade it. `regrade` is the regrade of many the
          *     attempt belongs to, null for none; `change`, given only on the feed read
-         *     by `regrade`, what that regrade did to the submission.
+         *     by `regrade`, what that regrade did to the submission. `scored` says
+         *     whether the grading has scoring, so staff may score it again.
          */
         Grading: {
             /** Attempt */
@@ -4364,6 +4436,8 @@ export interface components {
             regrade: string | null;
             /** Retry Limit */
             retry_limit: number | null;
+            /** Scored */
+            scored: boolean;
             /** Started At */
             started_at: string | null;
             status: components["schemas"]["GradingStatus"];
@@ -4520,7 +4594,7 @@ export interface components {
             /** Min */
             min: string | null;
             /** Options */
-            options: string[] | null;
+            options: components["schemas"]["Option"][] | null;
             /** Parts */
             parts: components["schemas"]["InputPart"][] | null;
             /**
@@ -4663,6 +4737,16 @@ export interface components {
          * @enum {string}
          */
         InviteStatus: "pending" | "accepted" | "declined" | "withdrawn";
+        /**
+         * Language
+         * @description A language a program may be written in: its `id` and the `name` shown.
+         */
+        Language: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /**
          * Leaderboard
          * @description One leaderboard as the caller reads it: the headers of the columns listed
@@ -5061,6 +5145,17 @@ export interface components {
             token: string;
         };
         /**
+         * Option
+         * @description One option of an enum input: its `id`, what a submission gives, and
+         *     its `name`, what the form shows, a language by its name.
+         */
+        Option: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * Org
          * @description An org as its organisers read it: the name it is shown under, none
          *     while it has none of its own, its description, and what the reader may
@@ -5282,6 +5377,23 @@ export interface components {
             endings: string[];
             /** Most */
             most: number;
+        };
+        /**
+         * Pipe
+         * @description One way of the link at `link` in `links:`: `writer` writes to
+         *     `written`, which `reader` reads from `read`.
+         */
+        Pipe: {
+            /** Link */
+            link: number;
+            /** Read */
+            read: string;
+            /** Reader */
+            reader: string;
+            /** Writer */
+            writer: string;
+            /** Written */
+            written: string;
         };
         /**
          * PlaceMay
@@ -5888,6 +6000,28 @@ export interface components {
             token: string;
         };
         /**
+         * RestoreRequest
+         * @description Save the task as it was at `version`, a version a publication or a
+         *     draft was saved at, with `confirm`, `asked` and `keep_as_draft` doing
+         *     what they do for a save.
+         */
+        RestoreRequest: {
+            /** Asked */
+            asked?: string | null;
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+            /**
+             * Keep As Draft
+             * @default false
+             */
+            keep_as_draft: boolean;
+            /** Version */
+            version: string;
+        };
+        /**
          * Result
          * @description The attempt of a submission's grading that counts, as its contestant
          *     sees it: the latest that finished with a result, as the leaderboards
@@ -6347,6 +6481,32 @@ export interface components {
             } | null;
             /** Version */
             version: string | null;
+        };
+        /**
+         * ShowHidden
+         * @description What a draft `show` hides of what entrants are shown now, or shows
+         *     later: values, settings and outputs by name, and each field of a run
+         *     hidden of at least one run. Empty while nothing has been shown.
+         */
+        ShowHidden: {
+            /** Inputs */
+            inputs: string[];
+            /** Outputs */
+            outputs: string[];
+            /** Runs */
+            runs: string[];
+            /** Values */
+            values: string[];
+        };
+        /**
+         * ShowHiddenRequest
+         * @description A draft `show`, as `scoring.show` in `task.yaml` holds it.
+         */
+        ShowHiddenRequest: {
+            /** Show */
+            show: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ShownFile
@@ -6936,10 +7096,17 @@ export interface components {
              */
             release_at: string;
         };
-        /** Toolchain */
+        /**
+         * Toolchain
+         * @description A language's toolchain as people say it: the language's `name`,
+         *     the `tool` picked with its version, and the `version` the task named,
+         *     none for the newest.
+         */
         Toolchain: {
-            /** Picked */
-            picked: string;
+            /** Name */
+            name: string;
+            /** Tool */
+            tool: string;
             /** Version */
             version: string | null;
         };
@@ -7115,9 +7282,12 @@ export interface components {
         /**
          * VersionContent
          * @description A workflow's request at one version, read back from its `main.yml`
-         *     and `values.yaml`.
+         *     and `values.yaml`, and the inputs it declares as a task's form shows
+         *     them, none when the request no longer reads as a workflow.
          */
         VersionContent: {
+            /** Inputs */
+            inputs: components["schemas"]["DeclaredInput"][];
             /** Request */
             request: {
                 [key: string]: unknown;
@@ -7181,9 +7351,8 @@ export interface components {
          * @description What the task form is built from: the workflow the task's `task.yaml`
          *     names, as written, and the inputs it declares, in the order the
          *     workflow gives them, or `problem`, the reason there are none: no
-         *     workflow named, or one that cannot be read or is in an old form;
-         *     `graded`, whether the task has
-         *     a graded submission; and `newer`, the workflow's latest version when it
+         *     workflow named, or one that cannot be read or is in an old form; and
+         *     `newer`, the workflow's latest version when it
          *     comes after the one the task names, which the task keeps until someone
          *     saves it naming another (Task 10.6.5). `text_values` names the values
          *     that give text, in the file's order, and `value_words` the words of each
@@ -7191,11 +7360,6 @@ export interface components {
          *     what a task allows when its `task.yaml` sets none, for the form to show.
          */
         WorkflowForm: {
-            /**
-             * Graded
-             * @default false
-             */
-            graded: boolean;
             /**
              * Inputs
              * @default []
@@ -10426,6 +10590,40 @@ export interface operations {
             };
         };
     };
+    scoreGradingAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                grading: string;
+                org: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grading"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listTaskHistory: {
         parameters: {
             query?: {
@@ -11557,6 +11755,43 @@ export interface operations {
             };
         };
     };
+    restoreTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Published"] | components["schemas"]["Draft"] | components["schemas"]["Preparing"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     hideTaskResults: {
         parameters: {
             query?: never;
@@ -11794,6 +12029,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Published"] | components["schemas"]["Draft"] | components["schemas"]["Preparing"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readTaskShowHidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowHiddenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowHidden"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */

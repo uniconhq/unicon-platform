@@ -182,6 +182,18 @@ class SaveRequest(BaseModel):
         return self
 
 
+class RestoreRequest(BaseModel):
+    """Save the task as it was at `version`, a version a publication or a
+    draft was saved at, with `confirm`, `asked` and `keep_as_draft` doing
+    what they do for a save.
+    """
+
+    version: str
+    confirm: bool = False
+    asked: str | None = None
+    keep_as_draft: bool = False
+
+
 class SaveEffect(BaseModel):
     """What a save does, in the words and parts a running contest's
     `confirmation_required` asks with: `summary`, "Results change." or

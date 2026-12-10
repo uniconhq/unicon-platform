@@ -1,7 +1,13 @@
 import { http, HttpResponse } from 'msw';
 import { parse } from 'yaml';
 import type { components } from '@/api/schema';
-import type { BoxOutput, WorkflowBox, WorkflowDraft, WorkflowItem } from '@/api/types';
+import type {
+  BoxOutput,
+  DeclaredInput,
+  WorkflowBox,
+  WorkflowDraft,
+  WorkflowItem,
+} from '@/api/types';
 import type { PrimitiveInfo, PortDecl } from '@/features/organise/workflows/primitives';
 import { problem } from './server';
 
@@ -60,9 +66,9 @@ export function valuesOf(text: string): Values {
   return (parse(text, { version: '1.2', schema: 'core' }) ?? {}) as Values;
 }
 
-/** A version as the server answers it: its request. */
-export function versionOf(text: string) {
-  return { request: valuesOf(text) };
+/** A version as the server answers it: its request and the inputs it declares. */
+export function versionOf(text: string, inputs: DeclaredInput[] = []) {
+  return { request: valuesOf(text), inputs };
 }
 
 /** The types the server says a wire into an input port of `type` may carry. */
@@ -306,6 +312,10 @@ const EXEC: PrimitiveInfo = {
             log: port('text', {
               description: 'What the compiler printed for the program, up to 64 KB.',
             }),
+            facts: port('file', {
+              description:
+                "The program's facts and the values it wrote, as one JSON file, for a verdict script to read.",
+            }),
           },
         }),
         links: port('links', {
@@ -315,10 +325,6 @@ const EXEC: PrimitiveInfo = {
         }),
       },
       outputs: {
-        facts: port('file', {
-          description:
-            "Every program's facts and the values it wrote, as one JSON file, for a verdict script to read.",
-        }),
         outcome: port('outcome', {
           reserved: true,
           description:
@@ -419,6 +425,14 @@ export function workflowBackend(
     problems?: (
       values: Values,
     ) => { path: (string | number)[]; message: string; step?: string | null }[];
+    /** The pipes the check says the links make. */
+    pipes?: (values: Values) => {
+      link: number;
+      writer: string;
+      reader: string;
+      written: string;
+      read: string;
+    }[];
     versions?: string[];
   } = {},
 ) {
@@ -458,7 +472,10 @@ export function workflowBackend(
     http.post('/api/v1/workflows/check', async ({ request }) => {
       const body = (await request.json()) as { request: Values };
       state.checks += 1;
-      return HttpResponse.json({ problems: options.problems?.(body.request) ?? [] });
+      return HttpResponse.json({
+        problems: options.problems?.(body.request) ?? [],
+        pipes: options.pipes?.(body.request) ?? [],
+      });
     }),
     http.put(`${WORKFLOW_API}/draft`, async ({ request }) => {
       const body = (await request.json()) as DraftSave;

@@ -3,8 +3,6 @@ import { $api } from '@/api/query';
 import type { DeclaredInput, WorkflowForm } from '@/api/types';
 import { EDITED } from '@/live';
 import type { TaskPlace } from '../files/place';
-import type { Values } from '../forms/values';
-import { readWorkflow } from '../workflows/model';
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
 
@@ -40,27 +38,10 @@ export function refParts(
   return { owner, name, version };
 }
 
-/** A version's request as what a task's form is made of. */
-export function declaredOf(request: Values): Declared {
-  const workflow = readWorkflow(request);
-  return {
-    inputs: workflow.inputs.map((input) => ({
-      id: input.id,
-      type: input.type,
-      options: input.options,
-      optional: input.optional,
-      title: input.title,
-      help: input.help,
-      unit: input.unit,
-    })),
-  };
-}
-
 /**
- * The inputs the task's saved workflow declares, as the
- * backend reads them, with whether the task has graded submissions and
- * whether a newer version is out. Read afresh each time the page opens and
- * after each save, never while the organiser types. `built` reads it for the
+ * The inputs the task's saved workflow declares, as the backend reads them,
+ * with whether a newer version is out. Read afresh each time the page opens
+ * and after each save, never while the organiser types. `built` reads it for the
  * build cards (`builtFrom`).
  */
 export function useWorkflowForm(place: TaskPlace, built = false) {

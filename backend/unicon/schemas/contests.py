@@ -85,9 +85,15 @@ class ResultsRequest(BaseModel):
 
 
 class Toolchain(BaseModel):
+    """A language's toolchain as people say it: the language's `name`,
+    the `tool` picked with its version, and the `version` the task named,
+    none for the newest.
+    """
+
     model_config = ConfigDict(from_attributes=True)
 
-    picked: str
+    name: str
+    tool: str
     version: str | None
 
 

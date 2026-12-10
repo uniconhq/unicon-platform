@@ -1,3 +1,4 @@
+import { $api } from '@/api/query';
 import type { DefinitionError } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
@@ -31,6 +32,9 @@ export function Toolchains({
   onChange: (toolchains: ToolchainValues[]) => void;
   onCommit?: (toolchains: ToolchainValues[]) => void;
 }) {
+  const blocks = $api.useQuery('get', '/api/v1/blocks');
+  const nameOf = (language: string) =>
+    blocks.data?.languages.find((each) => each.id === language.trim())?.name;
   const set = (key: string, change: Partial<ToolchainValues>) =>
     onChange(toolchains.map((row) => (row.key === key ? { ...row, ...change } : row)));
   const commit = onCommit === undefined ? undefined : () => onCommit([...toolchains]);
@@ -51,6 +55,7 @@ export function Toolchains({
             <div className={classes.grid}>
               <TextInput
                 label="Language"
+                description={nameOf(row.language)}
                 value={row.language}
                 placeholder="python"
                 onChange={(language) => set(row.key, { language })}

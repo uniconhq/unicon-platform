@@ -9,6 +9,11 @@ import { definitionErrorsOf } from '../files/refusals';
 import { MOMENTS, type Moment } from './scoring-model';
 import classes from './task.module.css';
 
+/** The preview's result is made up, so a text opened in it is a stand-in. */
+function previewText(): Promise<string> {
+  return Promise.resolve('An entrant sees the text the step wrote here.');
+}
+
 function hiddenWords(count: number): string {
   return `${String(count)} ${count === 1 ? 'run' : 'runs'} hidden`;
 }
@@ -63,7 +68,7 @@ function Answer({ view }: { view: QueryView<Preview> }) {
   const { result, hidden } = view.data;
   return (
     <>
-      <Grading grading={result} />
+      <Grading grading={result} readText={previewText} />
       {hidden > 0 && <BodyText tone="secondary">{hiddenWords(hidden)}</BodyText>}
     </>
   );

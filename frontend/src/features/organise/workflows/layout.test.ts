@@ -130,6 +130,36 @@ describe('the layout', () => {
     expect(first.wires.length).toBeGreaterThan(0);
   });
 
+  it('lines each link from the higher step to the lower, its arrows the way it runs', () => {
+    const linked = laid(
+      CLASSIC.replace(
+        'outputs:\n',
+        'links: [check -> run, run <-> check, odd]\noutputs:\n',
+      ),
+    );
+
+    // check stands higher than run, in the column after it.
+    expect(boxAt(linked, 'step:1').y).toBeLessThan(boxAt(linked, 'step:0').y);
+    expect(linked.links).toEqual([
+      {
+        key: 'link:0',
+        from: 'step:1',
+        to: 'step:0',
+        down: true,
+        up: false,
+        label: 'Link check to run',
+      },
+      {
+        key: 'link:1',
+        from: 'step:1',
+        to: 'step:0',
+        down: true,
+        up: true,
+        label: 'Link run and check',
+      },
+    ]);
+  });
+
   it('gives every port a row of its own, a step’s outputs under its inputs', () => {
     const layout = laid(CLASSIC);
     const run = layout.boxes.find((box) => box.key === 'step:0');

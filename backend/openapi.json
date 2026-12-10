@@ -630,7 +630,7 @@
           },
           "languages": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Language"
             },
             "title": "Languages",
             "type": "array"
@@ -944,8 +944,15 @@
         "type": "object"
       },
       "Checked": {
-        "description": "Every problem a version would be refused for; none means it would be\nmade.",
+        "description": "Every problem a version would be refused for, none when it would be\nmade, and the pipes the request's links make.",
         "properties": {
+          "pipes": {
+            "items": {
+              "$ref": "#/components/schemas/Pipe"
+            },
+            "title": "Pipes",
+            "type": "array"
+          },
           "problems": {
             "items": {
               "$ref": "#/components/schemas/DefinitionProblem"
@@ -955,7 +962,8 @@
           }
         },
         "required": [
-          "problems"
+          "problems",
+          "pipes"
         ],
         "title": "Checked",
         "type": "object"
@@ -1391,7 +1399,7 @@
         "type": "object"
       },
       "DeclaredInput": {
-        "description": "One input a workflow declares, as the task form shows it: its id, its\ntype, its options on an enum, whether a task may leave it out, and the\ntitle, line of help and unit the workflow gives the organiser for it,\neach none when it gives none. Who gives it, and whether it repeats, are\nthe task's (SIMPLER-CORE.md 8), so the form reads each as given once by\nthe task until it says. A workflow gives no defaults: an entrant input's\n`default` is the task's, in `task.yaml`.",
+        "description": "One input a workflow declares, as the task form shows it: its id, its\ntype, its options on an enum, whether a task may leave it out, and the\ntitle, line of help and unit the workflow gives the organiser for it,\neach none when it gives none. Who gives it, and whether it repeats, are\nthe task's (SIMPLER-CORE.md 8), so the form reads each as given once by\nthe task until it says. A workflow gives no defaults: an entrant input's\n`default` is the task's, in `task.yaml`. An option of an input that gives\na program's language is named as a language.",
         "properties": {
           "help": {
             "anyOf": [
@@ -1416,7 +1424,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/Option"
                 },
                 "type": "array"
               },
@@ -2166,7 +2174,7 @@
         "type": "object"
       },
       "Grading": {
-        "description": "One grading as an organiser managing its task reads it: the submission\nby its number, the publication it grades against, its attempt and\nwhether that is the submission's `latest`, the one staff cancel or\nretry, the member who submitted it, `submitted_by`, null when a\nreconcile found it at the forge, where it stands, the reason it failed,\nthe sentence staff cancelled it with, its times, and whether\nthe platform made it by itself, `automatic`, retrying the attempt before\nit once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or staff cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its contestant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its entrant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the entrant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission.",
+        "description": "One grading as an organiser managing its task reads it: the submission\nby its number, the publication it grades against, its attempt and\nwhether that is the submission's `latest`, the one staff cancel or\nretry, the member who submitted it, `submitted_by`, null when a\nreconcile found it at the forge, where it stands, the reason it failed,\nthe sentence staff cancelled it with, its times, and whether\nthe platform made it by itself, `automatic`, retrying the attempt before\nit once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or staff cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its contestant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its entrant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the entrant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission. `scored` says\nwhether the grading has scoring, so staff may score it again.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -2295,6 +2303,10 @@
             ],
             "title": "Retry Limit"
           },
+          "scored": {
+            "title": "Scored",
+            "type": "boolean"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -2351,7 +2363,8 @@
           "limit",
           "retry_limit",
           "regrade",
-          "change"
+          "change",
+          "scored"
         ],
         "title": "Grading",
         "type": "object"
@@ -2679,7 +2692,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/Option"
                 },
                 "type": "array"
               },
@@ -3053,6 +3066,25 @@
           "expires_at"
         ],
         "title": "InvitedIn",
+        "type": "object"
+      },
+      "Language": {
+        "description": "A language a program may be written in: its `id` and the `name` shown.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Language",
         "type": "object"
       },
       "Leaderboard": {
@@ -3914,6 +3946,25 @@
         "title": "OpenInviteRequest",
         "type": "object"
       },
+      "Option": {
+        "description": "One option of an enum input: its `id`, what a submission gives, and\nits `name`, what the form shows, a language by its name.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "Option",
+        "type": "object"
+      },
       "Org": {
         "description": "An org as its organisers read it: the name it is shown under, none\nwhile it has none of its own, its description, and what the reader may\ndo there.",
         "properties": {
@@ -4423,6 +4474,40 @@
           "endings"
         ],
         "title": "Pictures",
+        "type": "object"
+      },
+      "Pipe": {
+        "description": "One way of the link at `link` in `links:`: `writer` writes to\n`written`, which `reader` reads from `read`.",
+        "properties": {
+          "link": {
+            "title": "Link",
+            "type": "integer"
+          },
+          "read": {
+            "title": "Read",
+            "type": "string"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "writer": {
+            "title": "Writer",
+            "type": "string"
+          },
+          "written": {
+            "title": "Written",
+            "type": "string"
+          }
+        },
+        "required": [
+          "link",
+          "writer",
+          "reader",
+          "written",
+          "read"
+        ],
+        "title": "Pipe",
         "type": "object"
       },
       "PlaceMay": {
@@ -5748,6 +5833,41 @@
         "title": "RequestChange",
         "type": "object"
       },
+      "RestoreRequest": {
+        "description": "Save the task as it was at `version`, a version a publication or a\ndraft was saved at, with `confirm`, `asked` and `keep_as_draft` doing\nwhat they do for a save.",
+        "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked"
+          },
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "keep_as_draft": {
+            "default": false,
+            "title": "Keep As Draft",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "title": "RestoreRequest",
+        "type": "object"
+      },
       "Result": {
         "description": "The attempt of a submission's grading that counts, as its contestant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its id, attempt and\nstatus, in the contestant's words: `queued` until its run is started,\n`grading` while it is graded, `graded` once it has a result, `delayed`\nwhile it has none and its grading failed on the platform's side,\n`over_limit` once it was to be graded again with no room left under the\ntask's most submissions, and `cancelled` once staff end it; organisers\nread the grading's own status in the gradings routes. A `delayed` one\ncarries nothing else: it is tried again once by itself, and then waits\nfor staff, who grade it again or end it: then it is `cancelled`, with\n`reason`, the sentence they gave, which is null on every other status. A\ndelayed one is graded again only while its\nentrant's submissions with a result, those waiting that are not\ndelayed, and the delayed ones made before it are fewer than the task's\nmost, so the first ones to get a result count, and otherwise it is\n`over_limit`, with `limit`,\nthe most it reached (\"Not graded: you had reached the limit of 10\nsubmissions for this task.\"), and nothing else; `limit` is null on every\nother status.\n\n`run_values` holds each value of its scoring its entrant is shown,\nworked out on every read, and `runs` the runs its run entries show,\neach with the fields it names: those listed under `always` from the\nstart, those under `after_deadline` once the task reveals, and those\nunder `after_release` while staff have released the task's results,\nhidden again when they take the release back. The moments are\nseparate, so a release before the deadline shows `after_release`'s\nand not `after_deadline`'s. `once` holds what its steps done once\nreported, and what a step done per run gives once for all its runs, that\n`outputs` lists, the compile log among them when listed; `compiled`\n1, or 0 when the entrant's code did not compile, while `outputs` lists\nit, null while its compile is still to run; and `inputs` the task's\nsettings `inputs` lists, a number or text as it is and a file or\nfolder as `{\"file\": <path>}` or `{\"folder\": <path>}`, fetched by its\nown route. A task with nothing shown during the contest is `submitted`\nuntil the reveal, which a page words \"Submitted, results after the\ncontest\". A grading whose runs failed for the platform is `delayed`\nwith the runs it gave, a value reading one of them `waiting`; before\nthe reveal, one that failed only on runs its entrant is not shown is\n`graded`. `reveal_at` is when the task\nreveals, until then, as what its entrant reads changes then with no\ngrading's change to say so, so a page open on it reads it again then;\nnull once it has revealed.",
         "properties": {
@@ -6645,6 +6765,62 @@
           "version"
         ],
         "title": "Settings",
+        "type": "object"
+      },
+      "ShowHidden": {
+        "description": "What a draft `show` hides of what entrants are shown now, or shows\nlater: values, settings and outputs by name, and each field of a run\nhidden of at least one run. Empty while nothing has been shown.",
+        "properties": {
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "values",
+          "inputs",
+          "outputs",
+          "runs"
+        ],
+        "title": "ShowHidden",
+        "type": "object"
+      },
+      "ShowHiddenRequest": {
+        "description": "A draft `show`, as `scoring.show` in `task.yaml` holds it.",
+        "properties": {
+          "show": {
+            "additionalProperties": true,
+            "title": "Show",
+            "type": "object"
+          }
+        },
+        "required": [
+          "show"
+        ],
+        "title": "ShowHiddenRequest",
         "type": "object"
       },
       "ShowPreview": {
@@ -7811,9 +7987,14 @@
         "type": "object"
       },
       "Toolchain": {
+        "description": "A language's toolchain as people say it: the language's `name`,\nthe `tool` picked with its version, and the `version` the task named,\nnone for the newest.",
         "properties": {
-          "picked": {
-            "title": "Picked",
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
             "type": "string"
           },
           "version": {
@@ -7829,7 +8010,8 @@
           }
         },
         "required": [
-          "picked",
+          "name",
+          "tool",
           "version"
         ],
         "title": "Toolchain",
@@ -8271,8 +8453,15 @@
         "type": "object"
       },
       "VersionContent": {
-        "description": "A workflow's request at one version, read back from its `main.yml`\nand `values.yaml`.",
+        "description": "A workflow's request at one version, read back from its `main.yml`\nand `values.yaml`, and the inputs it declares as a task's form shows\nthem, none when the request no longer reads as a workflow.",
         "properties": {
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/DeclaredInput"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
           "request": {
             "additionalProperties": true,
             "title": "Request",
@@ -8280,7 +8469,8 @@
           }
         },
         "required": [
-          "request"
+          "request",
+          "inputs"
         ],
         "title": "VersionContent",
         "type": "object"
@@ -8408,13 +8598,8 @@
         "type": "object"
       },
       "WorkflowForm": {
-        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\nworkflow named, or one that cannot be read or is in an old form;\n`graded`, whether the task has\na graded submission; and `newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order, and `value_words` the words of each\nthat gives an outcome as it is, which a check may expect. `limits` are\nwhat a task allows when its `task.yaml` sets none, for the form to show.",
+        "description": "What the task form is built from: the workflow the task's `task.yaml`\nnames, as written, and the inputs it declares, in the order the\nworkflow gives them, or `problem`, the reason there are none: no\nworkflow named, or one that cannot be read or is in an old form; and\n`newer`, the workflow's latest version when it\ncomes after the one the task names, which the task keeps until someone\nsaves it naming another (Task 10.6.5). `text_values` names the values\nthat give text, in the file's order, and `value_words` the words of each\nthat gives an outcome as it is, which a check may expect. `limits` are\nwhat a task allows when its `task.yaml` sets none, for the form to show.",
         "properties": {
-          "graded": {
-            "default": false,
-            "title": "Graded",
-            "type": "boolean"
-          },
           "inputs": {
             "default": [],
             "items": {
@@ -8497,7 +8682,6 @@
           "workflow",
           "inputs",
           "problem",
-          "graded",
           "newer",
           "text_values",
           "value_words",
@@ -14170,6 +14354,77 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/{grading}/score-again": {
+      "post": {
+        "description": "The grading, its scoring queued again at the publication it last\nscored against, any of it still open stopped. One that is not done is\n`wrong_status` with its status as `current`; an earlier attempt, or a\ngrading with no scoring, is `conflict`.",
+        "operationId": "scoreGradingAgain",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grading",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Grading",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contest",
+            "required": true,
+            "schema": {
+              "title": "Contest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grading"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "Run a done grading's scoring again, the grading kept",
+        "tags": [
+          "gradings"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/history": {
       "get": {
         "operationId": "listTaskHistory",
@@ -16514,6 +16769,88 @@
         ]
       }
     },
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/restore": {
+      "post": {
+        "description": "The task's request and files as they were at `version`, saved again\nas a new save with a save's checks and answers: an uploaded file points\nat its old upload, and a file added since is removed. A version the\ntask never had is `not_found`.",
+        "operationId": "restoreTask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contest",
+            "required": true,
+            "schema": {
+              "title": "Contest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Published"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Draft"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Preparing"
+                    }
+                  ],
+                  "title": "Response Restoretask"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "Save the task as it was at an older version",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/results/hide": {
       "post": {
         "description": "From now on the task works as if it had never been released: what\n`after_release` lists is hidden again, gradings made from now on keep its\nruns late, and an extension is allowed again. Without `confirm`, nothing\nchanges and the answer is `confirmation_required` with `action`\n`hide_again` and the warning as its detail: \"Entrants may already have\nseen these results; hiding them again won't undo that.\" A task not\nreleased answers as it stands. The answer is read once the take-back\nhas landed.",
@@ -17021,6 +17358,77 @@
           }
         },
         "summary": "Save the task's files, publishing them when they are valid",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/show-hidden": {
+      "post": {
+        "description": "What the draft `show` hides, or shows later, of what entrants are\nshown now under the publication they are on, the question the save asks\nbefore it hides anything. A draft that does not read is\n`invalid_definition`, as the preview's. Nothing is saved.",
+        "operationId": "readTaskShowHidden",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contest",
+            "required": true,
+            "schema": {
+              "title": "Contest",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShowHiddenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShowHidden"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "What a draft show would hide of what entrants are shown now",
         "tags": [
           "tasks"
         ]
@@ -17905,7 +18313,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/workflow-form": {
       "get": {
-        "description": "The workflow the task request names as it is saved now, a draft\nincluded, with each input it declares, in the workflow's order. A\nworkflow declares no defaults; an entrant input's `default` is the\ntask's own. A request that names no workflow or one that cannot be\nread answers with `problem`, the reason, and no inputs,\nso the form can mend it. Either way `graded` says whether the task has a\ngraded submission, and `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order, and `value_words` the words of each value that gives\nan outcome as it is, which a check may expect.",
+        "description": "The workflow the task request names as it is saved now, a draft\nincluded, with each input it declares, in the workflow's order. A\nworkflow declares no defaults; an entrant input's `default` is the\ntask's own. A request that names no workflow or one that cannot be\nread answers with `problem`, the reason, and no inputs,\nso the form can mend it. `newer` names the workflow's latest version when\nit comes after the one the task names, which the task keeps until it is\nsaved naming another. `text_values` names the values that give text, in\nthe file's order, and `value_words` the words of each value that gives\nan outcome as it is, which a check may expect.",
         "operationId": "getTaskWorkflowForm",
         "parameters": [
           {
@@ -18915,7 +19323,7 @@
     },
     "/api/v1/workflows/check": {
       "post": {
-        "description": "Every problem a version of the request would be refused for, each\nat its place in the request, against the primitives its steps use as\nthe caller reads them. Nothing is written. Given `owner` and `name`, a\ndraft that would hold that workflow is refused, and the problem carries\n`step`.",
+        "description": "Every problem a version of the request would be refused for, each\nat its place in the request, against the primitives its steps use as\nthe caller reads them, and the pipes its links make. Nothing is\nwritten. Given `owner` and `name`, a draft that would hold that\nworkflow is refused, and the problem carries `step`.",
         "operationId": "checkWorkflow",
         "requestBody": {
           "content": {

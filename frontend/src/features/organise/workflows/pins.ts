@@ -7,11 +7,12 @@ import type { Workflow } from './model';
 
 /**
  * Where a problem is pinned on the graph, from its keys: a step, or one
- * of its ports; an input or an output; or the head of the
+ * of its ports; a link; an input or an output; or the head of the
  * page when it names nothing drawn.
  */
 type Pin =
   | { kind: 'step'; index: number; port: string | null }
+  | { kind: 'link'; index: number }
   | { kind: 'input'; id: string }
   | { kind: 'entry'; name: string }
   | { kind: 'page' };
@@ -22,6 +23,8 @@ function pinOf(path: ProblemPath): Pin {
     const port = third === 'with' && typeof fourth === 'string' ? fourth : null;
     return { kind: 'step', index: second, port };
   }
+  if (top === 'links' && typeof second === 'number')
+    return { kind: 'link', index: second };
   if (top === 'inputs' && typeof second === 'string')
     return { kind: 'input', id: second };
   if (top === 'outputs' && typeof second === 'string')
@@ -33,6 +36,7 @@ function pinOf(path: ProblemPath): Pin {
 export type Pinned = {
   steps: Map<number, DefinitionProblem[]>;
   ports: Map<string, DefinitionProblem[]>;
+  links: Map<number, DefinitionProblem[]>;
   inputs: Map<string, DefinitionProblem[]>;
   entries: Map<string, DefinitionProblem[]>;
   page: DefinitionProblem[];
@@ -57,6 +61,7 @@ const WHOLE: Record<string, string> = {
   environment: 'Toolchains',
   inputs: 'Inputs',
   steps: 'Steps',
+  links: 'Links',
   outputs: 'Outputs',
 };
 
@@ -78,6 +83,12 @@ export function placed(problems: DefinitionProblem[], workflow: Workflow): Place
           opens: { kind: 'step', index: pin.index },
         };
     }
+    if (pin.kind === 'link' && pin.index < workflow.links.length)
+      return {
+        problem,
+        where: `Link ${String(pin.index + 1)}`,
+        opens: { kind: 'link', index: pin.index },
+      };
     if (pin.kind === 'input' && workflow.inputs.some((input) => input.id === pin.id))
       return {
         problem,
@@ -98,12 +109,14 @@ export function placed(problems: DefinitionProblem[], workflow: Workflow): Place
 export function pinned(
   problems: DefinitionProblem[],
   steps: number,
+  links: number,
   inputs: string[],
   entries: string[],
 ): Pinned {
   const found: Pinned = {
     steps: new Map(),
     ports: new Map(),
+    links: new Map(),
     inputs: new Map(),
     entries: new Map(),
     page: [],
@@ -113,7 +126,9 @@ export function pinned(
     if (pin.kind === 'step' && pin.index < steps) {
       if (pin.port === null) add(found.steps, pin.index, problem);
       else add(found.ports, `${String(pin.index)}.${pin.port}`, problem);
-    } else if (pin.kind === 'input' && inputs.includes(pin.id))
+    } else if (pin.kind === 'link' && pin.index < links)
+      add(found.links, pin.index, problem);
+    else if (pin.kind === 'input' && inputs.includes(pin.id))
       add(found.inputs, pin.id, problem);
     else if (pin.kind === 'entry' && entries.includes(pin.name))
       add(found.entries, pin.name, problem);

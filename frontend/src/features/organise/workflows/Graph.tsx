@@ -13,8 +13,10 @@ import {
 import {
   BaseEdge,
   Handle,
+  MarkerType,
   Position,
   ReactFlow,
+  getStraightPath,
   ReactFlowProvider,
   type Edge,
   type EdgeProps,
@@ -24,6 +26,7 @@ import {
   type OnConnectEnd,
   type OnConnectStart,
   type NodeMouseHandler,
+  type EdgeMouseHandler,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { DefinitionProblem } from '@/api/types';
@@ -79,7 +82,10 @@ import flow from '../flow/box.module.css';
  * it, and one that would not says why when the wire is dropped there. A
  * wire's end lifted off a step's port moves to wherever it is dropped, or,
  * dropped on nothing, leaves the port empty. Every port is also a button
- * whose menu does what a drag does, for the keyboard. Each box and row says
+ * whose menu does what a drag does, for the keyboard. A step's handle at its
+ * foot drags a link to another step; a link is a dashed line, drawn after
+ * the layout places the boxes, so it moves no box, and clicking it opens it.
+ * Each box and row says
  * what it is in words (M31): a step its primitive's title and what it does,
  * a port what it does that the author acts on, and a problem its message
  * beside its mark.
@@ -177,6 +183,12 @@ type WireEdge = Edge<
   { points: Point[]; colour: string; marked: boolean; dimmed: boolean },
   'wire'
 >;
+type LinkEdge = Edge<{ marked: boolean }, 'link'>;
+
+/** A link's handle, the drag's start at a step's foot. */
+const LINK_OUT = 'link:out';
+/** Where a link meets a step's top. */
+const LINK_IN = 'link:in';
 
 /** What the graph's parts do, the same for as long as the graph is drawn. */
 type Actions = {
@@ -853,6 +865,25 @@ const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
             live={!actions.readOnly && data.pins.single}
           />
         )}
+        {data.kind === 'step' && (
+          <>
+            <Handle
+              type="target"
+              position={Position.Top}
+              id={LINK_IN}
+              className={classes.linkEnd}
+              isConnectable={false}
+            />
+            <Handle
+              type="source"
+              position={Position.Bottom}
+              id={LINK_OUT}
+              className={actions.readOnly ? classes.linkEnd : classes.linkHandle}
+              title={actions.readOnly ? undefined : 'Drag to another step to link them'}
+              isConnectable={!actions.readOnly}
+            />
+          </>
+        )}
         {data.rows.map((row) => (
           <PortRow
             key={`${row.side === 'left' ? 'in' : 'out'} ${row.port}`}
@@ -916,8 +947,45 @@ const WireView = memo(function WireView({ data }: EdgeProps<WireEdge>) {
   );
 });
 
+const LinkView = memo(function LinkView({
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  markerStart,
+  markerEnd,
+  data,
+}: EdgeProps<LinkEdge>) {
+  const [path] = getStraightPath({ sourceX, sourceY, targetX, targetY });
+  return (
+    <BaseEdge
+      path={path}
+      markerStart={markerStart}
+      markerEnd={markerEnd}
+      interactionWidth={16}
+      style={{
+        stroke: 'var(--unicon-text-secondary)',
+        strokeDasharray: '6 4',
+        strokeWidth: data?.marked === true ? 3 : 2,
+        cursor: 'pointer',
+      }}
+    />
+  );
+});
+
+/** The id of the node under where a drag ended, if any. */
+function nodeAt(event: MouseEvent | TouchEvent): string | undefined {
+  const point = 'changedTouches' in event ? event.changedTouches[0] : event;
+  return point === undefined
+    ? undefined
+    : document
+        .elementFromPoint(point.clientX, point.clientY)
+        ?.closest<HTMLElement>('.react-flow__node[data-id]')?.dataset.id;
+}
+
 const NODE_TYPES = { box: BoxView, slot: SlotView };
-const EDGE_TYPES = { wire: WireView };
+const EDGE_TYPES = { wire: WireView, link: LinkView };
+const ARROW = { type: MarkerType.ArrowClosed, color: 'var(--unicon-text-secondary)' };
 
 /** Space around the graph inside its frame, room for the handles. */
 const PAD = 32;
@@ -1073,6 +1141,7 @@ export function Graph({
   workflowBoxes = NO_WORKFLOW_BOXES,
   warnings = NO_WARNINGS,
   onOpenBox,
+  onLink,
 }: {
   layout: Layout;
   workflow: Workflow;
@@ -1103,6 +1172,8 @@ export function Graph({
   /** The line under each box's head, which `layout` left room for. */
   warnings?: ReadonlyMap<string, Warning>;
   onOpenBox?: (index: number) => void;
+  /** A link dragged from the step `from` to the step `to`. */
+  onLink?: (from: string, to: string) => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   useReveal(frame, layout, reveal, cover);
@@ -1187,8 +1258,22 @@ export function Graph({
   const nodes = useKept(found);
   // An input picked from a step's tab is not drawn, so no wire is its own.
   const drawnSelected = selected !== null && boxes.has(selected) ? selected : null;
-  const edges = useKept(
-    layout.wires.map((wire): WireEdge => {
+  const edges = useKept<WireEdge | LinkEdge>([
+    ...layout.links.map((link): LinkEdge => ({
+      id: link.key,
+      type: 'link',
+      source: link.from,
+      sourceHandle: LINK_OUT,
+      target: link.to,
+      targetHandle: LINK_IN,
+      selectable: false,
+      reconnectable: false,
+      ariaLabel: link.label,
+      ...(link.down && { markerEnd: ARROW }),
+      ...(link.up && { markerStart: ARROW }),
+      data: { marked: selected === link.key },
+    })),
+    ...layout.wires.map((wire): WireEdge => {
       const marked =
         drawnSelected !== null &&
         (wire.from.box === drawnSelected || wire.to.box === drawnSelected);
@@ -1211,7 +1296,7 @@ export function Graph({
         },
       };
     }),
-  );
+  ]);
 
   // What the parts do reads the graph as it was last drawn, so the parts
   // need not be drawn again when only a handler changed.
@@ -1226,6 +1311,7 @@ export function Graph({
     onDrop,
     onLift,
     onOpenBox,
+    onLink,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -1239,6 +1325,7 @@ export function Graph({
       onDrop,
       onLift,
       onOpenBox,
+      onLink,
     };
   });
   const select = useCallback((key: string) => {
@@ -1278,6 +1365,16 @@ export function Graph({
     [],
   );
   const onPaneClick = useCallback(() => latest.current.onSelect(null), []);
+  const onEdgeClick = useCallback<EdgeMouseHandler>(
+    // A wire clicked is a click on the graph, as before links made edges clickable.
+    (_, edge) => {
+      if (edge.type === 'link') select(edge.id);
+      else latest.current.onSelect(null);
+    },
+    [select],
+  );
+  /** The step a link is dragged from, while it is. */
+  const linking = useRef<string | null>(null);
   const onNodeClick = useCallback<NodeMouseHandler>(
     (event, node) => {
       const inside = (event.target as HTMLElement).closest('button, [role="menu"]');
@@ -1290,6 +1387,8 @@ export function Graph({
   const lifting = useRef<{ source: Ref; step: number; port: string } | null>(null);
   const onConnectStart = useCallback<OnConnectStart>(
     (_, params) => {
+      linking.current = params.handleId === LINK_OUT ? params.nodeId : null;
+      if (linking.current !== null) return;
       const from = ends(params.nodeId, params.handleId);
       latest.current.onDragStart(
         lifting.current?.source ??
@@ -1324,13 +1423,7 @@ export function Graph({
               : targetAt(box, port);
         return target === null ? 'box' : { target, box: handle.nodeId, port };
       }
-      const point = 'changedTouches' in event ? event.changedTouches[0] : event;
-      const id =
-        point === undefined
-          ? undefined
-          : document
-              .elementFromPoint(point.clientX, point.clientY)
-              ?.closest<HTMLElement>('.react-flow__node[data-id]')?.dataset.id;
+      const id = nodeAt(event);
       const box = id === undefined ? undefined : now.get(id);
       if (box === undefined) return null;
       const target = box.open || box.key === from ? null : targetOf(box);
@@ -1342,6 +1435,19 @@ export function Graph({
     (event, state: FinalConnectionState) => {
       const { onDragStart: tell, onDrop: drop, workflow: now } = latest.current;
       tell(null);
+      const linked = linking.current;
+      linking.current = null;
+      if (linked !== null) {
+        const step = (key: string | undefined) => {
+          const index = key === undefined ? null : latest.current.boxes.get(key)?.step;
+          return index == null ? undefined : now.steps[index]?.id;
+        };
+        const from = step(linked);
+        const onto = step(state.toHandle?.nodeId ?? nodeAt(event));
+        if (from !== undefined && onto !== undefined && from !== onto)
+          latest.current.onLink?.(from, onto);
+        return;
+      }
       if (lifting.current !== null || state.fromHandle === null) return;
       const from = ends(state.fromHandle.nodeId, state.fromHandle.id);
       if (from === null) return;
@@ -1428,6 +1534,7 @@ export function Graph({
                 isValidConnection={ANY_CONNECTION}
                 onPaneClick={onPaneClick}
                 onNodeClick={onNodeClick}
+                onEdgeClick={onEdgeClick}
                 onConnectStart={onConnectStart}
                 onConnectEnd={onConnectEnd}
                 onReconnect={lifts ? NO_RECONNECT : undefined}

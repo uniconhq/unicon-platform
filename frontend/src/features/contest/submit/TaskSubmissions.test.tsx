@@ -179,13 +179,16 @@ describe('the submit panel', () => {
               id: 'language',
               type: 'enum',
               label: 'language',
-              options: ['python'],
+              options: [{ id: 'python', name: 'Python' }],
             }),
             inputField({
               id: 'level',
               type: 'enum',
               label: 'Level',
-              options: ['easy', 'hard'],
+              options: [
+                { id: 'easy', name: 'easy' },
+                { id: 'hard', name: 'hard' },
+              ],
             }),
             inputField({ id: 'notes', type: 'text', label: 'Notes' }),
             inputField({
@@ -219,7 +222,7 @@ describe('the submit panel', () => {
     expect(within(form).getByText(/At most 5 MB in all\./)).toBeVisible();
     expect(within(form).getByLabelText('Your answers')).not.toHaveAttribute('multiple');
     expect(within(form).getByText(/At most 1 MB\./)).toBeVisible();
-    expect(within(form).getByText('language: python')).toBeVisible();
+    expect(within(form).getByText('language: Python')).toBeVisible();
     expect(within(form).queryByRole('combobox', { name: 'language' })).toBeNull();
     expect(within(form).getByRole('combobox', { name: 'Level' })).toHaveValue('');
     expect(within(form).getByRole('textbox', { name: 'Notes' })).toBeVisible();
@@ -313,7 +316,10 @@ describe('the submit panel', () => {
               id: 'language',
               type: 'enum',
               label: 'Language',
-              options: ['python', 'cpp'],
+              options: [
+                { id: 'python', name: 'Python' },
+                { id: 'cpp', name: 'C++' },
+              ],
             }),
           ],
         },
@@ -323,11 +329,14 @@ describe('the submit panel', () => {
     );
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
+    // Each choice shows the name the server gives it.
+    const choices = within(screen.getByRole('combobox', { name: 'Language' }));
+    expect(choices.getByRole('option', { name: 'C++' })).toHaveValue('cpp');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t submit');
-    expect(alert).toHaveTextContent('Language: Choose one of python, cpp.');
+    expect(alert).toHaveTextContent('Language: Choose one of Python, C++.');
     // A refusal is edged and titled as one, never like a submission made.
     expect(alert).toHaveClass(/_refused_/);
     expect(within(alert).getByText('Couldn’t submit')).toHaveClass(/_refusedTitle_/);
@@ -1006,7 +1015,7 @@ describe('a submission opened from the list', () => {
     ).toEqual(['language: cpp', 'n: 5', 'strict: true']);
   });
 
-  it('names each input as the form does, by its label, its key only for an input the task no longer has (M13)', async () => {
+  it('names each input as the form does, by its label, its key only for an input the task no longer has (M13), and a choice by its name', async () => {
     open(
       {
         page: {
@@ -1039,7 +1048,7 @@ describe('a submission opened from the list', () => {
       within(given)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual(['Language: python', 'old: 3']);
+    ).toEqual(['Language: Python', 'old: 3']);
   });
 
   it('shows each part of an input given in parts under it, by its row’s title or Part n', async () => {

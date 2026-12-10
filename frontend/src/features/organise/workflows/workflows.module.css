@@ -904,3 +904,17 @@
     display: none;
   }
 }
+
+/* A step's link handle at its foot, and where a link meets its top. */
+.linkHandle {
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  min-height: 0;
+  border: 2px dashed var(--unicon-text-secondary);
+  background: var(--unicon-chrome);
+}
+
+.linkEnd {
+  visibility: hidden;
+}

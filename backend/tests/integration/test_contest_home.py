@@ -71,7 +71,7 @@ async def test_a_signed_in_person_reads_the_home_and_a_released_task(
             "id": "language",
             "type": "enum",
             "label": "Language",
-            "options": ["python"],
+            "options": [{"id": "python", "name": "Python"}],
             "default": None,
             "min": None,
             "max": None,

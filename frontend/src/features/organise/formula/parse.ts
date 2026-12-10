@@ -778,7 +778,7 @@ function plainText(node: Ast, kind: 'path' | 'language', place: Place): Built | 
     node.kind === 'text' ? node.text : node.kind === 'name' ? node.name : null;
   if (text === null) return null;
   if (kind === 'language') {
-    const languages = place.catalogue.languages;
+    const languages = place.catalogue.languages.map((language) => language.id);
     if (!languages.includes(text))
       place.problems.push({
         span: node.span,

@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self, overload
 
 from forge.api.blocks import Better
+from forge.api.publications import DeclaredInput
 from forge.api.types import Colour
 from forge.api.workflows import Box as ForgeBox
 from forge.api.workflows import BoxInput as ForgeBoxInput
@@ -142,13 +143,15 @@ class SaveDraft(BaseModel):
 
 class VersionContent(BaseModel):
     """A workflow's request at one version, read back from its `main.yml`
-    and `values.yaml`."""
+    and `values.yaml`, and the inputs it declares as a task's form shows
+    them, none when the request no longer reads as a workflow."""
 
     request: Values
+    inputs: list[DeclaredInput]
 
     @classmethod
     def of(cls, found: VersionDefinition) -> Self:
-        return cls(request=found.request)
+        return cls(request=found.request, inputs=list(found.inputs))
 
 
 class CreateVersion(BaseModel):
@@ -193,12 +196,24 @@ class DefinitionProblem(BaseModel):
     step: str | None = None
 
 
+class Pipe(BaseModel):
+    """One way of the link at `link` in `links:`: `writer` writes to
+    `written`, which `reader` reads from `read`."""
+
+    link: int
+    writer: str
+    reader: str
+    written: str
+    read: str
+
+
 class Checked(BaseModel):
-    """Every problem a version would be refused for; none means it would be
-    made.
+    """Every problem a version would be refused for, none when it would be
+    made, and the pipes the request's links make.
     """
 
     problems: list[DefinitionProblem]
+    pipes: list[Pipe]
 
 
 class BoxInput(BaseModel):

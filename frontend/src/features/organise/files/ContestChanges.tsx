@@ -9,6 +9,7 @@ import { Loaded } from '@/ui/feedback/Loaded';
 import { Group } from '@/ui/layout';
 import { formatDateTime } from '@/lib/time';
 import { fileQuery, type ContestPlace } from './place';
+import { RestoreVersion } from './RestoreVersion';
 import shared from '../organise.module.css';
 
 /** A version is a commit; its first seven characters are how git shows one. */
@@ -37,8 +38,17 @@ function Made({ change, now }: { change: FileChange; now: string | null }) {
   );
 }
 
-/** Every change made to the contest's settings, each opened to read as it was. */
-export function ContestChanges({ place }: { place: ContestPlace }) {
+/**
+ * Every change made to the contest's settings, each opened to read as it
+ * was, and written back as a new change by a manager.
+ */
+export function ContestChanges({
+  place,
+  manages,
+}: {
+  place: ContestPlace;
+  manages: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null);
   const history = queryView(
@@ -82,6 +92,13 @@ export function ContestChanges({ place }: { place: ContestPlace }) {
                         {viewing === change.version ? 'Close' : 'Read'}
                       </Button>
                     </Group>
+                  )}
+                  {at > 0 && manages && (
+                    <RestoreVersion
+                      place={place}
+                      version={change.version}
+                      label={`Restore the settings as they were on ${formatDateTime(new Date(change.at))}`}
+                    />
                   )}
                   {viewing === change.version && (
                     <OldSettings place={place} version={change.version} />

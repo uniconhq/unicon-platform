@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Values } from '../forms/values';
 import { CLASSIC, PRIMITIVES, valuesOf } from '@/test/workflows';
 import {
+  addLink,
   addStep,
   clearPort,
   entryFields,
@@ -18,6 +19,7 @@ import {
   setEnvironment,
   setEntry,
   setInput,
+  setLink,
   setValue,
   unwire,
   wire,
@@ -451,6 +453,51 @@ describe('editing the draft’s values', () => {
       kind: 'wire',
       ref: { kind: 'workflow', name: 'checker/' },
     });
+  });
+});
+
+describe('links between steps', () => {
+  const steps: Values = {
+    steps: ['entrant', 'judge', 'decide'].map((id) => ({
+      id,
+      use: 'unicon/exec',
+      with: {},
+    })),
+    outputs: {},
+  };
+
+  it('writes a link after the steps, and one the other way makes it both ways', () => {
+    const one = addLink(steps, 'entrant', 'judge');
+    expect(Object.keys(one)).toEqual(['steps', 'links', 'outputs']);
+    expect(one.links).toEqual(['entrant -> judge']);
+    expect(addLink(one, 'judge', 'entrant').links).toEqual(['entrant <-> judge']);
+    expect(addLink(one, 'entrant', 'judge').links).toEqual(['entrant -> judge']);
+  });
+
+  it('turns a link round, makes it both ways, or removes it, and the last removes links', () => {
+    const one = { ...steps, links: ['entrant -> judge', 'odd'] };
+    expect(
+      setLink(one, 0, { from: 'judge', to: 'entrant', both: false }).links,
+    ).toEqual(['judge -> entrant', 'odd']);
+    expect(setLink(one, 0, { from: 'entrant', to: 'judge', both: true }).links).toEqual(
+      ['entrant <-> judge', 'odd'],
+    );
+    expect(setLink(one, 0, null).links).toEqual(['odd']);
+    expect(
+      setLink({ ...steps, links: ['entrant -> judge'] }, 0, null),
+    ).not.toHaveProperty('links');
+  });
+
+  it('renames a step in its links, and removing a step removes its links', () => {
+    const linked = { ...steps, links: ['entrant <-> judge', 'judge -> decide'] };
+    expect(renameStep(linked, 1, 'referee').links).toEqual([
+      'entrant <-> referee',
+      'referee -> decide',
+    ]);
+    expect(removeStep(linked, 2).links).toEqual(['entrant <-> judge']);
+    expect(
+      readWorkflow(removeStep(linked, 2)).steps.map((step) => step.linked),
+    ).toEqual([true, true]);
   });
 });
 

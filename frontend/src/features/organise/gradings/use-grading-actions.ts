@@ -5,14 +5,15 @@ import type { FeedEntry, Rejudged } from '@/api/types';
 type ContestPath = { org: string; contest: string };
 
 /**
- * What a manager is being asked to confirm, each about one task: a retry or a
- * cancel of a submission's latest attempt, the cancel with its sentence,
+ * What a manager is being asked to confirm, each about one task: a retry, a
+ * score again or a cancel of a submission's latest attempt, the cancel with its sentence,
  * which the contestant reads unless an earlier result stands; or a rejudge
  * of the whole task. A rejudge asked from the contest's gradings carries the
  * tasks to `choose` from, its `task` empty until one is chosen.
  */
 export type Asking =
   | { kind: 'retry'; task: string; entry: FeedEntry }
+  | { kind: 'score'; task: string; entry: FeedEntry }
   | { kind: 'cancel'; task: string; entry: FeedEntry; reason: string }
   | {
       kind: 'rejudge';
@@ -53,12 +54,17 @@ export function useGradingActions(path: ContestPath) {
     '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/{grading}/retry',
     readAgain,
   );
+  const score = $api.useMutation(
+    'post',
+    '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/{grading}/score-again',
+    readAgain,
+  );
   const rejudge = $api.useMutation(
     'post',
     '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/rejudge',
     readAgain,
   );
-  const all = [cancel, retry, rejudge];
+  const all = [cancel, retry, score, rejudge];
 
   const reset = () => {
     for (const each of all) each.reset();
@@ -72,6 +78,7 @@ export function useGradingActions(path: ContestPath) {
         return await rejudge.mutateAsync({ params: { path: task } });
       const params = { path: { ...task, grading: asking.entry.grading.id } };
       if (asking.kind === 'retry') await retry.mutateAsync({ params });
+      else if (asking.kind === 'score') await score.mutateAsync({ params });
       else await cancel.mutateAsync({ params, body: { reason: asking.reason.trim() } });
       return true;
     } catch {
