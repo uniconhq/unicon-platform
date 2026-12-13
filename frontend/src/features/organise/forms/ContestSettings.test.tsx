@@ -78,7 +78,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
         .getAllByRole('group')
         .filter((group) => group.tagName === 'FIELDSET')
         .map((group) => group.querySelector('legend')?.textContent),
-    ).toEqual(['Basics', 'Who sees it', 'Schedule', 'Teams']);
+    ).toEqual(['Basics', 'Who sees it', 'Machines', 'Schedule', 'Teams']);
     expect(within(form).queryByLabelText('State')).toBeNull();
     expect(screen.getByRole('link', { name: 'View file' })).toHaveAttribute(
       'href',
@@ -118,6 +118,26 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
       end: isoOf('2026-06-01T23:30'),
       entrants: { most: 3, fewest: 2, locks: 'first_submission' },
     });
+  });
+
+  it('offers where gradings run as the server does, and sends the one chosen', async () => {
+    const { sent } = contestBackend({
+      machines: [
+        { id: 'ours', name: 'Our machines (Unicon)' },
+        { id: 'theirs', name: 'Your org’s machines' },
+      ],
+    });
+    const form = await openForm();
+    const machines = inBox(form, 'Machines');
+    expect(
+      machines.getByRole('radio', { name: 'Our machines (Unicon)' }),
+    ).toBeChecked();
+
+    await userEvent.click(machines.getByRole('radio', { name: 'Your org’s machines' }));
+    await userEvent.click(within(form).getByRole('button', { name: 'Save settings' }));
+
+    expect(await screen.findByText('Saved.')).toBeVisible();
+    expect(sent[0]?.values).toEqual({ ...CONTEST, machines: 'theirs' });
   });
 
   it('asks before leaving with changes not saved, and leaves at once after the save', async () => {

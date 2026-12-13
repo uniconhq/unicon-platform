@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { queryView } from '@/api/query';
-import type { DefinitionError } from '@/api/types';
+import type { DefinitionError, Option } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { PageLink } from '@/ui/PageLink';
@@ -20,6 +20,9 @@ import { copyOf, type Values } from './values';
  */
 export type ValuesFormProps = {
   values: Values;
+  /** Where the contest's gradings may run, as the server offers them, and where they run now. */
+  machines: Option[];
+  pool: string;
   busy: boolean;
   /** Whether the last save asks before it publishes. */
   asking: boolean;
@@ -97,6 +100,8 @@ export function ValuesForm({
               <div key={settings.token ?? ''}>
                 {children({
                   values,
+                  machines: settings.machines,
+                  pool: settings.pool,
                   busy,
                   saved: outcome !== null && outcome.kind !== 'refused',
                   asking:

@@ -15,6 +15,7 @@ import binascii
 import uuid
 from typing import Any, Literal, Self
 
+from forge.api.contest_home import Option
 from forge.api.files import EntryKind, FormValues, UploadInfo
 from forge.api.files import File as FileRecord
 from forge.api.files import TreeEntry as TreeEntryRecord
@@ -224,13 +225,17 @@ class Settings(BaseModel):
     as plain values, its leaderboards and their columns as lists of named
     entries, with the token a save presents back. When the file does not read as
     settings, `values` is null and `unreadable` says why; a file not there
-    yet has empty values and no token.
+    yet has empty values and no token. `machines` are the choices of where
+    the contest's gradings run, as the form offers them, and `pool` the one
+    it grades on now.
     """
 
     values: Values | None
     unreadable: str | None
     token: str | None
     version: str | None
+    machines: list[Option]
+    pool: str
 
     @classmethod
     def of(cls, found: FormValues) -> Settings:
@@ -239,6 +244,8 @@ class Settings(BaseModel):
             unreadable=found.unreadable,
             token=str(found.token) if found.token is not None else None,
             version=found.version,
+            machines=list(found.machines),
+            pool=found.pool,
         )
 
 

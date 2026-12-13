@@ -77,7 +77,7 @@ from forge.log import JsonFormatter
 from forge.runtime.context import Context
 from forge.runtime.held import hold, release
 from forge.runtime.setup import Setup
-from forge.settings import Settings
+from forge.settings import TEST_VALUES, Settings
 
 if TYPE_CHECKING:
     from forge.services.access import Organiser
@@ -115,6 +115,7 @@ __all__ = [
 
 SERVER_URL_VARIABLE = "UNICON_TEST_DATABASE_URL"
 APP_URL = "http://app.test"
+EXEC_IMAGE = TEST_VALUES["exec_image"]
 FORGE_URL = "http://forge.test"
 CALLBACK_PATH = "/api/v1/auth/callback"
 CALLBACK = f"{APP_URL}{CALLBACK_PATH}"

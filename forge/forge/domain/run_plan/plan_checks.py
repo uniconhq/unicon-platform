@@ -1,8 +1,7 @@
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 
 from forge.domain.checks import check_paths
-from forge.domain.grading import Slot
-from forge.domain.run_plan.models import FilesNamed, PipelineStep
+from forge.domain.run_plan.models import FilesNamed
 from forge.domain.run_plan.plan_helpers import _references_in
 from forge.domain.run_plan.records import _READS, CLASS_WORDS, StepClass
 from forge.domain.run_task import RunTask
@@ -66,14 +65,3 @@ def order_problems(
                     )
                 )
     return problems
-
-
-def slot_of(steps: Sequence[PipelineStep], slots: Iterable[Slot]) -> Slot | None:
-    """The smallest slot that holds the largest of the steps, which run one
-    after another (#630), none when no slot does."""
-    needed = max((step.limits.memory_mb for step in steps), default=0)
-    return min(
-        (slot for slot in slots if slot.memory_mb >= needed),
-        key=lambda slot: slot.memory_mb,
-        default=None,
-    )

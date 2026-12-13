@@ -193,7 +193,7 @@ async def test_a_submit_starts_one_run_as_the_platform_on_a_machine_its_size(
         "grading": row.id,
         "publication": publication.id,
         "workflow": GRADE_FILE,
-        "exec_slot": "small",
+        "runs_on": ("mem-1gb", "cores-1", "ours"),
     }
     run = acme.fake.ci.runs[RunId(after.run_id)]
     assert run.dispatch.submission_version == row.submission_version

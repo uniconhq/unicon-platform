@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, inspect
 
 from forge.cli import main
 from forge.settings import TEST_KEY
+from forge.testing import EXEC_IMAGE
 
 
 def test_migrate_brings_an_empty_database_to_the_latest_migration(
@@ -38,6 +39,7 @@ def test_reconcile_runs_the_pass_once_and_logs_what_it_did(
         "UNICON_SESSION_SIGNING_KEY": TEST_KEY,
         "UNICON_FORGE": "fake",
         "UNICON_FORGE_PUBLIC_URL": "http://forge.test",
+        "UNICON_EXEC_IMAGE": EXEC_IMAGE,
     }.items():
         monkeypatch.setenv(name, value)
     root = logging.getLogger()
@@ -66,6 +68,7 @@ def test_describe_workflows_runs_against_the_configured_forge(
         "UNICON_SESSION_SIGNING_KEY": TEST_KEY,
         "UNICON_FORGE": "fake",
         "UNICON_FORGE_PUBLIC_URL": "http://forge.test",
+        "UNICON_EXEC_IMAGE": EXEC_IMAGE,
     }.items():
         monkeypatch.setenv(name, value)
     root = logging.getLogger()

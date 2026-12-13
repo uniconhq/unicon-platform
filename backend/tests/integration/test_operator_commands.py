@@ -1,8 +1,10 @@
-"""The operator's two commands, run as `unicon ...` over the fake: an org
+"""The operator's three commands, run as `unicon ...` over the fake: an org
 made whatever the setting says, with its named admin able to administer it,
 an org that fails halfway refused with its reason, a description
 longer than the forge takes refused before forge is called, and an account
-whose first password is printed once and which then signs in.
+whose first password is printed once and which then signs in, and a
+machine of the platform's own under the name given, whose line and token
+are printed once, and a name forge refuses refused with its reason.
 """
 
 import httpx
@@ -99,3 +101,24 @@ async def test_create_org_refuses_a_description_over_255_characters_before_forge
         "The description is longer than 255 characters, the most the forge takes.\n"
     )
     assert forge.calls == []
+
+
+async def test_add_machine_prints_the_line_and_the_token_of_a_machine_of_ours(
+    unicon: Command, forge: FakeForge, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = await unicon(["add-machine", "Lab PC 3 (RTX 4090)"])
+
+    assert code == 0
+    made, line, token, once = capsys.readouterr().out.splitlines()
+    assert made == "Machine Lab PC 3 (RTX 4090) made. Run this on it as root:"
+    assert line.endswith("--owner ours")
+    assert token.startswith("Token, which it asks for: ") and once == "It is shown only this once."
+
+
+async def test_add_machine_refuses_a_name_forge_refuses(
+    unicon: Command, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = await unicon(["add-machine", " "])
+
+    assert code == 1
+    assert capsys.readouterr().err == "Give the machine a name.\n"

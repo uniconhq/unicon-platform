@@ -1,7 +1,9 @@
 """Forgejo's Actions API in memory, answering each call the CI adapter makes
 over a mock transport, with the controls the in-memory CI has: `begin`,
 `end`, `forget`, `upload` and `expire` move a run along, and `unavailable`
-makes every call answer 503. Every request is kept in `seen`. The
+makes every call answer 503. Every request is kept in `seen`. Runners are
+made, listed and deleted at the instance or an org, and `declare` starts
+one with its labels. The
 platform's tokens are listed with its admin token, and made and deleted,
 by name, only with its password. As Forgejo 17.0.1 does, a token limited to
 repos reads only those (`reads`), an artifact's zip is its body with no
@@ -33,6 +35,7 @@ TOKENS = re.compile(rf"/api/v1/users/{PLATFORM_ACCOUNT}/tokens(?:/([^/]+))?")
 DISPATCH = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/workflows/([^/]+)/dispatches")
 RUN = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/runs/(\d+)(/artifacts)?")
 ZIP = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/artifacts/(\d+)/zip")
+RUNNERS = re.compile(r"/api/v1/(?:admin|orgs/([^/]+))/actions/runners(?:/(\d+))?")
 
 
 @dataclass
@@ -54,6 +57,7 @@ class FakeForgejo:
     def __init__(self, clock: Clock) -> None:
         self.runs: dict[RunId, HeldRun] = {}
         self.tokens: list[dict[str, Any]] = []
+        self.runners: dict[int, dict[str, Any]] = {}
         self.unavailable = False
         self.seen: list[httpx.Request] = []
         self._clock = clock
@@ -65,6 +69,11 @@ class FakeForgejo:
             password=PASSWORD,
         )
         self.grading = self.ci.grading
+        self.machines = self.ci.machines
+
+    def declare(self, machine: int, labels: list[str]) -> None:
+        """The runner `machine` starts, declaring `labels`."""
+        self.runners[machine] |= {"labels": labels, "status": "idle"}
 
     def reads(self, token: str, repo: str) -> bool:
         """Whether `token` reads the private repo `repo`."""
@@ -117,7 +126,36 @@ class FakeForgejo:
             return httpx.Response(200, json=self._run(RunId(found[2]), held))
         if found := ZIP.fullmatch(path):
             return self._zip(found[1], int(found[2]))
+        if found := RUNNERS.fullmatch(path):
+            return self._runners(request, found[1], found[2])
         return _missing()
+
+    def _runners(
+        self, request: httpx.Request, org: str | None, machine: str | None
+    ) -> httpx.Response:
+        if machine is not None:
+            held = self.runners.get(int(machine))
+            if held is None or held["owner"] != org or request.method != "DELETE":
+                return _missing()
+            del self.runners[int(machine)]
+            return httpx.Response(204)
+        if request.method == "POST":
+            made = self._next()
+            self.runners[made] = {
+                "owner": org,
+                "name": json.loads(request.content)["name"],
+                "status": "offline",
+                "labels": None,
+            }
+            return httpx.Response(
+                201, json={"id": made, "uuid": f"uuid-{made}", "token": f"t{made}"}
+            )
+        listed = [
+            {"id": key, "name": held["name"], "status": held["status"], "labels": held["labels"]}
+            for key, held in self.runners.items()
+            if held["owner"] == org
+        ]
+        return httpx.Response(200, json=_page(request, listed))
 
     def _tokens(self, request: httpx.Request, name: str | None) -> httpx.Response:
         basic = base64.b64encode(f"{PLATFORM_ACCOUNT}:{PASSWORD}".encode()).decode()

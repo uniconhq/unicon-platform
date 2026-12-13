@@ -100,6 +100,9 @@ what the contest makes public, and a signed-in caller what they may read."""
 
 ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("PATCH", ORG, {"description": "Acme"}, Role.ADMIN, ACME),
+    ("GET", f"{ORG}/machines", None, Role.ADMIN, ACME),
+    ("POST", f"{ORG}/machines", None, Role.ADMIN, ACME),
+    ("DELETE", f"{ORG}/machines/1", None, Role.ADMIN, ACME),
     ("GET", f"{ORG}/roles", None, Role.OBSERVER, ACME),
     ("POST", f"{ORG}/roles", CAROL, Role.MANAGER, ACME),
     ("DELETE", f"{ORG}/roles/20", None, Role.MANAGER, ACME),

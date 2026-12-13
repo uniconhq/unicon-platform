@@ -20,17 +20,15 @@ from forge.domain.environment import (
     Asked,
     Environment,
     EnvironmentLock,
-    Sdist,
     own_set,
 )
 from forge.domain.errors import ConfirmationRequired, Rejected, TooLarge
-from forge.domain.grading import GradingStatus, Slot
+from forge.domain.grading import GradingStatus
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import PublicationId, TaskId, VersionId
 from forge.domain.yaml_models import load_yaml, problems_of
 from forge.port.content import ContentPlace
 from forge.port.packages import PreparedEnvironment
-from forge.runtime.memo import Memo
 from forge.runtime.setup import Setup
 from forge.services.task_save import environments, preparing
 from forge.services.task_save.records import Draft, Preparing, Published
@@ -340,49 +338,6 @@ async def test_a_publication_going_live_during_preparation_is_not_published_over
     state = await preparing.read(setup, acme.ada, sum_task)
     assert state.status == "refused" and "task changed" in (state.reason or ""), state
     assert (await acme.fake.workspaces.list_publications(sum_task))[-1].id == waiting.publication
-
-
-async def test_a_lock_whose_sources_build_past_every_slot_refuses_the_publication(
-    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A source holding C code raises the steps that may build it to the C
-    build box; when no slot holds that, the save refuses the prepared task
-    rather than publish one whose every grading would find no slot."""
-    previous = await _published(setup, acme, sum_task, "islands")
-    resolver = acme.fake.packages.prepare
-    sdist = Sdist(
-        name="pyahocorasick",
-        version="2.3.1",
-        file_name="pyahocorasick-2.3.1.tar.gz",
-        sha256="d" * 64,
-        size=1,
-    )
-
-    @asynccontextmanager
-    async def with_c(
-        asked: Asked,
-        *,
-        cap: int,
-        previous: EnvironmentLock | None = None,
-        proceed: Callable[[], Awaitable[None]] | None = None,
-    ) -> AsyncIterator[PreparedEnvironment]:
-        async with resolver(asked, cap=cap, previous=previous, proceed=proceed) as result:
-            lock = result.lock.model_copy(deep=True)
-            for languages in lock.sets[TASK_SET].values():
-                languages["python"] = languages["python"].model_copy(
-                    update={"sdists": [sdist], "compiler": "gcc 16.2.0"}
-                )
-            yield PreparedEnvironment(lock, result.files)
-
-    monkeypatch.setattr(acme.fake.packages, "prepare", with_c)
-    monkeypatch.setattr(setup.settings, "slot_sizes", (Slot("small", 1, 1024),))
-    monkeypatch.setattr(setup, "_memo", Memo(setup.clock))
-    await _change(setup, acme, sum_task)
-    await setup.settle()
-    state = await preparing.read(setup, acme.ada, sum_task)
-    assert state.status == "refused", state
-    assert "needs 1280 MB of memory when language is python" in (state.reason or ""), state
-    assert (await acme.fake.workspaces.list_publications(sum_task))[-1].id == previous.publication
 
 
 async def test_an_edit_landing_during_the_lock_write_is_not_published(

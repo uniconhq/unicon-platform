@@ -21,6 +21,7 @@ from unicon.api.v1 import (
     landing,
     leaderboards,
     live,
+    machines,
     marks,
     me,
     orgs,
@@ -38,6 +39,7 @@ router.include_router(auth.router)
 router.include_router(me.router)
 router.include_router(invites.mine)
 router.include_router(orgs.router)
+router.include_router(machines.router)
 router.include_router(contests.router)
 router.include_router(tasks.router)
 router.include_router(entrants.router)

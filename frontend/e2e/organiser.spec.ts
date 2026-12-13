@@ -168,6 +168,7 @@ async function stubOrganiserApi(page: Page) {
           see_people: true,
           manage_people: true,
           give_admin: true,
+          machines: true,
         },
       } satisfies Schemas['Org']);
     }

@@ -5,6 +5,7 @@ import { PeopleSection } from '../people/PeopleSection';
 import { useOrgMay } from '../may';
 import { SectionPage } from '../SectionPage';
 import { OrgProfile } from './OrgProfile';
+import { OrgMachines } from './OrgMachines';
 
 /** Everyone who organises the whole org, and the invites to join them. */
 export function OrgOrganisersPage() {
@@ -29,6 +30,21 @@ export function OrgSettingsPage() {
       <Card>
         <OrgProfile org={org} />
       </Card>
+    </SectionPage>
+  );
+}
+
+/** The org's grading machines, which its admin adds and removes. */
+export function OrgMachinesPage() {
+  const org = useOrgParam();
+  const may = useOrgMay(org);
+  return (
+    <SectionPage
+      place={{ kind: 'org', org }}
+      allowed={may.machines}
+      section={sectionOf(ORG_SECTIONS, 'machines')}
+    >
+      {may.machines && <OrgMachines org={org} />}
     </SectionPage>
   );
 }

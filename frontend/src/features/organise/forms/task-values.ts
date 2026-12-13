@@ -54,6 +54,9 @@ export type TaskValues = {
   max: string;
   rateCount: string;
   ratePer: string;
+  /** What the task's machines have at least: cores, and disk in GB. */
+  cores: string;
+  disk: string;
 };
 
 /** Who fills an input: the organiser, the entrant, or one value per run. */
@@ -326,6 +329,8 @@ export function readTask(
     max: at('submissions', 'max'),
     rateCount: at('submissions', 'rate', 'count'),
     ratePer: at('submissions', 'rate', 'per'),
+    cores: at('cores'),
+    disk: at('disk'),
   };
 }
 
@@ -490,6 +495,8 @@ export function writeTask(
     );
   }
   put(['workflow'], before.workflow, after.workflow, text);
+  put(['cores'], before.cores, after.cores, numberValue, true);
+  put(['disk'], before.disk, after.disk, numberValue, true);
 
   for (const input of before.inputs) {
     if (!after.inputs.some((kept) => kept.id === input.id)) {

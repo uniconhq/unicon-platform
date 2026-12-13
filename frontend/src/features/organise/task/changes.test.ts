@@ -17,6 +17,8 @@ function task(overrides: Partial<TaskValues> = {}): TaskValues {
     max: '',
     rateCount: '',
     ratePer: '',
+    cores: '',
+    disk: '',
     ...overrides,
   };
 }

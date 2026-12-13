@@ -211,8 +211,8 @@ class Setup:
         """Wait until no work started in the background is running, work
         that work started included.
         """
-        while self._background:
-            await asyncio.gather(*self._background, return_exceptions=True)
+        while running := [task for task in self._background if not task.done()]:
+            await asyncio.gather(*running, return_exceptions=True)
 
     def refresh_lock(self, session_id: uuid.UUID) -> asyncio.Lock:
         """The one lock this setup's units of work take while refreshing the

@@ -36,9 +36,10 @@ from forge.domain.grading import (
     RunState,
 )
 from forge.domain.ids import OrgId, RunId, TaskId, VersionId
+from forge.domain.machines import Machine
 from forge.domain.names import EntrantOwner
 from forge.port import Forge
-from forge.testing import FakeClock
+from forge.testing import EXEC_IMAGE, FakeClock
 from tests.adapters.ci.fake_forgejo import FakeForgejo
 
 HOST_WORDS = re.compile(
@@ -110,7 +111,9 @@ def _operations(protocol: type) -> list[str]:
 
 ISLANDS = TaskRef("acme", "spring", "islands")
 OTHER = TaskRef("acme", "spring", "other")
-RUN = RunInput(["r1"], "small", {"solution": 5}, {"solution": 256})
+RUN = RunInput(
+    ["r1"], ["mem-1gb", "cores-1", "ours"], {"solution": 5}, {"solution": 256}, EXEC_IMAGE
+)
 ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
 
 
@@ -119,6 +122,9 @@ class Ci(Protocol):
 
     @property
     def grading(self) -> port.GradingPort: ...
+
+    @property
+    def machines(self) -> port.MachinePort: ...
 
 
 class Started(Protocol):
@@ -141,6 +147,8 @@ class Machines(Protocol):
     def upload(self, run: RunId, name: str, content: bytes) -> int: ...
 
     def expire(self, run: RunId, name: str) -> None: ...
+
+    def declare(self, machine: int, labels: list[str]) -> None: ...
 
 
 @pytest.fixture(params=["fake", "forgejo"])
@@ -182,7 +190,35 @@ async def test_a_run_is_numbered_among_its_tasks_runs(
     assert len({first.id, other.id, second.id}) == 3
 
 
-async def test_a_run_input_names_the_submission_and_a_slot_and_stays_within_its_cap(
+async def test_a_machine_is_made_listed_and_deleted_at_its_org_or_the_platforms_own(
+    ci: tuple[Ci, Machines],
+) -> None:
+    forge, machines = ci
+    ours = len(await forge.machines.of(None))
+
+    made = await forge.machines.create(OrgId("acme"), "lab-1")
+    own = await forge.machines.create(None, "big-1")
+    listed = await forge.machines.of(OrgId("acme"))
+
+    assert made.uuid and made.token
+    assert listed == [Machine(made.id, "lab-1", False, frozenset())]
+    assert len(await forge.machines.of(None)) == ours + 1
+    assert await forge.machines.of(OrgId("other")) == []
+    machines.declare(made.id, ["mem-1gb", "org-acme"])
+    assert await forge.machines.of(OrgId("acme")) == [
+        Machine(made.id, "lab-1", True, frozenset({"mem-1gb", "org-acme"}))
+    ]
+    with pytest.raises(NotFound):
+        await forge.machines.delete(None, made.id)
+    await forge.machines.delete(OrgId("acme"), made.id)
+    await forge.machines.delete(None, own.id)
+    assert await forge.machines.of(OrgId("acme")) == []
+    assert len(await forge.machines.of(None)) == ours
+    with pytest.raises(NotFound):
+        await forge.machines.delete(OrgId("acme"), made.id)
+
+
+async def test_a_run_input_names_the_submission_and_its_labels_and_stays_within_its_cap(
     ci: tuple[Ci, Machines],
 ) -> None:
     forge, machines = ci
@@ -195,7 +231,8 @@ async def test_a_run_input_names_the_submission_and_a_slot_and_stays_within_its_
     assert given == {
         "submission_repo": f"acme/{ENTRANT.submission_repo('islands')}",
         "submission_commit": "0" * 40,
-        "exec_slot": "small",
+        "runs_on": ["mem-1gb", "cores-1", "ours"],
+        "exec_image": EXEC_IMAGE,
         "minutes": {"solution": 5},
         "memory": {"solution": 256},
         "runs": ["r1"],
@@ -207,7 +244,7 @@ async def test_a_run_input_names_the_submission_and_a_slot_and_stays_within_its_
     with pytest.raises(Rejected):
         await forge.grading.start(_dispatch(), replace(RUN, minutes=many))
     with pytest.raises(Rejected):
-        await forge.grading.start(_dispatch(), replace(RUN, exec_slot="small }}"))
+        await forge.grading.start(_dispatch(), replace(RUN, runs_on=["ours }}"]))
 
 
 async def test_a_gradings_token_reads_its_own_submission_and_no_other_until_dropped(

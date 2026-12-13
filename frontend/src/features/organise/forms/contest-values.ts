@@ -24,6 +24,7 @@ export type ContestValues = {
   end: string;
   state: string;
   visibility: string;
+  machines: string;
   opens: string;
   closes: string;
   capacity: string;
@@ -136,6 +137,7 @@ export function readContest(values: Values): ContestRead {
       end: time('end'),
       state: at('state'),
       visibility: at('visibility'),
+      machines: at('machines'),
       opens: isRecord(registration) ? time('registration', 'opens') : '',
       closes: isRecord(registration) ? time('registration', 'closes') : '',
       capacity: isRecord(registration) ? at('registration', 'capacity') : '',
@@ -185,6 +187,7 @@ export function writeContest(
     put(['description'], before.description, after.description, text);
     put(['state'], before.state, after.state, text);
     put(['visibility'], before.visibility, after.visibility, text);
+    put(['machines'], before.machines, after.machines, text);
     const reg = (key: string) => ['registration', key];
     put(reg('opens'), before.opens, after.opens, isoOf, true);
     put(reg('closes'), before.closes, after.closes, isoOf, true);

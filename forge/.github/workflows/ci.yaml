@@ -99,7 +99,7 @@ jobs:
   # Postgres on the loopback ports compose.dev.yaml publishes. Bootstrap
   # names exec's image by digest in the dev runners' labels, so exec is
   # built first, from the release the checks compare against; the runners
-  # are not started. The exec-slot and registry tests stay off, as in
+  # are not started. The run-on-a-runner and registry tests stay off, as in
   # deploy's CI.
   live:
     runs-on: ubuntu-latest

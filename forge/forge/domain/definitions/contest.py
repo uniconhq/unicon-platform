@@ -7,6 +7,7 @@ from pydantic import Field, PlainValidator, model_validator
 from forge.domain.definitions.basics import ContestVisibility, State, TaskHandle
 from forge.domain.definitions.entry_ways import Entrants, Registration
 from forge.domain.definitions.leaderboard_settings import Leaderboard
+from forge.domain.machines import Pool
 from forge.domain.yaml_models import AwareTime, Line, Model, Problems, aware_time, fail
 
 
@@ -65,7 +66,8 @@ _TIMES = {
 class ContestDefinition(Model):
     """A `contest.yaml`. `registration` defaults to open, anyone signing up
     and an organiser approving each, `entrants` to one person each,
-    `leaderboards` and `tasks` to none, and there is no `hold`. Leaderboards are
+    `leaderboards` and `tasks` to none, there is no `hold`, and `machines`,
+    where its gradings run, defaults to the platform's own. Leaderboards are
     keyed by a name tasks and leaderboards share, so a column reads `a.b`
     knowing which `a` is.
     """
@@ -81,6 +83,7 @@ class ContestDefinition(Model):
     leaderboards: dict[TaskHandle, Leaderboard] = Field(default_factory=dict)
     hold: Hold | None = None
     tasks: tuple[ContestTask, ...] = ()
+    machines: Pool = Pool.OURS
 
     @model_validator(mode="after")
     def _check(self) -> ContestDefinition:

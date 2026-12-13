@@ -52,8 +52,8 @@ DENIED = frozenset({"AccessDenied", "403", "InvalidAccessKeyId", "SignatureDoesN
 class StorageConfig:
     """Where the store is and how the platform signs in to it: the internal
     endpoint, its region, the key, the bucket run logs go in, and the
-    address a grading machine reaches the platform at, which is what a
-    signature for it is made for.
+    address a grading machine reaches the platform at, Forgejo's own,
+    which is what a signature for it is made for.
     """
 
     endpoint: str

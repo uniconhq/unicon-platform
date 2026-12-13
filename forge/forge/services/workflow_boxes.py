@@ -301,9 +301,8 @@ async def expand(
 
 
 def primitive_use(declaration: PrimitiveDeclaration) -> PrimitiveUse:
-    """What a primitive version gives its job; it runs code in boxes, so on
-    an exec machine. Its forms' ports are one set: a port has the same type
-    in every form that has it."""
+    """What a primitive version gives its job. Its forms' ports are one set:
+    a port has the same type in every form that has it."""
     ports: dict[str, Any] = {}
     for form in declaration.forms.values():
         for name, port in form.inputs.items():
@@ -312,7 +311,7 @@ def primitive_use(declaration: PrimitiveDeclaration) -> PrimitiveUse:
                 if port.type is Type.PROGRAMS
                 else port.type.value
             )
-    return PrimitiveUse(declaration.command, declaration.cache, True, ports)
+    return PrimitiveUse(declaration.command, declaration.cache, ports)
 
 
 async def main_facts(

@@ -1,4 +1,4 @@
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal
 
@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field
 from forge.domain.content import named_by
 from forge.domain.definitions import VALUE_NAME
 from forge.domain.environment import Environment
+from forge.domain.machines import Ask
 from forge.domain.plan_basics import ReportEntry, StepLimits
 from forge.domain.run_plan.plan_helpers import _leaves
 from forge.domain.run_plan.records import (
@@ -179,6 +180,11 @@ class PipelineStep(Model):
         return self.model_copy(update={"limits": limits})
 
 
+def most_boxes(steps: Mapping[str, RunStep], held: Iterable[PipelineStep]) -> int:
+    """The most boxes one item of any of `held` uses at once."""
+    return max((steps[each.step].boxes for each in held), default=1)
+
+
 class ReleasedSplit(Model):
     """The split a grading takes when it is made while the task's results
     are released (9.4): the ids of the runs shown then.
@@ -212,7 +218,8 @@ class FilesRead:
 
 class RunPlan(Model):
     """A task's plan, worked out at its save and again from a publication's
-    files whenever one is read."""
+    files whenever one is read, with the task's `cores` and `disk`, what its
+    machines need at least when it sets them."""
 
     schema_version: Literal[6] = SCHEMA_VERSION
     workflow: PinnedWorkflow
@@ -226,6 +233,8 @@ class RunPlan(Model):
     notes: tuple[str, ...] = ()
     confirmations: tuple[Confirmation, ...] = ()
     released: ReleasedSplit | None = None
+    cores: int | None = None
+    disk: int | None = None
 
     def pinned(self, pin: int) -> PinnedWorkflow:
         """The workflow of pin `pin`: the task's own for 0, and inner pin k
@@ -233,6 +242,17 @@ class RunPlan(Model):
         if pin == 0:
             return self.workflow
         return self.inner_workflows[pin - 1]
+
+    def ask(self, steps: Sequence[PipelineStep]) -> Ask:
+        """What a pipeline made of `steps` asks of a machine: the most memory
+        of a step, since they run one after another (#630); the task's
+        `cores`, or the most boxes one item of a step uses at once; and the
+        task's `disk`."""
+        return Ask(
+            memory_mb=max((step.limits.memory_mb for step in steps), default=0),
+            cores=self.cores or most_boxes(self.steps, steps),
+            disk_gb=self.disk,
+        )
 
     def pipeline(self, kind: PipelineKind) -> tuple[PipelineStep, ...]:
         """The steps of one pipeline, none when it is left out."""

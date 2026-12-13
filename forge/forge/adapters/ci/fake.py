@@ -9,13 +9,16 @@ last change, and the artifacts are listed newest first. `refuse_starts`
 makes that many starts answer without a run, and `lose_start_answer`
 starts the next run and then fails as if its answer were lost. Each
 grading's token is kept in `tokens` with the one repo it reads, until it
-is dropped.
+is dropped. Its runners are kept in `runners`, each by id with the org it
+belongs to, none for the platform's own: one of the platform's to begin
+with, of `FAKE_SPEC`, which `machine` adds more to as a test needs, and
+`declare` starts one made by `create` with its labels.
 """
 
 import secrets
 import uuid
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from forge.adapters.fake_world import FakeWorld
@@ -23,9 +26,12 @@ from forge.adapters.ids import parse_publication, parse_submission
 from forge.domain.errors import NotFound, Rejected, Unavailable
 from forge.domain.grading import Artifact, Dispatch, Run, RunInput, RunState
 from forge.domain.identity import PLATFORM
-from forge.domain.ids import RunId, TaskId
+from forge.domain.ids import OrgId, RunId, TaskId
+from forge.domain.machines import OURS, Machine, Registration, Spec, labels_of
 
 CHUNK = 64 * 1024
+FAKE_SPEC = Spec(memory_mb=8192, cores=8, disk_gb=100)
+"""The platform's one machine the fake CI starts with."""
 
 WAITING = "waiting"
 RUNNING = "running"
@@ -72,9 +78,32 @@ class FakeCi:
         self._artifacts = 0
         self._world = world
         self.grading = FakeGrading(self, world)
+        self.runners: dict[int, tuple[OrgId | None, Machine]] = {}
+        self.machines = FakeMachines(self, world)
+        self.machine(None, labels_of(FAKE_SPEC, OURS))
+
+    def machine(
+        self, org: OrgId | None, labels: list[str], *, online: bool = True, name: str = ""
+    ) -> Machine:
+        """A runner of `org`, or of the platform's own, that has started with
+        `labels`."""
+        number = max(self.runners, default=0) + 1
+        made = Machine(
+            number,
+            name or f"fake-{number}",
+            online,
+            frozenset(labels),
+        )
+        self.runners[made.id] = (org, made)
+        return made
 
     async def aclose(self) -> None:
         return None
+
+    def declare(self, machine: int, labels: list[str]) -> None:
+        """The runner `machine` starts, declaring `labels`."""
+        org, held = self.runners[machine]
+        self.runners[machine] = (org, replace(held, online=True, labels=frozenset(labels)))
 
     def begin(self, run: RunId) -> None:
         """A machine begins the run now."""
@@ -123,7 +152,7 @@ class FakeGrading:
             grading=row.grading,
             publication=row.publication,
             workflow=row.workflow,
-            exec_slot=run.exec_slot,
+            runs_on=tuple(run.runs_on),
         )
         self._world.check_up()
         task = parse_publication(row.publication)[0]
@@ -189,3 +218,28 @@ class FakeGrading:
         if held is None or held.gone or held.task != task:
             raise NotFound(f"no run {run}")
         return held
+
+
+class FakeMachines:
+    def __init__(self, ci: FakeCi, world: FakeWorld) -> None:
+        self._ci = ci
+        self._world = world
+
+    async def of(self, org: OrgId | None) -> list[Machine]:
+        self._world.record("machines", PLATFORM, org=org)
+        self._world.check_up()
+        return [machine for owner, machine in self._ci.runners.values() if owner == org]
+
+    async def create(self, org: OrgId | None, name: str) -> Registration:
+        self._world.record("create_machine", PLATFORM, org=org, name=name)
+        self._world.check_up()
+        made = self._ci.machine(org, [], online=False, name=name)
+        return Registration(made.id, str(uuid.uuid4()), secrets.token_hex(20))
+
+    async def delete(self, org: OrgId | None, machine: int) -> None:
+        self._world.record("delete_machine", PLATFORM, org=org, machine=machine)
+        self._world.check_up()
+        held = self._ci.runners.get(machine)
+        if held is None or held[0] != org:
+            raise NotFound(f"no runner {machine}")
+        del self._ci.runners[machine]

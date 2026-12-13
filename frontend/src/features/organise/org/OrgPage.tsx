@@ -65,11 +65,16 @@ function SettingsCard({ org }: { org: string }) {
   );
 }
 
+function OrgMachinesCard() {
+  return <BodyText>The computers that grade this org’s contests.</BodyText>;
+}
+
 /** Each section's card on the org's page, one per entry of its list. */
 const CARDS: Record<OrgSectionKey, (props: { org: string }) => ReactNode> = {
   organisers: OrganisersCard,
   questions: QuestionsCard,
   settings: SettingsCard,
+  machines: OrgMachinesCard,
 };
 
 /**

@@ -11,7 +11,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from forge.domain.environment import TASK_SET, Asked, Environment, EnvironmentLock, own_set
-from forge.domain.grading import WALL_CEILING, Machine, wall_of
+from forge.domain.grading import WALL_CEILING, wall_of
 from forge.domain.plan_basics import StepLimits
 from forge.domain.primitives import PROGRAMS, PrimitiveDeclaration, exec_declaration, exec_room_mb
 from forge.domain.run_plan.models import PipelineStep, RunPlan, RunPlanCheck, RunStep
@@ -273,16 +273,11 @@ def fitted(
     plan: RunPlan,
     lock: EnvironmentLock,
     entrant: Mapping[str, EntrantInput],
-    machine: Machine,
 ) -> RunPlanCheck:
     """`plan` with each program's lock (`with_environment`), or what refuses
     it: a pipeline past the run ceiling once its steps take the time to
-    build their sources, or a step whose room for building them no machine
-    this task may run on holds, refused at the entrant input whose options
-    need it when only some do, as the planner refuses the rest of a step's
-    memory before (`_Planner.fit`)."""
+    build their sources."""
     built = with_environment(plan, lock, entrant)
-    task_set = _source_build_mb(lock, TASK_SET) > machine.memory_mb
     problems: list[Problem] = []
     ceiling = WALL_CEILING.total_seconds()
     for kind, steps in built.pipelines.items():
@@ -296,39 +291,9 @@ def fitted(
                     f"at most {int(ceiling // 60)}. Ask for packages that have a wheel.",
                 )
             )
-    told: set[str] = set()
-    for steps in built.pipelines.values():
-        for held in steps:
-            if held.limits.memory_mb <= machine.memory_mb or held.step in told:
-                continue
-            told.add(held.step)
-            problems.append(_unbuilt(held, machine, task_set))
     if problems:
         return RunPlanCheck(problems, None)
     return RunPlanCheck([], built)
-
-
-def _unbuilt(held: PipelineStep, machine: Machine, task_set: bool) -> Problem:
-    """Why `held` fits no machine once it holds the room to build its
-    sources: at the entrant input whose options need more, at the task's
-    `environment` when the task's set is too big to build, else at its
-    workflow, whose own set is."""
-    words = "to build the packages with no wheel it may use"
-    for name, by in held.memory_by.items():
-        over = [option for option, mb in by.items() if mb > machine.memory_mb]
-        if over and len(over) < len(by):
-            return Problem(
-                path=("inputs", name),
-                message=f"The step {held.step} needs {max(by[each] for each in over)} MB of "
-                f"memory when {name} is {' or '.join(over)}, {words}, but no machine this task "
-                f"may run on has more than {machine.memory_mb}. Offer only the options it holds.",
-            )
-    return Problem(
-        path=("environment",) if task_set else ("workflow",),
-        message=f"The step {held.step} needs {held.limits.memory_mb} MB of memory, {words}, "
-        f"but no machine this task may run on has more than {machine.memory_mb}. Ask for "
-        "packages that have a wheel.",
-    )
 
 
 def save_build(

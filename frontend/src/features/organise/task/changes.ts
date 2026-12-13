@@ -84,5 +84,8 @@ export function changeLines(
   ) {
     lines.push('Submissions');
   }
+  if (before.cores !== after.cores || before.disk !== after.disk) {
+    lines.push('Machines');
+  }
   return lines;
 }

@@ -5,7 +5,7 @@ from typing import Any
 from forge.domain.checks import CHECKS_ROOM, RUNS_KEPT, TaskCheck, check_room, copy_of
 from forge.domain.content import named_by
 from forge.domain.definitions import DEFAULT_MAX_SIZE, TaskDefinition
-from forge.domain.grading import WALL_CEILING, Machine, wall_of
+from forge.domain.grading import WALL_CEILING, wall_of
 from forge.domain.primitives import PROGRAMS, exec_declaration
 from forge.domain.run_plan.models import (
     CheckStep,
@@ -18,9 +18,11 @@ from forge.domain.run_plan.models import (
     RunPlan,
     RunPlanCheck,
     RunStep,
+    most_boxes,
 )
 from forge.domain.run_plan.plan_checks import order_problems
 from forge.domain.run_plan.planner import _Planner
+from forge.domain.run_plan.records import PipelineKind
 from forge.domain.run_task import RunTask, key_json
 from forge.domain.run_workflow import RunWorkflowCheck
 from forge.domain.types import FILES
@@ -39,21 +41,19 @@ def plan_runs(
     commit: str,
     task_files: Mapping[str, FileFact],
     workflow_files: Mapping[str, FileFact],
-    machine: Machine,
     inner_workflows: tuple[PinnedWorkflow, ...] = (),
 ) -> RunPlanCheck:
     """The plan of the task `definition`, as `check_run_task` checked it
     (`task`) against its workflow resolved at `commit` (`checked`).
     `task_files` and `workflow_files` hold the facts of every file
-    `files_named` names, each folder's files each by itself; `machine` is
-    the largest a step may take. A value's `exec` program is compiled at
-    the save and run once per grading in its score run, after the
-    grading's runs (`_Planner.programs`), and the task's own sources of an
-    exec step are compiled at the save too (`_Planner.builds`).
+    `files_named` names, each folder's files each by itself. A value's
+    `exec` program is compiled at the save and run once per grading in its
+    score run, after the grading's runs (`_Planner.programs`), and the
+    task's own sources of an exec step are compiled at the save too
+    (`_Planner.builds`).
     The plan holds both splits of a grading (9.4): the one made before any
     release, and when a release moves anything, the one made while the
-    task's results are released (`RunPlan.released`), each fitted to the
-    machine.
+    task's results are released (`RunPlan.released`).
     """
     planner = _Planner(
         definition,
@@ -62,7 +62,6 @@ def plan_runs(
         checked,
         task,
         task_files,
-        machine,
     )
     for step in workflow.steps:
         planner.bind(step.id, step.with_)
@@ -99,6 +98,7 @@ def plan_runs(
         return RunPlanCheck(refused, None)
     if save:
         pipelines = {"save": save, **{k: v for k, v in pipelines.items() if k != "save"}}
+    steps = {**planner.run_steps(), **copied}
     plan = RunPlan(
         workflow=PinnedWorkflow(
             ref=ref,
@@ -113,17 +113,41 @@ def plan_runs(
         runs=tuple(
             RunEntry(id=run.id, key=key_json(run.key), early=run.early) for run in task.runs
         ),
-        steps={**planner.run_steps(), **copied},
+        steps=steps,
         pipelines=pipelines,
         reports=planner.reports(),
-        notes=(*planner.notes(), *task.release_notes()),
+        notes=(
+            *planner.notes(),
+            *task.release_notes(),
+            *_cores_notes(definition, pipelines, steps),
+        ),
         confirmations=tuple(
             Confirmation(column=column, inputs=tuple(sorted(inputs)))
             for column, inputs in sorted(task.self_reported.items())
         ),
         released=released,
+        cores=definition.cores,
+        disk=definition.disk,
     )
     return RunPlanCheck([], plan)
+
+
+def _cores_notes(
+    definition: TaskDefinition,
+    pipelines: Mapping[PipelineKind, Sequence[PipelineStep]],
+    steps: Mapping[str, RunStep],
+) -> list[str]:
+    """That programs may wait for a core, when the task's `cores` is fewer
+    than the boxes one item of a step uses at once."""
+    if definition.cores is None:
+        return []
+    most = most_boxes(steps, (held for each in pipelines.values() for held in each))
+    if definition.cores >= most:
+        return []
+    return [
+        f"The task's cores are {definition.cores}, fewer than the {most} programs a step runs "
+        "at once, so they may wait for a core and run past their wall time limit."
+    ]
 
 
 def _check_copies(

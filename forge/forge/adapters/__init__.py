@@ -43,6 +43,7 @@ class JoinedForge:
         self.workflows = git.workflows
         self.uploads = git.uploads
         self.grading = ci.grading
+        self.machines = ci.machines
         self.objects = objects
         self.packages = EnvironmentResolver(resolve_cache)
         self.mail = mail
@@ -119,7 +120,7 @@ def _implementation(settings: Settings, sign_in_redirect_uri: str) -> Forge:
                 results_bucket=s3.results_bucket,
                 uploads_bucket=s3.uploads_bucket,
                 public_url=str(settings.public_url),
-                machine_url=str(settings.machine_url),
+                machine_url=str(settings.forge_public_url),
             )
         ),
         mail=_mail(settings),

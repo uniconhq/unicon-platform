@@ -16,6 +16,7 @@ const ORG_MAY: Record<RoleName | 'none', OrgMay> = {
     see_people: true,
     manage_people: true,
     give_admin: true,
+    machines: true,
   },
   manager: {
     edit: false,
@@ -23,6 +24,7 @@ const ORG_MAY: Record<RoleName | 'none', OrgMay> = {
     see_people: true,
     manage_people: true,
     give_admin: false,
+    machines: false,
   },
   observer: {
     edit: false,
@@ -30,6 +32,7 @@ const ORG_MAY: Record<RoleName | 'none', OrgMay> = {
     see_people: true,
     manage_people: false,
     give_admin: false,
+    machines: false,
   },
   none: {
     edit: false,
@@ -37,6 +40,7 @@ const ORG_MAY: Record<RoleName | 'none', OrgMay> = {
     see_people: false,
     manage_people: false,
     give_admin: false,
+    machines: false,
   },
 };
 

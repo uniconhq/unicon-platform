@@ -14,9 +14,8 @@ from forge.domain.definitions import (
     TaskDefinition,
     form_problems,
 )
-from forge.domain.grading import Machine
 from forge.domain.port_values import scalar_to_text, type_in_words
-from forge.domain.primitives import PROGRAMS, Port
+from forge.domain.primitives import Port
 from forge.domain.program_manifest import EXEC_OWN_NAMES, PROGRAM_FILE, parse_program
 from forge.domain.run_task.models import EntrantInput, ProgramValue, Run, RunsFile
 from forge.domain.run_task.records import MOST_RUNS
@@ -39,7 +38,6 @@ from forge.domain.run_workflow import (
     InputManifest,
     Program,
     ResolvedReport,
-    ResolvedStep,
     RunWorkflowCheck,
     TimeLimitOrder,
     WallLimit,
@@ -47,10 +45,8 @@ from forge.domain.run_workflow import (
 )
 from forge.domain.types import Type
 from forge.domain.workflow_definition import (
-    BadReference,
     RunInput,
     RunWorkflow,
-    whole_reference,
 )
 from forge.domain.yaml_models import InvalidDefinition, Path, Problem, is_number, path_text
 
@@ -74,13 +70,11 @@ class _Binder:
         workflow: RunWorkflow,
         checked: RunWorkflowCheck,
         paths: Collection[str],
-        machine: Machine,
     ) -> None:
         self.task = definition
         self.workflow = workflow
         self.checked = checked
         self.paths = paths
-        self.machine = machine
         self.problems: list[Problem] = []
         self.settings: dict[str, object] = {}
         self.entrant: dict[str, EntrantInput] = {}
@@ -517,10 +511,6 @@ class _Binder:
             return
         for order in self.checked.time_limits:
             self._time_order(order, runs)
-        for step in self.workflow.steps:
-            resolved = self.checked.steps.get(step.id)
-            if resolved is not None:
-                self._fit(resolved, step.with_, runs)
 
     def _time_order(self, order: TimeLimitOrder, runs: Sequence[Run]) -> None:
         for run in runs:
@@ -552,72 +542,12 @@ class _Binder:
             found = limit.limit, None
         return None if found is None else (limit.seconds(found[0]), found[1])
 
-    def _number(self, raw: object, run: Run) -> tuple[int | Decimal, str | None] | None:
-        """A number a port is given in `run`, and the input it comes from;
-        none when it is not a number known at the save.
-        """
-        if is_number(raw):
-            assert isinstance(raw, int | Decimal)
-            return raw, None
-        if not isinstance(raw, str):
-            return None
-        try:
-            found = whole_reference(raw)
-        except BadReference:
-            return None
-        if found is None or found.kind != "inputs":
-            return None
-        return self._input_number(found.name, run)
-
     def _input_number(self, name: str, run: Run) -> tuple[int | Decimal, str | None] | None:
         value = run.key.get(name, self.settings.get(name))
         if not is_number(value):
             return None
         assert isinstance(value, int | Decimal)
         return value, name
-
-    def _fit(self, step: ResolvedStep, given: Mapping[str, Any], runs: Sequence[Run]) -> None:
-        declaration = step.declaration
-        told: set[str] = set()
-        for run in runs:
-            numbers: dict[str, int | Decimal] = {}
-            origins: list[tuple[str, int | Decimal]] = []
-            for port, raw in given.items():
-                found = self._number(raw, run) if port != PROGRAMS else None
-                if found is not None:
-                    numbers[port] = found[0]
-                    if found[1] is not None:
-                        origins.append((found[1], found[0]))
-            programs: dict[str, dict[str, int | Decimal]] = {}
-            inner = given.get(PROGRAMS)
-            if isinstance(inner, dict):
-                for name, values in inner.items():
-                    if not isinstance(values, dict):
-                        continue
-                    for port, raw in values.items():
-                        found = self._number(raw, run)
-                        if found is not None:
-                            programs.setdefault(str(name), {})[port] = found[0]
-                            if found[1] is not None:
-                                origins.append((found[1], found[0]))
-            limits = declaration.item_limits(numbers, programs)
-            for limit, most, unit in (
-                ("memory_mb", self.machine.memory_mb, "MB of memory"),
-                ("gpus", self.machine.gpus, "GPUs"),
-            ):
-                wanted = limits[limit]
-                if wanted <= most or limit in told:
-                    continue
-                told.add(limit)
-                said = (
-                    f"the step {step.id} needs {wanted} {unit}, but no machine this task may "
-                    f"run on has more than {most}."
-                )
-                if origins:
-                    name, value = max(origins, key=lambda origin: origin[1])
-                    self.refuse(self.where[name], f"With {name} at {scalar_to_text(value)}, {said}")
-                else:
-                    self.refuse(("workflow",), f"As {self.task.workflow} sets it, {said}")
 
     def manifests(self, runs: Sequence[Run], manifests: Mapping[str, bytes]) -> None:
         """A manifest the task gives: never the entrant's, each file there

@@ -70,6 +70,7 @@ registration:
     - signup: {name: NUS students, domains: [u.nus.edu], approval: auto}
     - signup: {name: Guests, code: guest-2026, approval: manual}
     - signup: {email_pattern: ".*@u\\\\.nus\\\\.edu"}
+machines: any
 entrants:
   most: 3
   fewest: 1
@@ -424,7 +425,14 @@ def test_a_contest_ends_after_it_starts_and_its_times_carry_a_timezone() -> None
 
 
 def test_the_contest_admin_keys_leave_start_and_end_to_the_managers() -> None:
-    assert CONTEST_ADMIN_KEYS == ("name", "description", "state", "visibility", "registration")
+    assert CONTEST_ADMIN_KEYS == (
+        "name",
+        "description",
+        "state",
+        "visibility",
+        "registration",
+        "machines",
+    )
     assert "start" not in CONTEST_ADMIN_KEYS and "end" not in CONTEST_ADMIN_KEYS
 
 

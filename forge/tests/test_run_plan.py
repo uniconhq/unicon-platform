@@ -30,8 +30,8 @@ from forge.domain.environment import (
     LanguageLock,
     own_set,
 )
-from forge.domain.grading import PLATFORM_MACHINE, Machine, Slot, run_machine
-from forge.domain.plan_basics import RESULT_MAX, StepLimits
+from forge.domain.machines import Ask
+from forge.domain.plan_basics import RESULT_MAX
 from forge.domain.primitives import PrimitiveDeclaration, exec_declaration, exec_room_mb
 from forge.domain.run_plan import (
     FileFact,
@@ -46,7 +46,6 @@ from forge.domain.run_plan import (
     order_problems,
     plan_runs,
     run_plan_changes,
-    slot_of,
     steps_run_again,
 )
 from forge.domain.run_plan.environment_plan import fitted
@@ -104,7 +103,6 @@ def planned(
     *,
     sizes: Mapping[str, int] | None = None,
     manifests: Mapping[str, bytes] | None = None,
-    machine: Machine = PLATFORM_MACHINE,
     environment: EnvironmentLock | None = None,
 ) -> RunPlanCheck:
     """The plan of `task` over `workflow` and its `files`, each task file
@@ -124,7 +122,6 @@ def planned(
         manifests or {},
         previous=None,
         submitted=False,
-        machine=machine,
     )
     assert found.problems == [] and found.task is not None
     named = files_named(parsed, found.task)
@@ -148,11 +145,10 @@ def planned(
         commit=COMMIT,
         task_files=task_files,
         workflow_files=workflow_files,
-        machine=machine,
     )
     if environment is None or result.plan is None:
         return result
-    return fitted(result.plan, environment, found.task.entrant, machine)
+    return fitted(result.plan, environment, found.task.entrant)
 
 
 def _sha256(content: bytes) -> str:
@@ -455,18 +451,16 @@ def test_a_grading_reserves_the_memory_of_its_own_language(
     assert held(plan.chosen({"language": {"value": "cpp"}}), "compare") == held(plan, "compare")
 
 
-def test_a_save_is_refused_when_no_slot_holds_an_offered_language(
+def test_a_grading_asks_a_machine_for_the_memory_of_its_own_language(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    machine = run_machine([Slot("small", 1, 1024)])
+    """The plan asks for the most any offered language needs; a C++
+    submission's grading asks for C++'s."""
+    plan = ok(islands(primitives, KOTLIN_ISLANDS))
+    chosen = plan.chosen({"language": {"value": "cpp"}})
 
-    assert refused(islands(primitives, KOTLIN_ISLANDS, machine=machine)) == {
-        "inputs.language": [
-            "The step solution needs 1696 MB of memory when language is kotlin, but no "
-            "machine this task may run on has more than 1024. Offer only the options it holds."
-        ]
-    }
-    assert ok(islands(primitives, machine=machine))
+    assert plan.ask(plan.pipeline("grading")).memory_mb == 1600 + 64 + 32
+    assert chosen.ask(chosen.pipeline("grading")).memory_mb == 704 + 64 + 32
 
 
 def test_a_container_holds_the_program_it_copies_and_not_the_data_it_binds(
@@ -498,6 +492,23 @@ def test_linked_programs_need_a_box_each(
     )
 
     assert plan.steps["entrant+judge"].boxes == 2
+    assert plan.ask(plan.pipeline("grading")).cores == 2
+    assert not any("cores" in note for note in plan.notes)
+    one = ok(
+        planned(
+            primitives,
+            task + "cores: 1\n",
+            JUDGED,
+            {"request.yaml": JUDGED.encode()},
+            JUDGED_PATHS,
+            manifests={"judge/program.yaml": JUDGE_MANIFEST},
+        )
+    )
+    assert one.ask(one.pipeline("grading")).cores == 1
+    assert (
+        "The task's cores are 1, fewer than the 2 programs a step runs at once, so they may "
+        "wait for a core and run past their wall time limit."
+    ) in one.notes
     # Both programs' 256 MB and the programs form's room of 1024 MB, more
     # than Python's build with exec's room, with both compiled
     # programs, each up to 32 MB, on top.
@@ -713,7 +724,6 @@ def test_task_manifests_with_disagreeing_bounds_are_refused(
         },
         previous=None,
         submitted=False,
-        machine=PLATFORM_MACHINE,
     )
     assert found.task is None
     assert any(
@@ -1315,10 +1325,9 @@ def test_the_wall_is_checked_over_every_run_of_the_grading(
     ]
 
 
-# Slots
+# What a pipeline asks of a machine
 
 
-SLOTS = run_machine([Slot("big", 4, 28672), Slot("small", 2, 8192)])
 SIDE_BY_SIDE = """\
 inputs:
   code: folder
@@ -1387,7 +1396,6 @@ scoring:
 def side_by_side_plan(
     primitives: Mapping[str, PrimitiveDeclaration],
     memory: int = 3000,
-    machine: Machine = SLOTS,
 ) -> RunPlanCheck:
     return planned(
         primitives,
@@ -1395,7 +1403,6 @@ def side_by_side_plan(
         SIDE_BY_SIDE,
         {"request.yaml": SIDE_BY_SIDE.encode()},
         frozenset({"task.yaml", "tests/1.in", "tests/2.in"}),
-        machine=machine,
     )
 
 
@@ -1404,7 +1411,7 @@ def test_a_workflows_steps_are_listed_in_plan_order_and_none_waits_for_another(
 ) -> None:
     """#630: three boxed steps of 3288 MB each run one after another in
     the workflow's order, after the compile and before the judge, so a
-    slot of 8192 holds them, the largest of them alone."""
+    machine need hold only the largest of them alone."""
     plan = ok(side_by_side_plan(primitives))
     r1, r2 = ids(plan, 1, 2)
     grading = plan.pipeline("grading")
@@ -1420,58 +1427,38 @@ def test_a_workflows_steps_are_listed_in_plan_order_and_none_waits_for_another(
         ]
     }
     assert "depends_on" not in grading[0].model_dump()
-    assert slot_of(grading, SLOTS.slots) == Slot("small", 2, 8192)
+    assert plan.ask(grading) == Ask(memory_mb=3288, cores=1)
 
 
-def test_a_step_too_big_for_the_small_slot_runs_its_pipeline_in_the_big_one(
+def test_a_step_bigger_than_any_machine_still_plans(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """#630: one step too big for the small slot sends the whole pipeline
-    to the big one, the order staying the same."""
-    plan = ok(side_by_side_plan(primitives, memory=20000))
-    grading = plan.pipeline("grading")
+    """Which machines exist is no part of a task's check: the save warns and
+    a grading's start refuses (`forge.services.machines`)."""
+    plan = ok(side_by_side_plan(primitives, memory=30000))
 
-    assert [step.step for step in grading] == ["compile", "first", "second", "third", "judge"]
-    assert slot_of(grading, SLOTS.slots) == Slot("big", 4, 28672)
+    assert plan.ask(plan.pipeline("grading")).memory_mb == 30288
 
 
-def test_a_step_bigger_than_the_biggest_slot_is_refused(
+def test_a_task_asks_for_its_own_cores_and_disk_and_is_told_when_programs_may_wait(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    workflow = workflow_of(SIDE_BY_SIDE)
-    files = {"request.yaml": SIDE_BY_SIDE.encode()}
-    checked = check_run_workflow(workflow, primitives, WorkflowFiles(frozenset(files), files))
-    found = check_run_task(
-        parse_task(SIDE_BY_SIDE_TASK.replace("memory: 3000", "memory: 30000")),
-        workflow,
-        checked,
-        frozenset({"task.yaml", "tests/1.in", "tests/2.in"}),
-        {},
-        previous=None,
-        submitted=False,
-        machine=SLOTS,
+    """Left out, a pipeline asks for the most boxes one item of a step uses
+    at once and no disk; set, the task's own, a warning when the cores are
+    fewer than those boxes."""
+    task = SIDE_BY_SIDE_TASK + "cores: 4\ndisk: 20\n"
+    plan = ok(
+        planned(
+            primitives,
+            task,
+            SIDE_BY_SIDE,
+            {"request.yaml": SIDE_BY_SIDE.encode()},
+            frozenset({"task.yaml", "tests/1.in", "tests/2.in"}),
+        )
     )
 
-    assert [problem["message"] for problem in found.problems] == [
-        "With memory at 30000, the step first needs 30256 MB of memory, but no machine "
-        "this task may run on has more than 28672."
-    ]
-
-
-def _step(name: str, memory: int) -> PipelineStep:
-    limits = StepLimits(time_ms=1000, memory_mb=memory, pids=64, output_mb=1, gpus=0)
-    return PipelineStep(step=name, limits=limits)
-
-
-def test_a_pipelines_slot_is_the_smallest_holding_its_largest_step() -> None:
-    """#630: the steps run one after another, so a slot need hold only the
-    largest of them, not what they add up to."""
-    steps = [_step("a", 100), _step("b", 400), _step("c", 200)]
-
-    assert slot_of(steps, [Slot("tiny", 1, 399), Slot("small", 1, 400), Slot("big", 2, 800)]) == (
-        Slot("small", 1, 400)
-    )
-    assert slot_of(steps, [Slot("tiny", 1, 399)]) is None
+    assert plan.ask(plan.pipeline("grading")) == Ask(memory_mb=3288, cores=4, disk_gb=20)
+    assert not any("cores" in note for note in plan.notes)
 
 
 # What a save changes
@@ -2438,38 +2425,17 @@ def test_a_regrade_keeps_the_most_memory_when_one_followed_input_is_no_longer_of
     assert reserved("cpp", "python") == most
 
 
-def test_a_save_is_refused_when_no_slot_holds_the_room_to_build_its_sources(
+def test_a_grading_asks_for_the_room_to_build_its_sources(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    """The planner fits the plan before forge raises a step for its sources'
-    build; the raised plan is fitted again, so the save refuses what every
-    grading's start would."""
-    machine = run_machine([Slot("small", 1, 1024)])
+    """Forge raises a step for its sources' build after planning, and the
+    pipeline asks a machine for the raised memory."""
     lock = _sets(**{TASK_SET: {"cpp": "a", "python": "b"}, OWN: {"python": "c"}})
-    assert ok(islands(primitives, environment=lock, machine=machine))
-    assert refused(
-        islands(primitives, environment=_with_c_source(lock, TASK_SET), machine=machine)
-    ) == {
-        "inputs.language": [
-            "The step solution needs 1280 MB of memory when language is python, to build the "
-            "packages with no wheel it may use, but no machine this task may run on has more "
-            "than 1024. Offer only the options it holds."
-        ],
-        "environment": [
-            "The step packages-task-python needs 1280 MB of memory, to build the packages "
-            "with no wheel it may use, but no machine this task may run on has more than "
-            "1024. Ask for packages that have a wheel."
-        ],
-    }
-    own = refused(islands(primitives, environment=_with_c_source(lock, OWN), machine=machine))
-    assert list(own) == ["workflow"] and len(own["workflow"]) == 3
-    assert ok(
-        islands(
-            primitives,
-            environment=_with_c_source(lock, TASK_SET),
-            machine=run_machine([Slot("small", 1, 1024), Slot("large", 2, 2048)]),
-        )
-    )
+    plain = ok(islands(primitives, environment=lock))
+    built = ok(islands(primitives, environment=_with_c_source(lock, TASK_SET)))
+
+    assert plain.ask(plain.pipeline("grading")).memory_mb < 1280
+    assert built.ask(built.pipeline("grading")).memory_mb == 1280
 
 
 def test_packages_that_do_not_build_refuse_the_save_with_their_log_and_no_check(

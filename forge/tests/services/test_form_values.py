@@ -14,12 +14,13 @@ from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.roles import Role, Scope
 from forge.domain.settings_values import MAX_FILE
+from forge.domain.submissions import Option
 from forge.domain.yaml_models import InvalidDefinition
 from forge.runtime.setup import Setup
-from forge.services import form_values, task_files, task_save
+from forge.services import files, form_values, task_files, task_save
 from forge.services.access import Organiser
 from forge.services.task_save import Draft, RequestEdit
-from tests.services.conftest import SPRING, Acme, organiser, write_contest
+from tests.services.conftest import ACME, SPRING, Acme, organiser, write_contest
 
 COMMENTED = """\
 # The contest's settings.
@@ -68,6 +69,48 @@ async def test_a_contests_settings_read_as_values_with_named_lists(
             ],
         }
     ]
+
+
+async def test_the_settings_offer_the_orgs_machines_once_it_has_one(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await write_contest(acme.fake, COMMENTED)
+    ours = Option("ours", "Our machines (Unicon)")
+
+    assert (await form_values.read(setup, acme.ada, SPRING)).machines == (ours,)
+
+    acme.fake.ci.machine(ACME, [])
+    assert (await form_values.read(setup, acme.ada, SPRING)).machines == (
+        ours,
+        Option("theirs", "Your org's machines"),
+        Option("any", "Any"),
+    )
+
+
+async def test_a_contest_on_its_orgs_machines_saves_with_a_note_while_it_has_none(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    """The choice stays offered once made, and the save only warns."""
+    await write_contest(acme.fake, COMMENTED.replace("visibility", "machines: theirs\nvisibility"))
+    read = await form_values.read(setup, acme.ada, SPRING)
+    assert ([each.id for each in read.machines], read.pool) == (["ours", "theirs"], "theirs")
+
+    async def save(content: str) -> tuple[str, ...]:
+        current = await acme.fake.content.read_file(PLATFORM, SPRING, "contest.yaml")
+        written = await files.write(
+            setup, acme.ada, SPRING, "contest.yaml", content.encode(), current.token
+        )
+        assert isinstance(written, files.Written)
+        return written.notes
+
+    assert await save(COMMENTED.replace("visibility", "machines: theirs\nvisibility")) == (
+        "The contest grades on the org's machines and the org has none yet, so its gradings "
+        "are refused when they start until one is added under Machines.",
+    )
+    assert await save(COMMENTED.replace("visibility", "machines: any\nvisibility")) == (
+        "The org has no machine yet, so the contest's gradings run on Unicon's machines.",
+    )
+    assert await save(COMMENTED) == ()
 
 
 async def test_settings_that_do_not_read_say_why(

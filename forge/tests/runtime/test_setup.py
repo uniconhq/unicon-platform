@@ -253,6 +253,16 @@ async def test_work_left_for_the_background_starts_after_the_commit_and_nobody_w
     assert seen == [2]
 
 
+async def test_settle_waits_on_no_work_that_has_ended_but_is_not_yet_let_go(setup: Setup) -> None:
+    """Work that ended in this turn of the loop is still held until its
+    callback lets it go; awaiting it again would not yield, so the wait
+    would spin."""
+    ended = asyncio.ensure_future(asyncio.sleep(0))
+    await ended
+    setup._background.add(ended)
+    await setup.settle()
+
+
 async def test_work_left_for_the_background_does_not_start_when_the_unit_of_work_rolls_back(
     setup: Setup,
 ) -> None:

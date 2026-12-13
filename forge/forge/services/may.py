@@ -15,8 +15,9 @@ from forge.services import roles
 @dataclass(frozen=True, slots=True)
 class OrgMay:
     """At an org: change what it says about itself (`orgs.update`), make a
-    contest in it (`contests.create`), and read, change and give admin to
-    its organisers (`roles.holders`, `roles.grant` and `roles.revoke`).
+    contest in it (`contests.create`), read, change and give admin to its
+    organisers (`roles.holders`, `roles.grant` and `roles.revoke`), and
+    add, list and remove its machines (`machines`).
     """
 
     edit: bool
@@ -24,6 +25,7 @@ class OrgMay:
     see_people: bool
     manage_people: bool
     give_admin: bool
+    machines: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +53,7 @@ def at_org(grants: Iterable[RoleGrant], scope: Scope) -> OrgMay:
         see_people=holds(held, scope, Role.OBSERVER),
         manage_people=roles.may_change(held, scope, Role.MANAGER),
         give_admin=roles.may_change(held, scope, Role.ADMIN),
+        machines=holds(held, scope, Role.ADMIN),
     )
 
 

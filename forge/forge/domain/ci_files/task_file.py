@@ -17,7 +17,8 @@ from typing import Any
 
 from forge.domain import exact_json
 from forge.domain.ci_files.jobs import (
-    BASE_LABEL,
+    CONTAINER,
+    RUNS_ON,
     UPLOAD,
     Repo,
     StepJob,
@@ -147,7 +148,6 @@ def _own(facts: TaskFacts, job: OwnJob, needs: str) -> dict[str, Any]:
             step=job.path,
             use=str(EXEC),
             needs=(needs,) if needs else (),
-            boxed=job.primitive.boxed,
             cache=job.primitive.cache,
             command=job.primitive.command,
             types=job.primitive.ports,
@@ -182,8 +182,9 @@ def _score(facts: TaskFacts) -> bytes | None:
         return None
     jobs: dict[str, Any] = {
         FETCH: {
-            "runs-on": BASE_LABEL,
+            "runs-on": RUNS_ON,
             "timeout-minutes": FETCH_MINUTES,
+            "container": CONTAINER,
             "steps": [
                 {
                     "run": FETCH_SCRIPT.format(most=facts.results_max),

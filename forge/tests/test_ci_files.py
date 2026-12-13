@@ -20,6 +20,7 @@ import yaml
 from forge.domain import exact_json
 from forge.domain.ci_files.facts import size_problems, task_facts
 from forge.domain.ci_files.jobs import (
+    CONTAINER,
     FILES_TOO_LARGE,
     LFS_PULL,
     PORT_ENV,
@@ -59,7 +60,6 @@ from forge.domain.environment import (
     LanguageLock,
     own_set,
 )
-from forge.domain.grading import PLATFORM_MACHINE
 from forge.domain.primitives import exec_declaration
 from forge.domain.run_plan import (
     EXEC_USE,
@@ -173,10 +173,12 @@ def test_no_job_holds_a_token_but_the_job_token_and_its_gradings_own() -> None:
                     assert "repository" not in given or given.get("ref"), path
 
 
-def test_a_checkout_of_another_repo_with_the_job_token_fetches_its_lfs_files_with_none() -> None:
-    """Forgejo refuses a job token the LFS files of any repo but the job's
-    own, so such a checkout fetches none and a fetch with no credential
-    follows it; every other checkout fetches its LFS files itself."""
+def test_every_checkout_pulls_its_lfs_files_after_it_with_its_own_token() -> None:
+    """git-lfs would send the checkout's credential beside the one each
+    download carries, which the proxy refuses, so the checkout fetches no
+    LFS file and a pull with the token it read with follows it. Forgejo
+    refuses a job token the LFS files of any repo but the job's own, so
+    another repo's are pulled with none."""
     pulled = 0
     for path in sorted(GOLDEN.rglob("*.yml")):
         for job in (yaml.safe_load(path.read_text()).get("jobs") or {}).values():
@@ -186,12 +188,13 @@ def test_a_checkout_of_another_repo_with_the_job_token_fetches_its_lfs_files_wit
                     continue
                 given = step["with"]
                 other = "repository" in given and "token" not in given
-                assert given["lfs"] is not other, path
-                if other:
-                    pulled += 1
-                    follow = steps[index + 1]
-                    assert follow["run"] == LFS_PULL.format(path=given["path"]), path
-                    assert follow.get("if") == step.get("if"), path
+                assert given["lfs"] is False, path
+                pulled += 1
+                follow = steps[index + 1]
+                assert follow["run"] == LFS_PULL.format(path=given["path"]), path
+                assert follow.get("if") == step.get("if"), path
+                token = given.get("token", "${{ github.token }}")
+                assert follow.get("env") == (None if other else {"LFS_TOKEN": token}), path
     assert pulled
 
 
@@ -239,7 +242,6 @@ def _planned(request: Mapping[str, Any], files: Mapping[str, bytes]) -> tuple[Ru
         {path: content for path, content in files.items() if path.endswith("program.yaml")},
         previous=None,
         submitted=False,
-        machine=PLATFORM_MACHINE,
     )
     assert found.task is not None, found.problems
     named = files_named(workflow, found.task)
@@ -257,7 +259,6 @@ def _planned(request: Mapping[str, Any], files: Mapping[str, bytes]) -> tuple[Ru
         workflow_files={
             path: _fact(held[path]) for entry in named.workflow for path in named_by(held, entry)
         },
-        machine=PLATFORM_MACHINE,
     )
     assert planned.plan is not None, planned.problems
     return planned.plan, found.task
@@ -280,7 +281,7 @@ def _saved(request: dict[str, Any], files: Mapping[str, bytes]) -> tuple[dict[st
             for key, environment in asked.items()
         }
     )
-    built = fitted(plan, lock, task.entrant, PLATFORM_MACHINE)
+    built = fitted(plan, lock, task.entrant)
     assert built.plan is not None, built.problems
     facts = task_facts(
         built.plan,
@@ -861,7 +862,7 @@ def _uses(document: object) -> list[str]:
     return found
 
 
-def test_every_file_runs_our_actions_at_main_and_mints_no_token() -> None:
+def test_every_file_runs_our_actions_at_main_in_exec_and_mints_no_token() -> None:
     files = {
         **workflow_files(CLASSIC, MAIN_FACTS),
         **_built(*_value_task()),
@@ -872,8 +873,12 @@ def test_every_file_runs_our_actions_at_main_and_mints_no_token() -> None:
             continue
         assert b"enable-openid-connect" not in content
         assert b"retention-days" not in content
-        assert b"container:\n      image" not in content
-        for uses in _uses(load_yaml(content)):
+        document: Any = load_yaml(content)
+        jobs = document["jobs"].values()
+        assert {job["container"]["image"] for job in jobs if "uses" not in job} <= {
+            CONTAINER["image"]
+        }
+        for uses in _uses(document):
             assert uses.endswith("@main") or "/.forgejo/workflows/main.yml@" in uses, uses
 
 

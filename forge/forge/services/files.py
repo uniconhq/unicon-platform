@@ -62,7 +62,7 @@ from forge.domain.definitions import (
 )
 from forge.domain.errors import AdminOnly, ConfirmationRequired, Conflict, NotFound, PortError
 from forge.domain.identity import PLATFORM
-from forge.domain.ids import ContestId, TaskId, VersionId, is_commit
+from forge.domain.ids import ContestId, OrgId, TaskId, VersionId, is_commit
 from forge.domain.release import has_started
 from forge.domain.roles import Role, ScopeKind, holds, scope_of_place, task_scope
 from forge.domain.uploads import (
@@ -75,7 +75,7 @@ from forge.domain.yaml_models import InvalidDefinition, mapping_or_empty
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrant_view, leaderboards, places, task_save, timelines
+from forge.services import entrant_view, leaderboards, machines, places, task_save, timelines
 from forge.services.access import Organiser, require
 from forge.services.task_save import Draft, Published
 from forge.services.task_save.records import Preparing
@@ -91,8 +91,9 @@ NO_SUCH_VERSION = "The task has no such version."
 class Written:
     """A contest's file written: the version the change made, and, for
     `contest.yaml`, each leaderboard's notes on the tasks it covers, such as one
-    that counts nothing from a task; the organisers' reading of the leaderboards
-    carries the same notes beside each.
+    that counts nothing from a task, which the organisers' reading of the
+    leaderboards carries beside each, and what its machines do while the org
+    has none.
     """
 
     version: VersionId
@@ -309,7 +310,7 @@ async def _write_contest(
         problems = timeline.problems
         checked = await leaderboards.check_contest(ctx, contest, standing, after)
         problems += checked.problems
-        notes = checked.notes
+        notes = [*checked.notes, *await machines.pool_notes(ctx, OrgId(scope.org), after.machines)]
         if problems:
             raise InvalidDefinition(CONTEST_FILE, problems)
         hiding = (*timeline.hiding, *checked.hiding)

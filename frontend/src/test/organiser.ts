@@ -365,16 +365,21 @@ function fileAnswer({ params }: { params: Record<string, unknown> }) {
   return HttpResponse.json(file);
 }
 
-/** Settings as the server answers them for a form, read at `token`. */
+const OURS = [{ id: 'ours', name: 'Our machines (Unicon)' }];
+
+/** Settings as the server answers them for a form, read at `token`, offering `machines`. */
 export function settingsOf(
   values: Record<string, unknown> | null,
   token: string | null = 'token-contest-yaml',
+  machines: Settings['machines'] = OURS,
 ): Settings {
   return {
     values,
     unreadable: values === null ? 'The file does not hold named settings.' : null,
     token,
     version: SAVED_AT,
+    machines,
+    pool: typeof values?.['machines'] === 'string' ? values['machines'] : 'ours',
   };
 }
 
@@ -409,12 +414,14 @@ export function contestSettings({
   current = contestValues,
   conflictWith,
   notes = [],
+  machines,
 }: {
   current?: Record<string, unknown> | null;
   conflictWith?: Record<string, unknown>;
   notes?: string[];
+  machines?: Settings['machines'];
 } = {}) {
-  let settings = settingsOf(current, 'token-1');
+  let settings = settingsOf(current, 'token-1', machines);
   let conflicted = conflictWith === undefined;
   const sent: WriteSettings[] = [];
   const handlers = [

@@ -11,7 +11,7 @@ from forge.domain.definitions import (
     Scoring,
     TaskDefinition,
 )
-from forge.domain.grading import WALL_CEILING, Machine, wall_of
+from forge.domain.grading import WALL_CEILING, wall_of
 from forge.domain.plan_basics import ReportEntry, StepLimits
 from forge.domain.port_values import scalar_to_text
 from forge.domain.primitives import (
@@ -73,17 +73,6 @@ from forge.domain.workflow_definition import RunWorkflow, whole_reference
 from forge.domain.yaml_models import Path, Problem, is_number
 
 
-@dataclass(frozen=True, slots=True)
-class _Copy:
-    """A file exec copies into a box's tmpfs, which is charged to the
-    container and not the box: the kilobytes it takes there, whole pages,
-    and what it is in words.
-    """
-
-    kb: int
-    words: str
-
-
 @dataclass
 class _Bound:
     """One run of a step, or its one run when done once: its inputs, every
@@ -95,7 +84,6 @@ class _Bound:
     hidden: list[dict[str, Any]]
     tainted: dict[str, Any] | None
     limits: dict[str, int] = field(default_factory=dict)
-    copies: list[_Copy] = field(default_factory=list)
     memory_by: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
@@ -118,7 +106,6 @@ class _Planner:
         checked: RunWorkflowCheck,
         task: RunTask,
         task_files: Mapping[str, FileFact],
-        machine: Machine,
     ) -> None:
         self.definition = definition
         self.scoring = scoring
@@ -126,7 +113,6 @@ class _Planner:
         self.checked = checked
         self.task = task
         self.task_files = task_files
-        self.machine = machine
         self.entrant = frozenset(task.entrant)
         self.repeated = frozenset(task.runs[0].key) if task.runs else frozenset()
         """The inputs whose value differs per run: each set for each run, the
@@ -193,10 +179,10 @@ class _Planner:
                     ({"reads": each} for each in read if self._of(each, run).tainted), None
                 )
             bound = _Bound(values, hidden, tainted)
-            bound.limits, bound.copies = self._item_limits(resolved, values, {})
+            bound.limits = self._item_limits(resolved, values, {})
             bound.memory_by = {
                 name: {
-                    option: self._item_limits(resolved, values, {name: option})[0]["memory_mb"]
+                    option: self._item_limits(resolved, values, {name: option})["memory_mb"]
                     for option in self.task.entrant[name].offered
                 }
                 for name in self._choosing(resolved, values)
@@ -423,13 +409,13 @@ class _Planner:
 
     def _item_limits(
         self, resolved: ResolvedStep, inputs: Mapping[str, Any], chosen: Mapping[str, str]
-    ) -> tuple[dict[str, int], list[_Copy]]:
+    ) -> dict[str, int]:
         """One run's limits, raised from its values, each entrant enum
-        input in `chosen` taken as that option, and the files exec
-        copies into its boxes, its memory what its
+        input in `chosen` taken as that option, its memory what its
         declaration gives, its boxes' memory limits and the room it adds,
-        with those files on top, and at least its boxes' memory limits,
-        those files and exec's room (`exec_room_mb`). A program is compiled in a box
+        with the files exec copies into its boxes' tmpfs on top, which are
+        charged to the container and not the box, and at least its boxes'
+        memory limits, those files and exec's room (`exec_room_mb`). A program is compiled in a box
         of its own, before any run, and what it makes is what a run box
         takes, at most `PROGRAM_MB`. The primitive caps its step at
         this figure, handed to it in the step's job, and does not work it
@@ -440,12 +426,7 @@ class _Planner:
         limits = declaration.item_limits(numbers, programs)
         held = inputs.get(PROGRAMS)
         given: dict[str, dict[str, Any]] = held["programs"] if isinstance(held, dict) else {}
-        copies = [
-            _Copy(PROGRAM_MB * 1024, "the compiled program")
-            for values in (inputs, *given.values())
-            if PROGRAM in values
-        ]
-        kb = sum(copy.kb for copy in copies)
+        kb = sum(PROGRAM_MB * 1024 for values in (inputs, *given.values()) if PROGRAM in values)
         boxes_mb = sum(
             box
             for each in (numbers, *programs.values())
@@ -453,7 +434,7 @@ class _Planner:
         )
         least = math.ceil(boxes_mb + Decimal(kb) / 1024) + exec_room_mb()
         limits["memory_mb"] = max(limits["memory_mb"] + math.ceil(kb / 1024), least)
-        return limits, copies
+        return limits
 
     def _largest(self, name: str) -> int:
         """The most any part of the input may hold, which is what an old
@@ -657,15 +638,11 @@ class _Planner:
             }
             run = exec_.for_step(tuple(inputs), EXEC_USE)
             assert isinstance(run, PrimitiveDeclaration) and run.limits is not None
-            copies = [
-                _Copy(PROGRAM_MB * 1024, f"the program of {name}"),
-                _Copy(_pages(self.task_files[program.manifest].size), program.manifest),
-            ]
             limits = run.item_limits(self._limit_values(run, inputs, {})[0])
-            kb = sum(copy.kb for copy in copies)
+            kb = PROGRAM_MB * 1024 + _pages(self.task_files[program.manifest].size)
             least = math.ceil(Decimal(program.memory_limit) + Decimal(kb) / 1024) + exec_room_mb()
             limits["memory_mb"] = max(limits["memory_mb"] + math.ceil(kb / 1024), least)
-            self.bound[(f"exec-{name}", None)] = _Bound(inputs, [], None, limits, copies)
+            self.bound[(f"exec-{name}", None)] = _Bound(inputs, [], None, limits)
             self.raising[f"exec-{name}"] = []
             self.once_ms[f"exec-{name}"] = run.limits.once_time_ms or 0
             self.program_steps[f"exec-{name}"] = RunStep.model_validate(
@@ -779,8 +756,7 @@ class _Planner:
 
     def fit(self, pipelines: Mapping[PipelineKind, Sequence[PipelineStep]]) -> list[Problem]:
         """Each pipeline within the run ceiling, refused at what raises its
-        longest step's time, and each step's memory, with the files it
-        copies, on the machine.
+        longest step's time.
         """
         problems: list[Problem] = []
         ceiling = WALL_CEILING.total_seconds()
@@ -798,53 +774,7 @@ class _Planner:
                     f"{longest.step}, takes {math.ceil(longest.limits.time_ms / 60_000)}.",
                 )
             )
-        told: set[str] = set()
-        for steps in pipelines.values():
-            for step in steps:
-                wanted = step.limits.memory_mb
-                if wanted <= self.machine.memory_mb or step.step in told:
-                    continue
-                told.add(step.step)
-                chosen = self._chosen_problem(step)
-                if chosen is not None:
-                    problems.append(chosen)
-                    continue
-                copies = [
-                    copy
-                    for run in step.runs or (None,)
-                    for copy in self.bound[(step.step, run)].copies
-                ]
-                largest = max(copies, key=lambda copy: copy.kb, default=None)
-                such = (
-                    f", the largest {largest.words} at {math.ceil(largest.kb / 1024)} MB,"
-                    if largest is not None
-                    else ""
-                )
-                problems.append(
-                    Problem(
-                        path=("workflow",),
-                        message=f"The step {step.step} needs {wanted} MB of memory, with the "
-                        f"files it copies in beside its programs{such} but no machine this task "
-                        f"may run on has more than {self.machine.memory_mb}.",
-                    )
-                )
         return problems
-
-    def _chosen_problem(self, step: PipelineStep) -> Problem | None:
-        """A step too big only for some options the entrant may choose, such
-        as a language whose compile needs more than any machine has,
-        refused at the input that offers them."""
-        for name, by in step.memory_by.items():
-            over = [option for option, mb in by.items() if mb > self.machine.memory_mb]
-            if over and len(over) < len(by):
-                return Problem(
-                    path=self._where(name),
-                    message=f"The step {step.step} needs {max(by[each] for each in over)} MB of "
-                    f"memory when {name} is {' or '.join(over)}, but no machine this task may "
-                    f"run on has more than {self.machine.memory_mb}. Offer only the options "
-                    "it holds.",
-                )
-        return None
 
     def _where(self, name: str) -> Path:
         """Where in the request the task fills an input."""

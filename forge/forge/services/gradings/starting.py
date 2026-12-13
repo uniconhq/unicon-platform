@@ -9,13 +9,13 @@ from forge.domain.ci_files.facts import held_steps, memory_of, minutes_of, step_
 from forge.domain.errors import Forbidden, Misconfigured, NotFound, PortError, Rejected
 from forge.domain.grading import WORKFLOW_FILES, Dispatch, GradingStatus, RunInput
 from forge.domain.ids import PublicationId, SubmissionId, TaskId, VersionId, WorkspaceId, new_id
+from forge.domain.machines import no_machine
 from forge.domain.publication_record import Publication
-from forge.domain.run_plan import slot_of
 from forge.domain.step_data import skipped_runs
 from forge.domain.submissions import Submitted
 from forge.log import get_logger
 from forge.runtime.context import Context
-from forge.services import pipelines, run_read
+from forge.services import machines, pipelines, run_read
 from forge.services.gradings.lookups import (
     changed,
     find,
@@ -28,7 +28,6 @@ from forge.services.gradings.lookups import (
 from forge.services.gradings.records import (
     NO_ANSWER,
     NO_RUN,
-    NO_SLOT,
     PUBLICATION_GONE,
     REFUSED,
 )
@@ -167,7 +166,8 @@ async def _start_run(ctx: Context, grading: uuid.UUID, row: Grading) -> None:
     """`start` once the row is read: the steps the run would do
     read from the publication's plan, each holding the memory the
     submission's choices need, such as its language's compile, then the run
-    started on the smallest machine that holds them.
+    started on the least labels that hold them, refused when no machine of
+    the contest's pool has them.
     """
     try:
         plan, _ = await run_read.plan_of(ctx, row)
@@ -188,9 +188,15 @@ async def _start_run(ctx: Context, grading: uuid.UUID, row: Grading) -> None:
     if not left:
         await _nothing_to_run(ctx, grading)
         return
-    slot = slot_of(left, ctx.settings.slot_sizes)
-    if slot is None:
-        await _not_started(ctx, grading, None, NO_SLOT)
+    ask = plan.ask(left)
+    try:
+        pool = await machines.pool_of(ctx, TaskId(row.task_id))
+        runs_on = await machines.fits(ctx, org_of(row), pool, ask)
+    except PortError as exc:
+        await _not_started(ctx, grading, exc, NO_ANSWER)
+        return
+    if runs_on is None:
+        await _not_started(ctx, grading, None, no_machine(ask))
         return
     results = None
     if row.pipeline == SCORE:
@@ -211,9 +217,10 @@ async def _start_run(ctx: Context, grading: uuid.UUID, row: Grading) -> None:
     by_step = held_steps(plan, kind_of(row))
     given = RunInput(
         runs=[run.id for run in plan.runs],
-        exec_slot=slot.name,
+        runs_on=runs_on,
         minutes={step_path(step): minutes_of(each) for step, each in by_step.items()},
         memory={step_path(step): memory_of(each) for step, each in by_step.items()},
+        exec_image=ctx.settings.exec_image,
     )
     await ctx.db.commit()
     try:

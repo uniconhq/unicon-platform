@@ -21,7 +21,7 @@ from tests.integration.conftest import (
 MANAGER_MAY = {
     "manage": True,
     "edit_admin_settings": False,
-    "locked_keys": ["name", "description", "state", "visibility", "registration"],
+    "locked_keys": ["name", "description", "state", "visibility", "registration", "machines"],
     "see_people": True,
     "manage_people": True,
     "give_admin": False,

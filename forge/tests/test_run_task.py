@@ -26,7 +26,6 @@ from forge.domain.definitions import (
     Scoring,
     parse_task,
 )
-from forge.domain.grading import PLATFORM_MACHINE, Machine
 from forge.domain.primitives import PrimitiveDeclaration, exec_declaration
 from forge.domain.run_task import (
     MOST_RUNS,
@@ -303,7 +302,6 @@ def check(
     manifests: Mapping[str, bytes] | None = None,
     previous: RunsFile | None = None,
     submitted: bool = False,
-    machine: Machine = PLATFORM_MACHINE,
 ) -> RunTaskCheck:
     definition = parse_task(task)
     parsed, checked = check_written(
@@ -318,7 +316,6 @@ def check(
         manifests or {},
         previous=previous,
         submitted=submitted,
-        machine=machine,
     )
 
 
@@ -789,15 +786,14 @@ def test_a_secret_is_a_wrong_value_like_any_other(
     assert at(held, "inputs.env") == ["This must be text."]
 
 
-def test_a_step_over_the_machines_memory_is_refused_at_its_input(
+def test_a_step_needing_more_memory_than_any_machine_has_is_no_refusal(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
+    """Which machines exist is checked at the save's warning and a
+    grading's start, never in the task's check."""
     found = islands(primitives, ISLANDS.replace("memory_limit: 256", "memory_limit: 20000"))
 
-    assert at(found, "inputs.memory_limit") == [
-        "With memory_limit at 20000, the step solution needs 20256 MB of memory, but no machine "
-        "this task may run on has more than 16384."
-    ]
+    assert found.problems == []
 
 
 def test_the_entrants_inputs_stay_theirs_once_anyone_has_submitted(

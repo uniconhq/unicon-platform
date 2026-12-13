@@ -23,6 +23,7 @@ from typing import Protocol, runtime_checkable
 from forge.port.content import ContentPort
 from forge.port.grading import GradingPort
 from forge.port.identity import IdentityPort, SignedIn
+from forge.port.machines import MachinePort
 from forge.port.mail import MailPort
 from forge.port.objects import ObjectStore
 from forge.port.orgs import OrgPort
@@ -39,6 +40,7 @@ __all__ = [
     "GitHost",
     "GradingPort",
     "IdentityPort",
+    "MachinePort",
     "MailPort",
     "ObjectStore",
     "OrgPort",
@@ -88,10 +90,13 @@ class GitHost(Protocol):
 
 
 class Ci(Protocol):
-    """The CI's area: the grading runs."""
+    """The CI's areas: the grading runs and the machines that run them."""
 
     @property
     def grading(self) -> GradingPort: ...
+
+    @property
+    def machines(self) -> MachinePort: ...
 
     async def aclose(self) -> None:
         """Release whatever the adapter holds open."""
@@ -124,6 +129,9 @@ class Forge(Protocol):
 
     @property
     def grading(self) -> GradingPort: ...
+
+    @property
+    def machines(self) -> MachinePort: ...
 
     @property
     def objects(self) -> ObjectStore: ...

@@ -201,7 +201,9 @@ class TaskDefinition(Model):
     run to their values; the inputs it gives that workflow once or makes the
     entrant's; its `scoring`, which every task has; and the `checks` graded
     at its save. `inputs` defaults to none, and `submissions` to 50 at one
-    every 30 seconds.
+    every 30 seconds. `cores` and `disk`, in GB, are what its machines need
+    at least: none asks for the most boxes one item of a step uses at once,
+    and for no disk.
     """
 
     name: Line
@@ -212,6 +214,8 @@ class TaskDefinition(Model):
     scoring: Scoring
     checks: list[Check] = Field(default_factory=list)
     submissions: Submissions = Submissions()
+    cores: Count | None = None
+    disk: Count | None = None
 
     @model_validator(mode="after")
     def _check_runs(self) -> TaskDefinition:

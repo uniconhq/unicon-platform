@@ -52,6 +52,7 @@ import { inParts } from './scoring-model';
 import { ChecksCard, type CheckFiles } from './ChecksCard';
 import { ScoringCard, type WorkflowRead } from './ScoringCard';
 import { SubmissionsCard } from './SubmissionsCard';
+import { MachinesCard } from './MachinesCard';
 import { ToolchainsCard } from './ToolchainsCard';
 import { WorkflowCard } from './WorkflowCard';
 import { Stack } from '@/ui/layout';
@@ -365,8 +366,8 @@ function BuildForm({
   useEffect(() => () => onDirty(false), [onDirty]);
   const [scoreProblems, setScoreProblems] = useState<string[]>([]);
   const problems = [
-    ...[values.max, values.rateCount, values.ratePer].map((text) =>
-      numberProblem(text),
+    ...[values.max, values.rateCount, values.ratePer, values.cores, values.disk].map(
+      (text) => numberProblem(text),
     ),
     ...values.inputs.flatMap((input) => [
       numberProblem(input.min),
@@ -535,6 +536,7 @@ function BuildForm({
         disabled={disabled}
         onChange={set}
       />
+      <MachinesCard values={values} disabled={disabled} onChange={set} />
       {reading !== null && <ErrorBlock error={toApiError(reading)} compact />}
       {manager && <TaskResumeUploads place={place} disabled={disabled} />}
       <SaveBar

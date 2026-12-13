@@ -58,7 +58,14 @@ export function settingsOf(
   values: Values,
   token: string,
 ): components['schemas']['Settings'] {
-  return { values, unreadable: null, token, version: 'v0' };
+  return {
+    values,
+    unreadable: null,
+    token,
+    version: 'v0',
+    machines: [{ id: 'ours', name: 'Our machines (Unicon)' }],
+    pool: 'ours',
+  };
 }
 
 /** A task's request as the server answers it, read at `token`. */

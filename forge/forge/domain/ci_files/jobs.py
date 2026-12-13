@@ -1,14 +1,14 @@
 """The jobs every Forgejo file forge builds is made of (6.2). A step job
-runs in the one image the runner's label names, exec with what the job's
-own steps need. It fetches only what its step reads (Decision 22): the
-task's, the submission's and the workflow's files its ports name, by
-sparse checkouts, and each earlier step's output it reads, by name. The
-task and the workflows are checked out with the job's own token, a
-workflow's LFS files fetched after with none; the submission with the
-grading's token in `run`, which reads its repo alone. Then exec, given
-each port's value in a `PORT_<port>` variable and the grading's runs, a
-check that it left no link, and one upload. A nested workflow is a call by
-commit.
+runs in exec's image, as the run input names it, with what the job's own
+steps need, pulled with the job's own token. It fetches only what its
+step reads (Decision 22): the task's, the submission's and the workflow's
+files its ports name, by sparse checkouts, and each earlier step's output
+it reads, by name. The task and the workflows are checked out with the
+job's own token, a workflow's LFS files fetched after with none; the
+submission with the grading's token in `run`, which reads its repo alone.
+Then exec, given each port's value in a `PORT_<port>` variable and the
+grading's runs, a check that it left no link, and one upload. A nested
+workflow is a call by commit.
 
 A port's value is one JSON text: a value as text (`"2"`), or a pointer,
 such as `{"task": "/tests/1.in"}` or `{"step": "solution", "output":
@@ -26,14 +26,20 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from forge.domain import exact_json
-from forge.domain.grading import EXEC_LABEL
 
 CHECKOUT = "actions/checkout@main"
 UPLOAD = "forgejo/upload-artifact@main"
 DOWNLOAD = "forgejo/download-artifact@main"
-BASE_LABEL = "unicon-base"
 CACHE_VOLUME = "unicon-cache:/cache"
 RUN = "fromJSON(inputs.run)"
+RUNS_ON = f"${{{{ {RUN}.runs_on }}}}"
+"""Every job's `runs-on`: the labels the run input names."""
+CONTAINER = {
+    "image": f"${{{{ {RUN}.exec_image }}}}",
+    "credentials": {"username": "x-access-token", "password": "${{ github.token }}"},
+}
+"""Every job's container: exec's image as the run input names it, in the
+forge's own registry, which a machine reads with the job's token."""
 PREFIX = "${{ inputs.prefix }}"
 OUTPUTS = "step/outputs.json\nstep/out\nstep/skipped"
 """What a step job uploads, by path."""
@@ -55,15 +61,18 @@ FILES_TOO_LARGE = (
 JOB_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 LFS_PULL = """\
 cd {path}
+git config credential.helper \
+  '!f() {{ test "$LFS_TOKEN" && echo username=x-access-token && echo "password=$LFS_TOKEN"; }}; f'
 git ls-files -z | while IFS= read -r -d '' file; do
   if [ -f "$file" ] && git lfs pointer --check --file "$file"; then
     git lfs smudge -- "$file" < "$file" > "$file.lfs" || exit 1
     mv "$file.lfs" "$file"
   fi
 done"""
-"""Each LFS file a sparse checkout put in `path`, fetched with no credential.
-Not `git lfs pull`: it lists the whole tree with sizes, which needs blobs
-the partial clone lacks and a credential to fetch them."""
+"""Each LFS file a sparse checkout put in `path`, fetched with `LFS_TOKEN`
+as git's credential, none when it is unset. Not `git lfs pull`: it lists
+the whole tree with sizes, which needs blobs the partial clone lacks and a
+credential to fetch them."""
 _EXPRESSION = re.compile(r"\$\{\{ (\S+) \}\}")
 _NEWLINE = "fromJSON('\"\\n\"')"
 
@@ -99,7 +108,6 @@ class StepJob:
     step: str
     use: str
     needs: tuple[str, ...]
-    boxed: bool
     cache: bool
     command: tuple[str, ...]
     types: Mapping[str, Any]
@@ -167,10 +175,12 @@ def _fetches(job: StepJob) -> _Fetches:
 
 
 def _checkout(into: Repo, lines: Sequence[str], when: str | None = None) -> list[dict[str, Any]]:
-    """The checkout, and for another repo read with the job token, which
-    Forgejo refuses LFS files of any repo but its own, a pull of its LFS
-    files with no credential, as a public repo serves them to anyone."""
-    pull = into.repository is not None and into.token is None
+    """The checkout, then a pull of its LFS files: with the token it was
+    read with, or none for another repo read with the job token, which
+    Forgejo refuses LFS files of any repo but its own, as a public repo
+    serves them to anyone. Not by the checkout, whose credential git-lfs
+    sends beside the one each download carries, two the proxy refuses."""
+    public = into.repository is not None and into.token is None
     given: dict[str, Any] = {}
     if into.repository is not None:
         given["repository"] = into.repository
@@ -180,16 +190,16 @@ def _checkout(into: Repo, lines: Sequence[str], when: str | None = None) -> list
         given["token"] = into.token
     given |= {
         "path": f"step/in/{into.into}",
-        "lfs": not pull,
+        "lfs": False,
         "persist-credentials": False,
         "sparse-checkout-cone-mode": False,
         "sparse-checkout": "\n".join(dict.fromkeys(lines)),
     }
     when_given = {} if when is None else {"if": when}
-    steps = [{"uses": CHECKOUT, **when_given, "with": given}]
-    if pull:
-        steps.append({**when_given, "run": LFS_PULL.format(path=f"step/in/{into.into}")})
-    return steps
+    pull: dict[str, Any] = {**when_given, "run": LFS_PULL.format(path=f"step/in/{into.into}")}
+    if not public:
+        pull["env"] = {"LFS_TOKEN": into.token or "${{ github.token }}"}
+    return [{"uses": CHECKOUT, **when_given, "with": given}, pull]
 
 
 def _either(conditions: Sequence[str]) -> str:
@@ -203,12 +213,9 @@ def step_job(job: StepJob) -> dict[str, Any]:
     found: dict[str, Any] = {"name": path}
     if job.needs:
         found["needs"] = list(job.needs)
-    # The prefix is written here, so `run` picks only the slot.
-    slot = f"${{{{ {RUN}.exec_slot }}}}"
-    found["runs-on"] = EXEC_LABEL.format(slot=slot) if job.boxed else BASE_LABEL
+    found["runs-on"] = RUNS_ON
     found["timeout-minutes"] = minutes
-    if job.cache:
-        found["container"] = {"volumes": [CACHE_VOLUME]}
+    found["container"] = {**CONTAINER, "volumes": [CACHE_VOLUME]} if job.cache else CONTAINER
     fetches = _fetches(job)
     steps: list[dict[str, Any]] = []
     # An empty list would check the whole repo out, so a list that may come

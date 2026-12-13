@@ -80,13 +80,11 @@ REFERENCE_IN_LIST = (
 @dataclass(frozen=True, slots=True)
 class PrimitiveUse:
     """What a primitive gives its job: the command it runs on the step
-    folder, whether it takes the cache, whether it runs code in boxes, so on
-    an exec machine, and each input port's type, a programs port's by each
-    of its own inputs."""
+    folder, whether it takes the cache, and each input port's type, a
+    programs port's by each of its own inputs."""
 
     command: tuple[str, ...]
     cache: bool
-    boxed: bool
     ports: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -429,7 +427,6 @@ class _Writer:
                 step=step,
                 use=use,
                 needs=tuple(dict.fromkeys(needs)),
-                boxed=primitive.boxed,
                 cache=primitive.cache,
                 command=primitive.command,
                 types=primitive.ports,
@@ -485,7 +482,7 @@ class _Writer:
         return f"${{{{ jobs.{key}.outputs.{found.port} }}}}"
 
 
-NO_USE = PrimitiveUse((), False, False)
+NO_USE = PrimitiveUse((), False)
 """What a `use:` that did not resolve gives its job: a draft's."""
 
 

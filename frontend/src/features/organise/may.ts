@@ -9,6 +9,7 @@ const NOTHING_AT_ORG: OrgMay = {
   see_people: false,
   manage_people: false,
   give_admin: false,
+  machines: false,
 };
 const NOTHING_AT_PLACE: PlaceMay = {
   manage: false,

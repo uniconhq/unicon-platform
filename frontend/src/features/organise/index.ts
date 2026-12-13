@@ -8,7 +8,7 @@ import {
 } from './contest/ContestSections';
 import { GradingsFeedPage } from './gradings/GradingsFeedPage';
 import { OrganisedLeaderboardsPage } from './leaderboards/OrganisedLeaderboardsPage';
-import { OrgOrganisersPage, OrgSettingsPage } from './org/OrgSections';
+import { OrgMachinesPage, OrgOrganisersPage, OrgSettingsPage } from './org/OrgSections';
 import {
   TaskAnnouncementsPage,
   TaskGradingsPage,
@@ -38,6 +38,7 @@ export const ORG_SECTION_PAGES: Record<OrgSectionKey, ComponentType> = {
   organisers: OrgOrganisersPage,
   questions: InboxPage,
   settings: OrgSettingsPage,
+  machines: OrgMachinesPage,
 };
 
 export const CONTEST_SECTION_PAGES: Record<ContestSectionKey, ComponentType> = {

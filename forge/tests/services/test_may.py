@@ -31,6 +31,7 @@ from forge.services import (
     gradings,
     identity,
     invites,
+    machines,
     may,
     orgs,
     regrades,
@@ -133,6 +134,7 @@ async def test_the_orgs_flags_agree_with_its_actions(setup: Setup, acme: Acme, w
             told.give_admin,
             await _allowed(roles.grant(setup, person, ORG, "dave", Role.ADMIN)),
         ),
+        "machines": (told.machines, await _allowed(machines.listed(setup, person, ACME))),
     }
 
     _agree(seen)

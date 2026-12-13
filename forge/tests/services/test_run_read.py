@@ -56,7 +56,7 @@ from forge.runtime.setup import Setup
 from forge.services import gradings, run_read
 from forge.services.gradings import sweep
 from forge.services.task_save import Published
-from forge.testing import FakeClock, prepared, save_task
+from forge.testing import EXEC_IMAGE, FakeClock, prepared, save_task
 from tests.services.conftest import SPRING, Acme, make_task, write_contest
 from tests.services.test_run_task_saves import DRAFT, TASKS
 
@@ -176,7 +176,7 @@ async def _dispatched(setup: Setup, row: Grading) -> uuid.UUID:
                 SubmissionId(row.submission_id) if row.submission_id else None,
                 VersionId(row.submission_version) if row.submission_id else None,
             ),
-            RunInput([], "small", {}, {}),
+            RunInput([], ["small"], {}, {}, EXEC_IMAGE),
         )
         row.run_id, row.run_number, row.dispatched_at = run.id, run.number, ctx.now
         return row.id

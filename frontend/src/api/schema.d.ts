@@ -2814,6 +2814,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The org's machines
+         * @description Each with whether it is online and what it has, null before its first start.
+         */
+        get: operations["listMachines"];
+        put?: never;
+        /**
+         * Add a machine
+         * @description The command to run on the machine, and the token it asks for, shown only here.
+         *     `invalid_name` for a name that is empty, too long or not printable;
+         *     `conflict` when another of the org's machines has it, ignoring case.
+         */
+        post: operations["addMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/machines/{machine}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a machine at once */
+        delete: operations["removeMachine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/roles": {
         parameters: {
             query?: never;
@@ -3455,6 +3498,14 @@ export interface components {
             name: string | null;
             /** Username */
             username: string;
+        };
+        /**
+         * AddMachine
+         * @description The machine's name, such as `Lab PC 3 (RTX 4090)`.
+         */
+        AddMachine: {
+            /** Name */
+            name: string;
         };
         /**
          * Announcement
@@ -5095,6 +5146,21 @@ export interface components {
             name: string;
         };
         /**
+         * NewMachine
+         * @description A machine made at the CI: the command that sets it up, and the token
+         *     it asks for, shown once.
+         */
+        NewMachine: {
+            /** Command */
+            command: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Token */
+            token: string;
+        };
+        /**
          * NotReady
          * @description Deliberately not a problem document: an orchestrator reads the status in
          *     a fixed place. What failed underneath is in the log and not here.
@@ -5300,10 +5366,25 @@ export interface components {
             submitted_at: string;
         };
         /**
+         * OrgMachine
+         * @description One machine as the Machines section shows it: what it has, from its
+         *     showing label, none before its first start.
+         */
+        OrgMachine: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Online */
+            online: boolean;
+            spec: components["schemas"]["Spec"] | null;
+        };
+        /**
          * OrgMay
          * @description At an org: change what it says about itself (`orgs.update`), make a
-         *     contest in it (`contests.create`), and read, change and give admin to
-         *     its organisers (`roles.holders`, `roles.grant` and `roles.revoke`).
+         *     contest in it (`contests.create`), read, change and give admin to its
+         *     organisers (`roles.holders`, `roles.grant` and `roles.revoke`), and
+         *     add, list and remove its machines (`machines`).
          */
         OrgMay: {
             /** Create Contest */
@@ -5312,6 +5393,8 @@ export interface components {
             edit: boolean;
             /** Give Admin */
             give_admin: boolean;
+            /** Machines */
+            machines: boolean;
             /** Manage People */
             manage_people: boolean;
             /** See People */
@@ -6468,9 +6551,15 @@ export interface components {
          *     as plain values, its leaderboards and their columns as lists of named
          *     entries, with the token a save presents back. When the file does not read as
          *     settings, `values` is null and `unreadable` says why; a file not there
-         *     yet has empty values and no token.
+         *     yet has empty values and no token. `machines` are the choices of where
+         *     the contest's gradings run, as the form offers them, and `pool` the one
+         *     it grades on now.
          */
         Settings: {
+            /** Machines */
+            machines: components["schemas"]["Option"][];
+            /** Pool */
+            pool: string;
             /** Token */
             token: string | null;
             /** Unreadable */
@@ -6641,6 +6730,18 @@ export interface components {
              * @enum {string}
              */
             way: "desc" | "asc";
+        };
+        /**
+         * Spec
+         * @description What a machine has, as its setup measured it.
+         */
+        Spec: {
+            /** Cores */
+            cores: number;
+            /** Disk Gb */
+            disk_gb: number;
+            /** Memory Mb */
+            memory_mb: number;
         };
         /**
          * State
@@ -12669,6 +12770,102 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Invite"];
                 };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMachines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgMachine"][];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddMachine"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewMachine"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: number;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
             default: {

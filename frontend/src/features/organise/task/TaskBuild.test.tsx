@@ -1073,6 +1073,19 @@ runs:
     });
   });
 
+  it('saves the least cores and disk a machine grading the task has', async () => {
+    const { sent } = taskBackend();
+    await openTask();
+    const machines = screen.getByRole('region', { name: 'Machines' });
+
+    fill(within(machines).getByLabelText('Cores'), '4');
+    fill(within(machines).getByLabelText('Disk (GB)'), '20');
+    await save();
+
+    const saved = written(await waitForSave(sent));
+    expect([saved['cores'], saved['disk']]).toEqual([4, 20]);
+  });
+
   it('shows a draft’s problem with the whole environment atop Toolchains, and holds back two with no language', async () => {
     taskBackend({
       answer: () =>

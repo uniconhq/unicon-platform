@@ -24,7 +24,8 @@ function teamsOn(values: ContestValues): boolean {
 /**
  * The contest's settings that are neither how people enter, its state, its
  * tasks nor its leaderboards, in sections: its name and description, who
- * sees it, when it runs, and whether people enter in teams. Each section has a heading and
+ * sees it, when it runs, whether people enter in teams, and where its
+ * gradings run. Each section has a heading and
  * a line saying what it is for. A manager sees the admin's settings and
  * cannot change them.
  */
@@ -39,6 +40,8 @@ export function ContestSettings({ org, contest }: { org: string; contest: string
 
 function SettingsForm({
   values: settings,
+  machines,
+  pool,
   busy,
   saved,
   onSave,
@@ -110,6 +113,18 @@ function SettingsForm({
               value={values.visibility}
               options={VISIBILITY_CHOICES}
               onChange={(visibility) => set('visibility', visibility)}
+              disabled={!admin}
+            />
+          </FieldBox>
+        </Fieldset>
+
+        <Fieldset legend="Machines" note="Where the contest's gradings run.">
+          <FieldBox name="machines">
+            <RadioGroup
+              label="Where gradings run"
+              value={values.machines === '' ? pool : values.machines}
+              options={machines.map(({ id, name }) => ({ value: id, label: name }))}
+              onChange={(machines) => set('machines', machines)}
               disabled={!admin}
             />
           </FieldBox>

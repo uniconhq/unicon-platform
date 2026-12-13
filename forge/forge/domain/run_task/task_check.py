@@ -4,7 +4,6 @@ from forge.domain.blocks.catalogue import EXEC
 from forge.domain.blocks.evaluate import blocks_in
 from forge.domain.checks import check_checks
 from forge.domain.definitions import AFTER_RELEASE, ALWAYS, ENTRANT, TaskDefinition
-from forge.domain.grading import Machine
 from forge.domain.program_manifest import PROGRAM_FILE
 from forge.domain.run_task.binder import _Binder, manifest_inputs
 from forge.domain.run_task.models import Run, RunsFile, RunTask, RunTaskCheck
@@ -81,7 +80,6 @@ def check_run_task(
     *,
     previous: RunsFile | None,
     submitted: bool,
-    machine: Machine,
 ) -> RunTaskCheck:
     """Check the task `definition` against its workflow, as
     `check_run_workflow` resolved it at its version, `paths` the task's
@@ -90,7 +88,7 @@ def check_run_task(
     publication's runs file, `submitted` whether anyone has submitted to
     the task.
     """
-    binder = _Binder(definition, workflow, checked, paths, machine)
+    binder = _Binder(definition, workflow, checked, paths)
     binder.bind()
     runs = binder.make_runs()
     groups = binder.groups(runs)

@@ -99,6 +99,21 @@
         "title": "Account",
         "type": "object"
       },
+      "AddMachine": {
+        "description": "The machine's name, such as `Lab PC 3 (RTX 4090)`.",
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AddMachine",
+        "type": "object"
+      },
       "Announcement": {
         "description": "One announcement: where it is, by the names of its contest and task,\nits number there, what it says, when it was posted, whether it is\nclosed, whether it answers a question, and, for an organiser, which.",
         "properties": {
@@ -3875,6 +3890,35 @@
         "title": "Named",
         "type": "object"
       },
+      "NewMachine": {
+        "description": "A machine made at the CI: the command that sets it up, and the token\nit asks for, shown once.",
+        "properties": {
+          "command": {
+            "title": "Command",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "command",
+          "token"
+        ],
+        "title": "NewMachine",
+        "type": "object"
+      },
       "NotReady": {
         "description": "Deliberately not a problem document: an orchestrator reads the status in\na fixed place. What failed underneath is in the log and not here.",
         "properties": {
@@ -3995,8 +4039,43 @@
         "title": "Org",
         "type": "object"
       },
+      "OrgMachine": {
+        "description": "One machine as the Machines section shows it: what it has, from its\nshowing label, none before its first start.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Spec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "online",
+          "spec"
+        ],
+        "title": "OrgMachine",
+        "type": "object"
+      },
       "OrgMay": {
-        "description": "At an org: change what it says about itself (`orgs.update`), make a\ncontest in it (`contests.create`), and read, change and give admin to\nits organisers (`roles.holders`, `roles.grant` and `roles.revoke`).",
+        "description": "At an org: change what it says about itself (`orgs.update`), make a\ncontest in it (`contests.create`), read, change and give admin to its\norganisers (`roles.holders`, `roles.grant` and `roles.revoke`), and\nadd, list and remove its machines (`machines`).",
         "properties": {
           "create_contest": {
             "title": "Create Contest",
@@ -4008,6 +4087,10 @@
           },
           "give_admin": {
             "title": "Give Admin",
+            "type": "boolean"
+          },
+          "machines": {
+            "title": "Machines",
             "type": "boolean"
           },
           "manage_people": {
@@ -4024,7 +4107,8 @@
           "create_contest",
           "see_people",
           "manage_people",
-          "give_admin"
+          "give_admin",
+          "machines"
         ],
         "title": "OrgMay",
         "type": "object"
@@ -6710,8 +6794,19 @@
         "type": "object"
       },
       "Settings": {
-        "description": "A contest's settings as their form reads them: `contest.yaml`'s data\nas plain values, its leaderboards and their columns as lists of named\nentries, with the token a save presents back. When the file does not read as\nsettings, `values` is null and `unreadable` says why; a file not there\nyet has empty values and no token.",
+        "description": "A contest's settings as their form reads them: `contest.yaml`'s data\nas plain values, its leaderboards and their columns as lists of named\nentries, with the token a save presents back. When the file does not read as\nsettings, `values` is null and `unreadable` says why; a file not there\nyet has empty values and no token. `machines` are the choices of where\nthe contest's gradings run, as the form offers them, and `pool` the one\nit grades on now.",
         "properties": {
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "title": "Machines",
+            "type": "array"
+          },
+          "pool": {
+            "title": "Pool",
+            "type": "string"
+          },
           "token": {
             "anyOf": [
               {
@@ -6762,7 +6857,9 @@
           "values",
           "unreadable",
           "token",
-          "version"
+          "version",
+          "machines",
+          "pool"
         ],
         "title": "Settings",
         "type": "object"
@@ -7089,6 +7186,30 @@
           "way"
         ],
         "title": "SortKey",
+        "type": "object"
+      },
+      "Spec": {
+        "description": "What a machine has, as its setup measured it.",
+        "properties": {
+          "cores": {
+            "title": "Cores",
+            "type": "integer"
+          },
+          "disk_gb": {
+            "title": "Disk Gb",
+            "type": "integer"
+          },
+          "memory_mb": {
+            "title": "Memory Mb",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "memory_mb",
+          "cores",
+          "disk_gb"
+        ],
+        "title": "Spec",
         "type": "object"
       },
       "State": {
@@ -18639,6 +18760,148 @@
         "summary": "Take a pending invite back",
         "tags": [
           "invites"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/machines": {
+      "get": {
+        "description": "Each with whether it is online and what it has, null before its first start.",
+        "operationId": "listMachines",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrgMachine"
+                  },
+                  "title": "Response Listmachines",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "The org's machines",
+        "tags": [
+          "machines"
+        ]
+      },
+      "post": {
+        "description": "The command to run on the machine, and the token it asks for, shown only here.\n`invalid_name` for a name that is empty, too long or not printable;\n`conflict` when another of the org's machines has it, ignoring case.",
+        "operationId": "addMachine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMachine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewMachine"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "Add a machine",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/orgs/{org}/machines/{machine}": {
+      "delete": {
+        "operationId": "removeMachine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "org",
+            "required": true,
+            "schema": {
+              "title": "Org",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An error, as an RFC 9457 problem document. `code` names it."
+          }
+        },
+        "summary": "Remove a machine at once",
+        "tags": [
+          "machines"
         ]
       }
     },

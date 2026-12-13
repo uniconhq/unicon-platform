@@ -12,9 +12,9 @@ What a pipeline's steps may take is their time limits summed with a margin
 for each container and one for the run (`wall_of`), which a save refuses
 above `WALL_CEILING` (`forge.domain.run_plan`).
 
-A plan must also fit a machine: every step's memory and GPUs within what the
-machines a task may run on have. Every task runs on the platform's machines
-(`run_machine`), no GPU.
+A run's jobs ask for machines by their labels (`forge.domain.machines`):
+the run input names them, and the start refuses a grading no machine of its
+contest's pool holds.
 
 A grading ends by the sweep (`forge.services.gradings.sweep`): once its
 run has ended and forge has read it, or as a system error when it was
@@ -43,7 +43,6 @@ room the new attempt ends `over_limit` at once, run by nothing.
 """
 
 import math
-import re
 import uuid
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -53,6 +52,7 @@ from enum import StrEnum
 from forge.domain import exact_json
 from forge.domain.errors import InvalidReason
 from forge.domain.ids import OrgId, PublicationId, RunId, SubmissionId, VersionId
+from forge.domain.machines import LABEL_NAME
 
 CHECKOUT_ALLOWANCE = timedelta(minutes=4)
 """What a step's job is allowed for its checkout, on top of its wall time."""
@@ -70,48 +70,6 @@ SAVE_FILE = "save.yml"
 SCORE_FILE = "score.yml"
 WORKFLOW_FILES = {"grading": GRADE_FILE, "save": SAVE_FILE, "score": SCORE_FILE}
 """The file a grading row's run runs, by the row's pipeline."""
-EXEC_LABEL = "unicon-exec-{slot}"
-"""The label of the machines of one slot size."""
-SLOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-"""A slot's name, a label's value as a machine's agent declares it."""
-
-
-@dataclass(frozen=True, slots=True)
-class Slot:
-    """One size of a grading machine's slots: its name, which its machines'
-    label carries (`EXEC_LABEL`), its cores, and its memory in megabytes.
-    The sizes are one table in deploy's settings (`machine/slots.json`),
-    which the forge reads as `UNICON_SLOT_SIZES`.
-    """
-
-    name: str
-    cores: int
-    memory_mb: int
-
-
-@dataclass(frozen=True, slots=True)
-class Machine:
-    """The most one step may ask of a machine: memory in megabytes and GPU
-    devices; and the sizes of the slots a task's pipelines run in, smallest
-    first.
-    """
-
-    memory_mb: int
-    gpus: int
-    slots: tuple[Slot, ...] = ()
-
-
-PLATFORM_MACHINE = Machine(memory_mb=16384, gpus=0)
-"""What a machine of the platform's pool gives one step where no slot sizes
-are known: 16 GB of memory and no GPU."""
-
-
-def run_machine(slots: Collection[Slot]) -> Machine:
-    """What a task's step may take on the platform's machines: the
-    biggest slot's memory and no GPU, with every slot, smallest
-    first, for the planner to fit each pipeline in one."""
-    ordered = tuple(sorted(slots, key=lambda slot: slot.memory_mb))
-    return Machine(memory_mb=ordered[-1].memory_mb, gpus=0, slots=ordered)
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,26 +121,30 @@ DISPATCH_INPUT_MAX = 64 * 1024
 class RunInput:
     """What a run takes beside its files, as its `run` input: its runs' ids
     in the task's order, which the files' per-run values line up with, the
-    slot its machines' label names, and each step job's minutes and memory
-    in MB by its path."""
+    labels every job's `runs-on` names, each step job's minutes and memory
+    in MB by its path, and exec's image by digest, which every job runs in,
+    so a machine pulls each release of exec itself."""
 
     runs: Sequence[str]
-    exec_slot: str
+    runs_on: Sequence[str]
     minutes: Mapping[str, int]
     memory: Mapping[str, int]
+    exec_image: str
 
     def text(self, submission_repo: str, submission_commit: str, submission_token: str) -> str:
         """The `run` input, the submission's repo, commit and the token
         that reads it empty for a save or a score. `ValueError` past
-        `DISPATCH_INPUT_MAX`, or for a slot not named as a slot is."""
-        if not SLOT_NAME.fullmatch(self.exec_slot):
-            raise ValueError(f"{self.exec_slot!r} is not a slot's name")
+        `DISPATCH_INPUT_MAX`, or for a label not named as a label is."""
+        for label in self.runs_on:
+            if not LABEL_NAME.fullmatch(label):
+                raise ValueError(f"{label!r} is not a label's name")
         found = exact_json.dumps(
             {
                 "submission_repo": submission_repo,
                 "submission_commit": submission_commit,
                 "submission_token": submission_token,
-                "exec_slot": self.exec_slot,
+                "runs_on": list(self.runs_on),
+                "exec_image": self.exec_image,
                 "minutes": dict(self.minutes),
                 "memory": dict(self.memory),
                 "runs": list(self.runs),

@@ -37,6 +37,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select, update
 
+from forge.adapters.ci.fake import FAKE_SPEC
 from forge.db.tables import Grading, Regrade
 from forge.db.tables.entrants import Entrant
 from forge.db.tables.gradings import PASSED
@@ -52,13 +53,13 @@ from forge.domain.grading import (
     GRADE_FILE,
     MACHINE_WAIT,
     GradingStatus,
-    Slot,
 )
 from forge.domain.identity import PLATFORM, User
 from forge.domain.ids import RunId, TaskId
 from forge.domain.keys import key_from_name
 from forge.domain.leaderboards import Counted
 from forge.domain.live import Audience, Nudge, NudgeKind, hears
+from forge.domain.machines import OURS, Ask, Spec, labels_of, no_machine, org_label
 from forge.domain.names import EntrantOwner
 from forge.domain.regrades import ValueChange
 from forge.domain.roles import Role, RoleGrant, Scope, task_scope
@@ -87,7 +88,7 @@ from forge.services.gradings.lookups import finish as end_row
 from forge.services.task_save import Published
 from forge.settings import Settings
 from forge.testing import APP_URL, CALLBACK_PATH, FORGE_URL, FakeClock, register_entrant, save_task
-from tests.services.conftest import RUNNING, SPRING, Acme, organiser, signed_in, upload
+from tests.services.conftest import ACME, RUNNING, SPRING, Acme, organiser, signed_in, upload
 from tests.services.test_run_read import (
     CODE,
     R1,
@@ -271,10 +272,10 @@ async def test_islands_runs_one_run_of_its_grade_workflow_on_a_machine_its_size(
     [row] = await _rows(setup, "grading")
     assert row.status == GradingStatus.DISPATCHED and row.run_id is not None
     run = acme.fake.ci.runs[RunId(row.run_id)]
-    assert (run.task, run.dispatch.workflow, run.run.exec_slot) == (
+    assert (run.task, run.dispatch.workflow, run.run.runs_on) == (
         islands.task,
         GRADE_FILE,
-        "small",
+        ("mem-1gb", "cores-1", OURS),
     )
     assert (run.dispatch.grading, run.dispatch.submission, row.run_number) == (
         row.id,
@@ -1157,11 +1158,12 @@ async def test_a_save_runs_its_save_steps_again_even_when_only_its_statement_cha
 async def test_a_grading_no_machine_holds_ends_saying_so(
     setup: Setup, acme: Acme, spring: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Slots made smaller since the task was saved leave its grading
-    nowhere to run, so it is not started. Its publication still reads,
-    planned afresh after a restart."""
+    """The platform's machines made smaller since the task was saved leave
+    its grading nowhere to run, so it is not started. Its publication still
+    reads, planned afresh after a restart."""
     islands = await _checked(setup, acme)
-    monkeypatch.setattr(setup.settings, "slot_sizes", (Slot("tiny", 1, 64),))
+    acme.fake.ci.runners.clear()
+    acme.fake.ci.machine(None, labels_of(Spec(memory_mb=512, cores=4, disk_gb=10), OURS))
     monkeypatch.setattr(setup, "_memo", Memo(setup.clock))
 
     await _submit(setup, acme, islands)
@@ -1169,9 +1171,64 @@ async def test_a_grading_no_machine_holds_ends_saying_so(
     [row] = await _rows(setup, "grading")
     assert (row.status, row.error, row.run_id) == (
         GradingStatus.SYSTEM_ERROR,
-        gradings.NO_SLOT,
+        no_machine(Ask(memory_mb=544, cores=1)),
         None,
     )
+    assert row.error == "No machine this contest grades on has mem-1gb, cores-1."
+
+
+@pytest.mark.parametrize(
+    ("pool", "owner"), [("theirs", ("org-acme",)), ("any", ())], ids=["theirs", "any"]
+)
+async def test_a_contest_grades_on_the_machines_it_chose(
+    setup: Setup, acme: Acme, spring: str, pool: str, owner: tuple[str, ...]
+) -> None:
+    acme.fake.ci.machine(ACME, labels_of(FAKE_SPEC, org_label(ACME)))
+    islands = await _checked(setup, acme, contest=LIVE + f"machines: {pool}\n")
+
+    await _submit(setup, acme, islands)
+
+    [row] = await _rows(setup, "grading")
+    assert row.run_id is not None
+    assert acme.fake.ci.runs[RunId(row.run_id)].run.runs_on == ("mem-1gb", "cores-1", *owner)
+
+
+async def test_a_contest_on_its_orgs_machines_refuses_a_grading_while_it_has_none(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    acme.fake.ci.machine(ACME, labels_of(FAKE_SPEC, org_label(ACME)))
+    islands = await _checked(setup, acme, contest=LIVE + "machines: theirs\n")
+    acme.fake.ci.runners.clear()
+
+    await _submit(setup, acme, islands)
+
+    [row] = await _rows(setup, "grading")
+    assert (row.status, row.error) == (
+        GradingStatus.SYSTEM_ERROR,
+        "No machine this contest grades on has mem-1gb, cores-1.",
+    )
+
+
+async def test_a_save_no_machine_holds_is_published_with_a_warning(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    """Which machines exist is no part of a task's check: the save
+    publishes and says which pipelines nothing can run, and their runs are
+    refused when they start."""
+    acme.fake.ci.runners.clear()
+
+    islands = await _islands(setup, acme, contest=LIVE)
+
+    published = await _save(setup, acme, islands.task, {"statement.md": b"Count every island.\n"})
+    assert published.notes[:2] == (
+        "The steps done at the save ask for mem-1gb, cores-1, and no machine this contest "
+        "grades on has that now, so they are refused when they start until one does.",
+        "The steps of a grading ask for mem-1gb, cores-1, and no machine this contest grades "
+        "on has that now, so they are refused when they start until one does.",
+    )
+    [save, *_] = await _rows(setup, "save")
+    assert save.status == GradingStatus.SYSTEM_ERROR
+    assert save.error == "No machine this contest grades on has mem-1gb, cores-1."
 
 
 # Checks

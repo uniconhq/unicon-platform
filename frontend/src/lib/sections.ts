@@ -26,6 +26,7 @@ export const ORG_SECTIONS = [
     card: 'grid',
   },
   { key: 'settings', label: 'Settings', segment: 'settings', card: 'grid' },
+  { key: 'machines', label: 'Machines', segment: 'machines', card: 'grid' },
 ] as const satisfies readonly Section[];
 
 export const CONTEST_SECTIONS = [

@@ -86,6 +86,7 @@ async def test_an_admin_changes_the_orgs_description(
             "see_people": True,
             "manage_people": True,
             "give_admin": True,
+            "machines": True,
         },
     }
 
@@ -110,6 +111,7 @@ async def test_an_observer_of_the_org_reads_what_it_says_about_itself(
             "see_people": True,
             "manage_people": False,
             "give_admin": False,
+            "machines": False,
         },
     }
     assert forge.calls_to("update_org") == []

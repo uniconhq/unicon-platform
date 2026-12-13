@@ -1,7 +1,8 @@
-"""The CI's area over Forgejo Actions (6.1): a task's run dispatched at its
+"""The CI's areas over Forgejo Actions (6.1): a task's run dispatched at its
 publication's tag, the run and its artifacts read back, all as the
-platform, and each grading's token. Each call is a few lines on the client
-the git host's adapter shares.
+platform, each grading's token, and the runners that are the grading
+machines, the instance's for the platform's own and each org's for its
+own. Each call is a few lines on the client the git host's adapter shares.
 
 A grading's token is a `read:repository` token of the platform's account
 limited to the submission's one repo. Forgejo makes and deletes a token
@@ -20,7 +21,8 @@ from forge.adapters.ids import PUBLISHED_PREFIX, parse_publication, parse_submis
 from forge.domain.errors import NotFound, Rejected
 from forge.domain.grading import DISPATCH_INPUT_MAX, Artifact, Dispatch, Run, RunInput, RunState
 from forge.domain.identity import PLATFORM
-from forge.domain.ids import RunId, TaskId
+from forge.domain.ids import OrgId, RunId, TaskId
+from forge.domain.machines import Machine, Registration
 
 TOKEN_PREFIX = "grading-"
 TOKEN_SCOPES = ["read:repository"]
@@ -29,6 +31,7 @@ TOKEN_SCOPES = ["read:repository"]
 class ForgejoCi:
     def __init__(self, http: Http, *, platform_account: str, password: str) -> None:
         self.grading = ForgejoGrading(http, platform_account=platform_account, password=password)
+        self.machines = ForgejoMachines(http)
 
     async def aclose(self) -> None:
         """The client is closed by whoever built it."""
@@ -127,3 +130,33 @@ class ForgejoGrading:
 
     def _run(self, task: TaskId, run: RunId) -> str:
         return f"{self._repo(task)}/actions/runs/{segment(run)}"
+
+
+class ForgejoMachines:
+    def __init__(self, http: Http) -> None:
+        self._http = http
+
+    async def of(self, org: OrgId | None) -> list[Machine]:
+        return [
+            Machine(
+                each["id"],
+                each["name"],
+                each["status"] != "offline",
+                frozenset(each["labels"] or ()),
+            )
+            for each in await self._http.get_all(PLATFORM, _runners(org))
+        ]
+
+    async def create(self, org: OrgId | None, name: str) -> Registration:
+        made = json_of(await self._http.call(PLATFORM, "POST", _runners(org), json={"name": name}))
+        return Registration(made["id"], str(made["uuid"]), str(made["token"]))
+
+    async def delete(self, org: OrgId | None, machine: int) -> None:
+        await self._http.call(PLATFORM, "DELETE", f"{_runners(org)}/{machine}")
+
+
+def _runners(org: OrgId | None) -> str:
+    """The runner list of `org`, or of the instance."""
+    if org is None:
+        return "/api/v1/admin/actions/runners"
+    return f"/api/v1/orgs/{segment(org)}/actions/runners"

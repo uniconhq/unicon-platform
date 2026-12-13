@@ -11,17 +11,16 @@ interrupted run can be resumed by running it again.
 After the accounts and the OAuth application, and before the proxy lets
 anyone sign up, the orgs `actions` and `forgejo` get the copies of the
 actions every job uses, each `main` at its pin (actions.py). Then the forge
-gets the platform org and its package store. The platform makes no
-workflows: an organiser picks or makes one for each task, and a
-development stack's seed makes its own through the API (devseed). The
-grading machines' slot sizes, from machine/slots.json, the one table of
-them, which a machine's setup reads too, go into .env: the forge plans each
-exec job into one of them.
+gets the platform org, its package store and exec's copy in its container
+registry, the exec the image manifest names (images.py, exec_copy.py),
+which UNICON_EXEC_IMAGE names. The platform makes no workflows: an
+organiser picks or makes one for each task, and a development stack's seed
+makes its own through the API (devseed).
 
 On a development stack, the one whose compose files include compose.dev.yaml,
-bootstrap also registers the two runners that overlay runs at Forgejo,
-writes their ids, tokens and labels to .env, each label naming exec's image
-by its digest in the image manifest (images.py), and brings them up to it.
+bootstrap also registers the runner that overlay runs at Forgejo, writes
+its id, token and labels to .env, the labels measured from this machine's
+Docker (runners.py), and brings it up to it.
 
 Garage holds Forgejo's bucket, FORGEJO_LFS_BUCKET, with every file a person
 uploads, and the backend's two, UNICON_BUCKETS. Nothing a browser sends
@@ -46,7 +45,6 @@ name, then the volume name.
 from __future__ import annotations
 
 import argparse
-import json
 from collections.abc import Callable, Collection
 from pathlib import Path
 from urllib.parse import urlparse
@@ -56,6 +54,7 @@ import httpx
 from bootstrap import (
     actions,
     envfile,
+    exec_copy,
     images,
     postgres,
     runners,
@@ -76,11 +75,10 @@ UPLOADS_BUCKET = "unicon-uploads"
 UNICON_BUCKETS = (RESULTS_BUCKET, UPLOADS_BUCKET)
 
 DEVELOPMENT_OVERLAY = "compose.dev.yaml"
-SLOT_TABLE = Path("machine") / "slots.json"
 LIVE_STREAMS_CEILING = 65535
 """The most connections nginx's `limit_conn` takes for a cap."""
 
-GRADING_SERVICES = ("forge-host", "runner-base", "runner-exec")
+GRADING_SERVICES = ("forge-host", "runner-exec")
 
 UNLOCKS: dict[str, str] = {
     "FORGEJO_SECRET_KEY": "forgejo-data",
@@ -130,11 +128,14 @@ def main(argv: list[str] | None = None) -> int:
 
         _generate_missing_secrets(values, summary)
         _derive_values(values, development=development)
-        values["UNICON_SLOT_SIZES"] = slot_sizes(options.directory / SLOT_TABLE)
+        manifest = images.load(images.choose(options.directory, options.images))
+        print(f"images from {manifest.path.name}")
+        values["UNICON_EXEC_IMAGE"] = exec_copy.copy_name(
+            manifest.exec, values["FORGEJO_PUBLIC_URL"]
+        )
         if development:
-            manifest = images.load(images.choose(options.directory, options.images))
-            print(f"images from {manifest.path.name}")
-            values.update(runners.labels(manifest.exec, options.directory / SLOT_TABLE))
+            spec = runners.measured(manifest.exec)
+            values.update(runners.labels(spec))
         relabelled = runners.relabelled(previous, values)
         envfile.write(env_path, template, values)
 
@@ -147,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         _copy_actions(compose, values, summary)
 
         _seed_platform(compose, values, summary)
+        _copy_exec(compose, values, summary, manifest.exec)
 
         compose.up("proxy")
         if development:
@@ -201,7 +203,7 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
         type=Path,
         default=None,
         help=(
-            f"the image manifest the dev runners' labels name. Default: "
+            f"the image manifest naming the exec to copy into Forgejo. Default: "
             f"{images.LOCAL_MANIFEST} when a local build wrote it, otherwise "
             f"{images.RELEASE_MANIFEST}"
         ),
@@ -209,11 +211,6 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     options = parser.parse_args(argv)
     if options.file is None:
         options.file = ["compose.yaml", "compose.dev.yaml"]
-    if options.images is not None and not is_development(options.file):
-        parser.error(
-            "--images names the dev runners' images, and only a "
-            "development stack has them"
-        )
     return options
 
 
@@ -306,15 +303,6 @@ def _derive_values(values: dict[str, str], *, development: bool) -> None:
     refuse_sign_up_without_mail(values, development=development)
     refuse_mail_without_sender(values)
     refuse_bad_stream_caps(values)
-
-
-def slot_sizes(table: Path) -> str:
-    """UNICON_SLOT_SIZES, the forge's copy of the slot sizes in `table`,
-    `<name>:<cores>:<memory MB>` comma separated in the table's order."""
-    sizes = json.loads(table.read_text())
-    return ",".join(
-        f"{name}:{size['cores']}:{size['memory_mb']}" for name, size in sizes.items()
-    )
 
 
 def sign_up_open(values: dict[str, str], *, development: bool) -> bool:
@@ -504,23 +492,33 @@ def _seed_platform(compose: Compose, values: dict[str, str], summary: Summary) -
     )
 
 
+def _copy_exec(
+    compose: Compose, values: dict[str, str], summary: Summary, source: str
+) -> None:
+    """exec's copy in the platform org's container registry."""
+    print("copying exec into forgejo")
+    forgejo = Forgejo(compose, "forgejo")
+    copied = exec_copy.ensure_copy(
+        compose, forgejo, values["UNICON_FORGE_ADMIN_TOKEN"], source
+    )
+    summary.record(f"exec copy {exec_copy.REPOSITORY}", copied)
+
+
 def _register_dev_runners(
     compose: Compose, values: dict[str, str], summary: Summary
 ) -> None:
-    """The development stack's two runners, each registered at Forgejo once
-    and again when Forgejo no longer knows the one in .env."""
+    """The development stack's runner, registered at Forgejo once and again
+    when Forgejo no longer knows the one in .env."""
     forgejo = Forgejo(compose, "forgejo")
     token = values["UNICON_FORGE_ADMIN_TOKEN"]
     known = runners.registered(forgejo, token)
-    for name in runners.DEV_RUNNERS:
-        key = f"DEV_RUNNER_{name.upper()}"
-        if values.get(f"{key}_UUID") in known:
-            summary.record(f"runner {name}", created=False)
-            continue
-        values[f"{key}_UUID"], values[f"{key}_TOKEN"] = runners.register(
-            forgejo, token, f"dev-{name}"
-        )
-        summary.record(f"runner {name}", created=True)
+    if values.get("DEV_RUNNER_EXEC_UUID") in known:
+        summary.record("runner exec", created=False)
+        return
+    values["DEV_RUNNER_EXEC_UUID"], values["DEV_RUNNER_EXEC_TOKEN"] = runners.register(
+        forgejo, token, "dev-exec"
+    )
+    summary.record("runner exec", created=True)
 
 
 def recreate_changed(

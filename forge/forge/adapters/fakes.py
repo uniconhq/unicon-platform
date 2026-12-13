@@ -28,6 +28,7 @@ class FakeForge(FakeGitHost):
         )
         self.ci = FakeCi(world)
         self.grading = self.ci.grading
+        self.machines = self.ci.machines
         self.objects = FakeObjects(world.clock)
         self.uploads.lfs = self.objects.lfs
         self.mail = FakeMail()

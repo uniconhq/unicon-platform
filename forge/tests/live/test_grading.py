@@ -2,9 +2,11 @@
 `UNICON_LIVE_FORGE_ADMIN_PASSWORD` also gives the platform account's
 password. A grading's run is started at its task's tag with a token of its
 own, which reads its submission's repo and no other until it is deleted.
-When `UNICON_LIVE_EXEC_SLOT` also names a slot whose `unicon-exec-<slot>`
-runner is up, the run's one job checks the task out with the job token and
-the submission with the grading's token on that runner, and the run is
+When `UNICON_LIVE_RUNS_ON` also names, comma separated, labels a runner
+that is up holds, such as `mem-1gb,ours`, and `UNICON_LIVE_EXEC_IMAGE`
+exec's image by digest, the run's one job checks the
+task out with the job token and the submission with the grading's token
+on that runner, and the run is
 read back as the platform, its artifact downloaded and read as the sweep
 reads it.
 """
@@ -25,7 +27,7 @@ from forge.adapters.ci.forgejo import TOKEN_PREFIX, ForgejoCi, ForgejoGrading
 from forge.adapters.forgejo_http import ForgejoAuth, Http
 from forge.adapters.http import new_client
 from forge.adapters.ids import TaskRef, WorkspaceRef, publication_id, submission_id
-from forge.domain.grading import EXEC_LABEL, GRADE_FILE, Dispatch, RunInput
+from forge.domain.grading import GRADE_FILE, Dispatch, RunInput
 from forge.domain.ids import OrgId, VersionId
 from forge.domain.names import EntrantOwner
 from forge.domain.step_data import read_artifact, zip_cap
@@ -33,7 +35,8 @@ from forge.services.run_read import download
 from tests.live.conftest import ADMIN_TOKEN, LIVE, URL, delete_org, platform_account
 
 ADMIN_PASSWORD = os.environ.get("UNICON_LIVE_FORGE_ADMIN_PASSWORD")
-SLOT = os.environ.get("UNICON_LIVE_EXEC_SLOT")
+RUNS_ON = [label for label in os.environ.get("UNICON_LIVE_RUNS_ON", "").split(",") if label]
+EXEC_IMAGE = os.environ.get("UNICON_LIVE_EXEC_IMAGE", "")
 
 pytestmark = [
     *LIVE,
@@ -47,7 +50,7 @@ on:
       run: {type: string, required: true}
 jobs:
   solution:
-    runs-on: unicon-exec-${{ fromJSON(inputs.run).exec_slot }}
+    runs-on: ${{ fromJSON(inputs.run).runs_on }}
     steps:
       - uses: actions/checkout@main
         with: {path: step/in}
@@ -156,8 +159,8 @@ async def test_a_gradings_token_reads_its_submission_alone_until_it_is_deleted(
 
     monkeypatch.setattr(RunInput, "text", kept)
     row = _dispatch(task)
-    # No runner takes this slot, so the run waits.
-    await grading.start(row, RunInput(["r1"], "nowhere", {}, {}))
+    # No runner has this label, so the run waits.
+    await grading.start(row, RunInput(["r1"], ["nowhere"], {}, {}, EXEC_IMAGE))
 
     token = json.loads(given[0])["submission_token"]
     submission = f"/api/v1/repos/{ref.org}/{workspace.submission_repo(ref.task)}"
@@ -178,15 +181,16 @@ async def test_a_gradings_token_reads_its_submission_alone_until_it_is_deleted(
     assert httpx.get(f"{URL}{submission}", headers=as_token).status_code == 401
 
 
-@pytest.mark.skipif(not SLOT, reason="no live exec runner named")
+@pytest.mark.skipif(not (RUNS_ON and EXEC_IMAGE), reason="no live runner named")
 async def test_a_run_lands_on_its_exec_runner_reads_its_submission_and_is_read_back(
     admin: httpx.Client, task: tuple[TaskRef, WorkspaceRef, str], grading: ForgejoGrading
 ) -> None:
-    assert SLOT
     ref, _, _ = task
     row = _dispatch(task)
 
-    run = await grading.start(row, RunInput(["r1"], SLOT, {"solution": 5}, {"solution": 256}))
+    run = await grading.start(
+        row, RunInput(["r1"], RUNS_ON, {"solution": 5}, {"solution": 256}, EXEC_IMAGE)
+    )
 
     state = await grading.run_state(ref.id, run.id)
     for _ in range(300):
@@ -197,9 +201,7 @@ async def test_a_run_lands_on_its_exec_runner_reads_its_submission_and_is_read_b
     await grading.drop_token(row.grading)
     assert state.status == "success"
     jobs = admin.get(f"/api/v1/repos/{ref.org}/{ref.repo}/actions/runs/{run.id}/jobs").json()
-    assert [(job["name"], job["runs_on"]) for job in jobs] == [
-        ("solution", [EXEC_LABEL.format(slot=SLOT)])
-    ]
+    assert [(job["name"], job["runs_on"]) for job in jobs] == [("solution", RUNS_ON)]
     (artifact,) = await grading.artifacts(ref.id, run.id)
     assert (artifact.name, artifact.expired) == ("out-solution", False)
     with tempfile.TemporaryFile() as file:

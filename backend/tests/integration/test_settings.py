@@ -39,6 +39,8 @@ async def test_saving_the_contests_values_keeps_every_comment(
 ) -> None:
     text = await _commented(client)
     read_back = await read(client, f"{CONTEST}/settings")
+    assert read_back["machines"] == [{"id": "ours", "name": "Our machines (Unicon)"}]
+    assert read_back["pool"] == "ours"
     values = read_back["values"]
     values["description"] = "Two hours"
 

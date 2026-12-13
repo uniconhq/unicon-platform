@@ -11,7 +11,7 @@ import os
 import sys
 from datetime import timedelta
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -28,12 +28,9 @@ from pydantic import (
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
-    NoDecode,
     PydanticBaseSettingsSource,
     SettingsConfigDict,
 )
-
-from forge.domain.grading import SLOT_NAME, Slot
 
 KEY_BYTES = 32
 
@@ -53,11 +50,7 @@ FORGEJO_VARIABLES = {
 
 DEFAULTED_FORGEJO_FIELDS = ("internal_url",)
 
-SLOT_SIZES_VARIABLE = "UNICON_SLOT_SIZES"
 ARTIFACT_MAX_VARIABLE = "UNICON_ARTIFACT_MAX"
-FAKE_SLOT_SIZES = "small:1:2048,big:2:8192"
-"""The slot sizes the fake forge plans with unless given: deploy's table,
-`machine/slots.json`, as deploy passes it, which a test holds this to."""
 
 S3_VARIABLES = {
     "endpoint": "UNICON_S3_ENDPOINT",
@@ -199,9 +192,10 @@ class Settings(BaseSettings):
     with the fake CI. `forge_public_url` is
     where browsers reach the forge, for either implementation. `internal_url`
     is where the forge reaches the platform inside the deployment, the public
-    URL unless given: the org event push points there. `machine_url` is
-    where grading machines reach the platform, for the results link
-    `score.yml`'s `fetch` reads, the public URL unless given. `org_creation_open`
+    URL unless given: the org event push points there. Grading machines
+    reach the platform at `forge_public_url` too, Forgejo's own hostname,
+    which also passes what they need, the results link `score.yml`'s
+    `fetch` reads included. `org_creation_open`
     says whether any signed-in user may create an org, or only the operator.
     `places_ahead` says whether an entrant's place to submit each task is
     made once it is approved and once the task is first published, so the
@@ -214,16 +208,12 @@ class Settings(BaseSettings):
     `s3`, the object store's settings, is
     required with `forgejo`; the fake keeps its store in memory.
     `mail`, the mail server's settings, is optional, and without it nothing
-    is mailed. `slot_sizes` are
-    the sizes of the grading machines' slots, `<name>:<cores>:<memory MB>`
-    comma separated, from deploy's one table of them, at least one, required
-    with `forgejo`: a step may take the biggest, and each pipeline is fitted
-    in the smallest that holds what it runs side by side, with no more boxes
-    at once than its cores, and labelled with its name; the fake plans with
-    deploy's table unless given. `artifact_max` is the most bytes one
+    is mailed. `artifact_max` is the most bytes one
     step's artifact may be, zipped or unpacked, since forge holds it on its
     own disk while it reads it: what that disk holds, set by deploy and
-    required with `forgejo`; the fake sets none.
+    required with `forgejo`; the fake sets none. `exec_image` is exec's
+    image by digest, which every job of a run names: deploy's copy in
+    Forgejo's own registry, on Forgejo's hostname.
 
     `database_pool_size` connections to the database stay open in each
     process, `database_pool_overflow` more are opened in a rush, and a
@@ -246,7 +236,6 @@ class Settings(BaseSettings):
 
     public_url: HttpUrl
     internal_url: HttpUrl
-    machine_url: HttpUrl
     resolve_cache: Path = Path("/tmp/unicon-resolve")
     environment_max: int = Field(default=2 * 1024**3, ge=1)
     organiser_file_max: int = Field(default=20 * 1024**3, ge=1)
@@ -269,8 +258,8 @@ class Settings(BaseSettings):
     forgejo: ForgejoSettings | None = None
     s3: S3Settings | None = None
     mail: MailSettings | None = None
-    slot_sizes: Annotated[tuple[Slot, ...], NoDecode] = ()
     artifact_max: PositiveInt | None = None
+    exec_image: str
 
     session_hard_ttl: timedelta = timedelta(days=30)
     session_idle_ttl: timedelta = timedelta(days=14)
@@ -298,13 +287,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def _internal_urls_follow_the_public_url(cls, data: Any) -> Any:
+    def _internal_url_follows_the_public_url(cls, data: Any) -> Any:
         if not isinstance(data, dict) or "public_url" not in data:
             return data
         found = dict(data)
-        for name in ("internal_url", "machine_url"):
-            if found.get(name) is None:
-                found[name] = data["public_url"]
+        if found.get("internal_url") is None:
+            found["internal_url"] = data["public_url"]
         return found
 
     @model_validator(mode="before")
@@ -323,9 +311,7 @@ class Settings(BaseSettings):
         if not isinstance(data, dict):
             return data
         if data.get("forge", "forgejo") != "forgejo":
-            fakes = {"slot_sizes": FAKE_SLOT_SIZES}
-            kept = {key: value for key, value in data.items() if value or key not in fakes}
-            return {**fakes, **kept, "forgejo": None}
+            return {**data, "forgejo": None}
         given = data.get("forgejo")
         if isinstance(given, ForgejoSettings):
             return data
@@ -346,8 +332,6 @@ class Settings(BaseSettings):
                 for name, field in S3Settings.model_fields.items()
                 if field.is_required() and given_s3.get(name) is None
             ]
-        if not data.get("slot_sizes"):
-            missing.append(SLOT_SIZES_VARIABLE)
         if not data.get("artifact_max"):
             missing.append(ARTIFACT_MAX_VARIABLE)
         if missing:
@@ -355,39 +339,6 @@ class Settings(BaseSettings):
         if values.get("internal_url") is None:
             values["internal_url"] = data["forge_public_url"]
         return {**data, "forgejo": values}
-
-    @field_validator("slot_sizes", mode="before")
-    @classmethod
-    def _slots_listed(cls, value: object) -> object:
-        """The slot sizes as one variable, `<name>:<cores>:<memory MB>` comma
-        separated, such as `small:1:2048,big:2:8192`, at least one: a run
-        task's planner has nothing to fit a pipeline in without."""
-        if not isinstance(value, str):
-            return value
-        found = []
-        for each in filter(None, (part.strip() for part in value.split(","))):
-            name, _, rest = each.partition(":")
-            cores, _, memory = rest.partition(":")
-            if not (
-                SLOT_NAME.fullmatch(name)
-                and cores.isdigit()
-                and memory.isdigit()
-                and int(cores) >= 1
-                and int(memory) >= 1
-            ):
-                raise ValueError(f"{each!r} is not a slot's name, its cores and its memory in MB")
-            found.append(Slot(name, int(cores), int(memory)))
-        if not found:
-            raise ValueError("names no slot")
-        return tuple(found)
-
-    @field_validator("slot_sizes")
-    @classmethod
-    def _slots_named_once(cls, value: tuple[Slot, ...]) -> tuple[Slot, ...]:
-        names = [slot.name for slot in value]
-        if len(set(names)) != len(names):
-            raise ValueError("names a slot twice")
-        return value
 
     @model_validator(mode="after")
     def _idle_within_hard(self) -> Self:
@@ -491,6 +442,7 @@ TEST_VALUES: dict[str, Any] = {
     "session_signing_key": TEST_KEY,
     "forge": "fake",
     "forge_public_url": "http://localhost:3300",
+    "exec_image": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
     "places_ahead": False,
     "retry_failed": False,
 }

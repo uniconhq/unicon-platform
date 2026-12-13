@@ -32,7 +32,16 @@ from forge.domain.yaml_models import InvalidDefinition, Problem, unknown_keys
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrant_view, entries, gradings, pipelines, places, task_files, timelines
+from forge.services import (
+    entrant_view,
+    entries,
+    gradings,
+    machines,
+    pipelines,
+    places,
+    task_files,
+    timelines,
+)
 from forge.services.access import Organiser, require
 from forge.services.planning import Checked
 from forge.services.task_save import preparing, sources
@@ -340,7 +349,11 @@ async def _publish(
     read: ReadChanges,
 ) -> Published:
     assert checked.definition is not None
-    notes = checked.run_plan.notes if checked.run_plan is not None else ()
+    notes = (
+        (*checked.run_plan.notes, *await machines.unheld_notes(ctx, task, checked.run_plan))
+        if checked.run_plan is not None
+        else ()
+    )
     if newest is not None and version == newest.version:
         # A save that published a change to how the task grades and stopped
         # before its regrade left the publication live and its submissions

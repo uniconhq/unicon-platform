@@ -24,12 +24,12 @@ from forge.domain.grading import (
 )
 from forge.domain.ids import OrgId, VersionId
 from forge.domain.names import EntrantOwner
-from forge.testing import FakeClock
+from forge.testing import EXEC_IMAGE, FakeClock
 from tests.adapters.ci.fake_forgejo import ADMIN, PASSWORD, PLATFORM_ACCOUNT, FakeForgejo
 
 ISLANDS = TaskRef("acme", "spring", "islands")
 ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
-RUN = RunInput(["r1"], "small", {"exec-mean": 5}, {"exec-mean": 256})
+RUN = RunInput(["r1"], ["small"], {"exec-mean": 5}, {"exec-mean": 256}, EXEC_IMAGE)
 
 
 def _score(results: str) -> Dispatch:

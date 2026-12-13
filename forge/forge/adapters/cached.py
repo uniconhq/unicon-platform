@@ -216,6 +216,7 @@ class CachedForge:
         self.threads = inner.threads
         self.workflows = inner.workflows
         self.grading = inner.grading
+        self.machines = inner.machines
         self.objects = inner.objects
         self.packages = inner.packages
         self.uploads = inner.uploads

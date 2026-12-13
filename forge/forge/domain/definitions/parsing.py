@@ -51,7 +51,7 @@ def task_of(request: Mapping[str, Any]) -> TaskDefinition:
     return validate(TaskDefinition, TASK_FILE, document)
 
 
-CONTEST_ADMIN_KEYS = ("name", "description", "state", "visibility", "registration")
+CONTEST_ADMIN_KEYS = ("name", "description", "state", "visibility", "registration", "machines")
 TASK_ADMIN_KEYS = ("name", "submissions")
 ADMIN_ONLY_FILES = (STATEMENT_FILE,)
 _ADMIN_ONLY_WORDS = {
@@ -60,6 +60,7 @@ _ADMIN_ONLY_WORDS = {
     "state": "whether the contest is open",
     "visibility": "who can see the contest",
     "registration": "registration",
+    "machines": "where gradings run",
     "submissions": "the submission limits",
     STATEMENT_FILE: "the statement",
 }

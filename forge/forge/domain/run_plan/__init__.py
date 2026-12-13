@@ -30,7 +30,7 @@ from forge.domain.run_plan.models import (
     ValueStep,
 )
 from forge.domain.run_plan.plan import plan_runs
-from forge.domain.run_plan.plan_checks import files_named, order_problems, slot_of
+from forge.domain.run_plan.plan_checks import files_named, order_problems
 from forge.domain.run_plan.plan_helpers import once_steps
 from forge.domain.run_plan.records import (
     COMPILE_ERROR,
@@ -76,6 +76,5 @@ __all__ = [
     "plan_runs",
     "run_plan_changes",
     "scores_only",
-    "slot_of",
     "steps_run_again",
 ]

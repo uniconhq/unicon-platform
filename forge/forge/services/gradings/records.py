@@ -27,7 +27,6 @@ NO_RUN = "The grading service answered without starting the grading."
 NO_ANSWER = "The grading service did not answer."
 UNREAD_RUN = "The grading service refused to give the grading's run."
 PUBLICATION_GONE = "The publication it grades against is gone."
-NO_SLOT = "No grading machine is large enough for the task's steps."
 
 
 @dataclass(frozen=True, slots=True)

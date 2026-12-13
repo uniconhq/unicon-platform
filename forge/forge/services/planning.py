@@ -6,9 +6,8 @@ files when it is read (`published_at`), and kept for this process.
 """
 
 import re
-import sys
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from forge.domain.ci_files.facts import size_problems, task_facts
@@ -18,7 +17,6 @@ from forge.domain.content import FileSet, WrittenEdit, blob_id, named_by
 from forge.domain.definitions import TaskDefinition, task_of
 from forge.domain.environment import PLATFORMS, Asked, EnvironmentLock
 from forge.domain.errors import Forbidden, NotFound
-from forge.domain.grading import run_machine
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import TaskId, VersionId, WorkflowId
 from forge.domain.primitives import exec_declaration
@@ -363,11 +361,6 @@ async def _check_runs(
     given, and the facts its files are built with.
     """
     workflow = read.definition
-    reading = refusals is None
-    machine = run_machine(ctx.settings.slot_sizes)
-    if reading:
-        # A publication still reads once the slots shrink; its grading's start refuses it.
-        machine = replace(machine, memory_mb=sys.maxsize)
     expanded = await expand(ctx, as_, workflow, own=read.workflow)
     if expanded.flat is None:
         return Checked(
@@ -427,7 +420,6 @@ async def _check_runs(
         manifests,
         previous=previous,
         submitted=refusals is not None and await refusals.submitted(),
-        machine=machine,
     )
     problems = list(found.problems)
     if refusals is not None:
@@ -467,7 +459,6 @@ async def _check_runs(
             ctx, as_, read.workflow, read.at, files, named.workflow
         ),
         inner_workflows=tuple(inners),
-        machine=machine,
     )
     if planned.plan is None:
         return Checked(definition, tuple(planned.problems), pins)
@@ -475,7 +466,7 @@ async def _check_runs(
     locked = matching(lock, asked)
     plan = planned.plan
     if locked:
-        built = fitted(plan, locked, found.task.entrant, machine)
+        built = fitted(plan, locked, found.task.entrant)
         if built.plan is None:
             return Checked(definition, tuple(built.problems), pins)
         plan = built.plan

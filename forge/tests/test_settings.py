@@ -3,15 +3,10 @@ Forgejo and object store settings are required only when Forgejo is
 chosen, and cookies are secure whenever the platform is served over https.
 """
 
-import json
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
-from forge.domain.grading import Slot
 from forge.settings import (
-    FAKE_SLOT_SIZES,
     Settings,
     load_log_settings,
     load_settings,
@@ -31,12 +26,9 @@ COMPLETE = {
     "UNICON_S3_ENDPOINT": "http://garage:3900",
     "UNICON_S3_ACCESS_KEY": "GK-test",
     "UNICON_S3_SECRET_KEY": "s3-secret",
-    "UNICON_SLOT_SIZES": "small:1:2048,big:2:8192",
     "UNICON_ARTIFACT_MAX": "2147483648",
+    "UNICON_EXEC_IMAGE": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
 }
-DEPLOY_SLOTS = Path(__file__).resolve().parents[2] / "deploy" / "machine" / "slots.json"
-"""Deploy's one table of slot sizes, which its bootstrap passes the forge
-and its machine setup reads."""
 
 
 @pytest.fixture
@@ -50,7 +42,6 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "UNICON_COOKIE_SECURE",
         "UNICON_INTERNAL_URL",
         "UNICON_ORG_CREATION_OPEN",
-        "UNICON_MACHINE_URL",
         "UNICON_S3_REGION",
         "UNICON_S3_RESULTS_BUCKET",
     ]:
@@ -242,14 +233,6 @@ def test_the_fake_needs_no_object_store(environment: None, monkeypatch: pytest.M
     assert load_settings().forgejo is None
 
 
-def test_the_machine_url_follows_the_public_url_unless_given(
-    environment: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert str(load_settings().machine_url) == "http://localhost:8080/"
-    monkeypatch.setenv("UNICON_MACHINE_URL", "http://proxy")
-    assert str(load_settings().machine_url) == "http://proxy/"
-
-
 def test_there_is_no_mail_server_while_its_address_is_empty(
     environment: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,8 +275,8 @@ def test_a_mail_server_without_a_sender_is_named_by_its_variable(
     assert "UNICON_MAIL_FROM: Field required" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("variable", ["UNICON_SLOT_SIZES", "UNICON_ARTIFACT_MAX"])
-def test_forgejo_needs_the_slot_sizes_and_the_artifact_ceiling(
+@pytest.mark.parametrize("variable", ["UNICON_ARTIFACT_MAX"])
+def test_forgejo_needs_the_artifact_ceiling(
     environment: None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -305,46 +288,3 @@ def test_forgejo_needs_the_slot_sizes_and_the_artifact_ceiling(
         load_settings()
 
     assert f"UNICON_FORGE=forgejo needs {variable}" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize(
-    ("given", "told"),
-    [
-        ("small", "is not a slot's name, its cores and its memory in MB"),
-        ("small:2048", "is not a slot's name, its cores and its memory in MB"),
-        ("small:1:8g", "is not a slot's name, its cores and its memory in MB"),
-        ("small:1:0", "is not a slot's name, its cores and its memory in MB"),
-        ("small:0:2048", "is not a slot's name, its cores and its memory in MB"),
-        ("a b:1:1024", "is not a slot's name, its cores and its memory in MB"),
-        ("small:1:1024,small:2:2048", "names a slot twice"),
-        (",", "names no slot"),
-        (" , ", "names no slot"),
-    ],
-)
-def test_the_slot_sizes_are_names_and_memory_comma_separated(
-    environment: None,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    given: str,
-    told: str,
-) -> None:
-    assert load_settings().slot_sizes == (Slot("small", 1, 2048), Slot("big", 2, 8192))
-    monkeypatch.setenv("UNICON_SLOT_SIZES", given)
-
-    with pytest.raises(SystemExit):
-        load_settings()
-
-    assert told in capsys.readouterr().err
-
-
-def test_the_fake_plans_with_deploys_slot_sizes() -> None:
-    """The fake's slot sizes are deploy's table, as bootstrap passes it:
-    skipped without a deploy checkout beside this one."""
-    assert Settings.for_tests().slot_sizes == (Slot("small", 1, 2048), Slot("big", 2, 8192))
-    if not DEPLOY_SLOTS.is_file():
-        pytest.skip("no deploy checkout beside this one")
-    table = json.loads(DEPLOY_SLOTS.read_text())
-    assert (
-        ",".join(f"{name}:{size['cores']}:{size['memory_mb']}" for name, size in table.items())
-        == FAKE_SLOT_SIZES
-    )
