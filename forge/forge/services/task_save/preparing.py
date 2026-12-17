@@ -95,6 +95,7 @@ async def start(
     publish: Callable[[Context, EnvironmentLock, VersionId], Awaitable[Published]],
     *,
     previous: EnvironmentLock | None = None,
+    cuda: int | None,
 ) -> Preparing:
     row = EnvironmentPreparation(
         task_id=str(task),
@@ -128,7 +129,13 @@ async def start(
                 asyncio.timeout(LIMIT.total_seconds()),
                 ROOM,
                 later.forge.packages.prepare(
-                    asked, cap=later.settings.environment_max, previous=previous, proceed=proceed
+                    asked,
+                    cap=later.settings.gpu_environment_max
+                    if cuda
+                    else later.settings.environment_max,
+                    previous=previous,
+                    proceed=proceed,
+                    cuda=cuda,
                 ) as prepared,
             ):
                 for digest, path in prepared.files.items():

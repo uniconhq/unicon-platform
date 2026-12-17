@@ -235,6 +235,12 @@ class RunPlan(Model):
     released: ReleasedSplit | None = None
     cores: int | None = None
     disk: int | None = None
+    cuda: int | None = None
+    """The most CUDA major its packages were solved for, when it uses a GPU."""
+
+    def uses_gpu(self) -> bool:
+        """Whether a step of any pipeline asks for a GPU."""
+        return any(step.limits.gpus for steps in self.pipelines.values() for step in steps)
 
     def pinned(self, pin: int) -> PinnedWorkflow:
         """The workflow of pin `pin`: the task's own for 0, and inner pin k
@@ -246,12 +252,17 @@ class RunPlan(Model):
     def ask(self, steps: Sequence[PipelineStep]) -> Ask:
         """What a pipeline made of `steps` asks of a machine: the most memory
         of a step, since they run one after another (#630); the task's
-        `cores`, or the most boxes one item of a step uses at once; and the
-        task's `disk`."""
+        `cores`, or the most boxes one item of a step uses at once; the
+        task's `disk`; and, when a step uses a GPU, the most GPUs and GPU
+        memory of a step and the CUDA its packages were solved for."""
+        gpus = max((step.limits.gpus for step in steps), default=0)
         return Ask(
             memory_mb=max((step.limits.memory_mb for step in steps), default=0),
             cores=self.cores or most_boxes(self.steps, steps),
             disk_gb=self.disk,
+            gpus=gpus or None,
+            gpu_memory_mb=max(step.limits.gpu_memory_mb for step in steps) or None,
+            cuda=self.cuda if gpus else None,
         )
 
     def pipeline(self, kind: PipelineKind) -> tuple[PipelineStep, ...]:

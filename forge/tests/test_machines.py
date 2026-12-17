@@ -3,12 +3,14 @@ for, and when a machine holds them. The examples are the same as deploy's
 setup script's test, which writes the labels on a machine."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
 from forge.domain.grading import RunInput
 from forge.domain.ids import OrgId
 from forge.domain.machines import (
+    GPU_MEMORY_SLACK_MB,
     OURS,
     Ask,
     Pool,
@@ -23,6 +25,7 @@ from forge.domain.machines import (
 from forge.testing import EXEC_IMAGE
 
 SMALL = Spec(memory_mb=2900, cores=2, disk_gb=3)
+GPU = Spec(memory_mb=2048, cores=1, disk_gb=1, gpus=2, gpu_memory_mb=2900, cuda=3)
 
 
 def test_a_machine_carries_every_amount_up_to_its_own_its_owner_and_its_figures() -> None:
@@ -35,9 +38,63 @@ def test_a_machine_carries_every_amount_up_to_its_own_its_owner_and_its_figures(
         "disk-2gb",
         "disk-3gb",
         "ours",
-        "spec-mem2900mb-cores2-disk3gb",
+        "spec-mem2900mb-cores2-disk3gb-gpu0-gpu-mem0mb-cuda0",
     ]
     assert labels_of(SMALL, org_label(OrgId("acme")))[-2] == "org-acme"
+
+
+def test_a_gpu_machine_carries_its_gpus_their_memory_and_cuda() -> None:
+    assert labels_of(GPU, OURS) == [
+        "mem-1gb",
+        "mem-2gb",
+        "cores-1",
+        "disk-1gb",
+        "gpu-1",
+        "gpu-2",
+        "gpu-mem-1gb",
+        "gpu-mem-2gb",
+        "cuda-1",
+        "cuda-2",
+        "cuda-3",
+        "ours",
+        "spec-mem2048mb-cores1-disk1gb-gpu2-gpu-mem2900mb-cuda3",
+    ]
+
+
+def test_a_gpu_a_little_short_of_a_whole_gigabyte_counts_as_it() -> None:
+    def most(spec: Spec) -> str:
+        return [label for label in labels_of(spec, OURS) if label.startswith("gpu-mem-")][-1]
+
+    # A 4 GB card reports 4095 MB, a 24 GB one 24564 MB.
+    assert most(replace(GPU, gpu_memory_mb=4095)) == "gpu-mem-4gb"
+    assert most(replace(GPU, gpu_memory_mb=24564)) == "gpu-mem-24gb"
+    assert most(replace(GPU, gpu_memory_mb=4096 - GPU_MEMORY_SLACK_MB)) == "gpu-mem-4gb"
+    assert most(replace(GPU, gpu_memory_mb=4095 - GPU_MEMORY_SLACK_MB)) == "gpu-mem-3gb"
+    # Its exact figure is shown as it was measured.
+    assert labels_of(replace(GPU, gpu_memory_mb=4095), OURS)[-1].endswith("gpu-mem4095mb-cuda3")
+    # A task asking 3500 MB runs on the 4 GB card.
+    ask = Ask(memory_mb=1, cores=1, gpus=1, gpu_memory_mb=3500)
+    assert holds(
+        labels_of(replace(GPU, gpu_memory_mb=4095), OURS),
+        labels_needed(ask, Pool.ANY, OrgId("a")),
+    )
+
+
+def test_a_grading_asks_for_gpus_whole_gigabytes_of_their_memory_and_cuda() -> None:
+    ask = Ask(memory_mb=1024, cores=1, gpus=1, gpu_memory_mb=2049, cuda=3)
+
+    assert labels_needed(ask, Pool.ANY, OrgId("a")) == (
+        "mem-1gb",
+        "cores-1",
+        "gpu-1",
+        "gpu-mem-3gb",
+        "cuda-3",
+    )
+    assert not holds(labels_of(GPU, OURS), labels_needed(ask, Pool.ANY, OrgId("a")))
+    assert holds(
+        labels_of(GPU, OURS),
+        labels_needed(Ask(memory_mb=1, cores=1, gpus=2, cuda=2), Pool.ANY, OrgId("a")),
+    )
 
 
 def test_a_grading_asks_for_whole_gigabytes_of_memory_and_no_disk_unless_set() -> None:
@@ -93,4 +150,5 @@ def test_a_run_input_names_its_labels_and_refuses_one_that_is_not_a_label() -> N
 
 def test_a_machines_figures_are_read_back_from_its_showing_label() -> None:
     assert spec_of(labels_of(SMALL, OURS)) == SMALL
+    assert spec_of(labels_of(GPU, OURS)) == GPU
     assert spec_of(["mem-1gb", "ours"]) is None

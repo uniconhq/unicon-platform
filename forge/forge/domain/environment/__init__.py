@@ -287,6 +287,9 @@ class LanguageLock(Model):
     compiler: str | None = None
     """The C compiler `conda` holds beside the language, as `gcc 16.2.0`,
     when a source holds C code, which exec builds in a larger box."""
+    cuda: int | None = None
+    """The CUDA major it was solved for, a task's that uses a GPU; none
+    for one that does not."""
 
 
 Locked = dict[str, dict[str, LanguageLock]]
@@ -305,15 +308,34 @@ class EnvironmentLock(Model):
     prefix: Literal["/env"] = "/env"
     sets: dict[str, Locked]
 
+    def cuda(self) -> int | None:
+        """The most CUDA major a language was solved for, none when none
+        was."""
+        found = [
+            lock.cuda
+            for locked in self.sets.values()
+            for languages in locked.values()
+            for lock in languages.values()
+            if lock.cuda is not None
+        ]
+        return max(found, default=None)
+
 
 def reused(
-    previous: EnvironmentLock | None, language: str, entry: dict[str, object]
+    previous: EnvironmentLock | None, language: str, entry: dict[str, object], cuda: int | None
 ) -> dict[str, LanguageLock] | None:
     """`language`'s lock on each platform from any set of `previous` that
-    asked for it as `entry`, so it is not resolved again."""
+    asked for it as `entry`, solved for a CUDA when `cuda` is one, so it is
+    not resolved again. Its CUDA is kept, as its versions are."""
     for locked in previous.sets.values() if previous is not None else ():
         found = {platform: locked.get(platform, {}).get(language) for platform in PLATFORMS}
-        if all(each is not None and each.conda and each.asked == entry for each in found.values()):
+        if all(
+            each is not None
+            and each.conda
+            and each.asked == entry
+            and (each.cuda is None) == (cuda is None)
+            for each in found.values()
+        ):
             return {platform: each for platform, each in found.items() if each is not None}
     return None
 
@@ -323,9 +345,11 @@ async def locked_sets(
     previous: EnvironmentLock | None,
     one: Callable[[str, dict[str, object]], Awaitable[dict[str, LanguageLock]]],
     proceed: Callable[[], Awaitable[None]] | None,
+    cuda: int | None,
 ) -> EnvironmentLock:
     """Each set's lock: each language asked the same way in any set is
-    locked once, by `one`, or taken from `previous` when it asked the same."""
+    locked once, by `one`, or taken from `previous` when it asked the same
+    and was solved for a CUDA as `cuda` says."""
     done: dict[str, dict[str, LanguageLock]] = {}
     sets: dict[str, Locked] = {}
     for key, environment in asked.items():
@@ -335,7 +359,7 @@ async def locked_sets(
             if memo not in done:
                 if proceed is not None:
                     await proceed()
-                done[memo] = reused(previous, language, entry) or await one(language, entry)
+                done[memo] = reused(previous, language, entry, cuda) or await one(language, entry)
             for platform in PLATFORMS:
                 sets[key][platform][language] = done[memo][platform]
     return EnvironmentLock(sets=sets)

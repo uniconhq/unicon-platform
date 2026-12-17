@@ -65,6 +65,7 @@ class EnvironmentResolver:
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         files: dict[str, Path] = {}
         folder = mkdtemp(prefix="unicon-packages-")
@@ -76,10 +77,10 @@ class EnvironmentResolver:
 
                 async def one(language: str, entry: dict[str, object]) -> dict[str, LanguageLock]:
                     return await self._language(
-                        language, entry, root, client, files, cap=cap, proceed=proceed
+                        language, entry, root, client, files, cap=cap, proceed=proceed, cuda=cuda
                     )
 
-                lock = await locked_sets(asked, previous, one, proceed)
+                lock = await locked_sets(asked, previous, one, proceed, cuda)
             yield PreparedEnvironment(lock, files)
         finally:
             await asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True)
@@ -94,13 +95,15 @@ class EnvironmentResolver:
         *,
         cap: int,
         proceed: Callable[[], Awaitable[None]] | None,
+        cuda: int | None,
     ) -> dict[str, LanguageLock]:
         """`language` locked as `entry` asks, on each platform, its pieces
         downloaded into `root` and listed in `files`. A Python source that
         holds C code has the toolchain solved again with a C compiler, the
         one its `conda` asks for if it does, at the Python version its
         packages were resolved for, and the first solve's pieces the second
-        does not name are left out of `files`."""
+        does not name are left out of `files`. With `cuda`, it is solved for
+        a driver of that CUDA major."""
         found: dict[str, LanguageLock] = {}
         tool = TOOLS[language]
         version = entry.get("version")
@@ -122,7 +125,7 @@ class EnvironmentResolver:
         ) -> tuple[dict[str, list[CondaPiece]], int, set[str]]:
             """The solve of `specs`, the most a platform's pieces come to,
             and the pieces it downloaded into `files`."""
-            solved = await self.registry.solve(language, specs, newest_before)
+            solved = await self.registry.solve(language, specs, newest_before, cuda)
             largest = max(_size(records) for records in solved.values())
             if largest > cap:
                 raise TooLarge(
@@ -221,6 +224,7 @@ class EnvironmentResolver:
                 maven=jars,
                 npm=trees[platform],
                 compiler=f"{TOOLS['c']} {_conda_version(records, TOOLS['c'])}" if needs_c else None,
+                cuda=cuda,
                 fingerprint=pieces_fingerprint(
                     records, python.wheels, jars, trees[platform], python.sdists, python.build
                 ),

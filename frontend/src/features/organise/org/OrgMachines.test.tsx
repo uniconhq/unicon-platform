@@ -15,7 +15,20 @@ const STARTED: OrgMachine = {
   id: 1,
   name: 'machine-1',
   online: true,
-  spec: { memory_mb: 7812, cores: 4, disk_gb: 38 },
+  spec: { memory_mb: 7812, cores: 4, disk_gb: 38, gpus: 0, gpu_memory_mb: 0, cuda: 0 },
+};
+const GPU: OrgMachine = {
+  id: 3,
+  name: 'machine-3',
+  online: true,
+  spec: {
+    memory_mb: 7812,
+    cores: 4,
+    disk_gb: 38,
+    gpus: 1,
+    gpu_memory_mb: 24564,
+    cuda: 13,
+  },
 };
 const LAB = 'Lab PC 3 (RTX 4090)';
 const NEW: OrgMachine = { id: 2, name: LAB, online: false, spec: null };
@@ -25,7 +38,7 @@ const NEW: OrgMachine = { id: 2, name: LAB, online: false, spec: null };
  * and `removed` each id deleted.
  */
 function machinesAt() {
-  let listed: OrgMachine[] = [STARTED];
+  let listed: OrgMachine[] = [STARTED, GPU];
   const sent: unknown[] = [];
   const removed: number[] = [];
   server.use(
@@ -64,6 +77,10 @@ describe("the org's machines", () => {
     const row = await screen.findByRole('row', { name: /machine-1/ });
     expect(row).toHaveTextContent('Online');
     expect(row).toHaveTextContent('7.6 GB memory, 4 cores, 38 GB disk');
+    expect(row).not.toHaveTextContent('GPU');
+    expect(screen.getByRole('row', { name: /machine-3/ })).toHaveTextContent(
+      '7.6 GB memory, 4 cores, 38 GB disk, 1 GPU of 24564 MB, CUDA 13',
+    );
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), ` ${LAB}`);
     await userEvent.click(screen.getByRole('button', { name: 'Add machine' }));

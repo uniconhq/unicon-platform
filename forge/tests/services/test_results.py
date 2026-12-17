@@ -561,10 +561,11 @@ async def test_a_release_during_package_preparation_does_not_publish_unconfirmed
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         entered.set()
         await released.wait()
-        async with resolve(asked, cap=cap, previous=previous, proceed=proceed) as value:
+        async with resolve(asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda) as value:
             yield value
 
     monkeypatch.setattr(acme.fake.packages, "prepare", delayed)

@@ -54,7 +54,7 @@ BUILD_MB = {
 """The memory each language's build needs, as exec declares it."""
 BUILDS = "source_builds: {time_ms: 1, memory_mb: 1, c_memory_mb: 1}\n"
 TOP = "schema_version: 6\ncommand: [run]\n" + BUILDS
-BASE = "limits: {time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}\n"
+BASE = "limits: {time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}\n"
 """The start of a form."""
 OUTCOME = (
     "outputs:\n  outcome: {type: outcome, outcomes: {finished: green, compile_error: purple}}\n"
@@ -120,6 +120,7 @@ def test_the_exec_forge_ships_with_parses() -> None:
         "pids": 160,
         "output_mb": 64,
         "gpus": 0,
+        "gpu_memory_mb": 0,
     }
     assert one.limits.once_time_ms == 40000
     assert one.limits_from["time_ms"] == (
@@ -436,13 +437,21 @@ def test_a_declaration_that_breaks_the_format_is_refused_at_its_path(extra: str,
 @pytest.mark.parametrize(
     ("limits", "path"),
     [
-        ("{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1}", "limits.gpus"),
-        ("{time_ms: 0, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}", "limits.time_ms"),
-        ("{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: -1}", "limits.gpus"),
+        ("{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}", "limits.gpu_memory_mb"),
+        (
+            "{time_ms: 0, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}",
+            "limits.time_ms",
+        ),
+        (
+            "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: -1, gpu_memory_mb: 0}",
+            "limits.gpus",
+        ),
     ],
 )
-def test_the_five_limits_are_all_given(limits: str, path: str) -> None:
-    text = BASE.replace("{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}", limits)
+def test_the_six_limits_are_all_given(limits: str, path: str) -> None:
+    text = BASE.replace(
+        "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}", limits
+    )
     assert [path_text(problem["path"]) for problem in refused_form(text + OUTCOME)] == [path]
 
 
@@ -498,6 +507,8 @@ def test_execs_programs_form_runs_programs_linked_and_sizes_its_container() -> N
         "cpu_time_limit",
         "wall_time_limit",
         "memory_limit",
+        "gpus",
+        "gpu_memory",
         "stops_others",
     ]
     assert programs.inputs["program"].runs is True
@@ -1005,7 +1016,7 @@ def test_once_that_breaks_a_rule_is_refused_saying_which(
 
 
 def test_the_time_a_batch_step_takes_once_is_a_limit_of_its_own() -> None:
-    limits = "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}"
+    limits = "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}"
     timed = ONCE.replace(limits, limits[:-1] + ", once_time_ms: 40000}")
     assert timed != ONCE
 
@@ -1025,7 +1036,7 @@ def test_a_programs_port_is_called_programs() -> None:
     } in (problems)
 
 
-_LIMITS = "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}"
+_LIMITS = "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}"
 FORMS = f"""\
 schema_version: 6
 command: [run]
@@ -1038,7 +1049,7 @@ command: [run]
     outputs:
       outcome: {{type: outcome, outcomes: {{finished: green, compile_error: purple}}}}
   several:
-    limits: {{time_ms: 2, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0}}
+    limits: {{time_ms: 2, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}}
     inputs:
       bundle: {{type: text}}
     outputs:

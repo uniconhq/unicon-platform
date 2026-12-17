@@ -61,8 +61,8 @@ async def test_conda_forge_picks_r_for_testthat_and_pkg_config_beside_the_cpp_li
     tmp_path: Path,
 ) -> None:
     registry = CondaRegistry(tmp_path / "repodata")
-    r = await registry.solve("r", ["r-base 4.6.*|4.5.*", "r-testthat"], None)
-    cpp = await registry.solve("cpp", ["gxx 16.*", "pkg-config", "gtest", "eigen"], None)
+    r = await registry.solve("r", ["r-base 4.6.*|4.5.*", "r-testthat"], None, None)
+    cpp = await registry.solve("cpp", ["gxx 16.*", "pkg-config", "gtest", "eigen"], None, None)
     for platform in PLATFORMS:
         names = {piece.name: piece.version for piece in r[platform]}
         assert names["r-base"].startswith(("4.6.", "4.5.")) and "r-testthat" in names

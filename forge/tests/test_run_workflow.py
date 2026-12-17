@@ -1047,6 +1047,7 @@ def test_a_sum_or_a_max_over_the_programs_sizes_the_container(
         "pids": 1056,
         "output_mb": 512,
         "gpus": 0,
+        "gpu_memory_mb": 0,
     }
     small: dict[str, dict[str, int | Decimal]] = {
         "only": {"cpu_time_limit": Decimal("0.0001"), "memory_limit": 256}
@@ -1054,12 +1055,22 @@ def test_a_sum_or_a_max_over_the_programs_sizes_the_container(
     assert several.item_limits({}, small)["memory_mb"] == 256 + 1024
     kotlin = {"only": {**small["only"], "language": frozenset({"kotlin"})}}
     assert several.item_limits({}, kotlin)["memory_mb"] == 1600 + 64
+    # The GPUs the programs ask are the most of any, their GPU memory the sum.
+    gpu = {
+        "entrant": {**programs["entrant"], "gpus": 1, "gpu_memory": 3000},
+        "judge": {**programs["judge"], "gpus": 2, "gpu_memory": 1000},
+    }
+    asked = several.item_limits({}, gpu)
+    assert (asked["gpus"], asked["gpu_memory_mb"]) == (2, 4000)
     assert several.limits is not None
     assert several.item_limits({}) == several.limits.as_mapping()
     one = exec_.for_step(("program", "language", "cpu_time_limit", "memory_limit"), "unicon/exec")
     assert isinstance(one, PrimitiveDeclaration)
     sized = one.item_limits({"cpu_time_limit": 10, "memory_limit": 2048})
     assert (sized["time_ms"], sized["memory_mb"]) == (23000, 2304)
+    assert (sized["gpus"], sized["gpu_memory_mb"]) == (0, 0)
+    gpu_sized = one.item_limits({"gpus": 1, "gpu_memory": 8000})
+    assert (gpu_sized["gpus"], gpu_sized["gpu_memory_mb"]) == (1, 8000)
     assert one.item_limits({"cpu_time_limit": 10, "memory_limit": 256})["memory_mb"] == 512
 
     def memory_mb(*languages: str) -> object:

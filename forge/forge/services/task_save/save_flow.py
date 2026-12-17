@@ -24,7 +24,7 @@ from forge.domain.run_plan import (
     scores_only,
     steps_run_again,
 )
-from forge.domain.run_plan.environment_plan import asked_of
+from forge.domain.run_plan.environment_plan import asked_of, cuda_of
 from forge.domain.run_task import self_reported_question
 from forge.domain.save_effect import ReadChanges
 from forge.domain.workflow_definition import typed_code
@@ -281,7 +281,14 @@ async def save(
             )
 
         return await preparing.start(
-            ctx, organiser, task, version, environment, publish, previous=previous
+            ctx,
+            organiser,
+            task,
+            version,
+            environment,
+            publish,
+            previous=previous,
+            cuda=cuda_of(checked.run_plan),
         )
 
     version = await _write(ctx, organiser, task, head, written, said)

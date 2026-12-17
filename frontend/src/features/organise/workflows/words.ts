@@ -26,6 +26,7 @@ const LIMIT_WORDS: Record<string, string> = {
   pids: 'process',
   output_mb: 'output',
   gpus: 'GPU',
+  gpu_memory_mb: 'GPU memory',
 };
 
 /** "sets the time limit" for a port a primitive raises its time limits from. */
@@ -142,13 +143,24 @@ function counted(count: number, one: string, many: string): string {
 
 /** What each limit a primitive takes is, after "up to". */
 function limitParts(limits: Record<string, number>): string[] {
-  const { time_ms: time, memory_mb, pids, output_mb, gpus, ...rest } = limits;
+  const {
+    time_ms: time,
+    memory_mb,
+    pids,
+    output_mb,
+    gpus,
+    gpu_memory_mb,
+    ...rest
+  } = limits;
   return [
     time === undefined ? null : `up to ${seconds(time)}`,
     memory_mb === undefined ? null : `${megabytes(memory_mb)} of memory`,
     pids === undefined ? null : counted(pids, 'process', 'processes'),
     output_mb === undefined ? null : `${megabytes(output_mb)} of output`,
     gpus === undefined || gpus === 0 ? null : counted(gpus, 'GPU', 'GPUs'),
+    gpu_memory_mb === undefined || gpu_memory_mb === 0
+      ? null
+      : `${megabytes(gpu_memory_mb)} of GPU memory`,
     ...Object.entries(rest).map(([limit, amount]) => `${String(amount)} ${limit}`),
   ].filter((part): part is string => part !== null);
 }

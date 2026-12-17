@@ -24,7 +24,11 @@ const MACHINES = '/api/v1/orgs/{org}/machines';
 function specWords(spec: OrgMachine['spec']): string {
   if (spec === null) return 'Not started yet';
   const memory = (spec.memory_mb / 1024).toFixed(1);
-  return `${memory} GB memory, ${String(spec.cores)} cores, ${String(spec.disk_gb)} GB disk`;
+  const words = `${memory} GB memory, ${String(spec.cores)} cores, ${String(spec.disk_gb)} GB disk`;
+  if (spec.gpus === 0) return words;
+  const gpus = `${String(spec.gpus)} ${spec.gpus === 1 ? 'GPU' : 'GPUs'}`;
+  // In MB, as a task's gpu_memory asks for it.
+  return `${words}, ${gpus} of ${String(spec.gpu_memory_mb)} MB, CUDA ${String(spec.cuda)}`;
 }
 
 /**

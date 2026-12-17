@@ -28,7 +28,11 @@ class CondaRegistry:
         )
 
     async def solve(
-        self, language: str, specs: Sequence[str], newest_before: datetime | None
+        self,
+        language: str,
+        specs: Sequence[str],
+        newest_before: datetime | None,
+        cuda: int | None,
     ) -> dict[str, list[CondaPiece]]:
         named = [TOOLS[language]]
         if companion := COMPANIONS.get(language):
@@ -49,6 +53,7 @@ class CondaRegistry:
                         ("__linux", "4.18", "0"),
                         ("__glibc", "2.28", "0"),
                         ("__archspec", "1", ARCH[platform]),
+                        *([("__cuda", f"{cuda}.0", "0")] if cuda else []),
                     )
                 ]
                 try:

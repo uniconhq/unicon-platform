@@ -152,11 +152,13 @@ class Registry:
         self.tool = tool
         self.members = members
         self.calls: list[str] = []
+        self.cudas: list[int | None] = []
 
     async def solve(
-        self, language: str, specs: Any, newest_before: Any
+        self, language: str, specs: Any, newest_before: Any, cuda: Any = None
     ) -> dict[str, list[CondaPiece]]:
         self.calls.append(language)
+        self.cudas.append(cuda)
         body = archive(self.script, self.members)
         digest = hashlib.sha256(body).hexdigest()
         return {
@@ -189,6 +191,29 @@ async def test_unchanged_language_records_are_reused_without_another_solve_or_do
     async with resolver.prepare({TASK_SET: asked}, cap=1024 * 1024, previous=previous) as second:
         assert second.lock == previous and second.files == {}
     assert source.calls == ["python"]
+
+
+async def test_a_lock_is_kept_only_by_a_task_that_uses_a_gpu_as_it_did(
+    registry: dict[str, bytes],
+    tmp_path: Path,
+) -> None:
+    """A GPU task's lock records its CUDA, and keeps it while forge's moves;
+    a lock solved without one is solved again once the task uses a GPU."""
+    source = Registry()
+    resolver = EnvironmentResolver(tmp_path, registry=source)
+    asked = {TASK_SET: Environment.model_validate({"python": {"packages": ["numpy"]}})}
+    async with resolver.prepare(asked, cap=1024 * 1024) as cpu:
+        pass
+    async with resolver.prepare(asked, cap=1024 * 1024, previous=cpu.lock, cuda=12) as gpu:
+        pass
+    async with resolver.prepare(asked, cap=1024 * 1024, previous=gpu.lock, cuda=13) as kept:
+        pass
+    async with resolver.prepare(asked, cap=1024 * 1024, previous=kept.lock) as again:
+        pass
+
+    assert source.cudas == [None, 12, None]
+    assert gpu.lock.cuda() == 12 and kept.lock == gpu.lock
+    assert cpu.lock.cuda() is None and again.lock.cuda() is None
 
 
 @pytest.mark.parametrize("allowed", [0, 1])
@@ -251,7 +276,7 @@ async def test_unnamed_tools_age_fourteen_days_but_named_versions_do_not(
 
     class Recording(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
             assert specs == ["python 3.15.*"]
             if version:
@@ -259,7 +284,7 @@ async def test_unnamed_tools_age_fourteen_days_but_named_versions_do_not(
             else:
                 age = datetime.now(UTC) - newest_before
                 assert timedelta(days=14) <= age < timedelta(days=14, seconds=5)
-            return await super().solve(language, specs, newest_before)
+            return await super().solve(language, specs, newest_before, cuda)
 
     value = {"version": version} if version else {}
     async with EnvironmentResolver(tmp_path, registry=Recording()).prepare(
@@ -306,10 +331,10 @@ async def test_each_language_solves_its_toolchain_its_companion_and_its_conda_li
 
     class Recording(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
             asked.append(specs)
-            solved = await super().solve(language, specs, newest_before)
+            solved = await super().solve(language, specs, newest_before, cuda)
             return {
                 platform: [piece.model_copy(update={"name": TOOLS[language]}) for piece in pieces]
                 for platform, pieces in solved.items()
@@ -659,10 +684,10 @@ async def test_a_source_holding_c_code_solves_python_again_with_a_c_compiler_at_
 
     class Recording(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
             asked.append(specs)
-            solved = await super().solve(language, specs, newest_before)
+            solved = await super().solve(language, specs, newest_before, cuda)
             if not any(spec.startswith("gcc ") for spec in specs):
                 return solved
             return {
@@ -712,9 +737,9 @@ async def test_the_first_solves_pieces_the_compilers_solve_does_not_name_are_not
 
     class Moving(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
-            solved = await super().solve(language, specs, newest_before)
+            solved = await super().solve(language, specs, newest_before, cuda)
             again = any(spec.startswith("gcc ") for spec in specs)
             extra = {"name": "gcc", "version": "16.2.0", "sha256": "2" * 64}
             if not again:
@@ -754,10 +779,10 @@ async def test_a_c_compiler_the_conda_packages_ask_for_is_the_one_solved_for(
 
     class Recording(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
             asked.append(specs)
-            solved = await super().solve(language, specs, newest_before)
+            solved = await super().solve(language, specs, newest_before, cuda)
             gcc = {"name": "gcc", "version": "15.2.0"}
             return {
                 platform: [*pieces, pieces[0].model_copy(update=gcc)]
@@ -786,9 +811,9 @@ async def test_a_c_compiler_that_takes_the_packages_past_the_cap_is_refused(
 
     class WithGcc(Registry):
         async def solve(
-            self, language: str, specs: Any, newest_before: Any
+            self, language: str, specs: Any, newest_before: Any, cuda: Any = None
         ) -> dict[str, list[CondaPiece]]:
-            solved = await super().solve(language, specs, newest_before)
+            solved = await super().solve(language, specs, newest_before, cuda)
             if not any(spec.startswith("gcc ") for spec in specs):
                 return solved
             gcc = {"name": "gcc", "sha256": "0" * 64, "size": 600}

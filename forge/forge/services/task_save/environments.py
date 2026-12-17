@@ -15,7 +15,7 @@ from forge.domain.environment import (
 )
 from forge.domain.ids import TaskId, VersionId
 from forge.domain.run_plan import Snapshot, compared_of
-from forge.domain.run_plan.environment_plan import with_environment
+from forge.domain.run_plan.environment_plan import cuda_of, with_environment
 from forge.domain.run_task.models import EntrantInput
 from forge.runtime.context import Context
 from forge.services import task_files
@@ -28,14 +28,17 @@ def anticipated(
     previous: EnvironmentLock | None = None,
 ) -> Snapshot:
     """Compare unresolved requirements conservatively, never writing the provisional lock."""
+    assert snapshot.plan is not None
+    cuda = cuda_of(snapshot.plan)
 
     def one(name: str, entry: dict[str, object]) -> dict[str, LanguageLock]:
         waiting = LanguageLock(
             asked=entry,
             picked="preparing",
             fingerprint=fingerprint([json.dumps(entry, sort_keys=True)]),
+            cuda=cuda,
         )
-        return reused(previous, name, entry) or dict.fromkeys(PLATFORMS, waiting)
+        return reused(previous, name, entry, cuda) or dict.fromkeys(PLATFORMS, waiting)
 
     sets: dict[str, Locked] = {}
     for key, environment in asked.items():
@@ -45,7 +48,6 @@ def anticipated(
             for platform in PLATFORMS
         }
     lock = EnvironmentLock(sets=sets)
-    assert snapshot.plan is not None
     plan = with_environment(snapshot.plan, lock, entrant)
     return replace(snapshot, plan=plan, compared=compared_of(plan))
 

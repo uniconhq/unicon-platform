@@ -102,10 +102,13 @@ async def test_save_answers_before_resolution_then_publishes_its_dual_platform_l
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         entered.set()
         await release.wait()
-        async with resolver(asked, cap=cap, previous=previous, proceed=proceed) as result:
+        async with resolver(
+            asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda
+        ) as result:
             yield result
 
     monkeypatch.setattr(acme.fake.packages, "prepare", delayed)
@@ -222,6 +225,7 @@ async def test_a_refused_preparation_keeps_the_previous_publication(
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         raise failure
         yield
@@ -246,6 +250,7 @@ async def test_an_unexpected_failure_refuses_the_preparation_instead_of_leaving_
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         raise KeyError("an unexpected bug")
         yield
@@ -274,10 +279,13 @@ async def test_a_later_save_replaces_work_before_it_can_write_or_publish(
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         entered.set()
         await release.wait()
-        async with resolver(asked, cap=cap, previous=previous, proceed=proceed) as result:
+        async with resolver(
+            asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda
+        ) as result:
             yield result
 
     monkeypatch.setattr(acme.fake.packages, "prepare", delayed)
@@ -317,10 +325,13 @@ async def test_a_publication_going_live_during_preparation_is_not_published_over
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         entered.set()
         await release.wait()
-        async with resolver(asked, cap=cap, previous=previous, proceed=proceed) as result:
+        async with resolver(
+            asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda
+        ) as result:
             yield result
 
     monkeypatch.setattr(acme.fake.packages, "prepare", delayed)
@@ -450,6 +461,7 @@ async def test_at_most_two_preparations_resolve_at_once(
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         nonlocal inside, most
         inside += 1
@@ -467,7 +479,13 @@ async def test_at_most_two_preparations_resolve_at_once(
     async with setup.unit_of_work() as ctx:
         for _ in range(3):
             await preparing.start(
-                ctx, acme.ada, sum_task, VersionId("a" * 40), {TASK_SET: Environment()}, unused
+                ctx,
+                acme.ada,
+                sum_task,
+                VersionId("a" * 40),
+                {TASK_SET: Environment()},
+                unused,
+                cuda=None,
             )
     await two.wait()
     await asyncio.sleep(0.05)

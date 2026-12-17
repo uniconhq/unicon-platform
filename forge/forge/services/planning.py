@@ -28,7 +28,7 @@ from forge.domain.run_plan import (
     files_named,
     plan_runs,
 )
-from forge.domain.run_plan.environment_plan import asked_of, fitted
+from forge.domain.run_plan.environment_plan import asked_of, cuda_of, fitted
 from forge.domain.run_plan.models import PinnedWorkflow
 from forge.domain.run_task import RunsFile, RunTask, check_run_task, manifest_files
 from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
@@ -463,7 +463,7 @@ async def _check_runs(
     if planned.plan is None:
         return Checked(definition, tuple(planned.problems), pins)
     asked = asked_of(planned.plan, definition.environment, found.task.entrant)
-    locked = matching(lock, asked)
+    locked = matching(lock, asked, cuda_of(planned.plan))
     plan = planned.plan
     if locked:
         built = fitted(plan, locked, found.task.entrant)
@@ -509,8 +509,11 @@ async def published_at(ctx: Context, task: TaskId, at: VersionId) -> Published:
     return await ctx.memo.remembered(f"published.{task}.{at}", task_files.KEPT, work)
 
 
-def matching(lock: EnvironmentLock | None, asked: Asked) -> EnvironmentLock | None:
-    """`lock` when it is prepared for exactly what each set `asked` asks."""
+def matching(
+    lock: EnvironmentLock | None, asked: Asked, cuda: int | None
+) -> EnvironmentLock | None:
+    """`lock` when it is prepared for exactly what each set `asked` asks,
+    solved for a CUDA when `cuda` is one."""
     if lock is None or set(lock.sets) != set(asked):
         return None
     for key, environment in asked.items():
@@ -521,7 +524,9 @@ def matching(lock: EnvironmentLock | None, asked: Asked) -> EnvironmentLock | No
             if set(languages) != set(expected):
                 return None
             if any(
-                not entry.conda or entry.asked != expected[language]
+                not entry.conda
+                or entry.asked != expected[language]
+                or (entry.cuda is None) != (cuda is None)
                 for language, entry in languages.items()
             ):
                 return None

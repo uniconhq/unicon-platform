@@ -121,7 +121,8 @@
             "memory_mb": { "$ref": "#/$defs/limit_sources" },
             "pids": { "$ref": "#/$defs/limit_sources" },
             "output_mb": { "$ref": "#/$defs/limit_sources" },
-            "gpus": { "$ref": "#/$defs/limit_sources" }
+            "gpus": { "$ref": "#/$defs/limit_sources" },
+            "gpu_memory_mb": { "$ref": "#/$defs/limit_sources" }
           }
         },
         "outputs_from": {
@@ -200,14 +201,23 @@
     },
     "limits": {
       "type": "object",
-      "required": ["time_ms", "memory_mb", "pids", "output_mb", "gpus"],
+      "required": ["time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb"],
       "additionalProperties": false,
       "properties": {
         "time_ms": { "type": "integer", "minimum": 1 },
         "memory_mb": { "type": "integer", "minimum": 1 },
         "pids": { "type": "integer", "minimum": 1 },
         "output_mb": { "type": "integer", "minimum": 1 },
-        "gpus": { "type": "integer", "minimum": 0 },
+        "gpus": {
+          "description": "The GPUs the container's machine must have, at least; 0 for none.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "gpu_memory_mb": {
+          "description": "The memory, in MB, of each GPU the container's machine has, at least; 0 for any.",
+          "type": "integer",
+          "minimum": 0
+        },
         "once_time_ms": {
           "description": "Time for work a batch step does once before its items, such as compiling, added once to the step's time_ms, which is otherwise summed over its items. 0 when left out.",
           "type": "integer",

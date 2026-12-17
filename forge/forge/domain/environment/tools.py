@@ -32,6 +32,9 @@ VERSIONS = {
 ships for both platforms, and Node's LTS beside its current release. R
 offers 4.5 too, since R packages such as `r-testthat` may not be built for
 the newest R yet."""
+CUDA = 13
+"""The CUDA major a task that uses a GPU solves its packages for: the
+driver's CUDA conda-forge's packages may need, declared as `__cuda`."""
 EDITIONS = {"rust": ("2024", "2021", "2018", "2015")}
 """The editions a language may name, newest first, the newest taken when
 none is named; the others take none."""

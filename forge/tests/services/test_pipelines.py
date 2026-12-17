@@ -137,6 +137,17 @@ DETAIL_SHOWN = LOG_SHOWN.replace(
     "fields: [input, answer, verdict, detail, score, time_ms]",
 ).replace("fields: [verdict, score, time_ms]", "fields: [verdict, detail, score, time_ms]")
 """LOG_SHOWN showing each run's detail beside its verdict."""
+_SOLUTION_MEMORY = b"      memory_limit: ${{ inputs.memory_limit }}\n"
+GPU_FILES = _workflow_files(
+    {
+        **_CLASSIC_FILES,
+        "request.yaml": _CLASSIC_FILES["request.yaml"].replace(
+            _SOLUTION_MEMORY, _SOLUTION_MEMORY + b"      gpus: 1\n      gpu_memory: 2000\n"
+        ),
+    }
+)
+"""islands' workflow with its solution asking for a GPU of 2000 MB."""
+GPU_SPEC = Spec(memory_mb=8192, cores=8, disk_gb=100, gpus=1, gpu_memory_mb=24564, cuda=13)
 
 
 @pytest.fixture
@@ -1191,6 +1202,37 @@ async def test_a_contest_grades_on_the_machines_it_chose(
     [row] = await _rows(setup, "grading")
     assert row.run_id is not None
     assert acme.fake.ci.runs[RunId(row.run_id)].run.runs_on == ("mem-1gb", "cores-1", *owner)
+    assert acme.fake.packages.caps[-1] == 2 * 1024**3
+
+
+async def test_a_grading_that_uses_a_gpu_runs_on_a_machine_with_one(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    acme.fake.ci.machine(None, labels_of(GPU_SPEC, OURS))
+    islands = await _checked(setup, acme, workflow_files=GPU_FILES)
+
+    await _submit(setup, acme, islands)
+
+    [row] = await _rows(setup, "grading")
+    assert row.run_id is not None
+    runs_on = acme.fake.ci.runs[RunId(row.run_id)].run.runs_on
+    assert runs_on == ("mem-1gb", "cores-1", "gpu-1", "gpu-mem-2gb", "cuda-13", "ours")
+    # Its packages were solved for CUDA 13, under the larger cap.
+    assert acme.fake.packages.caps[-1] == 8 * 1024**3
+
+
+async def test_a_grading_that_uses_a_gpu_is_refused_where_no_machine_has_one(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    islands = await _checked(setup, acme, workflow_files=GPU_FILES)
+
+    await _submit(setup, acme, islands)
+
+    [row] = await _rows(setup, "grading")
+    assert (row.status, row.error) == (
+        GradingStatus.SYSTEM_ERROR,
+        "No machine this contest grades on has mem-1gb, cores-1, gpu-1, gpu-mem-2gb, cuda-13.",
+    )
 
 
 async def test_a_contest_on_its_orgs_machines_refuses_a_grading_while_it_has_none(

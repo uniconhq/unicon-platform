@@ -2,7 +2,8 @@
 measures, the same table bootstrap's dev runner carries; the wall on the
 throwaway user's uid alone; the server's name pinned; the daemon's and the
 runner's settings and units; the cache's cap and what is left of the disk;
-the cgroup option that keeps a box's memory kill off its step. It refuses
+the cgroup option that keeps a box's memory kill off its step; a GPU
+machine's GPUs, as a job sees them, given to every job. It refuses
 what it is given wrong before anything changes, asks for the token once,
 sets a machine up closed, the runner disabled first and enabled only once
 the self-test passes, and bounds the exec images a machine pulls, with
@@ -57,8 +58,55 @@ def test_a_machine_says_at_least_each_amount_it_has(machine: ModuleType) -> None
         "disk-2gb",
         "disk-3gb",
         "ours",
-        "spec-mem2900mb-cores2-disk3gb",
+        "spec-mem2900mb-cores2-disk3gb-gpu0-gpu-mem0mb-cuda0",
     ]
+
+
+def test_a_gpu_machine_says_its_gpus_their_memory_and_cuda(
+    machine: ModuleType,
+) -> None:
+    names = machine.label_names(machine.Spec(2048, 1, 1, 2, 2900, 3), "ours")
+
+    assert names == [
+        "mem-1gb",
+        "mem-2gb",
+        "cores-1",
+        "disk-1gb",
+        "gpu-1",
+        "gpu-2",
+        "gpu-mem-1gb",
+        "gpu-mem-2gb",
+        "cuda-1",
+        "cuda-2",
+        "cuda-3",
+        "ours",
+        "spec-mem2048mb-cores1-disk1gb-gpu2-gpu-mem2900mb-cuda3",
+    ]
+
+
+def test_a_gpu_a_little_short_of_a_whole_gigabyte_counts_as_it(
+    machine: ModuleType,
+) -> None:
+    def most(memory_mb: int) -> str:
+        names: list[str] = machine.label_names(
+            machine.Spec(2048, 1, 1, 2, memory_mb, 3), "ours"
+        )
+        return [name for name in names if name.startswith("gpu-mem-")][-1]
+
+    # A 4 GB card reports 4095 MB, a 24 GB one 24564 MB.
+    assert most(4095) == "gpu-mem-4gb"
+    assert most(24564) == "gpu-mem-24gb"
+    assert most(4096 - machine.GPU_MEMORY_SLACK_MB) == "gpu-mem-4gb"
+    assert most(4095 - machine.GPU_MEMORY_SLACK_MB) == "gpu-mem-3gb"
+
+
+def test_the_gpus_are_read_from_the_measure(machine: ModuleType) -> None:
+    measure = '{"gpus": 1, "gpu_memory_mb": 24564, "cuda": 13}\n'
+
+    spec = machine.with_gpus(machine.Spec(64512, 8, 30), measure)
+
+    assert spec == machine.Spec(64512, 8, 30, 1, 24564, 13)
+    compile(machine.GPU_MEASURE, "GPU_MEASURE", "exec")
 
 
 @pytest.mark.parametrize(
@@ -139,6 +187,8 @@ def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
             "unix:///run/user/1001/unicon-docker/docker.sock",
             "unix:///run/unicon-docker/docker.sock",
         ],
+        # /etc outlives a reboot, so the spec is there when the daemon starts.
+        "cdi-spec-dirs": ["/etc/cdi"],
     }
     plain = json.loads(machine.daemon_json(1001, "http://forge.lan:8080/"))
     assert plain["insecure-registries"] == ["forge.lan:8080"]
@@ -175,6 +225,20 @@ def test_the_runner_connects_as_its_runner_with_its_labels(
     assert container["valid_volumes"] == ["unicon-cache"]
     # A job's lookups go nowhere, so it finds the server by its pinned address.
     assert container["options"] == "--add-host=forge.example.org:203.0.113.12"
+
+
+def test_a_gpu_machines_runner_gives_every_job_every_gpu(
+    machine: ModuleType,
+) -> None:
+    pinned = told(machine, address="203.0.113.12")
+    spec = machine.Spec(2900, 2, 3, 1, 24564, 13)
+
+    document = json.loads(machine.runner_config(pinned, "the-token", spec, 2**33))
+
+    assert document["container"]["options"] == (
+        "--add-host=forge.example.org:203.0.113.12 --device nvidia.com/gpu=all"
+    )
+    assert "gpu-1" in document["server"]["connections"]["forgejo"]["labels"]
 
 
 def test_the_token_is_kept_only_for_the_same_runner(machine: ModuleType) -> None:
@@ -554,6 +618,7 @@ def stubbed(
     # The daemon of an earlier setup, found by its socket.
     (tmp_path / "docker.sock").touch()
     monkeypatch.setattr(machine, "DAEMON_SOCKET", tmp_path / "docker.sock")
+    monkeypatch.setattr(machine, "NVIDIA_DRIVER", tmp_path / "no-nvidia")
     return done
 
 
@@ -729,6 +794,141 @@ def test_setup_changes_nothing_on_a_machine_the_runner_is_not_pinned_for(
         machine.setup(told(machine))
 
     assert stubbed == []
+
+
+REFRESH = ("systemctl", "restart", "nvidia-cdi-refresh.service")
+
+
+@pytest.fixture
+def gpu(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """The stubbed machine with NVIDIA's driver loaded, one GPU of 24564 MB
+    and CUDA 13, and the toolkit's refresh writing its spec. Returns where
+    the spec is written."""
+    driver = tmp_path / "nvidia-version"
+    driver.write_text("NVRM version: 610.0\n")
+    monkeypatch.setattr(machine, "NVIDIA_DRIVER", driver)
+    spec = tmp_path / "cdi" / "nvidia.yaml"
+    monkeypatch.setattr(machine, "CDI_SPEC", spec)
+    monkeypatch.setattr(machine, "CDI_REFRESH_ENV", tmp_path / "refresh.env")
+    run, docker = machine.run, machine.docker
+
+    def refreshing(*command: str, **options: object) -> object:
+        if command == REFRESH:
+            spec.parent.mkdir(exist_ok=True)
+            spec.write_text("cdiVersion: 0.5.0\n")
+        return run(*command, **options)
+
+    def measuring(*arguments: str, **options: object) -> str:
+        found: str = docker(*arguments, **options)
+        if arguments[-1] == machine.GPU_MEASURE:
+            return '{"gpus": 1, "gpu_memory_mb": 24564, "cuda": 13}\n'
+        return found
+
+    monkeypatch.setattr(machine, "run", refreshing)
+    monkeypatch.setattr(machine, "docker", measuring)
+    monkeypatch.setattr(machine, "self_test", passing(stubbed))
+    return spec
+
+
+def test_setup_gives_a_gpu_machines_jobs_its_gpus(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    gpu: Path,
+    tmp_path: Path,
+) -> None:
+    assert machine.setup(told(machine)) == 0
+
+    assert (tmp_path / "refresh.env").read_text() == (
+        f"NVIDIA_CTK_CDI_OUTPUT_FILE_PATH={gpu}\n"
+    )
+    # The spec is in place before the daemon starts, and the GPUs are
+    # measured in the self-test's image once it is pulled, as setup holds no
+    # exec.
+    device = ("--device", "nvidia.com/gpu=all", "--entrypoint", "python3")
+    image = (machine.SELF_TEST_IMAGE, "-I", "-c", machine.GPU_MEASURE)
+    assert stubbed.index(REFRESH) < stubbed.index(("start_daemon",))
+    assert stubbed.index(("pull",)) < stubbed.index(
+        ("docker", "run", "--rm", *device, *image)
+    )
+    config = (tmp_path / "runner_state" / "config.yml").read_text()
+    assert config == machine.runner_config(
+        told(machine, address="203.0.113.12"),
+        "the-token",
+        machine.Spec(64512, 8, 30, 1, 24564, 13),
+        25 * 2**30,
+    )
+
+
+def test_setup_refuses_a_gpu_machine_whose_spec_is_not_written(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    gpu: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A spec of an earlier setup does not stand for one the refresh wrote.
+    elsewhere = gpu.with_name("elsewhere.yaml")
+    elsewhere.parent.mkdir()
+    elsewhere.write_text("cdiVersion: 0.5.0\n")
+    monkeypatch.setattr(machine, "CDI_SPEC", elsewhere)
+
+    with pytest.raises(machine.MachineError, match="wrote no"):
+        machine.setup(told(machine))
+
+    assert ("start_daemon",) not in stubbed
+
+
+def test_setup_refuses_a_gpu_machine_without_the_toolkit(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    gpu: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(*command: str, **_: object) -> subprocess.CompletedProcess[str]:
+        stubbed.append(command)
+        found = 1 if command[:2] == ("systemctl", "cat") else 0
+        return subprocess.CompletedProcess(command, found, "", "")
+
+    monkeypatch.setattr(machine, "run", run)
+
+    with pytest.raises(machine.MachineError, match="nvidia-container-toolkit"):
+        machine.setup(told(machine))
+
+    assert stubbed == [("systemctl", "cat", "nvidia-cdi-refresh.service")]
+
+
+def test_the_self_test_checks_a_job_sees_the_gpus(
+    machine: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    driver = tmp_path / "nvidia-version"
+    monkeypatch.setattr(machine, "NVIDIA_DRIVER", driver)
+    report = machine.Report()
+
+    machine.check_gpus(report)
+    driver.touch()
+    monkeypatch.setattr(
+        machine, "measure_gpus", lambda: '{"gpus": 0, "gpu_memory_mb": 0, "cuda": 0}'
+    )
+    machine.check_gpus(report)
+
+    def failing() -> str:
+        raise machine.MachineError("docker exited 1: cuInit failed")
+
+    monkeypatch.setattr(machine, "measure_gpus", failing)
+    machine.check_gpus(report)
+
+    assert report.failed == ["a job sees the machine's GPUs"] * 2
+    said = capsys.readouterr().out
+    assert "not tested: no NVIDIA driver" in said
+    assert "FAIL a job sees the machine's GPUs (GPUs: 0, 0 MB each, CUDA 0)" in said
+    assert "FAIL a job sees the machine's GPUs (docker exited 1: cuInit failed)" in said
 
 
 def test_the_command_takes_no_token(machine: ModuleType) -> None:

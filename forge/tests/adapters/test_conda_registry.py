@@ -69,7 +69,7 @@ async def test_the_gateway_uses_fixed_facts_and_the_requested_age_cutoff(
         ]
 
     monkeypatch.setattr(rattler, "solve", solve)
-    answer = await conda.CondaRegistry(tmp_path).solve("cpp", ["gxx 14.*"], cutoff)
+    answer = await conda.CondaRegistry(tmp_path).solve("cpp", ["gxx 14.*"], cutoff, None)
     assert clients == [conda.REQUEST_TIMEOUT_S]
     assert set(answer) == set(PLATFORMS)
     assert {rows[0].version for rows in answer.values()} == {"14.2"}
@@ -112,10 +112,47 @@ async def test_a_companion_toolchain_agrees_on_both_platforms_too(
 
     monkeypatch.setattr(rattler, "solve", solve)
     answer = await conda.CondaRegistry(tmp_path).solve(
-        "kotlin", ["kotlin 2.4.*", "openjdk 25.*"], None
+        "kotlin", ["kotlin 2.4.*", "openjdk 25.*"], None, None
     )
     assert {(piece.name, piece.version) for pieces in answer.values() for piece in pieces} == {
         ("kotlin", "2.4.20"),
         ("openjdk", "25.0.2"),
     }
     assert calls == [None, None, ["openjdk <=25.0.2"], ["openjdk <=25.0.2"]]
+
+
+async def test_a_solve_for_a_gpu_declares_the_drivers_cuda(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Declared, `__cuda` turns packages such as PyTorch into CUDA builds."""
+    monkeypatch.setattr(rattler, "Gateway", lambda **kw: object())
+    declared: list[dict[str, str]] = []
+
+    class Record:
+        def __init__(self, platform: str) -> None:
+            self.platform = platform
+
+        def to_json(self) -> str:
+            return json.dumps(
+                {
+                    "name": "python",
+                    "version": "3.15.2",
+                    "build": "test",
+                    "subdir": self.platform,
+                    "fn": "python.conda",
+                    "url": "https://conda.anaconda.org/conda-forge/python.conda",
+                    "sha256": "a" * 64,
+                    "size": 42,
+                }
+            )
+
+    async def solve(channels: list[str], specs: list[str], **options: Any) -> list[Record]:
+        declared.append(
+            {row.name.normalized: str(row.version) for row in options["virtual_packages"]}
+        )
+        return [Record(str(options["platforms"][0]))]
+
+    monkeypatch.setattr(rattler, "solve", solve)
+    await conda.CondaRegistry(tmp_path).solve("python", ["python 3.15.*"], None, 13)
+
+    assert [each["__cuda"] for each in declared] == ["13.0", "13.0"]

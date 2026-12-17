@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from forge.adapters.registries.fake import FakePackages
 from forge.domain import exact_json
 from forge.domain.blocks.evaluate import Column, RunResult, evaluate
 from forge.domain.blocks.numbers import Better
@@ -52,6 +53,7 @@ from forge.domain.run_plan.environment_plan import fitted
 from forge.domain.run_task import check_run_task
 from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
 from forge.domain.yaml_models import path_text
+from forge.services.planning import matching
 from forge.testing import check_written
 from tests.test_run_task import (
     CARTPOLE,
@@ -1430,6 +1432,25 @@ def test_a_workflows_steps_are_listed_in_plan_order_and_none_waits_for_another(
     assert plan.ask(grading) == Ask(memory_mb=3288, cores=1)
 
 
+def test_a_pipeline_asks_for_gpus_only_when_a_step_uses_one(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    """The most GPUs and the most GPU memory of a step, as for memory."""
+    plan = ok(side_by_side_plan(primitives))
+    grading = plan.pipeline("grading")
+
+    def using(step: PipelineStep, gpus: int, gpu_memory_mb: int) -> PipelineStep:
+        limits = step.limits.model_copy(update={"gpus": gpus, "gpu_memory_mb": gpu_memory_mb})
+        return step.model_copy(update={"limits": limits})
+
+    gpu = (using(grading[1], 1, 5000), using(grading[2], 2, 3000), *grading[3:])
+
+    assert plan.ask(grading).gpus is None
+    assert plan.ask(gpu) == Ask(memory_mb=3288, cores=1, gpus=2, gpu_memory_mb=5000)
+    # GPUs with no GPU memory asked ask for none.
+    assert plan.ask((using(grading[1], 1, 0),)).gpu_memory_mb is None
+
+
 def test_a_step_bigger_than_any_machine_still_plans(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
@@ -1965,6 +1986,49 @@ def test_each_program_gets_its_sets_lock_of_only_its_languages(
     for platform in PLATFORMS:
         assert set(solution["sets"][TASK_SET][platform]) == {"cpp"}
         assert compare["sets"][OWN][platform]["python"]["asked"] == {"packages": ["c"]}
+
+
+def _solved_for(lock: EnvironmentLock, cuda: int | None) -> EnvironmentLock:
+    """`lock` with every language solved for `cuda`."""
+    return EnvironmentLock(
+        sets={
+            key: {
+                platform: {
+                    name: each.model_copy(update={"cuda": cuda}) for name, each in languages.items()
+                }
+                for platform, languages in locked.items()
+            }
+            for key, locked in lock.sets.items()
+        }
+    )
+
+
+def test_a_gpu_grading_asks_for_the_cuda_its_packages_were_solved_for(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    lock = _sets(**{TASK_SET: {"cpp": "a", "python": "b"}, OWN: {"python": "c"}})
+    plan = ok(islands(primitives, environment=_solved_for(lock, 13)))
+    grading = plan.pipeline("grading")
+    limits = grading[0].limits.model_copy(update={"gpus": 1})
+    gpu = (grading[0].model_copy(update={"limits": limits}), *grading[1:])
+
+    assert plan.cuda == 13
+    assert plan.ask(gpu).cuda == 13
+    assert plan.ask(grading).cuda is None
+    assert ok(islands(primitives, environment=lock)).cuda is None
+
+
+async def test_a_lock_matches_only_a_task_that_uses_a_gpu_as_it_was_solved() -> None:
+    asked = {TASK_SET: Environment.model_validate({"python": {"packages": ["b"]}})}
+    async with FakePackages().prepare(asked, cap=2**30) as cpu:
+        pass
+    async with FakePackages().prepare(asked, cap=2**30, cuda=12) as gpu:
+        pass
+
+    assert matching(cpu.lock, asked, None) == cpu.lock
+    assert matching(cpu.lock, asked, 13) is None
+    assert matching(gpu.lock, asked, 13) == gpu.lock
+    assert matching(gpu.lock, asked, None) is None
 
 
 def test_changing_the_tasks_python_packages_keeps_the_checkers_lock_identical(

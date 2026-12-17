@@ -11,6 +11,7 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 from forge.domain.environment import TASK_SET, Asked, Environment, EnvironmentLock, own_set
+from forge.domain.environment.tools import CUDA
 from forge.domain.grading import WALL_CEILING, wall_of
 from forge.domain.plan_basics import StepLimits
 from forge.domain.primitives import PROGRAMS, PrimitiveDeclaration, exec_declaration, exec_room_mb
@@ -149,11 +150,19 @@ def _given(
     return dict(inputs)
 
 
+def cuda_of(plan: RunPlan) -> int | None:
+    """The CUDA major a fresh solve of `plan`'s packages declares: forge's
+    `CUDA` when a step uses a GPU, else none, as declaring one turns many
+    packages into CUDA builds."""
+    return CUDA if plan.uses_gpu() else None
+
+
 def with_environment(
     plan: RunPlan, lock: EnvironmentLock, entrant: Mapping[str, EntrantInput]
 ) -> RunPlan:
-    """The plan with each program's lock, and a step at the save for each
-    set's language whose packages have no wheel, which builds them."""
+    """The plan with each program's lock, the CUDA its packages were solved
+    for, and a step at the save for each set's language whose packages have
+    no wheel, which builds them."""
     amended = {}
     for name, run_step in plan.steps.items():
         amended[name] = run_step.model_copy(
@@ -180,7 +189,7 @@ def with_environment(
     save = (*(held for _, held in built.values()), *pipelines.get("save", ()))
     if save:
         pipelines["save"] = save
-    return plan.model_copy(update={"steps": amended, "pipelines": pipelines})
+    return plan.model_copy(update={"steps": amended, "pipelines": pipelines, "cuda": lock.cuda()})
 
 
 def _source_build_mb(lock: EnvironmentLock, key: str) -> int:

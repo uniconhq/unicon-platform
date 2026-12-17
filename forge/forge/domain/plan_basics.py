@@ -24,6 +24,7 @@ class StepLimits(Model):
     pids: Annotated[int, Field(ge=1)]
     output_mb: Annotated[int, Field(ge=1)]
     gpus: Annotated[int, Field(ge=0)]
+    gpu_memory_mb: Annotated[int, Field(ge=0)]
 
 
 class ReportEntry(Model):

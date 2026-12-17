@@ -9,5 +9,9 @@ from forge.domain.environment import CondaPiece
 
 class RegistryPort(Protocol):
     async def solve(
-        self, language: str, specs: Sequence[str], newest_before: datetime | None
+        self,
+        language: str,
+        specs: Sequence[str],
+        newest_before: datetime | None,
+        cuda: int | None,
     ) -> dict[str, list[CondaPiece]]: ...

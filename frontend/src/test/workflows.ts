@@ -207,6 +207,7 @@ const EXEC: PrimitiveInfo = {
         pids: 160,
         output_mb: 64,
         gpus: 0,
+        gpu_memory_mb: 0,
       },
       limits_from: {
         time_ms: [
@@ -258,6 +259,7 @@ const EXEC: PrimitiveInfo = {
         pids: 1056,
         output_mb: 64,
         gpus: 0,
+        gpu_memory_mb: 0,
       },
       limits_from: {
         time_ms: [
@@ -343,6 +345,7 @@ const EXEC: PrimitiveInfo = {
         pids: 160,
         output_mb: 64,
         gpus: 0,
+        gpu_memory_mb: 0,
       },
       limits_from: {},
       inputs: PROGRAM,

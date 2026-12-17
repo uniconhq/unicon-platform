@@ -8,11 +8,15 @@ from Forgejo's runner lists and keeps no machine of its own.
 A machine's labels, from the families in `FAMILIES`, the same table as the
 setup script's:
 
-- `mem-<n>gb`, `cores-<n>` and `disk-<n>gb`, one label for every whole
-  amount from 1 to what the machine has, so each says "at least";
+- `mem-<n>gb`, `cores-<n>`, `disk-<n>gb`, and on a machine with NVIDIA
+  GPUs `gpu-<n>`, `gpu-mem-<n>gb` (the smallest GPU's) and `cuda-<n>` (the
+  newest CUDA major its driver runs), one label for every whole amount
+  from 1 to what the machine has, so each says "at least", a GPU's memory
+  counting as the next whole GB when it is at most `GPU_MEMORY_SLACK_MB`
+  short of it;
 - its owner: `ours` on the platform's machines, `org-<org>` on an org's;
 - one label only for showing, with the exact figures, such as
-  `spec-mem7812mb-cores4-disk38gb`.
+  `spec-mem7812mb-cores4-disk38gb-gpu1-gpu-mem24564mb-cuda13`.
 
 A grading's jobs ask for the least of each family its steps need
 (`RunPlan.ask`) and the owner its contest's pool names (`labels_needed`); a
@@ -42,16 +46,23 @@ class Spec:
     memory_mb: int
     cores: int
     disk_gb: int
+    gpus: int = 0
+    gpu_memory_mb: int = 0
+    cuda: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Ask:
     """What a grading's jobs need of a machine, at least: memory in MB,
-    cores, and disk in GB, none when they need no disk."""
+    cores, disk in GB, GPUs, each GPU's memory in MB, and a CUDA major;
+    none of the last four when they need none."""
 
     memory_mb: int
     cores: int
     disk_gb: int | None = None
+    gpus: int | None = None
+    gpu_memory_mb: int | None = None
+    cuda: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,22 +76,32 @@ class Family:
     field: str
     exact: str
     step: int = 1
+    slack: int = 0
+    """How far short of a whole step, in `exact`'s unit, a machine's figure
+    may be and still count as that step."""
 
     def label(self, amount: int) -> str:
         return f"{self.name}-{amount}{self.unit}"
 
     def has(self, spec: Spec) -> int:
-        return int(getattr(spec, self.field)) // self.step
+        return (int(getattr(spec, self.field)) + self.slack) // self.step
 
     def asks(self, ask: Ask) -> int | None:
         value = getattr(ask, self.field)
         return None if value is None else max(1, math.ceil(value / self.step))
 
 
+GPU_MEMORY_SLACK_MB = 64
+"""A GPU's memory counts as the next whole GB when it is at most this short
+of it: a card reports a little under its size, 4095 MB for a 4 GB card and
+24564 MB for a 24 GB one, and would otherwise be labelled a GB smaller."""
 FAMILIES = (
     Family("mem", "gb", "memory_mb", "mb", 1024),
     Family("cores", "", "cores", ""),
     Family("disk", "gb", "disk_gb", "gb"),
+    Family("gpu", "", "gpus", ""),
+    Family("gpu-mem", "gb", "gpu_memory_mb", "mb", 1024, GPU_MEMORY_SLACK_MB),
+    Family("cuda", "", "cuda", ""),
 )
 SPEC_LABEL = re.compile(
     SPEC_PREFIX + "-".join(rf"{family.name}(\d+){family.exact}" for family in FAMILIES)

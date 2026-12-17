@@ -43,6 +43,7 @@ NEWEST = {
 class FakePackages:
     def __init__(self) -> None:
         self.calls: list[Asked] = []
+        self.caps: list[int] = []
 
     @asynccontextmanager
     async def prepare(
@@ -52,23 +53,30 @@ class FakePackages:
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None = None,
     ) -> AsyncIterator[PreparedEnvironment]:
         self.calls.append(asked)
+        self.caps.append(cap)
         files: dict[str, Path] = {}
         with TemporaryDirectory(prefix="unicon-test-packages-") as folder:
 
             async def one(language: str, entry: dict[str, object]) -> dict[str, LanguageLock]:
                 return {
-                    platform: _locked(folder, files, platform, language, entry)
+                    platform: _locked(folder, files, platform, language, entry, cuda)
                     for platform in PLATFORMS
                 }
 
-            lock = await locked_sets(asked, previous, one, proceed)
+            lock = await locked_sets(asked, previous, one, proceed, cuda)
             yield PreparedEnvironment(lock, files)
 
 
 def _locked(
-    folder: str, files: dict[str, Path], platform: str, language: str, entry: dict[str, object]
+    folder: str,
+    files: dict[str, Path],
+    platform: str,
+    language: str,
+    entry: dict[str, object],
+    cuda: int | None,
 ) -> LanguageLock:
     version = str(entry.get("version", NEWEST[language]))
     digest, size = _kept(folder, files, platform, language, entry)
@@ -134,6 +142,7 @@ def _locked(
         pypi=wheels,
         maven=jars,
         npm=tree,
+        cuda=cuda,
     )
 
 

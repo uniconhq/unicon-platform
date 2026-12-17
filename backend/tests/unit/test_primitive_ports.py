@@ -17,6 +17,7 @@ PROGRAMS = {
         "pids": 1056,
         "output_mb": 64,
         "gpus": 0,
+        "gpu_memory_mb": 0,
     },
     "limits_from": {
         "time_ms": [

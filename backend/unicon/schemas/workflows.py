@@ -406,7 +406,7 @@ class LimitSource(BaseModel):
                 return cls(max=source.max, scale=source.scale, add=source.add)
 
 
-Limit = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus"]
+Limit = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb"]
 
 
 class PrimitiveForm(BaseModel):

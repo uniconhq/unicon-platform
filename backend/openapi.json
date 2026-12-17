@@ -4798,7 +4798,8 @@
                 "memory_mb",
                 "pids",
                 "output_mb",
-                "gpus"
+                "gpus",
+                "gpu_memory_mb"
               ]
             },
             "title": "Limits",
@@ -4817,7 +4818,8 @@
                 "memory_mb",
                 "pids",
                 "output_mb",
-                "gpus"
+                "gpus",
+                "gpu_memory_mb"
               ]
             },
             "title": "Limits From",
@@ -7195,8 +7197,23 @@
             "title": "Cores",
             "type": "integer"
           },
+          "cuda": {
+            "default": 0,
+            "title": "Cuda",
+            "type": "integer"
+          },
           "disk_gb": {
             "title": "Disk Gb",
+            "type": "integer"
+          },
+          "gpu_memory_mb": {
+            "default": 0,
+            "title": "Gpu Memory Mb",
+            "type": "integer"
+          },
+          "gpus": {
+            "default": 0,
+            "title": "Gpus",
             "type": "integer"
           },
           "memory_mb": {
@@ -7207,7 +7224,10 @@
         "required": [
           "memory_mb",
           "cores",
-          "disk_gb"
+          "disk_gb",
+          "gpus",
+          "gpu_memory_mb",
+          "cuda"
         ],
         "title": "Spec",
         "type": "object"

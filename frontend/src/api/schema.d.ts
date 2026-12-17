@@ -6738,8 +6738,23 @@ export interface components {
         Spec: {
             /** Cores */
             cores: number;
+            /**
+             * Cuda
+             * @default 0
+             */
+            cuda: number;
             /** Disk Gb */
             disk_gb: number;
+            /**
+             * Gpu Memory Mb
+             * @default 0
+             */
+            gpu_memory_mb: number;
+            /**
+             * Gpus
+             * @default 0
+             */
+            gpus: number;
             /** Memory Mb */
             memory_mb: number;
         };

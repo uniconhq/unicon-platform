@@ -238,6 +238,9 @@ class Settings(BaseSettings):
     internal_url: HttpUrl
     resolve_cache: Path = Path("/tmp/unicon-resolve")
     environment_max: int = Field(default=2 * 1024**3, ge=1)
+    gpu_environment_max: int = Field(default=8 * 1024**3, ge=1)
+    """`environment_max` for a task that uses a GPU, whose CUDA packages are
+    larger."""
     organiser_file_max: int = Field(default=20 * 1024**3, ge=1)
     upload_part_size: int = Field(default=16 * 1024**2, ge=5 * 1024**2)
     open_part_uploads: int = Field(default=4, ge=1)

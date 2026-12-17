@@ -23,8 +23,10 @@ class PackageResolver(Protocol):
         cap: int,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
+        cuda: int | None,
     ) -> AbstractAsyncContextManager[PreparedEnvironment]:
-        """Resolve and download each set `asked` asks for, awaiting `proceed` before each
-        language and each piece downloaded; it raises to stop the work.
+        """Resolve and download each set `asked` asks for, for the CUDA major
+        `cuda` when one is given, awaiting `proceed` before each language and
+        each piece downloaded; it raises to stop the work.
         """
         ...

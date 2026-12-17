@@ -117,7 +117,7 @@ PROGRAM = "program"
 MANIFEST = "manifest"
 """The file input a program's `program.yaml` is given on, under either
 `outputs_from`."""
-LIMIT_NAMES = ("time_ms", "memory_mb", "pids", "output_mb", "gpus")
+LIMIT_NAMES = ("time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb")
 OUTCOME_PORT = "outcome"
 """The output every primitive gives, how an item ended, which forge alone reads."""
 OUTCOME_WORD = re.compile(r"[a-z][a-z_]*")
@@ -293,8 +293,9 @@ class Port(Model):
 
 class Limits(Model):
     """What one run of the container may use: wall time in milliseconds,
-    memory in megabytes, processes, output in megabytes, and
-    GPU devices; and the wall time a batch step takes once before its
+    memory in megabytes, processes, output in megabytes, the GPUs its
+    machine must have, and the memory in megabytes each of them must have;
+    and the wall time a batch step takes once before its
     items, none when it does no such work.
     """
 
@@ -303,6 +304,7 @@ class Limits(Model):
     pids: Limit
     output_mb: Limit
     gpus: Annotated[int, Field(strict=True, ge=0)]
+    gpu_memory_mb: Annotated[int, Field(strict=True, ge=0)]
     once_time_ms: Limit | None = None
 
     def as_mapping(self) -> dict[str, int]:
@@ -409,7 +411,7 @@ LimitSources = Annotated[tuple[LimitFrom, ...], Field(min_length=1)]
 """The sources a limit is raised from, the largest winning."""
 
 
-LimitName = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus"]
+LimitName = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb"]
 
 
 class SourceBuilds(Model):
