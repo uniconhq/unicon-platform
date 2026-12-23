@@ -1,22 +1,8 @@
-"""The jobs every Forgejo file forge builds is made of (6.2). A step job
-runs in exec's image, as the run input names it, with what the job's own
-steps need, pulled with the job's own token. It fetches only what its
-step reads (Decision 22): the task's, the submission's and the workflow's
-files its ports name, by sparse checkouts, and each earlier step's output
-it reads, by name. The task and the workflows are checked out with the
-job's own token, a workflow's LFS files fetched after with none; the
-submission with the grading's token in `run`, which reads its repo alone.
-Then exec, given each port's value in a `PORT_<port>` variable and the
-grading's runs, a check that it left no link, and one upload. A nested
-workflow is a call by commit.
+"""The jobs every Forgejo file forge builds is made of. A step job fetches
+only what its step reads, then runs exec, checks it left no link, and uploads.
 
-A port's value is one JSON text: a value as text (`"2"`), or a pointer,
-such as `{"task": "/tests/1.in"}` or `{"step": "solution", "output":
-"output"}`. A value forge knows is written as it is; one that comes from an
-input or a nested workflow's output is a whole expression, and what the job
-fetches for it is worked out by Forgejo from what it turns out to be. Every
-value in a job is forge's: labels, step paths, repo names, shas and checked
-names, never text a person typed outside a value's own field.
+Every value in a job is forge's: labels, step paths, repo names, shas and
+checked names, never text a person typed outside a value's own field.
 """
 
 import re
@@ -26,6 +12,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from forge.domain import exact_json
+from forge.domain.environment import LOCK_FILE
+from forge.domain.run_plan import values
+from forge.domain.run_plan.values import FromStep, LockedSet, RunsFile, TaskFile, WorkflowFile
 
 CHECKOUT = "actions/checkout@main"
 UPLOAD = "forgejo/upload-artifact@main"
@@ -33,26 +22,25 @@ DOWNLOAD = "forgejo/download-artifact@main"
 CACHE_VOLUME = "unicon-cache:/cache"
 RUN = "fromJSON(inputs.run)"
 RUNS_ON = f"${{{{ {RUN}.runs_on }}}}"
-"""Every job's `runs-on`: the labels the run input names."""
 CONTAINER = {
-    "image": f"${{{{ {RUN}.exec_image }}}}",
+    "image": f"${{{{ env.UNICON_EXEC_IMAGE != {RUN}.exec_image && {RUN}.exec_image || '' }}}}",
     "credentials": {"username": "x-access-token", "password": "${{ github.token }}"},
 }
-"""Every job's container: exec's image as the run input names it, in the
-forge's own registry, which a machine reads with the job's token."""
+"""Exec's image is in the git host's own registry, which a machine reads with
+the job's token. A Standard machine's runner sets `UNICON_EXEC_IMAGE` to the
+exec it holds, so there the image is empty and the job runs in the runner's
+own container."""
 PREFIX = "${{ inputs.prefix }}"
 OUTPUTS = "step/outputs.json\nstep/out\nstep/skipped"
-"""What a step job uploads, by path."""
 PORT_ENV = "PORT_"
-"""The start of each port's variable; `/` joins a port to a key inside it."""
+"""`/` joins a port to a key inside it."""
 TYPES_ENV = "TYPES"
-"""The variable holding each port's type, as the primitive declares it."""
 SEAL = "find step -path step/in -prune -o -type d -o -type f -links 1 -o -print -exec false {} +"
 """Fails the job on a link, a FIFO or a hard link under `step/` but `step/in`,
 since the upload follows links."""
 VALUE_MAX = 127 * 1024
-"""The most bytes of one value: Linux passes a job at most 128 KiB in one
-variable (`MAX_ARG_STRLEN`), its name included."""
+"""Linux passes a job at most 128 KiB in one variable (`MAX_ARG_STRLEN`),
+its name included."""
 VALUE_TOO_LARGE = "This value is over 127 KiB, more than a step can be given in one value."
 FILES_TOO_LARGE = (
     "The task's files given to its workflow name over 127 KiB of paths together, more "
@@ -69,17 +57,15 @@ git ls-files -z | while IFS= read -r -d '' file; do
     mv "$file.lfs" "$file"
   fi
 done"""
-"""Each LFS file a sparse checkout put in `path`, fetched with `LFS_TOKEN`
-as git's credential, none when it is unset. Not `git lfs pull`: it lists
-the whole tree with sizes, which needs blobs the partial clone lacks and a
-credential to fetch them."""
+"""Not `git lfs pull`: it lists the whole tree with sizes, which needs blobs
+the partial clone lacks and a credential to fetch them."""
 _EXPRESSION = re.compile(r"\$\{\{ (\S+) \}\}")
 _NEWLINE = "fromJSON('\"\\n\"')"
 
 
 def expression(value: str) -> str | None:
     """What a value that is a whole expression reads, such as
-    `inputs.code`, none for a value forge wrote out."""
+    `inputs.code`."""
     found = _EXPRESSION.fullmatch(value)
     return found[1] if found is not None else None
 
@@ -98,12 +84,11 @@ class Repo:
 
 @dataclass(frozen=True, slots=True)
 class StepJob:
-    """A job that runs one step's primitive, `use`, the name of the step
-    that runs it. In a workflow's `main.yml`, `step` is the step's id, under
-    the call's prefix; in a task's own file (`own`), its whole path. `ports`
-    is each port's value by its variable's tail, `files` the inputs whose
-    value may name files, and `repos` the checkouts its literal `workflow`
-    pointers read, by pin."""
+    """A job that runs one step's primitive. In a workflow's `main.yml`,
+    `step` is the step's id, under the call's prefix; in a task's own file
+    (`own`), its whole path. `files` are the inputs whose value may name
+    files, and `repos` the checkouts its literal `workflow` pointers read,
+    by pin."""
 
     step: str
     use: str
@@ -137,12 +122,6 @@ class _Fetches:
             self.downloads.append(step)
 
 
-def _lines(paths: object) -> list[str]:
-    return [
-        each for each in (paths if isinstance(paths, list) else [paths]) if isinstance(each, str)
-    ]
-
-
 def _fetches(job: StepJob) -> _Fetches:
     found = _Fetches()
     for value in job.ports.values():
@@ -158,28 +137,30 @@ def _fetches(job: StepJob) -> _Fetches:
                     f"${{{{ {given}.entrant && format('/files/{{0}}/', {given}.entrant) || '' }}}}"
                 )
             continue
-        pointer = exact_json.loads(value)
-        if not isinstance(pointer, dict):
-            continue
-        if "task" in pointer:
-            named = _lines(pointer["task"])
-            found.task += named
-            found.task_named = found.task_named or bool(named)
-        elif "workflow" in pointer:
-            found.pins.setdefault(pointer.get("pin", 0), []).extend(_lines(pointer["workflow"]))
-        elif "step" in pointer:
-            found.download(f"out-{pointer['step']}")
-        elif "runs" in pointer:
-            found.download("out-fetch")
+        match values.read(value):
+            case TaskFile(path):
+                found.task.append(f"/{path}")
+                found.task_named = True
+            case LockedSet():
+                found.task.append(f"/{LOCK_FILE}")
+                found.task_named = True
+            case WorkflowFile(path, pin):
+                found.pins.setdefault(pin or 0, []).append(f"/{path}")
+            case FromStep(step):
+                found.download(f"out-{step}")
+            case RunsFile():
+                found.download("out-fetch")
+            case _:
+                pass
     return found
 
 
 def _checkout(into: Repo, lines: Sequence[str], when: str | None = None) -> list[dict[str, Any]]:
-    """The checkout, then a pull of its LFS files: with the token it was
-    read with, or none for another repo read with the job token, which
-    Forgejo refuses LFS files of any repo but its own, as a public repo
-    serves them to anyone. Not by the checkout, whose credential git-lfs
-    sends beside the one each download carries, two the proxy refuses."""
+    """The checkout, then a pull of its LFS files: none for another repo read
+    with the job token, which Forgejo refuses LFS files of any repo but its
+    own, as a public repo serves them to anyone. Not by the checkout, whose
+    credential git-lfs sends beside the one each download carries, two the
+    proxy refuses."""
     public = into.repository is not None and into.token is None
     given: dict[str, Any] = {}
     if into.repository is not None:
@@ -260,8 +241,8 @@ def step_job(job: StepJob) -> dict[str, Any]:
 
 
 def job_keys(ids: Sequence[str]) -> list[str]:
-    """A job key for each step id: the id itself when it can be one and is
-    not taken, else its place, so a half-done draft still has a key each."""
+    """The id itself when it can be one and is not taken, else its place, so
+    a half-done draft still has a key each."""
     keys: list[str] = []
     for index, each in enumerate(ids, start=1):
         keys.append(each if JOB_KEY.fullmatch(each) and each not in keys else f"_{index}")

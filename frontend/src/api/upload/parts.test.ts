@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '@/test/server';
+import { nth } from '@/test/nth';
 import { ApiError } from '@/api/problem';
 import { uploadInParts, type PartTransfer } from './parts';
 
@@ -31,7 +32,7 @@ function mockParts({ resume = false, cut = false, refuse = false } = {}) {
     http.get(`${BASE}/resume`, () => HttpResponse.json(state)),
     http.post(`${BASE}/resume/sign`, async ({ request }) => {
       const body = (await request.json()) as { numbers: number[] };
-      const number = body.numbers[0]!;
+      const number = nth(body.numbers, 0);
       return HttpResponse.json({
         [number]: `/unicon-uploads/resume?partNumber=${String(number)}`,
       });
@@ -156,6 +157,19 @@ describe('waiting for a finishing upload', () => {
     expect(await send()).toBe('resume');
     expect(mock.reads()).toBe(3);
   }, 15_000);
+  it.each([408, 429])(
+    'reads again after a %s',
+    async (status) => {
+      const mock = finishing((count) =>
+        count === 1
+          ? HttpResponse.json({ code: 'later' }, { status })
+          : HttpResponse.json({ ...row, status: 'stored' }),
+      );
+      expect(await send()).toBe('resume');
+      expect(mock.reads()).toBe(2);
+    },
+    15_000,
+  );
   it('stops at a refusal that reading again would not change', async () => {
     finishing(() => HttpResponse.json({ code: 'not_found' }, { status: 404 }));
     await expect(send()).rejects.toSatisfy(

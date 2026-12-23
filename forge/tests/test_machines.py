@@ -3,16 +3,19 @@ for, and when a machine holds them. The examples are the same as deploy's
 setup script's test, which writes the labels on a machine."""
 
 import json
+import uuid
 from dataclasses import replace
 
 import pytest
 
-from forge.domain.grading import RunInput
+from forge.domain.grading import PipelineInput
 from forge.domain.ids import OrgId
 from forge.domain.machines import (
     GPU_MEMORY_SLACK_MB,
     OURS,
+    UNREADABLE,
     Ask,
+    Machine,
     Pool,
     Spec,
     holds,
@@ -20,6 +23,7 @@ from forge.domain.machines import (
     labels_of,
     no_machine,
     org_label,
+    problem_of,
     spec_of,
 )
 from forge.testing import EXEC_IMAGE
@@ -141,14 +145,33 @@ def test_a_refused_grading_names_what_it_asked() -> None:
 
 
 def test_a_run_input_names_its_labels_and_refuses_one_that_is_not_a_label() -> None:
-    run = RunInput(["r1"], ["mem-1gb", "org-acme"], {}, {}, EXEC_IMAGE)
+    run = PipelineInput(["r1"], ["mem-1gb", "org-acme"], {}, {}, EXEC_IMAGE)
 
-    assert json.loads(run.text("", "", ""))["runs_on"] == ["mem-1gb", "org-acme"]
+    assert json.loads(run.text(uuid.uuid4(), "", "", ""))["runs_on"] == ["mem-1gb", "org-acme"]
     with pytest.raises(ValueError, match="is not a label"):
-        RunInput(["r1"], ["mem-1gb }}"], {}, {}, EXEC_IMAGE).text("", "", "")
+        PipelineInput(["r1"], ["mem-1gb }}"], {}, {}, EXEC_IMAGE).text(uuid.uuid4(), "", "", "")
 
 
 def test_a_machines_figures_are_read_back_from_its_showing_label() -> None:
     assert spec_of(labels_of(SMALL, OURS)) == SMALL
     assert spec_of(labels_of(GPU, OURS)) == GPU
     assert spec_of(["mem-1gb", "ours"]) is None
+
+
+def test_a_figure_no_machine_has_is_not_read() -> None:
+    shown = labels_of(SMALL, OURS)[-1]
+
+    assert spec_of([shown.replace("mem2900", "mem" + "9" * 5000)]) is None
+
+
+@pytest.mark.parametrize(
+    ("machine", "said"),
+    [
+        (Machine(1, "a", False, frozenset()), None),
+        (Machine(1, "a", True, frozenset(labels_of(SMALL, OURS))), None),
+        (Machine(1, "a", True, frozenset({"mem-1gb"})), UNREADABLE),
+    ],
+    ids=["not-started", "well", "no-figures"],
+)
+def test_a_machine_whose_labels_do_not_read_says_so(machine: Machine, said: str | None) -> None:
+    assert problem_of(machine) == said

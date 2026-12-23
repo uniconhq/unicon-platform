@@ -14,99 +14,59 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     HttpUrl,
-    NonNegativeInt,
     PositiveInt,
     PostgresDsn,
     SecretStr,
     field_validator,
     model_validator,
 )
-from pydantic.fields import FieldInfo
-from pydantic_settings import (
-    BaseSettings,
-    PydanticBaseSettingsSource,
-    SettingsConfigDict,
-)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from forge.domain.primitives import exec_declaration
 
 KEY_BYTES = 32
 
-ForgeKind = Literal["forgejo", "fake"]
-
-FORGE_PUBLIC_URL = "UNICON_FORGE_PUBLIC_URL"
-
-FORGEJO_VARIABLES = {
-    "internal_url": "UNICON_FORGE_INTERNAL_URL",
-    "admin_token": "UNICON_FORGE_ADMIN_TOKEN",
-    "admin_password": "UNICON_FORGE_ADMIN_PASSWORD",
-    "oauth_client_id": "UNICON_FORGE_OAUTH_CLIENT_ID",
-    "oauth_client_secret": "UNICON_FORGE_OAUTH_CLIENT_SECRET",
-    "registration_open": "UNICON_FORGE_REGISTRATION_OPEN",
-    "platform_account": "UNICON_FORGE_PLATFORM_ACCOUNT",
-}
-
-DEFAULTED_FORGEJO_FIELDS = ("internal_url",)
-
-ARTIFACT_MAX_VARIABLE = "UNICON_ARTIFACT_MAX"
-
-S3_VARIABLES = {
-    "endpoint": "UNICON_S3_ENDPOINT",
-    "region": "UNICON_S3_REGION",
-    "access_key": "UNICON_S3_ACCESS_KEY",
-    "secret_key": "UNICON_S3_SECRET_KEY",
-    "results_bucket": "UNICON_S3_RESULTS_BUCKET",
-    "uploads_bucket": "UNICON_S3_UPLOADS_BUCKET",
-}
-
-MAIL_VARIABLES = {
-    "smtp_addr": "UNICON_MAIL_SMTP_ADDR",
-    "smtp_port": "UNICON_MAIL_SMTP_PORT",
-    "protocol": "UNICON_MAIL_PROTOCOL",
-    "user": "UNICON_MAIL_SMTP_USER",
-    "password": "UNICON_MAIL_SMTP_PASSWORD",
-    "sender": "UNICON_MAIL_FROM",
-}
+GitHostKind = Literal["forgejo", "fake"]
 
 MailProtocol = Literal["smtp", "smtps", "smtp+starttls"]
 
 
-class ForgejoSettings(BaseModel):
-    """The settings of the Forgejo adapter, each read from the variable
-    `FORGEJO_VARIABLES` names. `internal_url` is where the package reaches
-    Forgejo, the public URL unless given. `platform_account` is the Forgejo
+class _NoBlanks(BaseSettings):
+    @field_validator("*")
+    @classmethod
+    def _no_blank_values(cls, value: Any) -> Any:
+        text = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if isinstance(text, str) and not text.strip():
+            raise ValueError("is empty")
+        return value
+
+
+class ForgejoSettings(_NoBlanks):
+    """`internal_url` is where the package reaches Forgejo, the public URL
+    unless given. `platform_account` is the Forgejo
     account the admin token belongs to, the one account protected versions
-    are reserved for. `admin_password` is that account's password, which
-    Forgejo asks for to make and delete each grading's token.
+    are reserved for.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = SettingsConfigDict(env_prefix="UNICON_FORGEJO_", frozen=True)
 
-    internal_url: HttpUrl
+    internal_url: HttpUrl | None = None
     admin_token: SecretStr
-    admin_password: SecretStr
     oauth_client_id: str
     oauth_client_secret: SecretStr
     registration_open: bool = False
     platform_account: str
 
-    @field_validator("*")
-    @classmethod
-    def _no_blank_values(cls, value: Any) -> Any:
-        return not_blank(value)
 
-
-class S3Settings(BaseModel):
+class S3Settings(_NoBlanks):
     """Where the grading results store is and the key the platform signs in
-    to it with, each read from the variable `S3_VARIABLES` names. `endpoint`
-    is the store's internal address; the region is `garage` and the bucket
-    `unicon-results` unless given. What people upload goes into the forge's
-    own store and is none of this (`port/uploads.py`).
+    to it with. `endpoint` is the store's internal address. What entrants
+    upload goes into the git host's own store and is none of this.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = SettingsConfigDict(env_prefix="UNICON_S3_", frozen=True)
 
     endpoint: HttpUrl
     region: str = "garage"
@@ -115,233 +75,101 @@ class S3Settings(BaseModel):
     results_bucket: str = "unicon-results"
     uploads_bucket: str = "unicon-uploads"
 
-    @field_validator("*")
-    @classmethod
-    def _no_blank_values(cls, value: Any) -> Any:
-        return not_blank(value)
 
-
-class MailSettings(BaseModel):
-    """The mail server invite mail goes through, the one the forge sends its
-    own mail through, each read from the variable `MAIL_VARIABLES` names.
-    The whole of it is absent while `UNICON_MAIL_SMTP_ADDR` is empty, and the
-    platform then sends no mail. `protocol` is `smtp+starttls` unless given,
-    `smtps` for a server that encrypts from the first byte, and plain `smtp`
-    only for a server on the deployment's own network.
+class MailSettings(_NoBlanks):
+    """The mail server invite mail goes through, the one the git host sends its
+    own mail through. `protocol` is `smtp+starttls` unless given, `smtps` for
+    a server that encrypts from the first byte, and plain `smtp` only for a
+    server on the deployment's own network. An empty variable is one not
+    given, since compose passes every one.
     """
 
-    model_config = ConfigDict(frozen=True)
+    model_config = SettingsConfigDict(
+        env_prefix="UNICON_MAIL_", env_ignore_empty=True, frozen=True, populate_by_name=True
+    )
 
     smtp_addr: str
     smtp_port: PositiveInt = 587
     protocol: MailProtocol = "smtp+starttls"
-    user: str | None = None
-    password: SecretStr | None = None
-    sender: str
-
-    @model_validator(mode="before")
-    @classmethod
-    def _blank_credentials_are_none(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        found = dict(data)
-        for name in ("user", "password"):
-            value = found.get(name)
-            if isinstance(value, str) and not value.strip():
-                found[name] = None
-        return found
-
-    @field_validator("smtp_addr", "sender")
-    @classmethod
-    def _no_blank_values(cls, value: Any) -> Any:
-        return not_blank(value)
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    sender: str = Field(validation_alias="UNICON_MAIL_FROM")
 
 
-class NestedVariables(PydanticBaseSettingsSource):
-    """Reads the variables a mapping names into one nested setting, so a
-    group of settings travels together and every variable keeps its name:
-    the `UNICON_FORGE_*` ones into `forgejo`, the `UNICON_S3_*` ones into
-    `s3`, and the
-    `UNICON_MAIL_*` ones into `mail`.
-    """
-
-    def __init__(
-        self, settings_cls: type[BaseSettings], name: str, variables: dict[str, str]
-    ) -> None:
-        super().__init__(settings_cls)
-        self._name = name
-        self._variables = variables
-
-    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
-        return None, field_name, False
-
-    def __call__(self) -> dict[str, Any]:
-        environment = {name.upper(): value for name, value in os.environ.items()}
-        found = {
-            field: environment[variable]
-            for field, variable in self._variables.items()
-            if variable in environment
-        }
-        return {self._name: found} if found else {}
-
-
-class Settings(BaseSettings):
-    """The package's configuration. `forge` picks the implementation behind
-    the port. `forgejo`, the settings of the Forgejo adapter, are required
-    with `UNICON_FORGE=forgejo` and none otherwise; the fake forge grades
-    with the fake CI. `forge_public_url` is
-    where browsers reach the forge, for either implementation. `internal_url`
-    is where the forge reaches the platform inside the deployment, the public
-    URL unless given: the org event push points there. Grading machines
-    reach the platform at `forge_public_url` too, Forgejo's own hostname,
-    which also passes what they need, the results link `score.yml`'s
-    `fetch` reads included. `org_creation_open`
-    says whether any signed-in user may create an org, or only the operator.
-    `places_ahead` says whether an entrant's place to submit each task is
-    made once it is approved and once the task is first published, so the
-    first uploads at a contest's start find them made; off, each is made at
-    the entrant's first upload to the task, and an entrant that never submits
-    costs the forge no repository. `retry_failed` says whether a grading
-    that ends in `system_error` is tried again once by itself, by whatever
-    finds it so; it is on but in tests, where a retry starting in the
-    background would race what a test checks, and a test of it turns it on.
-    `s3`, the object store's settings, is
-    required with `forgejo`; the fake keeps its store in memory.
-    `mail`, the mail server's settings, is optional, and without it nothing
-    is mailed. `artifact_max` is the most bytes one
-    step's artifact may be, zipped or unpacked, since forge holds it on its
-    own disk while it reads it: what that disk holds, set by deploy and
-    required with `forgejo`; the fake sets none. `exec_image` is exec's
-    image by digest, which every job of a run names: deploy's copy in
-    Forgejo's own registry, on Forgejo's hostname.
-
-    `database_pool_size` connections to the database stay open in each
-    process, `database_pool_overflow` more are opened in a rush, and a
-    request that finds them all taken waits `database_pool_wait` and fails.
-    A unit of work holds one connection and lets go of it before a slow call
-    where it can, so a request keeps one for milliseconds and 30 serve a
-    contest; ten seconds is long enough to ride out a rush and short enough
-    that a stuck pool shows as an error rather than a page that hangs. The
-    database server must have room for every process's pool at once: the
-    deployment runs one backend process, Forgejo shares the server, and
-    Postgres allows 100 connections with three kept for its superuser, so
-    30 leaves the forge, the readiness probe and an operator's command more
-    than half. A process that serves live updates
-    holds one connection more, outside the pool, while anyone is watching
-    (`runtime/broker.py`). A deployment that runs more backend processes
-    keeps their pools' sum under that.
+class Settings(_NoBlanks):
+    """The package's configuration. `forgejo` is required with
+    `UNICON_GIT_HOST=forgejo` and none otherwise; the fake git host grades with the
+    fake CI. `event_secret` signs the events hook, which deploy makes.
+    Grading machines reach the platform at `forgejo_public_url` too,
+    Forgejo's own hostname, which also passes what they need, the
+    results link `score.yml`'s `fetch` reads included. `places_ahead` says
+    whether an entrant's place to submit each task is made once it is
+    approved and once the task is first published, so the first uploads at a
+    contest's start find them made; off, each is made at the entrant's first
+    upload to the task, and an entrant that never submits costs the git host no
+    repository. `retry_failed` is on but in tests, where a retry starting in
+    the background would race what a test checks. `artifact_max` is the most
+    bytes one step's artifact may be, zipped or unpacked, since forge holds
+    it on its own disk while it reads it. `exec_image` is exec's image by
+    digest, which every job of a run names: deploy's copy in Forgejo's own
+    registry, on Forgejo's hostname. `UNICON_EXEC_DECLARATION` names that
+    exec's `primitive.yaml` (`exec_declaration`), read here once so a process
+    that cannot grade does not start. `standard_image` is the image a
+    Standard machine runs, by digest.
     """
 
     model_config = SettingsConfigDict(env_prefix="UNICON_", extra="ignore")
 
     public_url: HttpUrl
-    internal_url: HttpUrl
     resolve_cache: Path = Path("/tmp/unicon-resolve")
-    environment_max: int = Field(default=2 * 1024**3, ge=1)
-    gpu_environment_max: int = Field(default=8 * 1024**3, ge=1)
-    """`environment_max` for a task that uses a GPU, whose CUDA packages are
-    larger."""
-    organiser_file_max: int = Field(default=20 * 1024**3, ge=1)
-    upload_part_size: int = Field(default=16 * 1024**2, ge=5 * 1024**2)
-    open_part_uploads: int = Field(default=4, ge=1)
     database_url: PostgresDsn
-    database_pool_size: PositiveInt = 20
-    database_pool_overflow: NonNegativeInt = 10
-    database_pool_wait: timedelta = timedelta(seconds=10)
     token_encryption_key: SecretStr
     session_signing_key: SecretStr
+    event_secret: SecretStr
     cookie_secure: bool | None = None
     org_creation_open: bool = True
     places_ahead: bool = True
     retry_failed: bool = True
 
-    forge: ForgeKind = "forgejo"
-    forge_public_url: HttpUrl | None = None
-    forge_cache: bool = False
+    git_host: GitHostKind = "forgejo"
+    forgejo_public_url: HttpUrl | None = None
     forgejo: ForgejoSettings | None = None
     s3: S3Settings | None = None
     mail: MailSettings | None = None
     artifact_max: PositiveInt | None = None
     exec_image: str
+    standard_image: str
 
     session_hard_ttl: timedelta = timedelta(days=30)
     session_idle_ttl: timedelta = timedelta(days=14)
     sign_in_ttl: timedelta = timedelta(minutes=10)
     fresh_sign_in_window: timedelta = timedelta(minutes=5)
 
-    @classmethod
-    def settings_customise_sources(
-        cls,
-        settings_cls: type[BaseSettings],
-        init_settings: PydanticBaseSettingsSource,
-        env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,
-        file_secret_settings: PydanticBaseSettingsSource,
-    ) -> tuple[PydanticBaseSettingsSource, ...]:
-        return (
-            init_settings,
-            env_settings,
-            NestedVariables(settings_cls, "forgejo", FORGEJO_VARIABLES),
-            NestedVariables(settings_cls, "s3", S3_VARIABLES),
-            NestedVariables(settings_cls, "mail", MAIL_VARIABLES),
-            dotenv_settings,
-            file_secret_settings,
-        )
-
     @model_validator(mode="before")
     @classmethod
-    def _internal_url_follows_the_public_url(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or "public_url" not in data:
-            return data
-        found = dict(data)
-        if found.get("internal_url") is None:
-            found["internal_url"] = data["public_url"]
-        return found
+    def _groups_from_their_own_variables(cls, given: dict[str, Any]) -> dict[str, Any]:
+        groups: dict[str, Any] = {}
+        if given.get("git_host", "forgejo") == "forgejo":
+            groups |= {"forgejo": {}, "s3": {}}
+        if os.environ.get("UNICON_MAIL_SMTP_ADDR", "").strip():
+            groups["mail"] = {}
+        return groups | given
 
-    @model_validator(mode="before")
-    @classmethod
-    def _mail_needs_its_server(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or not isinstance(data.get("mail"), dict):
-            return data
-        server = data["mail"].get("smtp_addr")
-        if server is None or (isinstance(server, str) and not server.strip()):
-            return {**data, "mail": None}
-        return data
+    @model_validator(mode="after")
+    def _forgejo_needs_its_address_and_ceiling(self) -> Self:
+        needed = {
+            "UNICON_FORGEJO_PUBLIC_URL": self.forgejo_public_url,
+            "UNICON_ARTIFACT_MAX": self.artifact_max,
+        }
+        missing = [variable for variable, value in needed.items() if value is None]
+        if self.git_host == "forgejo" and missing:
+            raise ValueError(f"UNICON_GIT_HOST=forgejo needs {', '.join(missing)}")
+        return self
 
-    @model_validator(mode="before")
-    @classmethod
-    def _forgejo_needs_its_settings(cls, data: Any) -> Any:
-        if not isinstance(data, dict):
-            return data
-        if data.get("forge", "forgejo") != "forgejo":
-            return {**data, "forgejo": None}
-        given = data.get("forgejo")
-        if isinstance(given, ForgejoSettings):
-            return data
-        values = given.model_dump() if isinstance(given, ForgejoSettings) else dict(given or {})
-        missing = [] if data.get("forge_public_url") is not None else [FORGE_PUBLIC_URL]
-        missing += [
-            FORGEJO_VARIABLES[name]
-            for name, field in ForgejoSettings.model_fields.items()
-            if field.is_required()
-            and name not in DEFAULTED_FORGEJO_FIELDS
-            and values.get(name) is None
-        ]
-        storage = data.get("s3")
-        if not isinstance(storage, S3Settings):
-            given_s3 = dict(storage or {})
-            missing += [
-                S3_VARIABLES[name]
-                for name, field in S3Settings.model_fields.items()
-                if field.is_required() and given_s3.get(name) is None
-            ]
-        if not data.get("artifact_max"):
-            missing.append(ARTIFACT_MAX_VARIABLE)
-        if missing:
-            raise ValueError(f"UNICON_FORGE=forgejo needs {', '.join(missing)}")
-        if values.get("internal_url") is None:
-            values["internal_url"] = data["forge_public_url"]
-        return {**data, "forgejo": values}
+    @model_validator(mode="after")
+    def _exec_is_one_forge_reads(self) -> Self:
+        exec_declaration()
+        return self
 
     @model_validator(mode="after")
     def _idle_within_hard(self) -> Self:
@@ -349,17 +177,11 @@ class Settings(BaseSettings):
             raise ValueError("UNICON_SESSION_IDLE_TTL is longer than UNICON_SESSION_HARD_TTL")
         return self
 
-    @field_validator("*")
-    @classmethod
-    def _no_blank_values(cls, value: Any) -> Any:
-        return not_blank(value)
-
     @field_validator(
         "session_hard_ttl",
         "session_idle_ttl",
         "sign_in_ttl",
         "fresh_sign_in_window",
-        "database_pool_wait",
         mode="before",
     )
     @classmethod
@@ -374,7 +196,7 @@ class Settings(BaseSettings):
             raise ValueError("UNICON_COOKIE_SECURE is off but UNICON_PUBLIC_URL is https")
         return self
 
-    @field_validator("token_encryption_key", "session_signing_key")
+    @field_validator("token_encryption_key", "session_signing_key", "event_secret")
     @classmethod
     def _thirty_two_bytes_base64url(cls, value: SecretStr) -> SecretStr:
         return require_key(value)
@@ -397,23 +219,9 @@ class Settings(BaseSettings):
             return self.public_url.scheme == "https"
         return self.cookie_secure
 
-    @classmethod
-    def for_tests(cls, **overrides: Any) -> Self:
-        """A complete configuration against the in-memory forge that reads
-        nothing from the environment. Places are not made ahead, since that
-        work runs beside the test and would race what it checks; a test of it
-        turns it on.
-        """
-        values: dict[str, Any] = {**TEST_VALUES}
-        values.update(overrides)
-        return cls(**values)
-
 
 class DatabaseSettings(BaseSettings):
-    """The setting every migration needs. Revision `0017` also reads
-    `UNICON_TOKEN_ENCRYPTION_KEY` from the environment, and only when it has
-    an org's CI credentials to move.
-    """
+    """The setting every migration needs."""
 
     model_config = SettingsConfigDict(env_prefix="UNICON_", extra="ignore")
 
@@ -434,29 +242,6 @@ class LogSettings(BaseSettings):
         if name not in logging.getLevelNamesMapping():
             raise ValueError(f"is not a logging level: {value}")
         return name
-
-
-TEST_KEY = base64.urlsafe_b64encode(b"\x00" * KEY_BYTES).decode().rstrip("=")
-
-TEST_VALUES: dict[str, Any] = {
-    "public_url": "http://localhost:8080",
-    "database_url": "postgresql+psycopg://unicon:unicon@localhost:5432/unicon",
-    "token_encryption_key": TEST_KEY,
-    "session_signing_key": TEST_KEY,
-    "forge": "fake",
-    "forge_public_url": "http://localhost:3300",
-    "exec_image": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
-    "places_ahead": False,
-    "retry_failed": False,
-}
-
-
-def not_blank(value: Any) -> Any:
-    """Refuse a string, or a secret, that is empty or only whitespace."""
-    text = value.get_secret_value() if isinstance(value, SecretStr) else value
-    if isinstance(text, str) and not text.strip():
-        raise ValueError("is empty")
-    return value
 
 
 def require_key(value: SecretStr) -> SecretStr:
@@ -516,13 +301,16 @@ def _problems(exc: ValueError) -> list[str]:
 
 def _variable(location: tuple[int | str, ...]) -> str:
     """The variable a validation error is about, from where pydantic says it
-    is: a nested Forgejo setting is named by its own variable.
+    is: a field whose variable has another name is given by the variable's.
     """
-    head = str(location[0])
-    if head == "forgejo" and len(location) > 1:
-        return FORGEJO_VARIABLES.get(str(location[1]), "UNICON_FORGEJO")
-    if head == "s3" and len(location) > 1:
-        return S3_VARIABLES.get(str(location[1]), "UNICON_S3")
-    if head == "mail" and len(location) > 1:
-        return MAIL_VARIABLES.get(str(location[1]), "UNICON_MAIL")
-    return head if head.startswith("UNICON_") else f"UNICON_{head.upper()}"
+    group = _GROUPS.get(str(location[0])) if len(location) > 1 else None
+    name = str(location[1] if group else location[0]).upper()
+    prefix = (group or Settings).model_config["env_prefix"]
+    return name if name.startswith("UNICON_") else f"{prefix}{name}"
+
+
+_GROUPS: dict[str, type[BaseSettings]] = {
+    "forgejo": ForgejoSettings,
+    "s3": S3Settings,
+    "mail": MailSettings,
+}

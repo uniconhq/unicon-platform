@@ -1,4 +1,3 @@
-import json
 import re
 from enum import StrEnum
 from typing import Annotated
@@ -15,8 +14,7 @@ TASK_FILE = "task.yaml"
 STATEMENT_FILE = "statement.md"
 PUBLIC_FOLDER = "public/"
 """The task's folder served with its statement: whoever may read the
-statement may read any file in it, its pictures and any other download,
-such as starter code (SIMPLER-CORE.md 9.4)."""
+statement may read any file in it."""
 
 Flag = Annotated[bool, Field(strict=True)]
 
@@ -28,10 +26,6 @@ class State(StrEnum):
 
 
 class ContestVisibility(StrEnum):
-    """Who sees the contest at all: anyone, guests included; anyone signed
-    in; or only its contestants and organisers.
-    """
-
     EVERYONE = "everyone"
     SIGNED_IN = "signed-in"
     HIDDEN = "hidden"
@@ -68,13 +62,10 @@ VALUE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
 DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
-"""A domain a sign-up takes addresses at: labels of lower-case letters,
-digits and hyphens, two or more, joined by dots, no label starting or ending
-with a hyphen."""
 UNDER = "*."
 """What a sign-up's domain starts with to take the domain after it and every
-domain under it: `*.nus.edu.sg` takes `nus.edu.sg` and `comp.nus.edu.sg`
-(#439). It stands only as the whole first label; nothing else is wild."""
+domain under it: `*.nus.edu.sg` takes `nus.edu.sg` and `comp.nus.edu.sg`.
+It stands only as the whole first label; nothing else is wild."""
 
 
 def _domain(value: object) -> str:
@@ -90,11 +81,4 @@ def _domain(value: object) -> str:
 Domain = Annotated[str, PlainValidator(_domain)]
 
 
-def _yaml_text(value: str) -> str:
-    """`value` as a YAML scalar in double quotes; a JSON string is one."""
-    return json.dumps(" ".join(value.split()), ensure_ascii=False)
-
-
 STARTER_STATEMENT = b"Write the statement entrants read here.\n"
-"""The placeholder statement a new task is created with: the one copy of it,
-which `statement_written` compares against."""

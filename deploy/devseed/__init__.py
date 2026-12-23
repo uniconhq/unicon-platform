@@ -1,91 +1,12 @@
-"""What the development stack is seeded with, made through the API as each
-person would make it, every submission graded by the real grading machine.
-
-Five people:
-
-- alice, admin of `riverside`, the Riverside Coding Club, who runs its
-  contests and writes `riverside/standard` and `riverside/coins`;
-- dan, a manager of `riverside` and admin of `judgekit`, an org that
-  publishes judging workflows anyone may build on, who also keeps
-  `dan/round-trip` of his own;
-- bob, carol and erin, entrants: each alone in Spring Open 2026, and in
-  Summer Relay 2026 bob and carol as the team "Bob & Carol" and erin alone.
-
-The workflows use each other's versions as steps:
-
-- `judgekit/classic@v1`, an entrant's program compiled and run on one
-  input by `unicon/exec`, its output compared word by word with the
-  answer by a diff script of its own;
-- `judgekit/interactive@v1`, an entrant's program run beside the task's
-  judge by `unicon/exec`, and a verdict script of its own;
-- `judgekit/check@v1`, a checker the task brings, compiled and run by
-  `unicon/exec`;
-- `judgekit/special@v1`, a run judged by a checker: the solution run by
-  `unicon/exec`, and `judgekit/check@v1` as a box;
-- `judgekit/compare@v1`, an output matched word by word with the answer
-  file by a compare program of its own, run by `unicon/exec`;
-- `judgekit/harness@v1`, an entrant's function compiled with the task's
-  harness, which holds main and scores it, run by `unicon/exec` as one
-  program of two items;
-- `judgekit/detect@v1`, a Python or C++ solution whose language a detect
-  script of its own finds from its code, run by `unicon/exec` and judged
-  by `judgekit/compare@v1` as a box;
-- `alice/two-sum@v1`, alice's own: the solution run by `unicon/exec`,
-  and `judgekit/compare@v1` as a box;
-- `riverside/standard@v1`: `judgekit/classic@v1`
-  under the club's limits;
-- `riverside/coins@v1`: the solution and then a checker of its own, both
-  run by `unicon/exec`, the checker given a 2 MB table,
-  `data/fewest.bin`, uploaded into the draft, as its answer, which it
-  reads with numpy, a package of the workflow's own; its draft is
-  ahead of v1 by a checker that says why, as a `message` output;
-- `dan/round-trip@v1`: `judgekit/classic@v1` twice, once each way;
-- `bob/practice@v1`: `judgekit/classic@v1` under bob's own limits, used by
-  no task.
-
-Three contests, all riverside's:
-
-- Spring Open 2026, which started three hours before the seed and is
-  closed by it, with results released: Sum of Two on judgekit/classic@v1,
-  Grid Islands on riverside/standard@v1 with two subtasks and its points
-  on release,
-  Making Change on riverside/coins@v1, whose check shows its entrants
-  can't import the checker's numpy, due once bob's submission is in,
-  so carol's and erin's a minute later are late, and Guess the Number on
-  judgekit/interactive@v1, where carol's second try, after her solve,
-  runs past its time limit and so moves no board. Two
-  leaderboards: ICPC standings and points. A question bob asked, answered
-  in public, and an announcement.
-- Summer Relay 2026, running: Closest Pair on judgekit/special@v1, whose
-  checker gives part of a test's points to a pair that is close but not
-  closest, Two Sum on alice/two-sum@v1, where erin's solution misses a
-  pair of equal numbers, Round Trip on dan/round-trip@v1, and four sums on
-  judgekit/classic@v1, each naming its toolchain or its packages: Array Sum
-  with numpy, Java Sum on Java 25, Kotlin Sum with JUnit 5 from Maven
-  Central and TypeScript Sum with chai from npm, and Function Sum on
-  judgekit/harness@v1, where erin's function is wrong for large numbers.
-  A relay points board, two
-  more days on Round Trip for erin, and a question from her not yet
-  answered.
-- Autumn Open 2026, a draft with one task not written yet, Either Sum
-  on judgekit/detect@v1, whose entrants have docopt, built from its
-  source, and whose checks, one in each language, pass at its save, and
-  Keyword Count on judgekit/classic@v1, whose entrants have
-  pyahocorasick, built from its C source with the C compiler its lock
-  holds, and whose check passes at its save.
-
-The seed's files are beside this module: `workflows/<owner>/<name>/v<n>/`
-for each version and `draft/` for what a draft changes after its last
-version; `contests/<contest>/tasks/<task>/` for each task's files; each
-version's and task's request in its `request.yaml`; and
-`programs/<contest>/<task>/<person>-<n>.<ext>` for each submission, sent
-in that order.
+"""What the development stack is seeded with: five people, two orgs, the
+workflows they build on each other's, and three contests, made through the API
+as each person would make it, every submission graded by the real grading machine.
 """
 
 from __future__ import annotations
 
-import hashlib
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -112,22 +33,18 @@ LANGUAGES = {
     ".R": "r",
     ".rb": "ruby",
 }
-"""Each seeded program's language, by its file's suffix."""
 ON_TIME = "bob"
 """Who sends Spring's late task its first submission, before it is due."""
 LATE_BY = timedelta(minutes=1)
 """How long after the due time everyone else's submissions to it are sent."""
 GRADINGS_WAIT = timedelta(minutes=30)
-"""How long the seed waits for all its gradings to finish."""
 GRADINGS_POLL = 5
 """Seconds between looks at the gradings still going."""
 
 
 @dataclass(frozen=True)
 class Workflow:
-    """A workflow made by `maker` and owned by `owner`, its versions
-    published in order, what its draft changes after them, and any file
-    `made` adds to the draft by an upload before v1."""
+    """`made` adds files to the draft by an upload before v1."""
 
     maker: str
     owner: str
@@ -166,7 +83,7 @@ workflow that uses it."""
 
 
 def seed(callers: dict[str, api.Caller], say: Callable[[str], None]) -> None:
-    """Everything above, each step as the person who would take it."""
+    """Each step as the person who would take it."""
     alice, dan = callers["alice"], callers["dan"]
     say("making the orgs")
     make_orgs(alice, dan)
@@ -177,8 +94,6 @@ def seed(callers: dict[str, api.Caller], say: Callable[[str], None]) -> None:
 
 
 def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) -> None:
-    """The three contests, Spring Open run and closed, once the workflows
-    their tasks use are published."""
     alice = callers["alice"]
     now = datetime.now(UTC).replace(second=0, microsecond=0)
     spring_start, relay_start = now - timedelta(hours=3), now - timedelta(hours=1)
@@ -267,7 +182,6 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
 def all_graded(
     callers: dict[str, api.Caller], sent: list[tuple[str, str, int]]
 ) -> list[dict[str, Any]]:
-    """Each sent submission's grading, once all have finished."""
     deadline = time.monotonic() + GRADINGS_WAIT.total_seconds()
     found: dict[int, dict[str, Any]] = {}
     while True:
@@ -286,6 +200,10 @@ def all_graded(
         time.sleep(GRADINGS_POLL)
 
 
+NEW_ORG = {"display_name": None, "description": ""}
+"""An org's profile as it is made, which the change to it names."""
+
+
 def make_orgs(alice: api.Caller, dan: api.Caller) -> None:
     alice.send("POST", "/orgs", {"name": CLUB})
     alice.send(
@@ -294,6 +212,7 @@ def make_orgs(alice: api.Caller, dan: api.Caller) -> None:
         {
             "display_name": "Riverside Coding Club",
             "description": "Weekly practice and two opens a year.",
+            "seen": NEW_ORG,
         },
     )
     dan.send("POST", "/orgs", {"name": KIT})
@@ -303,14 +222,13 @@ def make_orgs(alice: api.Caller, dan: api.Caller) -> None:
         {
             "display_name": "Judge Kit",
             "description": "Judging workflows to build on: checkers and judges.",
+            "seen": NEW_ORG,
         },
     )
     alice.send("POST", f"/orgs/{CLUB}/roles", {"username": "dan", "role": "manager"})
 
 
 def publish(maker: api.Caller, workflow: Workflow) -> None:
-    """Make the workflow, publish each version from its folder, and save
-    what its draft changes after them."""
     path = f"/workflows/{workflow.owner}/{workflow.name}"
     folder = HERE / "workflows" / workflow.owner / workflow.name
     maker.send("POST", "/workflows", {"owner": workflow.owner, "name": workflow.name})
@@ -325,23 +243,10 @@ def publish(maker: api.Caller, workflow: Workflow) -> None:
 
 
 def upload(maker: api.Caller, path: str, name: str, content: bytes) -> str:
-    """Upload `content` for the draft's file `name`; the upload's id."""
-    slot = maker.send(
-        "POST",
-        f"{path}/uploads",
-        {
-            "path": name,
-            "size": len(content),
-            "sha256": hashlib.sha256(content).hexdigest(),
-        },
-    )
-    api.put_upload(maker, slot, content)
-    maker.send("POST", f"{path}/uploads/{slot['id']}/complete", {})
-    return str(slot["id"])
+    return api.send_in_parts(maker, f"{path}/part-uploads", name, content)
 
 
 def write(alice: api.Caller, contest: str, settings: str) -> None:
-    """Make the contest and its tasks, and write its settings."""
     alice.send("POST", f"/orgs/{CLUB}/contests", {"name": contest})
     for task in contests_tasks(contest):
         alice.send("POST", f"{contest_path(contest)}/tasks", {"name": task})
@@ -357,8 +262,7 @@ def contests_tasks(contest: str) -> tuple[str, ...]:
 
 
 def register(entrant: api.Caller, contest: str, name: str | None = None) -> str:
-    """Register the caller, under `name` where entrants are teams; the new
-    entrant's id."""
+    """`name` is for contests where entrants are teams."""
     made = entrant.send("POST", f"{contest}/entrants", {"name": name} if name else {})
     return str(made["id"])
 
@@ -372,8 +276,6 @@ def approve_everyone(organiser: api.Caller, contest: str) -> None:
 
 
 def threads(callers: dict[str, api.Caller]) -> None:
-    """Bob's question on Grid Islands, answered for everyone; an
-    announcement; and erin's question on Closest Pair, waiting."""
     spring, relay = contest_path(contests.SPRING), contest_path(contests.RELAY)
     asked = callers["bob"].send(
         "POST",
@@ -382,11 +284,12 @@ def threads(callers: dict[str, api.Caller]) -> None:
             "title": "Diagonal land",
             "body": "Are two land cells that touch only at a corner the same island?",
             "task": "islands",
+            "idempotency_key": uuid.uuid4().hex,
         },
     )
     callers["alice"].send(
         "POST",
-        f"{spring}/clarifications/{asked['asker']}/{asked['number']}/announcement",
+        f"{spring}/organise/questions/{asked['asker']}/{asked['number']}/announcement",
         {
             "title": "Grid Islands: corners do not join",
             "body": "Cells that touch only at a corner are separate islands.",
@@ -398,6 +301,7 @@ def threads(callers: dict[str, api.Caller]) -> None:
         {
             "title": "Results after the close",
             "body": "Grid Islands' points are shown once we release the results.",
+            "idempotency_key": uuid.uuid4().hex,
         },
     )
     callers["erin"].send(
@@ -407,13 +311,13 @@ def threads(callers: dict[str, api.Caller]) -> None:
             "title": "Same number twice?",
             "body": "If k is 10 and 5 appears once, may I print its place twice?",
             "task": "pairs",
+            "idempotency_key": uuid.uuid4().hex,
         },
     )
 
 
 def submissions() -> list[tuple[str, str, str, Path]]:
-    """Each program under `programs/`, as who sends it to which task: in
-    each contest and task, everyone's first before anyone's second."""
+    """In each contest and task, everyone's first before anyone's second."""
     found: list[tuple[str, str, str, Path]] = []
     for contest in sorted((HERE / "programs").iterdir()):
         for task in sorted(contest.iterdir()):
@@ -444,7 +348,6 @@ def submit(
 
 
 def task_files(contest: str, task: str) -> dict[str, str]:
-    """The task's files but its request."""
     return {
         name: file.read_text(encoding="utf-8")
         for name, file in api.files_of(task_folder(contest, task)).items()
@@ -453,7 +356,6 @@ def task_files(contest: str, task: str) -> dict[str, str]:
 
 
 def task_request(contest: str, task: str) -> str:
-    """The task's request, as YAML."""
     return (task_folder(contest, task) / api.REQUEST_FILE).read_text(encoding="utf-8")
 
 

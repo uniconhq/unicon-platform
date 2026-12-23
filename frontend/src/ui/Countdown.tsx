@@ -7,12 +7,11 @@ import classes from './Countdown.module.css';
 export type CountdownLine = { key: string; text: string };
 
 /**
- * A countdown by the server's clock, never the browser's. `lines` says it at
- * `at`; until the server's time is in (`counting` false) they should say only
- * when each moment falls. A server that did not answer leaves the browser's
- * clock to count by, and it says so. `onBoundary` is called as `phaseAt`
- * changes, which is when the page changes on the server too. `row` sets the
- * lines side by side; otherwise they lead a contest's page.
+ * A countdown by the server's clock, never the browser's. Until the server's
+ * time is in (`counting` false) `lines` should say only when each moment
+ * falls. A server that did not answer leaves the browser's clock to count by,
+ * and it says so. `onBoundary` is called as `phaseAt` changes, which is when
+ * the page changes on the server too.
  */
 export function Countdown({
   label,

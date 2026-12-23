@@ -1,25 +1,27 @@
-"""A task's own files downloaded by its organisers through the download door:
-any file of the task, typed or uploaded, at the version a read of it named,
-for whoever holds a role reaching the task, observer or above, at the task,
-its contest or its org. The door is where at the forge the proxy reads the
-file whole and the credential it presents there; the bytes never pass
-through the platform. Someone holding no role there, an entrant included,
-is refused before any door opens, and so are a path that is not plain and a
-version that is not a commit's id.
+"""A task's own files downloaded by its organisers through the download door, for
+whoever holds a role reaching the task; the bytes never pass through the platform.
 """
-
-import hashlib
 
 import pytest
 
+from forge.domain.content import Edit, Uploaded
 from forge.domain.errors import Forbidden, InvalidPath, NotFound
 from forge.domain.identity import AsUser
 from forge.domain.ids import TaskId, VersionId
 from forge.domain.roles import Role, Scope
 from forge.domain.uploads import Door
 from forge.runtime.setup import Setup
-from forge.services import access, files, roles, uploads
-from tests.services.conftest import Acme, Entered, make_task, organiser, signed_in
+from forge.services import access, files, roles
+from forge.testing import save_task
+from tests.services.conftest import (
+    Acme,
+    Entered,
+    make_task,
+    opened_as,
+    organiser,
+    signed_in,
+    task_file,
+)
 
 DATA = b"a test's answer, pretend it is gigabytes\n" * 64
 PATH = "data/answer.bin"
@@ -29,15 +31,8 @@ async def _uploaded(setup: Setup, acme: Acme, task: TaskId, path: str = PATH) ->
     """An upload saved into the task at `path`, the way an organiser's
     browser sends one.
     """
-    digest = hashlib.sha256(DATA).hexdigest()
-    slot = await uploads.task_file_slot(
-        setup, acme.ada, task, path=path, size=len(DATA), sha256=digest
-    )
-    session = await signed_in(setup, acme.fake, 7)
-    door = await uploads.door(setup, session, slot.id, length=len(DATA))
-    acme.fake.uploads.send(door.path, door.authorization, DATA)
-    await uploads.complete(setup, session, task, slot.id)
-    await files.write_upload(setup, acme.ada, task, path, slot.id, None, confirm=True)
+    upload = await task_file(setup, acme, task, path, DATA)
+    await save_task(setup, acme.ada, task, {path: Edit(Uploaded(upload), None)}, confirm=True)
 
 
 async def _version(setup: Setup, acme: Acme, task: TaskId, path: str) -> VersionId:
@@ -77,6 +72,7 @@ async def test_whoever_holds_a_role_reaching_the_task_downloads_its_files(
     upload = await files.download(
         setup, obi, entered.task, PATH, await _version(setup, acme, entered.task, PATH)
     )
+    assert opened_as(acme.fake, "media_door") == [33, 33]
 
     head = await acme.fake.content.read_file(acme.ada.identity, entered.task, "task.yaml")
     assert await acme.fake.content.fetch(typed) == head.content
@@ -178,13 +174,13 @@ async def test_a_path_that_is_not_plain_opens_no_door(
 async def test_a_version_that_is_not_a_commits_id_opens_no_door(
     setup: Setup, acme: Acme, entered: Entered, version: str
 ) -> None:
-    # The forge's `ref` would read a name as a branch or a tag first.
+    # The git host's `ref` would read a name as a branch or a tag first.
     with pytest.raises(NotFound):
         await files.download(setup, acme.ada, entered.task, "task.yaml", VersionId(version))
     assert acme.fake.calls_to("media_door") == []
 
 
-async def test_a_file_or_a_version_the_task_does_not_have_is_the_forges_refusal(
+async def test_a_file_or_a_version_the_task_does_not_have_is_the_git_hosts_refusal(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     version = await _version(setup, acme, entered.task, "task.yaml")

@@ -7,7 +7,7 @@ import { publicationList, publishedTask, repoFiles, taskState } from '@/test/org
 
 const SETTINGS = '/orgs/acme/contests/spring/tasks/sum/settings';
 
-describe('every file of a task, to read (M51)', { timeout: 20_000 }, () => {
+describe('every file of a task, to read', { timeout: 20_000 }, () => {
   it('lets an admin view every file the task holds, read-only', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
     const user = userEvent.setup();
@@ -35,7 +35,7 @@ describe('every file of a task, to read (M51)', { timeout: 20_000 }, () => {
     ).toBeNull();
   });
 
-  it('offers an observer the view of every file too, as the forge lets them read it', async () => {
+  it('offers an observer the view of every file too, as the server lets them read it', async () => {
     server.use(
       ...signedInAs('observer', { task: publishedTask }),
       taskState,

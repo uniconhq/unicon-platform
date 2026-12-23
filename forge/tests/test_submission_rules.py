@@ -1,12 +1,10 @@
-"""The rules under uploads and submissions, with no database: a file name and
-the parts of a large file; the form an entrant fills, from the plan's
-entrant inputs and the task's form details; what a submission lays out,
-keeping the contract, and what it refuses, input by input and part by part;
-and the note its protected version carries.
+"""The rules under uploads and submissions, with no database: file names and
+parts, the entrant's form, and what a submission lays out and refuses.
 """
 
 import json
 import uuid
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -21,6 +19,7 @@ from forge.domain.run_task import Run
 from forge.domain.submissions import (
     Field,
     FieldPart,
+    Note,
     Option,
     SubmittedInput,
     UploadedFile,
@@ -55,7 +54,11 @@ from forge.domain.uploads import (
         ("what?.py", False),
         ("a\x7fb.py", False),
         (" main.py", False),
+        ("x" * 255, True),
         ("x" * 256, False),
+        ("é" * 127, True),
+        ("é" * 128, False),
+        ("語" * 86, False),
         (".gitattributes", False),
         (".GIT", False),
         (".git.", False),
@@ -66,6 +69,13 @@ from forge.domain.uploads import (
 )
 def test_a_file_name_is_one_plain_name(name: str, fine: bool) -> None:
     assert (filename_problem(name) is None) is fine
+
+
+def test_a_name_longer_than_linux_takes_says_how_long_it_is() -> None:
+    assert filename_problem("語" * 90 + ".py") == (
+        "This file name is too long: it takes 273 bytes, and the most is 255. A letter such as "
+        "é takes 2 bytes, and one such as 語 takes 3. Give a shorter name."
+    )
 
 
 def test_a_pointer_is_the_three_lines_git_lfs_reads() -> None:
@@ -411,15 +421,50 @@ def test_every_input_that_does_not_fit_is_named_together() -> None:
     assert [error["input"] for error in errors] == ["ghost", "alpha", "note"]
 
 
+def test_a_problem_names_the_input_by_the_label_its_entrant_reads() -> None:
+    labelled = Field(id="lang", type=Type.TEXT, label="Your language")
+
+    with pytest.raises(InvalidInputs) as refused:
+        lay_out_runs((labelled,), {}, {}, {})
+
+    assert refused.value.detail == (
+        "There is a problem with the input Your language: This input is required."
+    )
+    assert [error["input"] for error in refused.value.extra["errors"]] == ["lang"]
+
+
 def test_a_key_is_short_random_text_and_its_note_reads_back() -> None:
     assert key_is_valid(str(uuid.uuid4()))
     assert not key_is_valid("short")
     assert not key_is_valid("has space 12345")
     assert not key_is_valid("x" * 129)
-    assert read_note(write_note("key-12345678")) == "key-12345678"
-    assert read_note(None) is None
-    assert read_note("[1") is None
-    assert read_note("idempotency_key: 7") is None
+    arrived = datetime(2026, 9, 30, 9, 59, 58, 250000, tzinfo=UTC)
+    note = Note("key-12345678", arrived, 8, (uuid.uuid4(), uuid.uuid4()))
+    assert read_note(write_note(note)) == note
+
+
+GOOD_NOTE = (
+    "idempotency_key: k\narrived_at: 2026-09-30 09:59:58+00:00\nsubmitted_by: 8\nuploads: []\n"
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "None",
+        "{",
+        "idempotency_key: k",
+        GOOD_NOTE.replace("2026-09-30 09:59:58+00:00", "yesterday"),
+        GOOD_NOTE.replace("2026-09-30 09:59:58+00:00", "2026-09-30 09:59:58"),
+        GOOD_NOTE.replace("8", "bob"),
+        GOOD_NOTE.replace("[]", "[u1]"),
+    ],
+)
+def test_a_note_that_does_not_read_is_refused(text: str) -> None:
+    assert read_note(GOOD_NOTE).by == 8
+    with pytest.raises(ValueError, match="does not read"):
+        read_note(text)
 
 
 ROUTE1, ROUTE3, CODE = (uuid.uuid4() for _ in range(3))

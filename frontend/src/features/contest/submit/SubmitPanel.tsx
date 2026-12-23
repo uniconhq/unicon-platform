@@ -1,7 +1,7 @@
-import { type FormEvent, type ReactNode } from 'react';
+import { type SubmitEvent, type ReactNode } from 'react';
 import { describeError } from '@/api/describe-error';
 import type { ApiError } from '@/api/problem';
-import type { InputField } from '@/api/types';
+import type { InputField } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
@@ -11,22 +11,22 @@ import { TextInput } from '@/ui/TextInput';
 import { Textarea } from '@/ui/Textarea';
 import { formatLimit } from '@/lib/size';
 import { partTitle, partsOf } from '@/lib/submitted';
+import { formatWhen } from '@/lib/time';
 import { useFocusOnShow } from '@/lib/use-focus-on-show';
 import {
   entryOf,
   pathOf,
+  takesFiles,
   takesPaths,
   type Draft,
   type Entry,
+  type InputProblem,
   type OneEntry,
 } from './draft';
 import type { Phase } from './use-submit';
 import shared from '../contest.module.css';
 import classes from './submit.module.css';
 
-/**
- * What the panel says about itself: the submission just made.
- */
 export type Notice = { kind: 'submitted'; number: number };
 
 /**
@@ -45,39 +45,58 @@ function Said({ role, children }: { role: 'status' | 'alert'; children: ReactNod
   );
 }
 
-type Problem = { input: string; message: string };
-
-function problemsOf(error: ApiError): Problem[] {
+function problemsOf(error: ApiError | null): InputProblem[] {
+  if (error?.code !== 'invalid_inputs') return [];
   const value = error.extensions['errors'];
   if (!Array.isArray(value)) return [];
   return value.filter(
-    (item): item is Problem =>
+    (item): item is InputProblem =>
       typeof item === 'object' &&
       item !== null &&
-      typeof (item as Problem).input === 'string' &&
-      typeof (item as Problem).message === 'string',
+      typeof (item as InputProblem).input === 'string' &&
+      typeof (item as InputProblem).message === 'string',
   );
 }
 
-/**
- * A refusal in words, and what it names: each problem with the
- * input it is about, for `invalid_inputs`, and the input whose limit a file
- * broke, for `too_large`.
- */
-function Refusal({ error, inputs }: { error: ApiError; inputs: InputField[] }) {
+function Refusal({
+  error,
+  inputs,
+  onAgain,
+}: {
+  error: ApiError;
+  inputs: InputField[];
+  onAgain: () => void;
+}) {
   const labelOf = (id: string) => inputs.find((input) => input.id === id)?.label ?? id;
-  const problems = error.code === 'invalid_inputs' ? problemsOf(error) : [];
+  const problems = problemsOf(error);
   const input = error.extensions['input'];
-  const { title, message } = describeError(error, 'Couldn’t submit');
+  const closedAt = error.extensions['closed_at'];
+  const { title, message } =
+    error.code === 'task_closed' && typeof closedAt === 'string'
+      ? {
+          title: 'Not accepted',
+          message: `The task closed at ${formatWhen(new Date(closedAt))}, before everything you were sending had arrived.`,
+        }
+      : describeError(
+          error,
+          error.code === 'submission_unanswered'
+            ? 'Not known whether it was submitted'
+            : 'Couldn’t submit',
+        );
   return (
     <Said role="alert">
       <p className={classes.refusedTitle}>{title}</p>
-      <BodyText>{message}</BodyText>
+      <BodyText>
+        {problems.length > 0
+          ? 'Nothing was submitted. Fix what is listed and submit again.'
+          : message}
+      </BodyText>
       {problems.length > 0 && (
         <ul className={classes.problems}>
           {problems.map((problem) => (
-            <li key={`${problem.input}: ${problem.message}`}>
-              {labelOf(problem.input)}: {problem.message}
+            <li key={`${problem.input}: ${String(problem.part)}: ${problem.message}`}>
+              {namedPart(inputs, problem.input, problem.part) ?? labelOf(problem.input)}
+              : {problem.message}
             </li>
           ))}
         </ul>
@@ -88,11 +107,15 @@ function Refusal({ error, inputs }: { error: ApiError; inputs: InputField[] }) {
           {namedPart(inputs, input, error.extensions['part']) ?? labelOf(input)}
         </BodyText>
       )}
+      {error.code === 'not_ready' && (
+        <Button variant="secondary" onClick={onAgain}>
+          Try again
+        </Button>
+      )}
     </Said>
   );
 }
 
-/** The part a `too_large` names: its input, then the title its upload box shows. */
 function namedPart(inputs: InputField[], id: string, part: unknown): string | null {
   if (typeof part !== 'number') return null;
   const input = inputs.find((found) => found.id === id);
@@ -101,7 +124,6 @@ function namedPart(inputs: InputField[], id: string, part: unknown): string | nu
   return `${input.label}, ${partTitle(found.title, part - 1)}`;
 }
 
-/** The helper line under a file input: how large its file, or its files together, may be. */
 function fileHint(input: InputField): string {
   const limit = formatLimit(input.max_size);
   return input.type === 'folder' ? `At most ${limit} in all.` : `At most ${limit}.`;
@@ -116,23 +138,23 @@ function numberHint(input: InputField): string | undefined {
   return undefined;
 }
 
-/**
- * One input's field: a drop zone, a choice, or a value; for an input given
- * in parts, one such field for each part, each by its title.
- */
 function Field({
   input,
   entry,
+  problems,
   onChange,
   busy,
   sentOf,
 }: {
   input: InputField;
   entry: Entry;
+  problems: InputProblem[];
   onChange: (entry: Entry) => void;
   busy: boolean;
   sentOf: (file: File) => number | null;
 }) {
+  const problemAt = (part?: number) =>
+    problems.find((each) => each.input === input.id && each.part === part)?.message;
   if (entry.kind !== 'parts') {
     return (
       <OneField
@@ -140,6 +162,7 @@ function Field({
         label={input.label}
         sizeHint={fileHint(input)}
         entry={entry}
+        error={problemAt()}
         onChange={onChange}
         busy={busy}
         sentOf={sentOf}
@@ -152,6 +175,9 @@ function Field({
   return (
     <fieldset className={classes.parts}>
       <legend className={classes.partsLegend}>{input.label}</legend>
+      {problemAt() !== undefined && (
+        <p className={classes.refusedTitle}>{problemAt()}</p>
+      )}
       {parts.map((part, index) => {
         const one = entry.parts[index];
         if (one === undefined) return null;
@@ -163,6 +189,7 @@ function Field({
             label={title}
             sizeHint={`At most ${formatLimit(part.max_size)}.`}
             entry={one}
+            error={problemAt(index + 1)}
             onChange={(next) =>
               onChange({
                 kind: 'parts',
@@ -178,15 +205,13 @@ function Field({
   );
 }
 
-/**
- * One field, by `label`: a drop zone, a choice, or a value. An enum with
- * only one option has nothing to choose, so it is a line saying which.
- */
+/** An enum with only one option has nothing to choose, so it is a line saying which. */
 function OneField({
   input,
   label,
   sizeHint,
   entry,
+  error,
   onChange,
   busy,
   sentOf,
@@ -196,6 +221,7 @@ function OneField({
   /** How large its files may be, for a drop zone. */
   sizeHint: string;
   entry: OneEntry;
+  error: string | undefined;
   onChange: (entry: OneEntry) => void;
   busy: boolean;
   sentOf: (file: File) => number | null;
@@ -206,6 +232,7 @@ function OneField({
         <FileDrop
           label={label}
           description={sizeHint}
+          error={error}
           folder={takesPaths(input)}
           pathOf={(file) => pathOf(input, file)}
           files={entry.files}
@@ -228,6 +255,7 @@ function OneField({
           <Select
             label={label}
             value={entry.option}
+            error={error}
             options={options.map((option) => ({
               value: option.id,
               label: option.name,
@@ -255,6 +283,7 @@ function OneField({
           <TextInput
             label={label}
             description={numberHint(input)}
+            error={error}
             value={entry.text}
             onChange={(text) => onChange({ kind: 'text', text })}
             inputMode="decimal"
@@ -264,6 +293,7 @@ function OneField({
       ) : (
         <Textarea
           label={label}
+          error={error}
           value={entry.text}
           onChange={(text) => onChange({ kind: 'text', text })}
           readOnly={busy}
@@ -280,13 +310,34 @@ const PHASE: Record<Exclude<Phase, 'idle'>, string> = {
   submitting: 'Submitting.',
 };
 
-/**
- * The form a contestant submits from: one field per input the task takes
- * from them, in the task's order, and Submit. `draft` is what is in it,
- * owned by the page, which empties it once a submit has gone through.
- * `notice` is what it says about the last thing it did; `refusal` is why the
- * last submit was turned away.
- */
+/** What came of the last submit, said on a task that has closed since too. */
+export function SubmitAnswer({
+  inputs,
+  refusal,
+  notice,
+  onAgain,
+}: {
+  inputs: InputField[];
+  refusal: ApiError | null;
+  notice: Notice | null;
+  /** Sends the same submission once more. */
+  onAgain: () => void;
+}) {
+  if (refusal !== null) {
+    return <Refusal error={refusal} inputs={inputs} onAgain={onAgain} />;
+  }
+  if (notice === null) return null;
+  return (
+    <Said key={`submitted ${notice.number}`} role="status">
+      <BodyText>Submitted as #{notice.number}.</BodyText>
+      <BodyText tone="secondary">
+        It is in your submissions below, and graded there.
+      </BodyText>
+    </Said>
+  );
+}
+
+/** `draft` is owned by the page, which empties it once a submit has gone through. */
 export function SubmitPanel({
   inputs,
   draft,
@@ -295,7 +346,8 @@ export function SubmitPanel({
   phase,
   sentOf,
   refusal,
-  notice,
+  timed,
+  off,
 }: {
   inputs: InputField[];
   draft: Draft;
@@ -304,11 +356,14 @@ export function SubmitPanel({
   phase: Phase;
   sentOf: (file: File) => number | null;
   refusal: ApiError | null;
-  notice: Notice | null;
+  /** Whether the task has a due or a close, which the uploads must finish before. */
+  timed: boolean;
+  /** Nothing may be submitted now: what is filled in can be read and copied. */
+  off: boolean;
 }) {
   const busy = phase !== 'idle';
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     onSubmit();
   };
@@ -328,28 +383,26 @@ export function SubmitPanel({
           key={input.id}
           input={input}
           entry={entryOf(draft, input)}
+          problems={problemsOf(refusal)}
           onChange={(entry) => onDraftChange({ ...draft, [input.id]: entry })}
-          busy={busy}
+          busy={busy || off}
           sentOf={sentOf}
         />
       ))}
+      {timed && !off && inputs.some(takesFiles) && (
+        <BodyText tone="secondary">
+          It counts as submitted once your files have finished uploading, so leave time
+          for that.
+        </BodyText>
+      )}
       <div>
-        <Button type="submit" loading={busy}>
+        <Button type="submit" loading={busy} disabled={off}>
           Submit
         </Button>
       </div>
       <div role="status" aria-label="Sending">
         {busy && <BodyText tone="secondary">{PHASE[phase]}</BodyText>}
       </div>
-      {refusal !== null && !busy && <Refusal error={refusal} inputs={inputs} />}
-      {refusal === null && !busy && notice?.kind === 'submitted' && (
-        <Said key={`submitted ${notice.number}`} role="status">
-          <BodyText>Submitted as #{notice.number}.</BodyText>
-          <BodyText tone="secondary">
-            It is in your submissions below, and graded there.
-          </BodyText>
-        </Said>
-      )}
     </form>
   );
 }

@@ -4,20 +4,31 @@ task's own jobs and the locked environment. No plan is
 stored: forge plans a publication again from its files when it reads it."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
-from forge.domain import exact_json
 from forge.domain.checks import TaskCheck
 from forge.domain.ci_files.jobs import FILES_TOO_LARGE, VALUE_MAX, VALUE_TOO_LARGE
-from forge.domain.ci_files.main_file import ENVIRONMENT, PrimitiveUse, WorkflowUse, lock_pointer
+from forge.domain.ci_files.main_file import PrimitiveUse, WorkflowUse
 from forge.domain.ci_files.task_file import Call, OwnJob, TaskFacts
 from forge.domain.definitions import Part, TaskDefinition
 from forge.domain.environment import EnvironmentLock
 from forge.domain.grading import CHECKOUT_ALLOWANCE, wall_of
-from forge.domain.port_values import scalar_to_text
 from forge.domain.run_plan.models import PipelineStep, RunPlan
 from forge.domain.run_plan.records import PIPELINES, RUN_ENTRY_KB
+from forge.domain.run_plan.values import (
+    FromEntrant,
+    Inputs,
+    Links,
+    NamedFiles,
+    PerRun,
+    Plain,
+    Programs,
+    Several,
+    TaskFile,
+    Written,
+    write,
+)
 from forge.domain.run_task.models import RunTask
 from forge.domain.types import FILES, declared
 from forge.domain.yaml_models import Problem
@@ -49,72 +60,48 @@ def held_steps(plan: RunPlan, kind: str) -> dict[str, list[PipelineStep]]:
     return found
 
 
-def _given(value: object, files: bool) -> Any:
-    """A value the task gives an input, as its pointer: a task path for a
-    file or folder, the value as text for any other type."""
-    return {"task": f"/{value}"} if files else scalar_to_text(value)
-
-
-def _column(values: Sequence[object], files: bool) -> dict[str, Any]:
-    """A value per run, aligned with the runs."""
-    if files:
-        return {"task": [f"/{each}" for each in values]}
-    return {"value": [scalar_to_text(each) for each in values]}
+def _given(given: object, files: bool) -> TaskFile | Plain:
+    return TaskFile(str(given)) if files else Plain(given)
 
 
 def call_values(
     task: RunTask, declarations: Mapping[str, Any], check: TaskCheck | None = None
-) -> dict[str, str]:
-    """Each workflow input's value in one call, as one JSON text (Decision
-    22): the entrant's, or, in a check's call, the check's; the run's, a
-    column over the runs; or the task's setting. An input the task leaves
-    out is not passed."""
-    found: dict[str, Any] = {}
+) -> dict[str, Written | PerRun]:
+    """Each workflow input's value in one call. An input the task leaves out
+    is not passed."""
+    found: dict[str, Written | PerRun] = {}
     for name, declaration in declarations.items():
         kind = declared(declaration)
         files = isinstance(kind, dict) and kind.get("type") in FILES
-        parts = [part.number for run in task.runs if isinstance(part := run.key.get(name), Part)]
-        if name in task.entrant and check is None:
-            found[name] = {"entrant": name, "part": parts} if parts else {"entrant": name}
-        elif name in task.entrant and check is not None:
-            found[name] = (
-                _column([check.part(name, number) for number in parts], files)
-                if parts
-                else _given(check.part(name, None), files)
-            )
+        if name in task.entrant:
+            keys = [run.key.get(name) for run in task.runs]
+            parts: list[int | None] = [key.number for key in keys if isinstance(key, Part)]
+            each = [
+                FromEntrant(name, part) if check is None else _given(check.part(name, part), files)
+                for part in (parts or [None])
+            ]
+            found[name] = PerRun(tuple(each)) if parts else each[0]
         elif task.runs and name in task.runs[0].key:
-            found[name] = _column([run.key[name] for run in task.runs], files)
+            found[name] = PerRun(tuple(_given(run.key[name], files) for run in task.runs))
         elif name in task.settings:
             found[name] = _given(task.settings[name], files)
-    return {name: exact_json.dumps(value) for name, value in found.items()}
+    return found
 
 
-def _own_value(value: Mapping[str, Any]) -> str:
-    """A port's value in the plan, as a job of the task's own reads it: a
-    build reads the pinned workflow `pin`, and a value's program the runs
-    file of `runs`."""
-    if "task" in value:
-        return exact_json.dumps({"task": f"/{value['task']}"})
-    if "workflow" in value:
-        return exact_json.dumps({"workflow": f"/{value['workflow']}", "pin": value.get("pin", 0)})
-    if "runs" in value:
-        return exact_json.dumps({"runs": list(value["runs"])})
-    if ENVIRONMENT in value:
-        (key,) = value[ENVIRONMENT]["sets"]
-        return lock_pointer(key)
-    return exact_json.dumps(scalar_to_text(value["value"]))
-
-
-def _own_ports(inputs: Mapping[str, Any]) -> dict[str, str]:
-    found: dict[str, str] = {}
+def _own_ports(inputs: Inputs) -> dict[str, Written]:
+    """A job's port of several values is one port for each, by its name or
+    its place."""
+    found: dict[str, Written] = {}
     for port, value in inputs.items():
-        if "files" in value:
-            found |= {f"{port}/{name}": _own_value(each) for name, each in value["files"].items()}
-        elif "items" in value:
-            items = enumerate(value["items"])
-            found |= {f"{port}/{index}": _own_value(each) for index, each in items}
-        else:
-            found[port] = _own_value(value)
+        match value:
+            case NamedFiles(files):
+                found |= {f"{port}/{name}": each for name, each in files.items()}
+            case Several(values):
+                found |= {f"{port}/{index}": each for index, each in enumerate(values)}
+            case Programs() | Links():
+                raise AssertionError("a job of the task's own runs one program")
+            case _:
+                found[port] = value
     return found
 
 
@@ -129,11 +116,8 @@ def task_facts(
     lock: EnvironmentLock | None,
     results_origin: str,
 ) -> TaskFacts:
-    """The facts of a planned task's files. `declarations` is the
-    workflow's inputs as declared, `exec_use` exec as the task's own jobs
-    run it, `pins` the workflows a build step may read, the
-    task's own first, and `results_origin` the origin of the store's
-    links."""
+    """The facts of a planned task's files. `pins` holds the workflows a
+    build step may read, the task's own first."""
     builds: list[OwnJob] = []
     scores: list[OwnJob] = []
     for kind in PIPELINES:
@@ -146,7 +130,7 @@ def task_facts(
         workflow=workflow,
         grade=Call(call_values(task, declarations)),
         checks=[Call(call_values(task, declarations, check)) for check in task.checks],
-        lock=lock.model_dump(mode="json") if lock is not None else None,
+        lock=lock,
         pins=pins,
         builds=builds,
         scores=scores,
@@ -157,37 +141,37 @@ def task_facts(
 
 def size_problems(facts: TaskFacts, task: TaskDefinition) -> list[Problem]:
     """Each value the task's calls pass over `VALUE_MAX`, such as a column
-    of too many runs: the task's own, at its input or `runs`, then each
-    check's in its place."""
+    of too many runs."""
     columns = set(task.columns)
+    graded = facts.grade.values
     problems = [
-        Problem(
-            path=("runs",) if name in columns else ("inputs", name),
-            message=VALUE_TOO_LARGE,
-        )
-        for name, value in facts.grade.values.items()
-        if len(value.encode()) > VALUE_MAX
+        Problem(path=("runs",) if name in columns else ("inputs", name), message=VALUE_TOO_LARGE)
+        for name, value in graded.items()
+        if _too_large(value)
     ]
-    if _task_lines(facts.grade.values) > VALUE_MAX:
+    if _task_lines(graded) > VALUE_MAX:
         problems.append(Problem(path=("inputs",), message=FILES_TOO_LARGE))
     for index, call in enumerate(facts.checks):
         problems += [
             Problem(path=("checks", index, "submit", name), message=VALUE_TOO_LARGE)
             for name, value in call.values.items()
-            if len(value.encode()) > VALUE_MAX and facts.grade.values.get(name) != value
+            if _too_large(value) and graded.get(name) != value
         ]
-        if _task_lines(call.values) > VALUE_MAX >= _task_lines(facts.grade.values):
+        if _task_lines(call.values) > VALUE_MAX >= _task_lines(graded):
             problems.append(Problem(path=("checks", index, "submit"), message=FILES_TOO_LARGE))
     return problems
 
 
-def _task_lines(values: Mapping[str, str]) -> int:
+def _too_large(value: Written | PerRun) -> bool:
+    return len(write(value).encode()) > VALUE_MAX
+
+
+def _task_lines(values: Mapping[str, Written | PerRun]) -> int:
     """The bytes of every task path the values name, a line each: what one
     step's checkout is given at most, in one variable."""
-    total = 0
-    for value in values.values():
-        pointer = exact_json.loads(value)
-        if isinstance(pointer, dict) and "task" in pointer:
-            paths = pointer["task"] if isinstance(pointer["task"], list) else [pointer["task"]]
-            total += sum(len(path.encode()) + 1 for path in paths)
-    return total
+    each = [
+        one
+        for value in values.values()
+        for one in (value.values if isinstance(value, PerRun) else (value,))
+    ]
+    return sum(len(f"/{file.path}\n".encode()) for file in each if isinstance(file, TaskFile))

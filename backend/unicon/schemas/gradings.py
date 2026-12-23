@@ -1,12 +1,6 @@
-"""What the grading routes take and answer with: the sentence a grading is
-cancelled with, a mark entered for a submission's value and what was
-kept, a task's grading queue, a grading as an organiser reads it, one
-among a task's or a contest's with its task and who submitted it, what a
-rejudge did, a task's latest regrade of many summed up and what it did to
-one submission, and a regrade by the values it changed. Who
-submitted and a contest's queue depth go out as the forge's own
-`Submitter` and `QueueDepth`. A username the feed is narrowed by keeps the
-forge's rule for one.
+"""What the grading routes take and answer with. Who submitted and a
+contest's queue depth go out as forge's own `Submitter` and
+`QueueDepth`.
 """
 
 import uuid
@@ -14,12 +8,13 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from forge.api.gradings import GradingStatus, Submitter
+from forge.api.gradings import GradingMay, GradingStatus, Submitter
 from forge.api.regrades import ChangeKind, RegradeCause
 from pydantic import BaseModel, Field, field_validator
 
+from unicon.schemas.entrants import EntrantRef
 from unicon.schemas.exact import Exact
-from unicon.schemas.leaderboards import Counted, Header, LeaderboardRowOwner, SortKey
+from unicon.schemas.leaderboards import Counted, Header, SortKey
 from unicon.schemas.publications import PublicationNumber
 from unicon.schemas.submissions import Outcome
 
@@ -30,28 +25,27 @@ USERNAME_MAX = 40
 
 
 class CancelRequest(BaseModel):
-    """Why staff end the submission, a sentence its contestant reads."""
+    """Why a manager ends the submission, a sentence its entrant reads."""
 
     reason: str
 
 
 class EnterMarkRequest(BaseModel):
     """A mark for one of a submission's values that reads an `entered`
-    block: the value's name, and the mark written out as a plain decimal,
-    such as `7.5`, as text so it stays exact. Null or "" clears the mark.
-    The forge checks a mark against the bounds the task's live version
-    gives, and does not read them when the mark is cleared.
+    block, written out as a plain decimal, such as `7.5`, as text so it
+    stays exact. Null or "" clears the mark. `seen` is the mark the caller was
+    shown, as the queue gives it, null for none: when it has changed since,
+    nothing is written.
     """
 
     value: str = Field(max_length=64)
+    seen: str | None
     mark: str | None = Field(default=None, max_length=40)
 
 
 class EnteredMark(BaseModel):
-    """A mark as it was kept: the value, the mark as the plain decimal it
-    counts as, or null when it was cleared, the user id of who entered it,
-    and when. Every mark entered is kept, a clear included, and the latest
-    is the value's.
+    """A mark as it was kept, null when it was cleared. Every mark entered
+    is kept, a clear included, and the latest is the value's.
     """
 
     value: str
@@ -61,8 +55,7 @@ class EnteredMark(BaseModel):
 
 
 class CountedBy(BaseModel):
-    """A leaderboard's cell that counted a submission: the leaderboard's key and the
-    column's name."""
+    """A leaderboard's cell that counted a submission."""
 
     leaderboard: str
     column: str
@@ -70,16 +63,17 @@ class CountedBy(BaseModel):
 
 class QueuedMark(BaseModel):
     """One of the task's `entered` values and the submission's mark for it,
-    null while none is entered."""
+    null while none is entered, with the least and the most it may be."""
 
     value: str
     mark: Exact | None
+    at_least: Exact
+    at_most: Exact
 
 
 class QueuedSubmission(BaseModel):
-    """A submission a row's cells counted: its number, each cell that
-    counted it, and each of the task's `entered` values with its mark, in
-    the task's order.
+    """A submission an entrant's cells counted, with each of the task's `entered`
+    values and its mark, in the task's order.
     """
 
     number: int
@@ -87,22 +81,21 @@ class QueuedSubmission(BaseModel):
     marks: list[QueuedMark]
 
 
-class QueueRow(BaseModel):
-    """A row in a task's grading queue: whose it is, when the task closed
-    for it, its extension included, and the submissions to the task its
-    cells counted, oldest first.
+class QueuedEntrant(BaseModel):
+    """An entrant in a task's grading queue: when the task closed for them, their
+    extension included, and the submissions their cells counted, oldest first.
     """
 
-    row: LeaderboardRowOwner
+    entrant: EntrantRef
     closed_at: datetime
     submissions: list[QueuedSubmission]
 
 
 class RegradeChange(BaseModel):
-    """What a regrade did to one submission: `change`, and the attempt
-    whose result it replaced, `earlier`, the one that counted when the
-    regrade began, null when there was none, beside its own attempt, `now`,
-    null while it has no result.
+    """What a regrade did to one submission: the attempt whose result it
+    replaced, `earlier`, the one that counted when the regrade began, null
+    when there was none, beside its own attempt, `now`, null while it has no
+    result.
 
     `regraded`, graded with an earlier result; `new`, graded with no earlier
     result; `running`, still being graded; `failed`, no result yet, its
@@ -127,17 +120,13 @@ class RegradeCounts(BaseModel):
 
 class RegradeSummary(BaseModel):
     """A task's latest regrade of many as the contest's page shows it, "Regrade
-    of A: 120 graded": its id, the one the feed is read by; its task by name
-    and `label`, the letter of its place in the contest's `tasks`, null once
-    the contest no longer lists it; what started it, `cause`, a staff
-    `rejudge` or the `save` that published `publication`, the publication
-    its attempts grade against; when and by whom, by user id and
-    `started_by_name`, their username, null when the forge does not say; how
-    many submissions it took, `total`; how many it `graded`, finishing with
-    a result (`regraded` and `new` together); whether any is still
-    `running`; and `counts`, by change. It stays until a newer regrade of
-    the task replaces it or a manager of the task dismisses it.
-    `may_manage` says whether the caller may dismiss it.
+    of A: 120 graded": `label`, the letter of its place in the contest's
+    `tasks`, null once the contest no longer lists it; `cause`, a manager's
+    `rejudge` or the `save` that published `publication`;
+    `started_by_name`, null when Forgejo does not say; and how many it
+    `graded`, finishing with a result (`regraded` and `new` together). It
+    stays until a newer regrade of the task replaces it or a manager of the
+    task dismisses it.
     """
 
     id: uuid.UUID
@@ -163,12 +152,9 @@ class RegradeSummary(BaseModel):
 
 
 class ValueChange(BaseModel):
-    """One value of a submission a regrade changed: its `name`, its
-    number `before` and `after`, exactly, null where it had none, waits
-    or is text; its text and its outcome's word and colour before and
-    after, null where it had none; and whether it is `waiting` after, for
-    a run or for staff. A value has no direction: up and down are a
-    row's place on a leaderboard."""
+    """One value of a submission a regrade changed: its number `before` and
+    `after` are null where it had none, waits or is text. A value has no
+    direction: up and down are a row's place on a leaderboard."""
 
     name: str
     before: Exact | None
@@ -181,21 +167,19 @@ class ValueChange(BaseModel):
 
 
 class SubmissionChange(BaseModel):
-    """One submission a regrade changed: its latest attempt of the regrade,
-    `grading`, which the task's gradings read in full, the submission by
-    `number`, and each value it changed."""
+    """One submission a regrade changed: `grading` is its latest attempt of
+    the regrade, and `entrant` whose it is, since numbers are each entrant's own."""
 
     grading: uuid.UUID
+    entrant: EntrantRef
     number: int
     values: list[ValueChange]
 
 
 class CellDiff(BaseModel):
-    """One displayed cell of a row, its number before the regrade and
-    after, exactly, null where it was or is missing, its text and its
-    outcome's word and colour before and after, null where it had none,
-    and the submissions the cell after leaves out as still waiting, as
-    the leaderboard does."""
+    """One displayed cell of a row before the regrade and after, and the
+    submissions the cell after leaves out as still waiting, as the
+    leaderboard does."""
 
     column: str
     before: Exact | None
@@ -208,13 +192,12 @@ class CellDiff(BaseModel):
 
 
 class RowDiff(BaseModel):
-    """One row of a leaderboard before the regrade and after: whose it is, its
-    place on each side, null on a leaderboard with no `sort` or, before, for a
-    row that had none, its displayed cells, and its submissions of the
-    task the regrade is still grading, whose earlier result the after
-    side reads until it ends."""
+    """One row of a leaderboard before the regrade and after: its place on
+    each side, null on a leaderboard with no `sort` or, before, for a row
+    that had none, and its submissions of the task the regrade is still
+    grading, whose earlier result the after side reads until it ends."""
 
-    row: LeaderboardRowOwner
+    entrant: EntrantRef
     place_before: int | None
     place_after: int | None
     cells: list[CellDiff]
@@ -223,9 +206,7 @@ class RowDiff(BaseModel):
 
 class LeaderboardDiff(BaseModel):
     """One leaderboard that reads the regraded task, directly or through another
-    leaderboard's column, as staff read it, every row and cell and no hold: its
-    key and title, its displayed columns' headers as they stand after, the
-    columns it sorts by, and each row in its order after the regrade;
+    leaderboard's column, as organisers read it, every row and cell and no freeze;
     `unread` with no rows when the publication the results counted under
     before no longer reads, so there is nothing to compare."""
 
@@ -238,18 +219,13 @@ class LeaderboardDiff(BaseModel):
 
 
 class RunRegradeSummary(BaseModel):
-    """A regrade by what it changed: its `id`, what started it,
-    the publication it grades against, how many submissions it took,
-    `total`, how many are still `running`, how many ended with no
-    result, `failed`, and how many it cannot compare, `unread`, since
-    the publication their result counted under no longer reads;
-    `changed`, each submission whose values it changed, old
-    to new, in the order they were made, at most 100, with `more_changed`
-    counting the rest, an attempt compared with the one that counted when
-    the regrade began, both worked out as organisers read them, the
-    extensions and marks as they stand now; and `leaderboards`, each leaderboard that reads the
-    task before and after, given to a manager or admin of the contest
-    alone, null for anyone else.
+    """A regrade by what it changed: how many it cannot compare, `unread`,
+    since the publication their result counted under no longer reads;
+    `changed`, each submission whose values it changed, in the order they
+    were made, at most 100, with `more_changed` counting the rest, an
+    attempt compared with the one that counted when the regrade began, the
+    extensions and marks as they stand now; and `leaderboards`, given to a
+    manager or admin of the contest alone, null for anyone else.
     """
 
     id: uuid.UUID
@@ -265,19 +241,15 @@ class RunRegradeSummary(BaseModel):
 
 
 class Grading(BaseModel):
-    """One grading as an organiser managing its task reads it: the submission
-    by its number, the publication it grades against, its attempt and
-    whether that is the submission's `latest`, the one staff cancel or
-    retry, the member who submitted it, `submitted_by`, null when a
-    reconcile found it at the forge, where it stands, the reason it failed,
-    the sentence staff cancelled it with, its times, and whether
-    the platform made it by itself, `automatic`, retrying the attempt before
-    it once that failed.
+    """One grading as an organiser managing its task reads it: `latest`, the
+    attempt a manager cancels or retries; `submitted_by`, the member who sent the
+    submission; and `automatic`, the platform made it by itself, retrying
+    the attempt before it once that failed.
 
     On a latest attempt that has not finished with a result, still being
-    graded, a system error or staff cancelled, `last_good` is the latest
+    graded, a system error or a manager cancelled, `last_good` is the latest
     earlier attempt that did, the one its submission counts meanwhile on
-    the leaderboards and to its contestant; null on any other, and when no
+    the leaderboards and to its entrant; null on any other, and when no
     attempt has a result.
 
     An attempt that is `over_limit` was made to grade a delayed submission
@@ -291,7 +263,7 @@ class Grading(BaseModel):
     when a retry would grade it. `regrade` is the regrade of many the
     attempt belongs to, null for none; `change`, given only on the feed read
     by `regrade`, what that regrade did to the submission. `scored` says
-    whether the grading has scoring, so staff may score it again.
+    whether the grading has scoring, so a manager may score it again.
     """
 
     id: uuid.UUID
@@ -300,7 +272,7 @@ class Grading(BaseModel):
     publication: PublicationNumber
     attempt: int
     latest: bool
-    submitted_by: int | None
+    submitted_by: int
     status: GradingStatus
     error: str | None
     cancel_reason: str | None
@@ -318,16 +290,12 @@ class Grading(BaseModel):
 
 
 class FeedEntry(BaseModel):
-    """One grading among a task's or a contest's: the grading as an
-    organiser reads it, its task by name, null for a task the platform has
-    no name for, its `label`, the letter of its place in the contest's
-    `tasks`, null once the contest no longer lists it or its settings do
-    not read, and `by`, whose submission it is: the `entrant` by its id and
-    `entrant_name`, the name it is shown under, and the member who
-    submitted it by `user_id` and `username`, both null when a reconcile
-    found it at the forge, the username null when the forge did not say.
-    `may_manage` says whether the caller manages its task, so may cancel
-    or retry it.
+    """One grading among a task's or a contest's: `task` is null for a task
+    the platform has no name for, and `label` null once the contest no
+    longer lists it or its settings do not read. In `by`, `username` is
+    null when Forgejo did not say. `may` says whether the caller may
+    retry the grading, score it again and cancel it: null for each they
+    may, and otherwise the sentence the action would be refused with.
     """
 
     grading: Grading
@@ -335,15 +303,14 @@ class FeedEntry(BaseModel):
     label: str | None
     by: Submitter
     may_manage: bool
+    may: GradingMay
 
 
 class Rejudged(BaseModel):
-    """What a rejudge did: the publication the new attempts grade against,
-    how many it queued, how many unfinished attempts against an older
-    publication it cancelled first, how many it left to finish against
-    the current one, how many delayed submissions it ended `over_limit`,
-    their entrants at the task's most submissions, and `regrade`, the
-    regrade of many it is kept as, null when it made no attempt.
+    """What a rejudge did: `cancelled`, the unfinished attempts against an
+    older publication it cancelled first; `left_running`, those it left to
+    finish against the current one; and `regrade`, null when it made no
+    attempt.
     """
 
     publication: PublicationNumber

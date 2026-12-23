@@ -1,17 +1,9 @@
-import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
+import { QueryClient } from '@tanstack/react-query';
 import { isApiError } from './problem';
 
-/** Built here, not in app.tsx, so tests get the same retry and 401 handling. */
-export function createQueryClient(options: {
-  onUnauthenticated: () => void;
-}): QueryClient {
-  const report = (error: unknown) => {
-    if (isApiError(error) && error.status === 401) options.onUnauthenticated();
-  };
-
+/** Built here, not in app.tsx, so tests get the same retry handling. */
+export function createQueryClient(): QueryClient {
   return new QueryClient({
-    queryCache: new QueryCache({ onError: report }),
-    mutationCache: new MutationCache({ onError: report }),
     defaultOptions: {
       queries: {
         retry: (failureCount, error) => {
@@ -22,6 +14,8 @@ export function createQueryClient(options: {
         },
         retryDelay: (failureCount) => 300 * 3 ** failureCount,
         staleTime: 30_000,
+        refetchOnWindowFocus: false,
+        refetchOnReconnect: false,
       },
       mutations: { retry: false },
     },

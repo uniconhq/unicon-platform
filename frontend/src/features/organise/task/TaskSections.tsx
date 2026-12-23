@@ -8,22 +8,22 @@ import { Loaded } from '@/ui/feedback/Loaded';
 import { useTaskParams } from '@/lib/route-params';
 import { TASK_SECTIONS, sectionOf } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
-import { SavedFolder } from '../files/FilePreview';
-import type { Place } from '../files/place';
+import { SavedFolder } from '../shared/FilePreview';
+import type { Place } from '../shared/place';
 import { PageLink } from '@/ui/PageLink';
 import { Group } from '@/ui/layout';
 import { taskPath } from '@/lib/organiser-paths';
 import { savedBy } from './published';
-import { RestoreVersion } from '../files/RestoreVersion';
+import { RestoreTask } from './RestoreTask';
 import { TitleForm } from './TitleForm';
 import { ResultsControls } from './ResultsControls';
-import { TaskInContest } from '../contest/TaskEntry';
+import { TaskInContest } from './entry/TaskEntry';
 import { PeopleSection } from '../people/PeopleSection';
-import { usePlaceMay } from '../may';
-import { SectionPage } from '../SectionPage';
+import { usePlaceMay } from '../shared/may';
+import { SectionPage } from '../shared/SectionPage';
 import { AnnouncementsSection } from '../threads/AnnouncementsSection';
 import { GradingsSection } from './GradingsSection';
-import classes from '../organise.module.css';
+import classes from '../shared/organise.module.css';
 
 function useTaskPlace() {
   const { org, contest, task } = useTaskParams();
@@ -72,7 +72,7 @@ export function TaskSettingsPage() {
 }
 
 /**
- * Every file the task holds, for its organisers to read (M51): the files its
+ * Every file the task holds, for its organisers to read: the files its
  * forms make, and anything else in it, as a tree, a file chosen shown below.
  * Nothing here changes a file: the task's forms do that.
  */
@@ -171,7 +171,7 @@ export function TaskPublicationsPage() {
                   <li key={publication.number}>
                     <BodyText>
                       <strong>Publication {publication.number}</strong> ·{' '}
-                      {formatDateTime(new Date(publication.at))}
+                      {formatDateTime(publication.at)}
                       {savedBy(publication, history.data) === null
                         ? ''
                         : ` by ${savedBy(publication, history.data) ?? ''}`}{' '}
@@ -189,7 +189,7 @@ export function TaskPublicationsPage() {
                     )}
                     {state.data !== undefined &&
                       state.data.head !== publication.version && (
-                        <RestoreVersion
+                        <RestoreTask
                           place={place}
                           version={publication.version}
                           label={`Restore publication ${String(publication.number)}`}
@@ -206,7 +206,6 @@ export function TaskPublicationsPage() {
   );
 }
 
-/** Every announcement of the task, and for a manager the form that posts one. */
 export function TaskAnnouncementsPage() {
   const { place, may } = useTaskPlace();
   return (
@@ -220,7 +219,6 @@ export function TaskAnnouncementsPage() {
   );
 }
 
-/** Everyone who organises the task, and the invites to join them. */
 export function TaskOrganisersPage() {
   const { place, may } = useTaskPlace();
   return (

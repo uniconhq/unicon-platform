@@ -1,0 +1,168 @@
+import { useState, type ReactNode } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { Primitive } from '@/api/schema';
+import { BodyText } from '@/ui/BodyText';
+import { Button } from '@/ui/Button';
+import { WorkflowSearch } from '../WorkflowSearch';
+import type { BoxDecl } from '../catalogue';
+import { boxOptions } from '../use-catalogue';
+import { VALUE_TYPES, type ValueType } from '../model';
+import { needsWords, primitiveTitle, typeWords } from '../words';
+import { parseUse, formatUse, type UseRef } from '../queries';
+import classes from './editor.module.css';
+
+function TrayGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className={classes.tray} aria-label={title}>
+      <h2 className={classes.trayTitle}>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function TrayButton({
+  name,
+  label = name,
+  line = '',
+  note,
+  onAdd,
+}: {
+  name: string;
+  label?: string;
+  line?: string;
+  note?: string;
+  onAdd: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={classes.trayItem}
+      aria-label={label}
+      title={line || undefined}
+      onClick={onAdd}
+    >
+      <span className={classes.trayName}>{name}</span>
+      {line !== '' && <span className={classes.trayLine}>{line}</span>}
+      {note !== undefined && <span className={classes.trayNote}>{note}</span>}
+    </button>
+  );
+}
+
+export function Tray({
+  primitives,
+  workflows,
+  exclude,
+  finding,
+  onInput,
+  onPrimitive,
+  onWorkflow,
+}: {
+  primitives: Primitive[];
+  exclude: string;
+  /** Run workflows other than this one. */
+  workflows: (UseRef & { box: BoxDecl })[];
+  finding: 'reading' | 'failed' | 'done';
+  onInput: (type: ValueType) => void;
+  onPrimitive: (primitive: Primitive) => void;
+  onWorkflow: (workflow: UseRef) => void;
+}) {
+  const [searching, setSearching] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  // Closing the search or leaving the page forgets a choice still being read.
+  const choice = useMutation({
+    mutationFn: (use: UseRef) => queryClient.query(boxOptions(use)),
+  });
+  const closeSearch = () => {
+    choice.reset();
+    setSearching(false);
+  };
+  return (
+    <section className={classes.trays} aria-label="Add to the workflow">
+      <BodyText size="sm" tone="secondary">
+        Click to add. The layout places it, and its drawer opens.
+      </BodyText>
+      <div className={classes.trayRow}>
+        <TrayGroup title="Inputs">
+          {VALUE_TYPES.map((type) => (
+            <TrayButton key={type} name={typeWords(type)} onAdd={() => onInput(type)} />
+          ))}
+        </TrayGroup>
+        <TrayGroup title="Primitives">
+          {primitives.length === 0 && (
+            <BodyText size="sm" tone="secondary">
+              Unicon has no primitive this page can use.
+            </BodyText>
+          )}
+          {primitives.map((primitive) => (
+            <TrayButton
+              key={primitive.ref}
+              name={primitiveTitle(primitive)}
+              line={primitive.description ?? ''}
+              note={primitive.ref}
+              onAdd={() => onPrimitive(primitive)}
+            />
+          ))}
+        </TrayGroup>
+        <TrayGroup title="Workflows">
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setRefusal(null);
+              setSearching(true);
+            }}
+          >
+            Find a workflow
+          </Button>
+          {refusal !== null && <BodyText>{refusal}</BodyText>}
+          {searching && (
+            <WorkflowSearch
+              exclude={exclude}
+              problem={refusal}
+              choosing={choice.isPending}
+              onClose={closeSearch}
+              onChoose={(ref) => {
+                const use = parseUse(ref);
+                if (use === null || choice.isPending) return;
+                choice.mutate(use, {
+                  onSuccess: () => {
+                    onWorkflow(use);
+                    setSearching(false);
+                    setRefusal(null);
+                  },
+                  onError: () =>
+                    setRefusal('This workflow could not be read. Try again.'),
+                });
+              }}
+            />
+          )}
+          {workflows.map((workflow) => {
+            const ref = formatUse(workflow);
+            return (
+              <TrayButton
+                key={ref}
+                name={`${workflow.owner}/${workflow.name}`}
+                label={ref}
+                line={needsWords(
+                  workflow.box.inputs.map((input) => input.name),
+                  workflow.box.outputs.map((output) => output.name),
+                )}
+                note={workflow.version}
+                onAdd={() => onWorkflow(workflow)}
+              />
+            );
+          })}
+          {finding !== 'done' || workflows.length === 0 ? (
+            <BodyText size="sm" tone="secondary">
+              {finding === 'reading'
+                ? 'Finding workflows…'
+                : finding === 'failed'
+                  ? 'The workflows could not be read.'
+                  : 'No other workflow you can read runs as a step.'}
+            </BodyText>
+          ) : null}
+        </TrayGroup>
+      </div>
+    </section>
+  );
+}

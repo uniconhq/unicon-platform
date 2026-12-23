@@ -1,12 +1,8 @@
 """The diff script judgekit/classic@v1 ships, in the dev seed's diff/:
-words compared as testlib's wcmp compares them, every case of
-unicon/diff-check@v2's tests judged by that rule, the values it writes in
-its outbox for exec, and the workflow beside it that runs it on what the
-solution printed.
+words compared as testlib's wcmp compares them.
 
-Its run through exec, in manifest mode on the exec image, is in
-primitive-exec's image tests, which read this folder from a deploy checkout
-beside them.
+Its run through exec, in the published workflow, is in
+tests/e2e/test_demo_workflows.py.
 """
 
 from __future__ import annotations
@@ -14,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import os
+import tracemalloc
 from pathlib import Path
 from types import ModuleType
 
@@ -65,8 +62,7 @@ DIFFERING = [
     (b"a\n", b"a\nb\n"),
     (b"", b"0\n"),
 ]
-"""diff-check@v2's cases that still differ: a different word, one more
-word, and a word against nothing."""
+"""diff-check@v2's cases that still differ."""
 
 
 @pytest.mark.parametrize(("actual", "expected"), MATCHING)
@@ -179,6 +175,19 @@ def test_words_across_blocks(
     assert diff.same(right, left) is matches
 
 
+def test_large_files_are_compared_in_little_memory(tmp_path: Path) -> None:
+    """Read in blocks: a 16 MB output against a 24 MB answer holds a few."""
+    left = write(tmp_path / "output", b"1\n" * (8 << 20))
+    right = write(tmp_path / "answer", b"1 \n" * (8 << 20))
+    tracemalloc.start()
+    try:
+        assert diff.same(left, right)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 32 << 20
+
+
 @pytest.mark.parametrize("block", [1, 2, 3, 5, 64])
 @pytest.mark.parametrize(
     "data",
@@ -197,8 +206,7 @@ def test_a_file_reads_as_its_words_one_space_apart(
     monkeypatch: pytest.MonkeyPatch, data: bytes, block: int
 ) -> None:
     """However the file falls into blocks, it reads as the whole file's
-    words, split on spaces, tabs, carriage returns and line feeds, one space
-    apart."""
+    words."""
     monkeypatch.setattr(diff, "BLOCK", block)
     found = list(diff.spaced(io.BytesIO(data)))
     assert all(found)
@@ -211,9 +219,7 @@ def test_a_file_reads_as_its_words_one_space_apart(
 def outbox(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, printed: bytes, answer: bytes
 ) -> dict[str, str]:
-    """Run the script as exec does, with the solution's outbox, holding what
-    it printed as `stdout`, and the answer as its data, and return what it
-    left in its own outbox, by file."""
+    """Run the script as exec does; what it left in its own outbox, by file."""
     work = tmp_path / "work"
     folder = tmp_path / "out"
     (work / "output").mkdir(parents=True)
@@ -261,7 +267,6 @@ def test_a_missing_answer_ends_the_script_with_an_error(
 
 
 def test_the_manifest_declares_the_verdict_and_the_score_with_its_bounds() -> None:
-    """program.yaml, as the save reads it."""
     manifest = YAML(typ="safe").load((DIFF / "program.yaml").read_bytes())
     assert manifest == {
         "values": {

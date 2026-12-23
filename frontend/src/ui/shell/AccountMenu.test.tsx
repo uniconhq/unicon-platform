@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { renderApp } from '@/test/render';
-import { FORGE, server, sessionList, signedIn } from '@/test/server';
+import { FORGEJO, server, sessionList, signedIn } from '@/test/server';
 
 describe('the account menu', () => {
   it("leads to the person's settings at Forgejo, the one page of theirs it serves", async () => {
@@ -14,7 +14,7 @@ describe('the account menu', () => {
 
     expect(await screen.findByRole('menuitem', { name: 'Forgejo' })).toHaveAttribute(
       'href',
-      `${FORGE}/user/settings`,
+      `${FORGEJO}/user/settings`,
     );
   });
 });

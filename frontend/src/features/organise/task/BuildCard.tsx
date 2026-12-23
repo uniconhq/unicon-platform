@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useTaskParams } from '@/lib/route-params';
-import { usePlaceMay } from '../may';
-import { ReadOnlyAt } from '../ReadOnlyAt';
+import { usePlaceMay } from '../shared/may';
+import { ReadOnlyAt } from '../shared/ReadOnlyAt';
 import classes from './task.module.css';
 import { Group } from '@/ui/layout';
 
@@ -34,7 +34,6 @@ export function BuildCard({
           <p className={classes.cardLine}>{line}</p>
         </div>
         <Group gap={8}>
-          {' '}
           <ReadOnlyAt
             place={place}
             allowed={

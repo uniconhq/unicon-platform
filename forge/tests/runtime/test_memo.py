@@ -1,11 +1,12 @@
-"""An answer kept for a while: the first caller works it out and the ones
-arriving meanwhile wait for that answer rather than working it out again, and
-it is worked out afresh once its time has passed by the setup's clock, or
-once it is forgotten, even while it was being worked out.
+"""An answer kept for a while: the ones arriving meanwhile wait for the first
+caller's answer, and it is worked out afresh once its time has passed or it is forgotten;
+those asking at one moment share a run; and shelves, the one read longest ago going first.
 """
 
 import asyncio
 from datetime import timedelta
+
+import pytest
 
 from forge.domain.clock import FakeClock
 from forge.runtime.memo import Memo
@@ -74,3 +75,68 @@ async def test_an_answer_forgotten_while_it_was_worked_out_is_not_kept() -> None
     fresh = await memo.remembered("list", timedelta(seconds=5), work)
 
     assert (stale, fresh) == ("stale", "fresh")
+
+
+async def test_those_asking_together_share_a_run_begun_after_they_asked() -> None:
+    memo = Memo(FakeClock())
+    world = 0
+    runs: list[int] = []
+
+    async def work() -> int:
+        read = world
+        runs.append(read)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        return read
+
+    def ask(given: str = "all") -> asyncio.Task[int]:
+        return asyncio.create_task(memo.together("board", given, work))
+
+    first = ask()
+    await asyncio.sleep(0)
+    world = 1
+    late, other = [ask(), ask(), ask()], ask("one")
+
+    # The run under way read the world before the late ones asked.
+    assert await first == 0
+    assert await asyncio.gather(*late, other) == [1, 1, 1, 1]
+    assert runs == [0, 1, 1]
+    # Nothing is kept once nobody waits.
+    assert await ask() == 1
+    assert runs == [0, 1, 1, 1]
+
+
+async def test_one_that_fails_or_is_cancelled_leaves_the_next_to_run() -> None:
+    memo = Memo(FakeClock())
+
+    async def broken() -> int:
+        await asyncio.sleep(0)
+        raise ValueError
+
+    async def work() -> int:
+        await asyncio.sleep(0)
+        return 1
+
+    failing = asyncio.create_task(memo.together("board", None, broken))
+    await asyncio.sleep(0)
+    cancelled = asyncio.create_task(memo.together("board", None, work))
+    waiting = asyncio.create_task(memo.together("board", None, work))
+    with pytest.raises(ValueError):
+        await failing
+    cancelled.cancel()
+
+    assert await waiting == 1
+
+
+def test_the_shelf_read_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("forge.runtime.memo.MOST_ON_SHELVES", 5)
+    memo = Memo(FakeClock())
+    for name in ("a", "b"):
+        memo.shelf(name).update({"one": 1, "two": 2})
+    assert memo.shelf("a") == {"one": 1, "two": 2}
+
+    memo.shelf("c").update({"one": 1, "two": 2})
+    memo.shelf("d")
+
+    assert memo.shelf("a") == {"one": 1, "two": 2}
+    assert memo.shelf("b") == {}

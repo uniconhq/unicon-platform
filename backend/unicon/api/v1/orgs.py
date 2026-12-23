@@ -1,10 +1,6 @@
 """Making an org, reading what it says about itself, and what its admin
-changes about it afterwards. Creating makes the org before it answers, and
-the caller is its first admin from then on. Whether anyone signed in may
-create an org is the deployment's setting, and forge refuses when it is
-off. Anyone holding a role in the org, at it or at anything in it, reads
-its display name and description as they stand at the forge, and only its
-admin changes them.
+changes about it afterwards. Whether anyone signed in may create an org is
+the deployment's setting.
 """
 
 from typing import Annotated
@@ -48,7 +44,7 @@ async def create_org(session: CurrentSession, body: CreateOrg) -> NamedRecord:
 async def get_org(
     organiser: Annotated[Organiser, Depends(anywhere())],
 ) -> orgs.Org:
-    """As they stand at the forge; `display_name` is null while the org has
+    """As they stand at Forgejo; `display_name` is null while the org has
     none of its own.
     """
     return await orgs.read(organiser, OrgId(organiser.scope.org))
@@ -63,10 +59,15 @@ async def get_org(
 async def update_org(
     organiser: Annotated[Organiser, Depends(require(Role.ADMIN))], body: UpdateOrg
 ) -> Response:
+    """A profile that is no longer `seen` is `org_changed`, with the display
+    name and description it has now as `now`, unless it is already what was
+    sent.
+    """
     await orgs.update(
         organiser,
         OrgId(organiser.scope.org),
         description=body.description,
         display_name=body.display_name,
+        seen=body.seen,
     )
     return Response(status_code=NO_CONTENT)

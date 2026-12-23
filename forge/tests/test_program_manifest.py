@@ -1,13 +1,8 @@
-"""A program's manifest, its `program.yaml`: a value of each kind parses,
-what breaks the format or a primitive's name rules is refused naming the
-file and the value, and the file the forge hands a primitive is what the
-primitive's own `read_manifest` accepts, checked against `exec` in the
-checkout beside this one, on both forms, whose name rules both read from
-exec's declaration.
+"""A program's manifest, its `program.yaml`: what parses, what is refused, and the
+file forge hands a primitive checked against the primitive's own `read_manifest`
+in the `exec` checkout beside this one.
 """
 
-import importlib.util
-import sys
 from collections.abc import Collection
 from decimal import Decimal
 from pathlib import Path
@@ -19,15 +14,15 @@ import pytest
 from forge.domain import exact_json
 from forge.domain.blocks.numbers import Better
 from forge.domain.program_manifest import (
-    EXEC_OWN_NAMES,
     MAX_MANIFEST,
-    PROGRAMS_OWN_NAMES,
     Value,
+    exec_own_names,
     parse_program,
+    programs_own_names,
 )
 from forge.domain.workflow_definition import REPORT_NAME
 from forge.domain.yaml_models import InvalidDefinition, Problem, path_text
-from tests.conftest import sibling
+from tests.conftest import exec_module
 
 PATH = "checker/program.yaml"
 EVERY_KIND = """\
@@ -41,36 +36,18 @@ values:
 """
 
 
-def primitive(name: str, module: str) -> ModuleType:
-    """The module `module` of `primitive-<name>`'s program, the package
-    `src/<name>/`, from the checkout beside this one.
-    """
-    top = sibling(f"primitive-{name}", "src", name)
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(
-            name, top / "__init__.py", submodule_search_locations=[str(top)]
-        )
-        assert spec is not None and spec.loader is not None
-        package = importlib.util.module_from_spec(spec)
-        sys.modules[name] = package
-        spec.loader.exec_module(package)
-    return importlib.import_module(f"{name}.{module}")
-
-
 @pytest.fixture(scope="module", params=["one", "programs"])
 def checker(request: pytest.FixtureRequest) -> tuple[ModuleType, frozenset[str]]:
-    """exec's one form and its programs form, with the names the forge reads
+    """exec's one form and its programs form, with the names forge reads
     from exec's declaration for each.
     """
-    own = {"one": EXEC_OWN_NAMES, "programs": PROGRAMS_OWN_NAMES}[request.param]
-    shared: Any = primitive("exec", "shared")
-    shared.DECLARATION = sibling("primitive-exec", "primitive.yaml")
-    return primitive("exec", "inputs"), own
+    own = {"one": exec_own_names(), "programs": programs_own_names()}[request.param]
+    return exec_module("inputs"), own
 
 
-def refused(text: str, own_names: Collection[str] = EXEC_OWN_NAMES) -> InvalidDefinition:
+def refused(text: str, own_names: Collection[str] | None = None) -> InvalidDefinition:
     with pytest.raises(InvalidDefinition) as raised:
-        parse_program(text, PATH, own_names=own_names)
+        parse_program(text, PATH, own_names=own_names or exec_own_names())
     return raised.value
 
 
@@ -86,7 +63,7 @@ def read_by(
 
 
 def test_a_value_of_each_kind_parses_in_the_files_order() -> None:
-    manifest = parse_program(EVERY_KIND, PATH, own_names=EXEC_OWN_NAMES)
+    manifest = parse_program(EVERY_KIND, PATH, own_names=exec_own_names())
 
     assert list(manifest.values) == [
         "score",
@@ -200,11 +177,11 @@ def test_a_manifest_that_breaks_a_rule_is_refused_naming_the_file_and_the_value(
 def test_a_name_the_programs_form_gives_is_refused_only_on_that_form() -> None:
     text = "values:\n  signal: {type: text}\n  facts: {}\n"
 
-    assert list(parse_program(text, PATH, own_names=EXEC_OWN_NAMES).values) == [
+    assert list(parse_program(text, PATH, own_names=exec_own_names()).values) == [
         "signal",
         "facts",
     ]
-    assert [path_text(found["path"]) for found in refused(text, PROGRAMS_OWN_NAMES).errors] == [
+    assert [path_text(found["path"]) for found in refused(text, programs_own_names()).errors] == [
         "values.signal",
         "values.facts",
     ]
@@ -218,13 +195,13 @@ def test_a_manifest_over_the_size_is_refused_unread() -> None:
     padded = b"values: {}\n" + b"#" * MAX_MANIFEST
 
     with pytest.raises(InvalidDefinition) as raised:
-        parse_program(padded, "diff/program.yaml", own_names=EXEC_OWN_NAMES)
+        parse_program(padded, "diff/program.yaml", own_names=exec_own_names())
 
     assert raised.value.errors == [
         Problem(path=(), message="A program.yaml can be at most 256 KB. Make it smaller.")
     ]
     fits = b"values: {}\n" + b"#" * (MAX_MANIFEST - 12)
-    assert parse_program(fits, "diff/program.yaml", own_names=EXEC_OWN_NAMES).values == {}
+    assert parse_program(fits, "diff/program.yaml", own_names=exec_own_names()).values == {}
 
 
 def test_every_problem_is_listed_together() -> None:
@@ -263,7 +240,7 @@ def test_the_name_rules_are_the_primitives_own(checker: tuple[ModuleType, frozen
     module, own = checker
 
     assert module.VALUE_NAME.pattern == REPORT_NAME.pattern
-    assert own == module.own_names(own == PROGRAMS_OWN_NAMES)
+    assert own == module.own_names(own == programs_own_names())
     assert frozenset(Value.model_fields) == module.VALUE_KEYS
 
 
@@ -276,7 +253,7 @@ def test_the_name_rules_are_the_primitives_own(checker: tuple[ModuleType, frozen
         "values:\n  big: {at_least: -12345678901234567890123, at_most: 1e300}\n",
     ],
 )
-def test_the_primitive_reads_the_yaml_as_the_forge_parsed_it(
+def test_the_primitive_reads_the_yaml_as_forge_parsed_it(
     checker: tuple[ModuleType, frozenset[str]], text: str, tmp_path: Path
 ) -> None:
     module, own = checker
@@ -303,10 +280,10 @@ def test_the_primitive_reads_the_yaml_as_the_forge_parsed_it(
         {"score": {"type": "number", "at_least": -(10**400)}},
     ],
 )
-def test_what_the_forge_refuses_the_primitive_refuses_too(
+def test_what_forge_refuses_the_primitive_refuses_too(
     checker: tuple[ModuleType, frozenset[str]], values: dict[str, Any], tmp_path: Path
 ) -> None:
-    """The forge refuses at the save what the primitive would refuse at the
+    """Forge refuses at the save what the primitive would refuse at the
     run, so no manifest it hands over is one the primitive refuses.
     """
     module, own = checker

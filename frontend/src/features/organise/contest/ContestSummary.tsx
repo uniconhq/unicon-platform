@@ -3,14 +3,14 @@ import { HubCard } from '@/ui/HubCard';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { contestSectionPath } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
-import { registrationSentence } from '../forms/ways';
+import { registrationSentence } from '../shared/ways';
 import { VISIBILITY_CHOICES, teamsSentence } from './words';
-import { useContestSettings } from './settings';
-import { Summary } from '../hub/Status';
+import { useContestSettings } from '../shared/contest-settings';
+import { Summary } from '../shared/Status';
 
 /** The form holds this time in the organiser's own zone. */
 function when(local: string): string {
-  return local === '' ? 'Not set' : formatDateTime(new Date(local));
+  return local === '' ? 'Not set' : formatDateTime(local);
 }
 
 export function ContestSummary({ org, contest }: { org: string; contest: string }) {
@@ -18,8 +18,8 @@ export function ContestSummary({ org, contest }: { org: string; contest: string 
   return (
     <HubCard title="Settings" to={contestSectionPath(org, contest, 'settings')}>
       <Loaded view={view} compact>
-        {(values) =>
-          values === null ? (
+        {(read) =>
+          read === null ? (
             <BodyText>The settings cannot be read. Open them to fix them.</BodyText>
           ) : (
             <Summary
@@ -27,15 +27,19 @@ export function ContestSummary({ org, contest }: { org: string; contest: string 
               items={[
                 {
                   term: 'Schedule',
-                  value: `${when(values.start)} to ${when(values.end)}`,
+                  value: `${when(read.values.start)} to ${when(read.values.end)}`,
                 },
-                { term: 'How people enter', value: registrationSentence(values) },
-                { term: 'Teams', value: teamsSentence(values) },
+                {
+                  term: 'How people enter',
+                  value: registrationSentence(read.values, read.defaults),
+                },
+                { term: 'Teams', value: teamsSentence(read.values) },
                 {
                   term: 'Who sees it',
                   value:
-                    VISIBILITY_CHOICES.find((one) => one.value === values.visibility)
-                      ?.label ?? 'Not set',
+                    VISIBILITY_CHOICES.find(
+                      (one) => one.value === read.values.visibility,
+                    )?.label ?? 'Not set',
                 },
               ]}
             />

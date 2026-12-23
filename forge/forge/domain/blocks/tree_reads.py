@@ -35,11 +35,7 @@ def leaves(
 
 
 def reached(start: Iterable[str], edges: Mapping[str, Iterable[str]]) -> set[str]:
-    """Every name reachable from `start` through `edges`, `start` included.
-
-    `edges` maps a name to the names it leads to. A name it does not hold
-    leads nowhere, and a name reached twice is walked once.
-    """
+    """Every name reachable from `start` through `edges`, `start` included."""
     found: set[str] = set()
     waiting = list(start)
     while waiting:

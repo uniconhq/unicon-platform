@@ -1,7 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/test/render';
-import { FormulaTiles } from './Editor';
+import { FormulaTiles } from './FormulaTiles';
 import { specCatalogue } from '@/test/catalogue';
 
 function tiles() {
@@ -32,13 +32,12 @@ it('waits 300 ms on hover and closes on leaving or Escape, without inserting', a
   try {
     const insert = tiles();
     const tile = screen.getByRole('button', { name: 'sum(…) numbers → one number' });
-    fireEvent.mouseEnter(tile.parentElement!);
+    fireEvent.mouseEnter(tile);
     act(() => {
       vi.advanceTimersByTime(299);
     });
     expect(screen.queryByRole('tooltip')).toBeNull();
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(screen.getByRole('tooltip')).toHaveTextContent('sum(small.score)');
     expect(screen.getByRole('tooltip')).toHaveTextContent(
       'where (optional): a number for each run',
     );
@@ -46,8 +45,8 @@ it('waits 300 ms on hover and closes on leaving or Escape, without inserting', a
     fireEvent.keyDown(tile, { key: 'Escape' });
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(screen.queryByRole('tooltip')).toBeNull();
-    fireEvent.mouseEnter(tile.parentElement!);
-    fireEvent.mouseLeave(tile.parentElement!);
+    fireEvent.mouseEnter(tile);
+    fireEvent.mouseLeave(tile);
     await act(() => vi.advanceTimersByTimeAsync(300));
     expect(screen.queryByRole('tooltip')).toBeNull();
     expect(insert).not.toHaveBeenCalled();
@@ -91,6 +90,10 @@ it('shows group members, fact words, five columns and no self tile', () => {
 it('opens the separate information control without inserting', () => {
   const insert = tiles();
   fireEvent.click(screen.getByLabelText('About sum(…)'));
-  expect(screen.getByRole('tooltip')).toHaveTextContent('sum(small.score)');
+  // A tile says the block's words and forms; it has no worked example.
+  expect(screen.getByRole('tooltip')).toHaveTextContent(
+    "a column summed over a group's runs",
+  );
+  expect(screen.getByRole('tooltip')).not.toHaveTextContent('e.g.');
   expect(insert).not.toHaveBeenCalled();
 });

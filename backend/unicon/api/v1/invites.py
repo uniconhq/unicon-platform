@@ -1,11 +1,6 @@
-"""Invites. An organiser makes, lists, sends again and withdraws the invites
-of a scope, under each kind of scope, made by `router_at`, so each kind gets
-its own operation names in the document: listing needs the observer role
-there and the rest manager, and forge refuses a manager inviting an admin.
-The signed-in person lists their own pending invites, opens one by the token
-its mail carried, and accepts or declines it with a session alone, since an
-invite is addressed to them and to nobody else; forge answers anyone else's
-as no such invite. Every refusal comes back with its code.
+"""Invites: an organiser's, under each kind of scope, and the signed-in
+person's own, which they accept or decline with a session alone, since an
+invite is addressed to them and to nobody else.
 """
 
 import uuid
@@ -31,7 +26,6 @@ CREATED = status.HTTP_201_CREATED
 
 
 def router_at(kind: ScopeKind) -> APIRouter:
-    """The organiser's invite routes under the prefix of `kind`."""
     name = kind.value.capitalize()
     router = APIRouter(prefix=PREFIX[kind], tags=["invites"])
     Observer = Annotated[Organiser, Depends(require(Role.OBSERVER, kind))]
@@ -102,8 +96,8 @@ mine = APIRouter(prefix="/me/invites", tags=["invites"])
     response_model=list[Invite],
 )
 async def list_my_invites(session: CurrentSession) -> tuple[invites.Invite, ...]:
-    """Pending ones, lapsed ones flagged, including any sent to an address the
-    forge has confirmed is theirs.
+    """Pending ones, expired ones flagged, including any sent to an address
+    Forgejo has confirmed is theirs.
     """
     return await invites.mine(session)
 

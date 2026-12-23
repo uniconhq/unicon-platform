@@ -1,23 +1,23 @@
-"""A sign-in through the forge lands the browser back on `next` with a session
+"""A sign-in through Forgejo lands the browser back on `next` with a session
 cookie set, every way it can fail lands on the sign-in page with a code, the
 cookie carries the flags it must, and one that no longer holds is cleared.
 """
 
 import httpx
-from forge.testing import FakeForge
+from forge.testing import FakeAdapters
 
 from tests.integration.conftest import ORIGIN, query_of, sign_in
 from unicon.api.cookies import SESSION_COOKIE, SIGN_IN_COOKIE
 
 
-async def test_a_sign_in_round_trip(client: httpx.AsyncClient, forge: FakeForge) -> None:
+async def test_a_sign_in_round_trip(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
     started = await client.get("/api/v1/auth/login", params={"next": "/contests/1"})
 
     assert started.status_code == 302
-    assert started.headers["location"].startswith("http://forge.test/login/oauth/authorize?")
+    assert started.headers["location"].startswith("http://forgejo.test/login/oauth/authorize?")
     assert SIGN_IN_COOKIE in client.cookies
 
-    landed = await client.get(forge.consent_redirect(started.headers["location"]))
+    landed = await client.get(fake.consent_redirect(started.headers["location"]))
 
     assert landed.status_code == 302
     assert landed.headers["location"] == "/contests/1"
@@ -45,10 +45,10 @@ async def test_a_sign_in_round_trip(client: httpx.AsyncClient, forge: FakeForge)
 
 
 async def test_a_callback_without_the_sign_in_cookie_is_refused(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
     started = await client.get("/api/v1/auth/login")
-    answer = forge.consent_redirect(started.headers["location"])
+    answer = fake.consent_redirect(started.headers["location"])
     client.cookies.clear()
 
     landed = await client.get(answer)
@@ -59,10 +59,10 @@ async def test_a_callback_without_the_sign_in_cookie_is_refused(
 
 
 async def test_a_state_that_does_not_match_is_refused(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
     started = await client.get("/api/v1/auth/login", params={"next": "/x"})
-    answer = forge.consent_redirect(started.headers["location"])
+    answer = fake.consent_redirect(started.headers["location"])
 
     landed = await client.get(answer.replace("state=", "state=not-"))
 
@@ -71,7 +71,7 @@ async def test_a_state_that_does_not_match_is_refused(
 
 
 async def test_a_user_who_declines_lands_on_the_sign_in_page(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
     await client.get("/api/v1/auth/login")
     landed = await client.get("/api/v1/auth/callback", params={"error": "access_denied"})
@@ -79,8 +79,8 @@ async def test_a_user_who_declines_lands_on_the_sign_in_page(
     assert query_of(landed)["error"] == ["sign_in_denied"]
 
 
-async def test_signing_out_ends_the_session(client: httpx.AsyncClient, forge: FakeForge) -> None:
-    await sign_in(client, forge)
+async def test_signing_out_ends_the_session(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
+    await sign_in(client, fake)
 
     signed_out = await client.post("/api/v1/auth/logout", headers=ORIGIN)
 
@@ -90,11 +90,11 @@ async def test_signing_out_ends_the_session(client: httpx.AsyncClient, forge: Fa
 
 
 async def test_signing_in_again_ends_the_previous_session(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
     first = client.cookies[SESSION_COOKIE]
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     assert client.cookies[SESSION_COOKIE] != first
     listed = await client.get("/api/v1/me/sessions")
@@ -103,18 +103,18 @@ async def test_signing_in_again_ends_the_previous_session(
 
 async def test_the_register_url_follows_the_setting(client: httpx.AsyncClient) -> None:
     answer = await client.get("/api/v1/auth/register-url")
-    assert answer.json() == {"url": "http://forge.test/user/sign_up"}
+    assert answer.json() == {"url": "http://forgejo.test/user/sign_up"}
 
 
-async def test_the_forge_url_is_answered_to_anyone(client: httpx.AsyncClient) -> None:
-    answer = await client.get("/api/v1/auth/forge-url")
-    assert answer.json() == {"url": "http://forge.test"}
+async def test_the_forgejo_url_is_answered_to_anyone(client: httpx.AsyncClient) -> None:
+    answer = await client.get("/api/v1/auth/forgejo-url")
+    assert answer.json() == {"url": "http://forgejo.test"}
 
 
 async def test_the_session_cookie_is_httponly_lax_and_on_every_path(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    landed = await sign_in(client, forge)
+    landed = await sign_in(client, fake)
 
     (header,) = [
         value

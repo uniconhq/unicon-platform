@@ -1,9 +1,5 @@
-"""The front door. Every module under `forge.api` lists its names in
-`__all__`, each of them written elsewhere in the package, and none of them is
-a building block: a function whose first parameter is a `Context` and which is
-not marked `@action`. So a building block cannot reach the backend's list by
-mistake. Every type a listed function returns, when the package writes it, is
-listed too, so the backend can name what it is handed.
+"""The front door: every module under `forge.api` offers only actions and the
+types they return, so a building block cannot reach the backend by mistake.
 """
 
 import importlib
@@ -17,13 +13,12 @@ import pytest
 
 import forge.api
 import forge.api.sign_in
-from forge.api import files, publications, types, uploads
+from forge.api import part_uploads, publications, types
 from forge.domain.content import Uploaded
 from forge.domain.sessions import Session
 from forge.runtime.context import Context
-from forge.services import files as file_service
+from forge.services import part_uploads as part_service
 from forge.services import sessions
-from forge.services import uploads as upload_service
 
 
 def _modules() -> Iterator[ModuleType]:
@@ -33,6 +28,14 @@ def _modules() -> Iterator[ModuleType]:
 
 
 MODULES = list(_modules())
+
+
+def _offered(module: ModuleType) -> dict[str, object]:
+    return {
+        name: value
+        for name, value in vars(module).items()
+        if not name.startswith("_") and not inspect.ismodule(value)
+    }
 
 
 def _is_building_block(value: object) -> bool:
@@ -48,9 +51,9 @@ def test_the_check_tells_a_building_block_from_an_action() -> None:
 
 
 @pytest.mark.parametrize("module", MODULES, ids=lambda module: module.__name__)
-def test_no_building_block_is_on_the_list(module: ModuleType) -> None:
-    listed = [name for name in module.__all__ if _is_building_block(getattr(module, name))]
-    assert listed == [], f"{module.__name__} lists building blocks: {listed}"
+def test_no_building_block_is_offered(module: ModuleType) -> None:
+    found = [name for name, value in _offered(module).items() if _is_building_block(value)]
+    assert found == [], f"{module.__name__} offers building blocks: {found}"
 
 
 def _package_classes(annotation: object) -> set[type]:
@@ -71,7 +74,7 @@ def _returned(function: Callable[..., object]) -> set[type]:
     return _package_classes(hints.get("return"))
 
 
-LISTED = {id(getattr(module, name)) for module in MODULES for name in module.__all__}
+OFFERED = {id(value) for module in MODULES for value in _offered(module).values()}
 
 
 def test_the_check_finds_the_classes_a_return_names() -> None:
@@ -79,37 +82,30 @@ def test_the_check_finds_the_classes_a_return_names() -> None:
 
 
 @pytest.mark.parametrize("module", MODULES, ids=lambda module: module.__name__)
-def test_every_type_a_listed_function_returns_is_listed(module: ModuleType) -> None:
-    unlisted = {
+def test_every_type_an_offered_function_returns_is_offered(module: ModuleType) -> None:
+    missing = {
         f"{name} returns {returned.__name__}"
-        for name in module.__all__
-        if callable(value := getattr(module, name)) and not isinstance(value, type)
+        for name, value in _offered(module).items()
+        if callable(value) and not isinstance(value, type)
         for returned in _returned(value)
-        if id(returned) not in LISTED
+        if id(returned) not in OFFERED
     }
-    assert unlisted == set(), f"{module.__name__}: {sorted(unlisted)}"
+    assert missing == set(), f"{module.__name__}: {sorted(missing)}"
 
 
 @pytest.mark.parametrize("module", MODULES, ids=lambda module: module.__name__)
-def test_every_public_name_is_listed_and_written_elsewhere(module: ModuleType) -> None:
-    public = {
-        name
-        for name, value in vars(module).items()
-        if not name.startswith("_") and not inspect.ismodule(value)
-    }
-    assert public == set(module.__all__)
-    for name in module.__all__:
-        home = getattr(getattr(module, name), "__module__", "")
+def test_nothing_is_written_in_the_front_door(module: ModuleType) -> None:
+    for name, value in _offered(module).items():
+        home = getattr(value, "__module__", "")
         assert not home.startswith("forge.api"), f"{module.__name__}.{name} is written here"
 
 
 def test_an_organisers_upload_into_a_task_reaches_the_backend() -> None:
-    """The slot, the save that takes it and the types they take and return
-    are on the list, so the backend can serve feature 8's upload.
+    """The transfer, the save that takes it and the types they take and
+    return are offered, so the backend can serve an organiser's upload.
     """
-    assert files.write_upload is file_service.write_upload
-    assert uploads.task_file_slot is upload_service.task_file_slot
-    assert uploads.Slot is upload_service.Slot
+    assert part_uploads.start_task is part_service.start_task
+    assert part_uploads.Transfer is part_service.Transfer
     assert types.Uploaded is Uploaded
-    assert {"Edit", "ConflictToken"} <= set(types.__all__)
-    assert {"Published", "Draft"} <= set(publications.__all__)
+    assert {"Edit", "ConflictToken"} <= set(_offered(types))
+    assert {"Published", "Draft"} <= set(_offered(publications))

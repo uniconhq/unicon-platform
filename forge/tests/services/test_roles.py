@@ -1,10 +1,6 @@
-"""The rules on who holds a role. An organiser lists the holders of a scope
-they observe and changes them at a scope they manage; only an admin grants
-or takes away admin. A scope keeps an admin, counting admins of broader
-scopes, so a hand-over is granting first and removing afterwards. Nobody is
-an organiser and a contestant of one contest, in either direction. A role
-is changed only at a contest or task that is there. Every refusal is made before anything is
-written, and two changes at once in one org are made one after the other.
+"""The rules on who holds a role: who lists and changes holders, a scope
+always keeping an admin, and nobody both an organiser and an entrant of one
+contest.
 """
 
 import asyncio
@@ -12,13 +8,14 @@ import logging
 
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.db.tables import Entrant, EntrantMember
-from forge.domain.errors import ContestantConflict, Forbidden, NotFound, SoleAdmin
+from forge.domain.errors import EntrantConflict, Forbidden, NotFound, SoleAdmin
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, OrgId
 from forge.domain.names import ScopeNames
-from forge.domain.roles import Role, RoleGrant, Scope
+from forge.domain.roles import RANK, Role, RoleGrant, Scope, ScopeKind
+from forge.domain.sessions import Session
 from forge.log import JsonFormatter
 from forge.runtime.context import Context
 from forge.runtime.setup import Setup
@@ -34,7 +31,7 @@ AUTUMN = Scope("acme", "autumn")
 
 
 @pytest.fixture
-async def acme(fake: FakeForge, setup: Setup) -> FakeForge:
+async def acme(fake: FakeAdapters, setup: Setup) -> FakeAdapters:
     """The org acme with its contests spring and autumn and spring's task sum,
     and carol and dan as two more people besides ada and bob.
     """
@@ -51,7 +48,7 @@ async def acme(fake: FakeForge, setup: Setup) -> FakeForge:
 
 
 async def _organiser(
-    ctx: Context, fake: FakeForge, user_id: int, scope: Scope, role: Role = Role.MANAGER
+    ctx: Context, fake: FakeAdapters, user_id: int, scope: Scope, role: Role = Role.MANAGER
 ) -> Organiser:
     session = await sessions.create(
         ctx, user=fake.users[user_id], credential=fake.mint(user_id), ip=None, user_agent=None
@@ -79,7 +76,7 @@ async def _register(ctx: Context, user_id: int, contest: str, status: str) -> No
     await ctx.db.flush()
 
 
-def _writes(fake: FakeForge) -> list[tuple[str, int, Scope, Role]]:
+def _writes(fake: FakeAdapters) -> list[tuple[str, int, Scope, Role]]:
     return [
         (call.operation, call.arguments["user_id"], call.arguments["scope"], call.arguments["role"])
         for call in fake.calls
@@ -87,7 +84,7 @@ def _writes(fake: FakeForge) -> list[tuple[str, int, Scope, Role]]:
     ]
 
 
-def _held(fake: FakeForge, user_id: int) -> set[RoleGrant]:
+def _held(fake: FakeAdapters, user_id: int) -> set[RoleGrant]:
     org = fake.state.orgs["acme"]
     return {
         RoleGrant(scope, role) for (scope, role), members in org.roles.items() if user_id in members
@@ -95,7 +92,7 @@ def _held(fake: FakeForge, user_id: int) -> set[RoleGrant]:
 
 
 async def test_holders_are_everyone_with_a_role_there_each_once_at_their_highest(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await acme.orgs.grant_role(8, ACME, Role.OBSERVER)
@@ -119,7 +116,9 @@ async def test_holders_are_everyone_with_a_role_there_each_once_at_their_highest
     )
 
 
-async def test_listing_needs_the_observer_role_at_the_scope(ctx: Context, acme: FakeForge) -> None:
+async def test_listing_needs_the_observer_role_at_the_scope(
+    ctx: Context, acme: FakeAdapters
+) -> None:
     await acme.orgs.grant_role(8, AUTUMN, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 8, AUTUMN)
 
@@ -129,7 +128,7 @@ async def test_listing_needs_the_observer_role_at_the_scope(ctx: Context, acme: 
 
 @pytest.mark.parametrize("role", list(Role))
 async def test_an_admin_grants_and_removes_each_role_at_their_scope(
-    ctx: Context, acme: FakeForge, role: Role
+    ctx: Context, acme: FakeAdapters, role: Role
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -142,7 +141,7 @@ async def test_an_admin_grants_and_removes_each_role_at_their_scope(
 
 
 async def test_an_org_admin_changes_roles_at_a_task_inside_the_org(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SUM)
@@ -154,7 +153,7 @@ async def test_an_org_admin_changes_roles_at_a_task_inside_the_org(
 
 @pytest.mark.parametrize("role", [Role.MANAGER, Role.OBSERVER])
 async def test_a_manager_grants_and_removes_roles_below_admin(
-    ctx: Context, acme: FakeForge, role: Role
+    ctx: Context, acme: FakeAdapters, role: Role
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.MANAGER)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -169,7 +168,7 @@ async def test_a_manager_grants_and_removes_roles_below_admin(
 
 
 async def test_a_managers_grant_of_admin_is_refused_and_writes_nothing(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.MANAGER)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -181,7 +180,9 @@ async def test_a_managers_grant_of_admin_is_refused_and_writes_nothing(
     assert _writes(acme) == []
 
 
-async def test_a_manager_may_not_remove_or_demote_an_admin(ctx: Context, acme: FakeForge) -> None:
+async def test_a_manager_may_not_remove_or_demote_an_admin(
+    ctx: Context, acme: FakeAdapters
+) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.MANAGER)
     await acme.orgs.grant_role(8, SPRING, Role.ADMIN)
     await acme.orgs.grant_role(9, ACME, Role.ADMIN)
@@ -197,7 +198,7 @@ async def test_a_manager_may_not_remove_or_demote_an_admin(ctx: Context, acme: F
     assert _held(acme, 8) == {RoleGrant(SPRING, Role.ADMIN)}
 
 
-async def test_an_observer_or_an_outsider_changes_nothing(ctx: Context, acme: FakeForge) -> None:
+async def test_an_observer_or_an_outsider_changes_nothing(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.OBSERVER)
     await acme.orgs.grant_role(8, AUTUMN, Role.ADMIN)
     await acme.orgs.grant_role(9, SPRING, Role.OBSERVER)
@@ -215,7 +216,7 @@ async def test_an_observer_or_an_outsider_changes_nothing(ctx: Context, acme: Fa
 
 
 async def test_granting_moves_a_holder_granting_first_and_revoking_afterwards(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     await acme.orgs.grant_role(8, SPRING, Role.OBSERVER)
@@ -231,7 +232,9 @@ async def test_granting_moves_a_holder_granting_first_and_revoking_afterwards(
     assert _held(acme, 8) == {RoleGrant(SPRING, Role.MANAGER)}
 
 
-async def test_granting_a_role_already_held_writes_nothing(ctx: Context, acme: FakeForge) -> None:
+async def test_granting_a_role_already_held_writes_nothing(
+    ctx: Context, acme: FakeAdapters
+) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     await acme.orgs.grant_role(8, SPRING, Role.MANAGER)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -243,7 +246,7 @@ async def test_granting_a_role_already_held_writes_nothing(ctx: Context, acme: F
 
 
 async def test_a_role_held_elsewhere_is_left_alone_by_a_revoke(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await acme.orgs.grant_role(8, ACME, Role.OBSERVER)
@@ -257,7 +260,7 @@ async def test_a_role_held_elsewhere_is_left_alone_by_a_revoke(
 
 
 async def test_revoking_someone_with_no_role_there_writes_nothing(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -268,7 +271,7 @@ async def test_revoking_someone_with_no_role_there_writes_nothing(
     assert _writes(acme) == []
 
 
-async def test_an_unknown_user_is_not_found_by_name_or_id(ctx: Context, acme: FakeForge) -> None:
+async def test_an_unknown_user_is_not_found_by_name_or_id(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
     acme.reset_calls()
@@ -281,7 +284,7 @@ async def test_an_unknown_user_is_not_found_by_name_or_id(ctx: Context, acme: Fa
 
 
 async def test_each_change_is_logged_with_ids_scope_and_role(
-    ctx: Context, acme: FakeForge, caplog: pytest.LogCaptureFixture
+    ctx: Context, acme: FakeAdapters, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.INFO)
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
@@ -305,7 +308,7 @@ async def test_each_change_is_logged_with_ids_scope_and_role(
     assert organiser.identity.credential.access not in written
 
 
-async def test_the_last_admin_of_an_org_may_not_step_down(ctx: Context, acme: FakeForge) -> None:
+async def test_the_last_admin_of_an_org_may_not_step_down(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, ACME)
     acme.reset_calls()
@@ -323,7 +326,7 @@ async def test_the_last_admin_of_an_org_may_not_step_down(ctx: Context, acme: Fa
 
 
 async def test_the_last_admin_of_a_task_is_refused_naming_the_task(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SUM, Role.ADMIN)
     await acme.orgs.grant_role(8, AUTUMN, Role.ADMIN)
@@ -336,7 +339,7 @@ async def test_the_last_admin_of_a_task_is_refused_naming_the_task(
 
 
 async def test_a_contests_only_admin_may_step_down_while_an_org_admin_stands(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     await acme.orgs.grant_role(8, ACME, Role.ADMIN)
@@ -348,7 +351,7 @@ async def test_a_contests_only_admin_may_step_down_while_an_org_admin_stands(
 
 
 async def test_the_same_removal_succeeds_once_a_second_admin_exists(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -361,7 +364,9 @@ async def test_the_same_removal_succeeds_once_a_second_admin_exists(
     assert _held(acme, 7) == set()
 
 
-async def test_an_admin_of_a_broader_scope_counts_themself(ctx: Context, acme: FakeForge) -> None:
+async def test_an_admin_of_a_broader_scope_counts_themself(
+    ctx: Context, acme: FakeAdapters
+) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -372,7 +377,7 @@ async def test_an_admin_of_a_broader_scope_counts_themself(ctx: Context, acme: F
 
 
 async def test_two_admins_stepping_down_at_once_leave_one_of_them(
-    setup: Setup, acme: FakeForge, monkeypatch: pytest.MonkeyPatch
+    setup: Setup, acme: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await acme.orgs.grant_role(8, ACME, Role.ADMIN)
@@ -397,7 +402,7 @@ async def test_two_admins_stepping_down_at_once_leave_one_of_them(
 
 
 async def test_a_hand_over_is_granting_the_new_admin_then_removing_the_old(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
@@ -409,7 +414,7 @@ async def test_a_hand_over_is_granting_the_new_admin_then_removing_the_old(
     assert _held(acme, 7) == set()
 
 
-async def test_a_hand_over_the_other_way_round_is_refused(ctx: Context, acme: FakeForge) -> None:
+async def test_a_hand_over_the_other_way_round_is_refused(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, SPRING, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, SPRING)
 
@@ -423,24 +428,24 @@ async def test_a_hand_over_the_other_way_round_is_refused(ctx: Context, acme: Fa
 
 @pytest.mark.parametrize("status", ["pending", "approved"])
 @pytest.mark.parametrize("scope", [SPRING, SUM, ACME])
-async def test_a_contestant_is_given_no_role_in_their_contest_or_its_org(
-    ctx: Context, acme: FakeForge, scope: Scope, status: str
+async def test_an_entrant_is_given_no_role_in_their_contest_or_its_org(
+    ctx: Context, acme: FakeAdapters, scope: Scope, status: str
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await _register(ctx, 8, "acme/spring", status)
     organiser = await _organiser(ctx, acme, 7, scope)
     acme.reset_calls()
 
-    with pytest.raises(ContestantConflict) as refused:
+    with pytest.raises(EntrantConflict) as refused:
         await roles.grant(ctx, organiser, scope, "bob", Role.OBSERVER)
 
-    assert refused.value.code == "contestant_conflict"
+    assert refused.value.code == "entrant_conflict"
     assert refused.value.extra["contests"] == ["acme/spring"]
     assert _writes(acme) == []
 
 
-async def test_a_contestant_moving_roles_is_refused_before_either_write(
-    ctx: Context, acme: FakeForge
+async def test_an_entrant_moving_roles_is_refused_before_either_write(
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await acme.orgs.grant_role(8, SPRING, Role.OBSERVER)
@@ -448,7 +453,7 @@ async def test_a_contestant_moving_roles_is_refused_before_either_write(
     organiser = await _organiser(ctx, acme, 7, SPRING)
     acme.reset_calls()
 
-    with pytest.raises(ContestantConflict):
+    with pytest.raises(EntrantConflict):
         await roles.grant(ctx, organiser, SPRING, "bob", Role.MANAGER)
 
     assert _writes(acme) == []
@@ -456,7 +461,7 @@ async def test_a_contestant_moving_roles_is_refused_before_either_write(
 
 @pytest.mark.parametrize("status", ["rejected", "withdrawn", "removed"])
 async def test_someone_no_longer_registered_may_be_given_a_role(
-    ctx: Context, acme: FakeForge, status: str
+    ctx: Context, acme: FakeAdapters, status: str
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await _register(ctx, 8, "acme/spring", status)
@@ -467,7 +472,7 @@ async def test_someone_no_longer_registered_may_be_given_a_role(
     assert _held(acme, 8) == {RoleGrant(SPRING, Role.OBSERVER)}
 
 
-async def test_a_contestant_elsewhere_may_be_given_a_role(ctx: Context, acme: FakeForge) -> None:
+async def test_an_entrant_elsewhere_may_be_given_a_role(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await _register(ctx, 8, "acme/autumn", "approved")
     await _register(ctx, 8, "acme_x/spring", "approved")
@@ -475,7 +480,7 @@ async def test_a_contestant_elsewhere_may_be_given_a_role(ctx: Context, acme: Fa
     organiser = await _organiser(ctx, acme, 7, SPRING)
 
     await roles.grant(ctx, organiser, SPRING, "bob", Role.OBSERVER)
-    with pytest.raises(ContestantConflict) as refused:
+    with pytest.raises(EntrantConflict) as refused:
         await roles.grant(ctx, organiser, ACME, "bob", Role.OBSERVER)
 
     assert refused.value.extra["contests"] == ["acme/autumn"]
@@ -493,7 +498,7 @@ async def test_a_contestant_elsewhere_may_be_given_a_role(ctx: Context, acme: Fa
     ],
 )
 async def test_a_role_at_the_contest_its_tasks_or_its_org_stands_in_the_way_of_registering(
-    ctx: Context, acme: FakeForge, scope: Scope, expected: bool
+    ctx: Context, acme: FakeAdapters, scope: Scope, expected: bool
 ) -> None:
     await acme.orgs.create_org(OrgId("other"), description="Other")
     await acme.orgs.grant_role(8, scope, Role.OBSERVER)
@@ -507,7 +512,7 @@ async def test_a_role_at_the_contest_its_tasks_or_its_org_stands_in_the_way_of_r
     "scope", [Scope("acme", "winter"), Scope("acme", "spring", "product")], ids=["contest", "task"]
 )
 async def test_a_role_at_a_contest_or_task_that_is_not_there_is_refused_writing_nothing(
-    ctx: Context, acme: FakeForge, scope: Scope
+    ctx: Context, acme: FakeAdapters, scope: Scope
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 7, ACME)
@@ -523,7 +528,7 @@ async def test_a_role_at_a_contest_or_task_that_is_not_there_is_refused_writing_
 
 
 async def test_an_outsider_is_refused_before_the_scope_is_looked_up(
-    ctx: Context, acme: FakeForge
+    ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(8, AUTUMN, Role.ADMIN)
     organiser = await _organiser(ctx, acme, 8, AUTUMN)
@@ -532,3 +537,45 @@ async def test_an_outsider_is_refused_before_the_scope_is_looked_up(
     with pytest.raises(Forbidden):
         await roles.grant(ctx, organiser, Scope("acme", "winter"), "ada", Role.OBSERVER)
     assert acme.calls_to("exists") == []
+
+
+def test_each_roles_abilities_are_told_at_each_kind_of_place_over_the_role_below() -> None:
+    told = roles.abilities()
+
+    assert set(told) == set(ScopeKind)
+    for kind, held in told.items():
+        assert list(held) == [Role.OBSERVER, Role.MANAGER, Role.ADMIN], kind
+        for role, ability in held.items():
+            below = [other for other in Role if RANK[other] == RANK[role] - 1]
+            assert ability.below == (below[0] if below else None)
+            assert ability.adds and all(line.endswith(".") for line in ability.adds)
+
+
+async def _session(ctx: Context, fake: FakeAdapters, user_id: int) -> Session:
+    made = await sessions.create(
+        ctx, user=fake.users[user_id], credential=fake.mint(user_id), ip=None, user_agent=None
+    )
+    await ctx.db.commit()
+    return made
+
+
+async def test_someone_is_found_at_a_place_by_a_role_there_above_it_or_anywhere_in_it(
+    ctx: Context, acme: FakeAdapters
+) -> None:
+    await acme.orgs.grant_role(8, SUM, Role.ADMIN)
+    await acme.orgs.grant_role(9, ACME, Role.OBSERVER)
+
+    at_task = await access.holder_at(ctx, await _session(ctx, acme, 8), "acme")
+    in_contest = await access.holder_at(ctx, await _session(ctx, acme, 8), "acme", "spring")
+    at_org = await access.holder_at(ctx, await _session(ctx, acme, 9), "acme", "autumn")
+    nowhere = await access.holder_at(ctx, await _session(ctx, acme, 10), "acme")
+    elsewhere = await access.holder_at(ctx, await _session(ctx, acme, 8), "acme", "autumn")
+    missing = await access.holder_at(ctx, await _session(ctx, acme, 8), "acme", "winter")
+
+    assert at_task is not None and in_contest is not None and at_org is not None
+    assert (at_task.scope, at_task.role) == (SUM, Role.OBSERVER)
+    assert in_contest.scope == SUM
+    assert (at_org.scope, at_org.grants) == (AUTUMN, (RoleGrant(ACME, Role.OBSERVER),))
+    assert (nowhere, elsewhere, missing) == (None, None, None)
+    with pytest.raises(NotFound):
+        await access.holder_at(ctx, await _session(ctx, acme, 9), "acme", "winter")

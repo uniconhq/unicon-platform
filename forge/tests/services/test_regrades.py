@@ -1,40 +1,37 @@
-"""After a regrade of many, the organisers see what it changed (#448,
-TASK-FORMAT.md section 3.5). A rejudge and a save's regrade are each kept
-as one regrade, naming what started it, who and when, and every attempt it
-makes, and each retry of one of those, belongs to it. Each submission's
-latest attempt of it is compared with the result that counted when it
-began: it was graded again, is newly graded, still running, failed, or
-ended over the limit. The contest's page reads each task's latest regrade
-summed up until a newer one replaces it or a manager dismisses it, and the
-regrade's gradings read with each change, the earlier and new attempts side
-by side, narrowed to one change; what it changed, run by run, is
-`run_summary`'s.
+"""After a regrade of many, the organisers see what it changed: each
+submission's latest attempt compared with the result that counted when the
+regrade began.
 """
 
+import asyncio
 import uuid
+from collections.abc import Iterator
 from datetime import timedelta
 from fractions import Fraction
 from typing import Any
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import event, inspect, select, update
 
 from forge.db.tables import Grading, Regrade
+from forge.db.tables import Submission as SubmissionRow
 from forge.domain.content import Edit
 from forge.domain.errors import Forbidden, NotFound
 from forge.domain.identity import PLATFORM, User
-from forge.domain.ids import TaskId
+from forge.domain.ids import PublicationId, TaskId
 from forge.domain.regrades import ChangeKind, RegradeCause, ValueChange
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import load_mapping
 from forge.runtime.setup import Setup
-from forge.services import gradings, regrades, submissions, task_save
+from forge.services import grading, submissions
 from forge.services.access import Organiser
-from forge.services.task_save import Published
+from forge.services.results import regrades
+from forge.services.tasks import save as task_save
+from forge.services.tasks.save import Published
 from forge.testing import FakeClock, head_request, request_text, save_task
-from tests.services.conftest import SPRING, Acme, Entered, checked, organiser, upload
+from tests.services.conftest import SPRING, Acme, Entered, checked, organiser, reached, upload
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 SUM = Scope("acme", "spring", "sum")
@@ -66,8 +63,7 @@ async def _submit(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, 
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -82,8 +78,9 @@ async def _rows(setup: Setup) -> list[Grading]:
             (
                 await ctx.db.execute(
                     select(Grading)
+                    .join(Grading.submission)
                     .where(Grading.pipeline != "save")
-                    .order_by(Grading.submission_number, Grading.attempt)
+                    .order_by(SubmissionRow.number, Grading.attempt)
                 )
             ).scalars()
         )
@@ -92,7 +89,7 @@ async def _rows(setup: Setup) -> list[Grading]:
 async def _stands(setup: Setup, number: int, **values: Any) -> None:
     """Submission `number`'s latest attempt written as `values`."""
     latest = max(
-        (row for row in await _rows(setup) if row.submission_number == number),
+        (row for row in await _rows(setup) if row.submission.number == number),
         key=lambda row: row.attempt,
     )
     async with setup.unit_of_work() as ctx:
@@ -123,6 +120,40 @@ def _counts(summary: regrades.Summary) -> dict[ChangeKind, int]:
     return {change: count for change, count in summary.counts.items() if count}
 
 
+@pytest.fixture
+def results_loaded() -> Iterator[list[Any]]:
+    """The result of every grading read from the database since, none for one
+    read without it."""
+    loaded: list[Any] = []
+
+    def note(row: Grading, *_: Any) -> None:
+        loaded.append(inspect(row).dict.get("result"))
+
+    for name in ("load", "refresh"):
+        event.listen(Grading, name, note)
+    yield loaded
+    for name in ("load", "refresh"):
+        event.remove(Grading, name, note)
+
+
+async def test_a_regrade_and_its_cost_load_no_full_result_which_together_may_be_gigabytes(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, results_loaded: list[Any]
+) -> None:
+    await _five(setup, acme, entered, clock)
+    another = PublicationId("another")
+    results_loaded.clear()
+
+    async with setup.unit_of_work() as ctx:
+        cost = await grading.to_regrade(ctx, entered.task, limit=5)
+        behind = await grading.behind(ctx, entered.task, another)
+        made = await grading.regrade(
+            ctx, entered.task, another, cause=RegradeCause.REJUDGE, by=7, limit=5
+        )
+
+    assert (cost, behind, made.queued) == ((5, 0), True, 5)
+    assert len(results_loaded) >= 15 and not any(results_loaded)
+
+
 async def test_a_rejudge_is_one_regrade_and_says_what_it_changed(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
@@ -130,7 +161,7 @@ async def test_a_rejudge_is_one_regrade_and_says_what_it_changed(
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
     observer = _held(acme, Scope("acme", "spring"), Role.OBSERVER)
 
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
 
     assert rejudged.queued == 5 and rejudged.regrade is not None
     async with setup.unit_of_work() as ctx:
@@ -183,19 +214,47 @@ async def test_a_rejudge_is_one_regrade_and_says_what_it_changed(
     assert (summary.graded, summary.running, summary.counts[ChangeKind.NEW]) == (5, False, 1)
 
 
+async def test_a_rejudge_answers_before_its_runs_start(
+    setup: Setup,
+    acme: Acme,
+    entered: Entered,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A rejudge of thousands answers at once; its runs start behind it.
+    await _five(setup, acme, entered, clock)
+    manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
+    opened = asyncio.Event()
+    start = acme.fake.ci.grading.start
+
+    async def held(*given: Any) -> Any:
+        await opened.wait()
+        return await start(*given)
+
+    monkeypatch.setattr(acme.fake.ci.grading, "start", held)
+
+    rejudged = await asyncio.wait_for(grading.rejudge(setup, manager, entered.task), 5)
+
+    assert rejudged.queued == 5
+    assert {row.status for row in await _rows(setup) if row.attempt == 2} == {"queued"}
+    opened.set()
+    await setup.settle()
+    assert {row.status for row in await _rows(setup) if row.attempt == 2} == {"dispatched"}
+
+
 async def test_a_retry_of_a_regrades_attempt_belongs_to_it(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered, clock, 1)
     await _stands(setup, 1, **RIGHT)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
     await _stands(setup, 1, **FAILED)
     (failed,) = [row for row in await _rows(setup) if row.attempt == 2]
     (summary,) = await regrades.latest(setup, manager, SPRING)
     assert _counts(summary) == {ChangeKind.FAILED: 1}
 
-    retried = await gradings.retry(setup, manager, failed.id)
+    retried = await grading.retry(setup, manager, failed.id)
 
     assert retried.regrade == rejudged.regrade
     (summary,) = await regrades.latest(setup, manager, SPRING)
@@ -205,12 +264,12 @@ async def test_a_retry_of_a_regrades_attempt_belongs_to_it(
     assert _counts(summary) == {ChangeKind.REGRADED: 1}
     # Retried again, it is still the regrade's; a retry of an attempt of no
     # regrade belongs to none.
-    again = await gradings.retry(setup, manager, retried.id)
+    again = await grading.retry(setup, manager, retried.id)
     assert again.regrade == rejudged.regrade
     await _submit(setup, acme, entered, clock, 2)
-    (second,) = [row for row in await _rows(setup) if row.submission_number == 2]
+    (second,) = [row for row in await _rows(setup) if row.submission.number == 2]
     await _stands(setup, 2, **RIGHT)
-    assert (await gradings.retry(setup, manager, second.id)).regrade is None
+    assert (await grading.retry(setup, manager, second.id)).regrade is None
 
 
 async def test_a_saves_regrade_is_one_too_and_replaces_the_one_before(
@@ -219,7 +278,7 @@ async def test_a_saves_regrade_is_one_too_and_replaces_the_one_before(
     await _submit(setup, acme, entered, clock, 1)
     await _stands(setup, 1, **RIGHT)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
-    await gradings.rejudge(setup, manager, entered.task)
+    await grading.rejudge(setup, manager, entered.task)
     await _stands(setup, 1, **RIGHT)
 
     head = await acme.fake.content.list_files(PLATFORM, entered.task)
@@ -300,7 +359,7 @@ async def test_a_finished_regrade_reads_the_same_after_a_later_save(
     await _submit(setup, acme, entered, clock, 1)
     await _stands(setup, 1, **RIGHT)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
     assert rejudged.regrade is not None
     await _stands(setup, 1, **RIGHT)
     request = await _request(setup, entered.task)
@@ -325,7 +384,7 @@ async def test_a_manager_dismisses_a_regrade_for_everyone(
     await _stands(setup, 1, **RIGHT)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
     observer = _held(acme, SUM, Role.OBSERVER)
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
     assert rejudged.regrade is not None
 
     with pytest.raises(Forbidden):
@@ -340,7 +399,7 @@ async def test_a_manager_dismisses_a_regrade_for_everyone(
     assert len(await regrades.gradings_of(setup, observer, SPRING, rejudged.regrade)) == 1
     # A newer regrade shows again.
     await _stands(setup, 1, **RIGHT)
-    again = await gradings.rejudge(setup, manager, entered.task)
+    again = await grading.rejudge(setup, manager, entered.task)
     (summary,) = await regrades.latest(setup, observer, SPRING)
     assert summary.id == again.regrade
 
@@ -350,7 +409,7 @@ async def test_a_rejudge_that_makes_nothing_is_no_regrade(
 ) -> None:
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
 
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
 
     assert (rejudged.queued, rejudged.regrade) == (0, None)
     assert await regrades.latest(setup, manager, SPRING) == ()
@@ -362,7 +421,7 @@ async def test_a_regrade_of_a_task_not_observed_reads_as_none(
     await _submit(setup, acme, entered, clock, 1)
     await _stands(setup, 1, **RIGHT)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
     assert rejudged.regrade is not None
     other = _held(acme, Scope("acme", "spring", "other"), Role.MANAGER)
 

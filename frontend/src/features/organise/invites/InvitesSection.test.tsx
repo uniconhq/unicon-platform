@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
-import type { Invite } from '@/api/types';
+import { delay, http, HttpResponse } from 'msw';
+import { expectNoWordsWhileSent } from '@/test/sending';
+import type { Invite } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
 import { contestList, settingsOf, taskList } from '@/test/organiser';
 import { invite } from '@/test/invites';
+import { nth } from '@/test/nth';
 
 const ORG_INVITES = '/api/v1/orgs/:org/invites';
 const CONTEST_INVITES = '/api/v1/orgs/:org/contests/:contest/invites';
@@ -16,7 +18,13 @@ function orgInvites(start: Invite[]) {
   let invites = start;
   const sent: { path: string; body?: unknown }[] = [];
   const replace = (id: string, changes: Partial<Invite>) => {
-    const changed = { ...invites.find((found) => found.id === id)!, ...changes };
+    const changed = {
+      ...nth(
+        invites.filter((found) => found.id === id),
+        0,
+      ),
+      ...changes,
+    };
     invites = invites.map((found) => (found.id === id ? changed : found));
     return changed;
   };
@@ -59,7 +67,6 @@ function orgInvites(start: Invite[]) {
   return sent;
 }
 
-/** The row of the invites table that names `who`. */
 async function row(who: string): Promise<HTMLElement> {
   const table = await screen.findByRole('table', { name: 'Invites' });
   const header = within(table).getByRole('rowheader', { name: new RegExp(who) });
@@ -174,6 +181,17 @@ describe('the organisers’ invites', () => {
 
     expect(await row('dee@example.org')).toHaveTextContent('Manager');
     expect(sent[0]?.body).toEqual({ grants: 'manager', email: 'dee@example.org' });
+  });
+
+  it('takes no more words of an invite while it is sent', async () => {
+    orgInvites([]);
+    server.use(http.post(ORG_INVITES, () => delay('infinite')));
+    renderApp('/orgs/acme/organisers');
+
+    const form = within(await screen.findByRole('form', { name: 'Invite someone' }));
+    const box = form.getByLabelText('Username or email address', { exact: false });
+    await userEvent.type(box, 'dee');
+    await expectNoWordsWhileSent(box, form.getByRole('button', { name: 'Invite' }));
   });
 
   it('says so when nobody has the username, and suggests the address', async () => {
@@ -297,7 +315,7 @@ describe('the organisers’ invites', () => {
   });
 });
 
-describe('the contestants’ invites', () => {
+describe('the entrants’ invites', () => {
   it('invites someone to a place in the contest, and lists only places, into a team or not', async () => {
     let body: unknown = null;
     const spring = { org: 'acme', contest: 'spring', task: null };
@@ -305,7 +323,7 @@ describe('the contestants’ invites', () => {
       signedIn,
       http.get(CONTEST_INVITES, () =>
         HttpResponse.json([
-          invite({ id: 'a', username: 'cal', grants: 'contestant', where: spring }),
+          invite({ id: 'a', username: 'cal', grants: 'entrant', where: spring }),
           invite({ id: 'b', username: 'org', grants: 'observer', where: spring }),
           invite({
             id: 'c',
@@ -318,7 +336,7 @@ describe('the contestants’ invites', () => {
       ),
       http.post(CONTEST_INVITES, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json(invite({ grants: 'contestant' }), { status: 201 });
+        return HttpResponse.json(invite({ grants: 'entrant' }), { status: 201 });
       }),
       // Invites are made in the contest's invite way, under How people enter.
       http.get('/api/v1/orgs/:org/contests/:contest/settings', () =>
@@ -360,6 +378,6 @@ describe('the contestants’ invites', () => {
     expect(await within(form).findByRole('status')).toHaveTextContent(
       'Invited dan@example.org.',
     );
-    expect(body).toEqual({ grants: 'contestant', email: 'dan@example.org' });
+    expect(body).toEqual({ grants: 'entrant', email: 'dan@example.org' });
   });
 });

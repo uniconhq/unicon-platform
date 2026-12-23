@@ -1,17 +1,7 @@
 """Forgejo's Actions API in memory, answering each call the CI adapter makes
-over a mock transport, with the controls the in-memory CI has: `begin`,
-`end`, `forget`, `upload` and `expire` move a run along, and `unavailable`
-makes every call answer 503. Every request is kept in `seen`. Runners are
-made, listed and deleted at the instance or an org, and `declare` starts
-one with its labels. The
-platform's tokens are listed with its admin token, and made and deleted,
-by name, only with its password. As Forgejo 17.0.1 does, a token limited to
-repos reads only those (`reads`), an artifact's zip is its body with no
-redirect, and a run's artifacts come newest first, 30 a page unless asked,
-50 at most.
+over a mock transport, with the controls the in-memory CI has.
 """
 
-import base64
 import json
 import re
 from dataclasses import dataclass, field
@@ -24,16 +14,16 @@ from forge.adapters import http
 from forge.adapters.ci.forgejo import ForgejoCi
 from forge.adapters.forgejo_http import ForgejoAuth
 from forge.domain.clock import Clock
-from forge.domain.ids import RunId
+from forge.domain.ids import PipelineId
 
 ADMIN = "admin"
 PLATFORM_ACCOUNT = "unicon-backend"
-PASSWORD = "secret"
 URL = "http://forgejo.test"
 
-TOKENS = re.compile(rf"/api/v1/users/{PLATFORM_ACCOUNT}/tokens(?:/([^/]+))?")
+TOKENS = re.compile(rf"/api/v1/admin/users/{PLATFORM_ACCOUNT}/tokens(?:/([^/]+))?")
 DISPATCH = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/workflows/([^/]+)/dispatches")
-RUN = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/runs/(\d+)(/artifacts)?")
+RUN = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/runs/(\d+)(/artifacts|/jobs|/cancel)?")
+DONE = {"success", "failure", "cancelled", "skipped"}
 ZIP = re.compile(r"/api/v1/repos/([^/]+/[^/]+)/actions/artifacts/(\d+)/zip")
 RUNNERS = re.compile(r"/api/v1/(?:admin|orgs/([^/]+))/actions/runners(?:/(\d+))?")
 
@@ -46,16 +36,17 @@ class HeldRun:
     text: str
     results: str | None
     number: int
-    updated: datetime
     status: str = "waiting"
     started: datetime | None = None
+    jobs: list[str | None] = field(default_factory=lambda: ["waiting"])
+    jobs_gone: bool = False
     gone: bool = False
     artifacts: dict[int, tuple[str, bytes, bool]] = field(default_factory=dict)
 
 
 class FakeForgejo:
     def __init__(self, clock: Clock) -> None:
-        self.runs: dict[RunId, HeldRun] = {}
+        self.pipelines: dict[PipelineId, HeldRun] = {}
         self.tokens: list[dict[str, Any]] = []
         self.runners: dict[int, dict[str, Any]] = {}
         self.unavailable = False
@@ -66,7 +57,6 @@ class FakeForgejo:
         self.ci = ForgejoCi(
             http.Http(client, ForgejoAuth(ADMIN), backoff_seconds=0),
             platform_account=PLATFORM_ACCOUNT,
-            password=PASSWORD,
         )
         self.grading = self.ci.grading
         self.machines = self.ci.machines
@@ -76,32 +66,37 @@ class FakeForgejo:
         self.runners[machine] |= {"labels": labels, "status": "idle"}
 
     def reads(self, token: str, repo: str) -> bool:
-        """Whether `token` reads the private repo `repo`."""
         return any(
             each["sha1"] == token and repo in [held["full_name"] for held in each["repositories"]]
             for each in self.tokens
         )
 
-    def begin(self, run: RunId) -> None:
-        found = self.runs[run]
+    def begin(self, run: PipelineId) -> None:
+        found = self.pipelines[run]
         found.status = "running"
-        found.started = found.updated = self._clock.now()
+        found.started = self._clock.now()
+        found.jobs = ["running"]
 
-    def end(self, run: RunId, status: str = "success") -> None:
-        found = self.runs[run]
+    def end(self, run: PipelineId, status: str = "success") -> None:
+        found = self.pipelines[run]
         found.status = status
-        found.updated = self._clock.now()
+        found.jobs = [status]
 
-    def forget(self, run: RunId) -> None:
-        self.runs[run].gone = True
+    def strand(self, run: PipelineId) -> None:
+        found = self.pipelines[run]
+        found.status = "blocked"
+        found.jobs = ["failure", "blocked"]
 
-    def upload(self, run: RunId, name: str, content: bytes) -> int:
+    def forget(self, run: PipelineId) -> None:
+        self.pipelines[run].gone = True
+
+    def upload(self, run: PipelineId, name: str, content: bytes) -> int:
         made = self._next()
-        self.runs[run].artifacts[made] = (name, content, False)
+        self.pipelines[run].artifacts[made] = (name, content, False)
         return made
 
-    def expire(self, run: RunId, name: str) -> None:
-        found = self.runs[run].artifacts
+    def expire(self, run: PipelineId, name: str) -> None:
+        found = self.pipelines[run].artifacts
         for key, (each, content, _) in list(found.items()):
             if each == name:
                 found[key] = (each, content, True)
@@ -111,19 +106,33 @@ class FakeForgejo:
         if self.unavailable:
             return httpx.Response(503)
         path, method = request.url.path, request.method
-        if found := TOKENS.fullmatch(path):
-            return self._tokens(request, found[1])
         if request.headers.get("Authorization") != f"token {ADMIN}":
             return httpx.Response(401)
+        if found := TOKENS.fullmatch(path):
+            return self._tokens(request, found[1])
         if (found := DISPATCH.fullmatch(path)) and method == "POST":
             return self._dispatch(found[1], found[2], json.loads(request.content))
         if found := RUN.fullmatch(path):
-            held = self.runs.get(RunId(found[2]))
+            held = self.pipelines.get(PipelineId(found[2]))
             if held is None or held.gone or held.repo != found[1]:
                 return _missing()
+            if found[3] == "/cancel":
+                if held.status not in DONE:
+                    self.end(PipelineId(found[2]), "cancelled")
+                return httpx.Response(204)
+            if found[3] == "/jobs":
+                if held.jobs_gone:
+                    return _missing()
+                return httpx.Response(
+                    200,
+                    json=[
+                        {"name": f"j{n}"} | ({} if job is None else {"status": job})
+                        for n, job in enumerate(held.jobs)
+                    ],
+                )
             if found[3]:
                 return httpx.Response(200, json=_page(request, self._listed(held)))
-            return httpx.Response(200, json=self._run(RunId(found[2]), held))
+            return httpx.Response(200, json=self._run(PipelineId(found[2]), held))
         if found := ZIP.fullmatch(path):
             return self._zip(found[1], int(found[2]))
         if found := RUNNERS.fullmatch(path):
@@ -158,12 +167,8 @@ class FakeForgejo:
         return httpx.Response(200, json=_page(request, listed))
 
     def _tokens(self, request: httpx.Request, name: str | None) -> httpx.Response:
-        basic = base64.b64encode(f"{PLATFORM_ACCOUNT}:{PASSWORD}".encode()).decode()
-        given = request.headers.get("Authorization")
-        if request.method == "GET" and given == f"token {ADMIN}":
+        if request.method == "GET":
             return httpx.Response(200, json=_page(request, self.tokens))
-        if given != f"Basic {basic}":
-            return httpx.Response(401, json={"message": "auth method not allowed"})
         if request.method == "DELETE":
             if not any(each["name"] == name for each in self.tokens):
                 return _missing()
@@ -186,17 +191,17 @@ class FakeForgejo:
         return httpx.Response(201, json=minted)
 
     def _dispatch(self, repo: str, workflow: str, body: dict[str, Any]) -> httpx.Response:
-        number = 1 + sum(1 for held in self.runs.values() if held.repo == repo)
-        made = RunId(str(self._next()))
+        number = 1 + sum(1 for held in self.pipelines.values() if held.repo == repo)
+        made = PipelineId(str(self._next()))
         inputs = body["inputs"]
-        self.runs[made] = HeldRun(
-            repo,
-            workflow,
-            body["ref"],
-            inputs["run"],
-            inputs.get("results"),
-            number,
-            self._clock.now(),
+        line = json.loads(inputs["run"])["line"]
+        for held in self.pipelines.values():
+            same = held.repo == repo and json.loads(held.text)["line"] == line
+            if same and held.status not in DONE:
+                held.status = "cancelled"
+                held.jobs = ["cancelled"]
+        self.pipelines[made] = HeldRun(
+            repo, workflow, body["ref"], inputs["run"], inputs.get("results"), number
         )
         return httpx.Response(201, json={"id": int(made), "run_number": number, "jobs": []})
 
@@ -207,19 +212,18 @@ class FakeForgejo:
         return httpx.Response(200, content=found[2])
 
     def _artifact(self, artifact: int) -> tuple[str, bool, bytes] | None:
-        for held in self.runs.values():
+        for held in self.pipelines.values():
             if not held.gone and artifact in held.artifacts:
                 _, content, expired = held.artifacts[artifact]
                 return held.repo, expired, content
         return None
 
-    def _run(self, run: RunId, held: HeldRun) -> dict[str, Any]:
+    def _run(self, run: PipelineId, held: HeldRun) -> dict[str, Any]:
         return {
             "id": int(run),
             "run_number": held.number,
             "status": held.status,
             "started": None if held.started is None else _when(held.started),
-            "updated": _when(held.updated),
         }
 
     def _listed(self, held: HeldRun) -> list[dict[str, Any]]:

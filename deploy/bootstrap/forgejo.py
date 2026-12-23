@@ -1,28 +1,10 @@
-"""Forgejo: the service account, the admin token and the OAuth apps.
+"""Forgejo: the service account, the admin token and the OAuth apps, driven
+from inside the Forgejo container with the curl the image ships, since its API
+is reachable on the compose network and nowhere else.
 
-Forgejo's API is reachable on the compose network and nowhere else: the proxy
-routes people to its sign-in and account pages and nothing more. So bootstrap
-drives the API from inside the Forgejo container, with the curl the image
-ships, the same way it drives Garage through the container's own command line.
-The first account has to be made with the command line inside the container
-anyway, because an empty Forgejo has no administrator and therefore no token
-to call the admin API with.
-
-Every command line call runs as CONTAINER_USER, the account Forgejo runs as:
-the Forgejo binary refuses to run as root, and compose exec is root by default.
-
-Nothing secret goes on a command line. curl reads its whole configuration,
-the URL, the method, the credentials and the body, from standard input, so a
-password or a token is never an argument that `ps` or a shell history can show.
-The user accounts are the one exception the Forgejo binary forces: its
-`admin user` commands take the password only as an argument.
-
-The admin token, UNICON_FORGE_ADMIN_TOKEN, carries all scopes. It creates
-organisations, repositories, teams, protected tags and protected branches,
-administers accounts, and writes each change an organiser saves to a contest
-or a task, naming the organiser as its author, since only the platform's
-account may push to those. It is otherwise never used to act for a person;
-that is the person's own OAuth token.
+Nothing secret goes on a command line: curl reads its whole configuration from
+standard input. The one exception the Forgejo binary forces is its `admin user`
+commands, which take the password only as an argument.
 """
 
 from __future__ import annotations
@@ -35,6 +17,7 @@ from typing import Any
 from bootstrap.compose import Compose
 
 PROVISIONING_TOKEN_NAME = "unicon-provisioning"
+# The Forgejo binary refuses to run as root, and compose exec is root by default.
 CONTAINER_USER = "git"
 API_INSIDE_THE_CONTAINER = "http://localhost:3000/api/v1"
 GIT_INSIDE_THE_CONTAINER = "http://localhost:3000"
@@ -70,11 +53,9 @@ class Forgejo:
     ) -> bool:
         """Returns True if this run created the account.
 
-        An account that already exists has its password set again from .env,
-        for the reason postgres.py re-applies the role passwords: the Forgejo
-        volume can outlive the .env that was generated with it, and then the
-        password bootstrap holds opens nothing. Forgejo cannot read a password
-        back, so writing it is the only way to make .env the truth.
+        An account that already exists has its password set again from .env:
+        the Forgejo volume can outlive the .env that was generated with it, and
+        Forgejo cannot read a password back.
         """
         if self._user_exists(username):
             self._compose.execute(
@@ -110,11 +91,8 @@ class Forgejo:
         return True
 
     def _user_exists(self, username: str) -> bool:
-        """Read `forgejo admin user list`, whose second column is the name.
-
-        The table is space-padded and the header row is dropped. Splitting on
-        whitespace is safe because no column before the name can hold a space.
-        """
+        """Splitting on whitespace is safe because no column before the name
+        can hold a space."""
         listing = self._compose.execute(
             self._service, "forgejo", "admin", "user", "list", user=CONTAINER_USER
         )
@@ -131,12 +109,8 @@ class Forgejo:
         return status == 200
 
     def mint_access_token(self, username: str, password: str) -> str:
-        """Replace the admin token and return the new one.
-
-        Forgejo shows a token once. If .env no longer has a working one there is
-        nothing to recover, so the old token is deleted and a new one minted
-        rather than the run failing.
-        """
+        """Replace the admin token: Forgejo shows a token once, so a lost one
+        cannot be recovered."""
         auth = (username, password)
         for token in _ok(self.api("GET", f"/users/{username}/tokens", auth=auth)):
             if token["name"] == PROVISIONING_TOKEN_NAME:
@@ -165,9 +139,8 @@ class Forgejo:
     ) -> tuple[OAuthApplication, bool]:
         """Returns the application and whether this run created it.
 
-        A client secret cannot be read back either, so an application whose
-        secret we no longer hold, or whose redirect URI has moved, is deleted
-        and recreated.
+        A client secret cannot be read back, so an application whose secret we
+        no longer hold, or whose redirect URI has moved, is recreated.
         """
         auth = (owner, owner_password)
         for application in _ok(self.api("GET", "/user/applications/oauth2", auth=auth)):
@@ -200,11 +173,16 @@ class Forgejo:
         )
         return OAuthApplication(created["client_id"], created["client_secret"]), True
 
+    def run(self, *arguments: str, stdin: str | None = None) -> str:
+        return self._compose.execute(
+            self._service, *arguments, user=CONTAINER_USER, stdin=stdin
+        )
+
     def push_commit(
         self, upstream: str, commit: str, repo: str, account: tuple[str, str]
     ) -> None:
-        """Push `commit` of the repository at `upstream`, with its history, to
-        `repo`'s main branch here, as `account`, a name and its token."""
+        """Push `commit` of `upstream`, with its history, to `repo`'s main
+        branch here, as `account`, a name and its token."""
         basic = base64.b64encode(f"{account[0]}:{account[1]}".encode()).decode()
         self._compose.execute(
             self._service,
@@ -229,9 +207,7 @@ class Forgejo:
         body: Any = None,
         root: str = API_INSIDE_THE_CONTAINER,
     ) -> tuple[int, Any]:
-        """One API call from inside the container, to `root` and `path`.
-        Returns the status and the decoded body, or None for an empty one.
-        """
+        """Returns the status and the decoded body, or None for an empty one."""
         output = self._compose.execute(
             self._service,
             "curl",
@@ -255,9 +231,6 @@ def curl_config(
     token: str | None,
     body: Any,
 ) -> str:
-    """The curl configuration for one API call, every value quoted the way
-    curl's configuration file wants it. Written to curl's standard input.
-    """
     lines = [
         f"url = {_quoted(url)}",
         f"request = {_quoted(method)}",
@@ -277,9 +250,6 @@ def curl_config(
 
 
 def _quoted(value: str) -> str:
-    """A value in curl's double-quoted form: backslash and the quote escaped,
-    line breaks written as escapes, so any character is carried.
-    """
     escaped = (
         value.replace("\\", "\\\\")
         .replace('"', '\\"')

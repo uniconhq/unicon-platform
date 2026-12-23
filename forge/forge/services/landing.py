@@ -1,16 +1,6 @@
-"""What a visitor with no session reads: the contests whose `visibility` is
-`everyone` and that are published, and the statements of their released
-tasks with the files each one shows (`public_file`), and nothing
-else. A visitor has no credential, so everything is read as the
-platform, and the package applies the contest's visibility and the release
-rules before it hands anything on. A contest that is not for everyone, and a task
-that is not visible, are no such contest or task, the same answer as one
-that is not there. The list of public contests starts from every published
-contest as this process read it at most half a minute ago
-(`published.every_contest_kept`), since anyone may ask for it and reading
-it costs the forge two reads an org; a contest made public or hidden
-through this process shows there at once, and through another within that
-time.
+"""What a visitor with no session reads: public contests and the statements
+and shown files of their released tasks, read as the platform. A contest or
+task the visitor may not see is answered as one that is not there.
 """
 
 from collections.abc import Mapping
@@ -27,15 +17,14 @@ from forge.domain.names import ScopeNames
 from forge.domain.roles import contest_id_of, contest_scope, task_scope
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrant_view, names, timelines
-from forge.services.entrant_view import PublicFile, PublishedTask, ShownInput
+from forge.services import names
+from forge.services.publications import entrant_view, timelines
+from forge.services.publications.entrant_view import PublicFile, PublishedTask, ShownInput
 
 
 @dataclass(frozen=True, slots=True)
 class PublicTask:
-    """A released task of a public contest, by its name, the label the contest
-    gives it and its title.
-    """
+    """A released task of a public contest."""
 
     task: TaskId
     name: str
@@ -45,10 +34,7 @@ class PublicTask:
 
 @dataclass(frozen=True, slots=True)
 class PublicContest:
-    """A public contest: where it is, by the names of its org and itself,
-    what it is called, what it says of itself, when it runs, and its
-    released tasks.
-    """
+    """A public contest and its released tasks."""
 
     contest: ContestId
     where: ScopeNames
@@ -62,8 +48,7 @@ class PublicContest:
 @dataclass(frozen=True, slots=True)
 class PublicStatement:
     """A released task of a public contest with its statement, and the
-    runs and shared inputs its `show` shows now, as `TaskPage` gives them
-    (`run_showing.task_inputs`).
+    runs and shared inputs its `show` shows now.
     """
 
     task: PublicTask
@@ -74,7 +59,10 @@ class PublicStatement:
 
 @action
 async def contests(ctx: Context) -> tuple[PublicContest, ...]:
-    """Every public contest, newest start first, without its tasks."""
+    """Every public contest, newest start first, without its tasks. Read from
+    a list kept up to half a minute, since anyone may ask and a fresh read
+    costs the git host two reads an org.
+    """
     public = [pair for pair in await entrant_view.every_contest_kept(ctx) if _public(pair[1])]
     where = await names.places_named(ctx, [contest for contest, _ in public])
     return tuple(
@@ -100,9 +88,7 @@ async def contest(ctx: Context, contest: ContestId) -> PublicContest:
 
 @action
 async def statement(ctx: Context, task: TaskId) -> PublicStatement:
-    """The statement of a released task of a public contest. `NotFound` for any
-    other task.
-    """
+    """`NotFound` for any task not released in a public contest."""
     contest = contest_id_of(task_scope(task))
     settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_TASK)
     found = await _released(ctx, task, settings)
@@ -128,10 +114,8 @@ async def shown_input(
     *,
     listing: bool = False,
 ) -> ShownInput:
-    """An input a released task of a public contest shows that is a file
-    or a folder, for whoever may read its statement, as
-    `contest_home.shown_input` finds it. `NotFound` for any other task, and
-    for an input not shown now.
+    """A file or folder input the task shows now, as
+    `contest_home.shown_input` finds it.
     """
     contest = contest_id_of(task_scope(task))
     settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_TASK)
@@ -145,10 +129,7 @@ async def shown_input(
 
 @action
 async def public_file(ctx: Context, task: TaskId, path: str) -> PublicFile:
-    """A file a released task of a public contest shows, by its path in the
-    task, as the task's latest publication holds it (`published.public_file`):
-    whoever may read its statement may read these. `NotFound` for any other
-    task, and for a path the task does not show or not there;
+    """A file the task shows, as its latest publication holds it.
     `PublicFileTooLarge` for one larger than a page is served.
     """
     path = entrant_view.public_path(path)
@@ -161,9 +142,8 @@ async def public_file(ctx: Context, task: TaskId, path: str) -> PublicFile:
 async def _released(
     ctx: Context, task: TaskId, settings: ContestDefinition | None = None
 ) -> PublishedTask:
-    """The task at its latest publication, once it is released in a public
-    contest, whose settings are `settings` when the caller read them.
-    `NotFound` otherwise.
+    """The task at its latest publication, once released in a public
+    contest; `NotFound` otherwise.
     """
     if settings is None:
         settings = await _public_settings(
@@ -176,9 +156,7 @@ async def _released(
 
 
 def _public(settings: ContestDefinition) -> bool:
-    return rules.contest_visible_to(
-        settings, has_session=False, is_contestant=False, is_organiser=False
-    )
+    return rules.contest_visible_to(settings, has_session=False, approved=False, is_organiser=False)
 
 
 async def _public_settings(ctx: Context, contest: ContestId, missing: str) -> ContestDefinition:

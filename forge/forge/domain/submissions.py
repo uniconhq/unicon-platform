@@ -1,35 +1,13 @@
-"""A submission: what an entrant gives for each of a task's entrant
-inputs, checked against those inputs, and the one commit it becomes in their
-place to submit the task (SIMPLER-CORE.md 8.3, the runner's
-`submission.schema.json`, version 6, `lay_out_runs`):
+"""A submission: what an entrant gives for each of a task's entrant inputs,
+checked against those inputs, and the one commit it becomes in their place to
+submit the task.
 
-- `files/<input id>/<relative path>` for every file of a `file` or `folder`
-  input given once, and nothing else;
-- `submission.json` at the top, naming each file or folder input's files,
-  or giving a text, number, true-or-false or enum input its value.
+An input given in parts keeps its value in a map from part to value, so a
+label never shows a hidden file's name.
 
-An entrant input is what the run plan's `entrant` declares, with the form
-details the task gives it (`Field`). A file input is one file; a folder
-input one or more, each under its own path; the files under an input
-together within its `max_size`. A text, number, true-or-false or enum input
-the entrant leaves out takes the task's `default`, and one without a
-default is required; an enum's value is one of the task's `options`, the
-workflow's when the task narrows none, and a number lies within `min` and
-`max`.
-
-An entrant input given in parts is given part by part, each part its
-number from 1, its files at `files/<input id>/<part>/<relative path>` and
-its value in a map from part to value, so a label never shows a hidden
-file's name. A part not given is left out, and every run naming
-it is skipped (`skipped`).
-
-    {"schema_version": 6, "inputs": {
-      "best": {"value": 1200},
-      "route": {"parts": {"1": {"files": ["files/route/1/route.txt"]}}}}}
-
-The submission is named as a protected version whose note carries the
-submit's idempotency key, so a submit tried again after its answer was lost
-finds the submission it made instead of making a second.
+The submission is named as a protected version whose note (`Note`) says who
+sent it, when and with what key, so one whose answer was lost is found and
+stored as it was sent instead of being made a second time.
 """
 
 import re
@@ -41,6 +19,7 @@ from decimal import Decimal
 from typing import Any
 
 import yaml
+from pydantic import AwareDatetime, BaseModel, ValidationError
 
 from forge.domain import exact_json
 from forge.domain.contracts import violation
@@ -63,10 +42,6 @@ KEY_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ
 
 @dataclass(frozen=True, slots=True)
 class FieldPart:
-    """One part of an entrant input: the title on its form, and the most that
-    part may hold, in bytes.
-    """
-
     title: str | None
     max_size: int
 
@@ -74,7 +49,7 @@ class FieldPart:
 @dataclass(frozen=True, slots=True)
 class Option:
     """One option of an enum input: its `id`, what a submission gives, and
-    its `name`, what the form shows, a language by its name."""
+    its `name`, what the form shows."""
 
     id: str
     name: str
@@ -82,11 +57,6 @@ class Option:
 
 @dataclass(frozen=True, slots=True)
 class Field:
-    """One input the entrant gives: what the plan declares of it, its type
-    and an enum's options, the task's form details, its label, default,
-    bounds, options and size, and its parts when it is given in parts.
-    """
-
     id: str
     type: Type
     label: str
@@ -106,10 +76,8 @@ def run_fields_of(
     entrant: Mapping[str, Any], inputs: Mapping[str, Any], languages: Collection[str] = ()
 ) -> tuple[Field, ...]:
     """A task's entrant inputs, each from its run plan's `entrant` entry
-    and the form details `task.yaml` gives an input made the entrant's,
-    `{entrant: {...}}`: in the order `inputs` lists them, then the rest by
-    name. A file's most size is the plan's. The options of an input in
-    `languages`, which gives a program's language, are named as languages.
+    and the form details `task.yaml` gives it: in the order `inputs` lists
+    them, then the rest by name.
     """
     order = [name for name in inputs if name in entrant]
     order += sorted(name for name in entrant if name not in order)
@@ -141,9 +109,8 @@ def run_fields_of(
 
 
 def _field_parts(declared: Any, max_size: int) -> tuple[FieldPart, ...] | None:
-    """A plan entry's parts, one each, or none when it is given once. A
-    plan names a part's title and size only when some part has its own;
-    otherwise each part is untitled and holds `max_size`, the input's.
+    """A plan entry's parts, or none when it is given once. A plan names a
+    part's title and size only when some part has its own.
     """
     raw = getattr(declared, "part_details", None)
     if raw:
@@ -155,50 +122,61 @@ def _field_parts(declared: Any, max_size: int) -> tuple[FieldPart, ...] | None:
 
 
 @dataclass(frozen=True, slots=True)
+class Note:
+    """What a submission's version says of it beside its files: the submit's
+    idempotency key, when it arrived, who sent it, and the uploads it used.
+    With the files it is everything its row is written from."""
+
+    key: str
+    arrived: datetime
+    by: int
+    uploads: tuple[uuid.UUID, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class Submitted:
-    """A submission as the port hands it back: its id, its number among the
-    workspace's submissions of the task, the version its files went in with,
-    the idempotency key its note carries, if any, and when it was made.
-    """
+    """A submission as Forgejo holds it."""
 
     id: SubmissionId
     number: int
     version: VersionId
-    key: str | None
-    at: datetime
+    note: Note
 
 
-def write_note(key: str) -> str:
-    """The note a submission's protected version is made with."""
-    return yaml.safe_dump({"idempotency_key": key}, sort_keys=False)
+class _WrittenNote(BaseModel):
+    idempotency_key: str
+    arrived_at: AwareDatetime
+    submitted_by: int
+    uploads: tuple[uuid.UUID, ...]
 
 
-def read_note(text: str | None) -> str | None:
-    """The idempotency key a submission's note carries, or none when the note
-    is missing or does not read.
-    """
+def write_note(note: Note) -> str:
+    return yaml.safe_dump(
+        {
+            "idempotency_key": note.key,
+            "arrived_at": note.arrived,
+            "submitted_by": note.by,
+            "uploads": [str(upload) for upload in note.uploads],
+        },
+        sort_keys=False,
+    )
+
+
+def read_note(text: str) -> Note:
+    """`ValueError` for one that does not read: only the platform makes a
+    submission's version, and always with one, so it is never passed over."""
     try:
-        document = yaml.safe_load(text or "")
-    except yaml.YAMLError:
-        return None
-    if not isinstance(document, dict):
-        return None
-    key = document.get("idempotency_key")
-    return key if isinstance(key, str) else None
+        found = _WrittenNote.model_validate(yaml.safe_load(text))
+    except (yaml.YAMLError, ValidationError) as exc:
+        raise ValueError(f"the note does not read: {exc}") from None
+    return Note(found.idempotency_key, found.arrived_at, found.submitted_by, found.uploads)
 
 
 def key_is_valid(key: str) -> bool:
-    """Whether `key` is an idempotency key: 8 to 128 letters, digits, hyphens
-    and underscores, which a UUID is.
-    """
     return KEY_MIN <= len(key) <= KEY_MAX and set(key) <= KEY_CHARACTERS
 
 
 def path_problem(entry: Field, name: str) -> str | None:
-    """What is wrong with `name` as where an uploaded file goes under its
-    input, if anything: one plain name for a file input, and a path of
-    plain names for a folder input.
-    """
     parts = name.split("/")
     for part in parts:
         problem = filename_problem(part)
@@ -210,17 +188,15 @@ def path_problem(entry: Field, name: str) -> str | None:
 
 
 PLAIN_DECIMAL = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
-"""A number as a contestant gives it: plain decimal digits, as the API serves
+"""A number as an entrant gives it: plain decimal digits, as the API serves
 every number, with no exponent, no sign but a leading minus and no space."""
 
 
 @dataclass(frozen=True, slots=True)
 class SubmittedInput:
-    """What a contestant gives for one input: the uploads of its files; or,
-    for a text, number, true-or-false or enum input, its value. A number is
-    given as the text of its plain decimal digits, `2.5`, the form every
-    number is served in, so it is checked and written exactly, never read
-    into a float on the way.
+    """What an entrant gives for one input. A number is given as the text
+    of its plain decimal digits, so it is checked and written exactly, never
+    read into a float on the way.
     """
 
     uploads: tuple[uuid.UUID, ...] = ()
@@ -230,10 +206,6 @@ class SubmittedInput:
 
 @dataclass(frozen=True, slots=True)
 class UploadedFile:
-    """A checked upload as a submission lays it out: the input it was asked
-    for, the path it is committed under in that input and its size.
-    """
-
     upload: uuid.UUID
     input: str
     filename: str
@@ -242,10 +214,6 @@ class UploadedFile:
 
 @dataclass(frozen=True, slots=True)
 class Layout:
-    """Where each upload goes in the submission's commit, by path, and the
-    `submission.json` that names them.
-    """
-
     files: Mapping[str, uuid.UUID]
     document: bytes
     inputs: Mapping[str, Any] = field(default_factory=dict)
@@ -257,13 +225,10 @@ def lay_out_runs(
     given: Mapping[str, SubmittedInput],
     uploads: Mapping[uuid.UUID, UploadedFile],
 ) -> Layout:
-    """A submission, version 6: `given` for inputs `declared`, `parts`
-    giving how many parts each input given in parts has, each
-    upload of which is in `uploads`. An input given once has its files
-    under `files/<input id>/`; one in parts needs at least one part, each
-    part's files under `files/<input id>/<part>/`. `InvalidInputs` naming
-    every problem when it does not fit, or when its `submission.json` would
-    break the runner's contract.
+    """A submission: `given` for inputs `declared`, `parts` giving how many
+    parts each input given in parts has. `InvalidInputs` naming every problem
+    when it does not fit, or when its `submission.json` would break its
+    contract.
     """
     problems: list[dict[str, str]] = []
     files: dict[str, uuid.UUID] = {}
@@ -291,8 +256,11 @@ def lay_out_runs(
         problems.extend(_contract_problems(document))
     if problems:
         first = problems[0]
+        name = next((each.label for each in declared if each.id == first["input"]), first["input"])
         raise InvalidInputs(
-            f"There is a problem with the input {first['input']}: {first['message']}",
+            f"There is a problem with the input {name}: {first['message']}"
+            if name
+            else first["message"],
             errors=problems,
         )
     text = exact_json.dumps(document, sort_keys=True, indent=2) + "\n"
@@ -306,9 +274,6 @@ def _parts(
     uploads: Mapping[uuid.UUID, UploadedFile],
     files: dict[str, uuid.UUID],
 ) -> dict[str, Any] | str:
-    """An input given in parts: each part given, by its number,
-    or a sentence saying what is wrong.
-    """
     if given is None or not given.parts:
         if given is not None and (given.uploads or given.value is not None):
             return "Give this input part by part."
@@ -336,16 +301,12 @@ def _parts(
 
 
 def _part_size(entry: Field, number: int) -> int:
-    """The most part `number` of `entry` may hold: its own size, as the plan
-    budgets its box, or the input's when the plan gives parts none.
-    """
     if entry.parts is not None and 1 <= number <= len(entry.parts):
         return entry.parts[number - 1].max_size
     return entry.max_size
 
 
 def _in_part(path: str, input_id: str, number: int) -> str:
-    """A file's path in the commit moved into its part's folder."""
     top = f"{FILES_FOLDER}/{input_id}/"
     return f"{top}{number}/{path.removeprefix(top)}"
 
@@ -366,9 +327,8 @@ def skipped(runs: Sequence[Run], inputs: Mapping[str, Any]) -> frozenset[str]:
 
 
 def _contract_problems(document: Mapping[str, Any]) -> list[dict[str, str]]:
-    """How `document` breaks the runner's submission contract, at the input
-    it is about when it is about one, so a submission the runner would
-    refuse is never made.
+    """How `document` breaks the submission contract, so a submission the
+    runner would refuse is never made.
     """
     broken = violation(document, "submission")
     if broken is None:
@@ -392,7 +352,7 @@ def _one(
     max_size: int,
 ) -> dict[str, Any] | str | None:
     """The input's entry in `submission.json`, or a sentence saying what is
-    wrong. Its files come to at most `max_size` bytes.
+    wrong.
     """
     if entry.files:
         return _files(entry, given, uploads, files, max_size)
@@ -463,9 +423,6 @@ def _files(
 
 
 def value_problem(entry: Field, value: object) -> str | None:
-    """What is wrong with `value` for a text, number, true-or-false or enum
-    input, if anything.
-    """
     match entry.type:
         case Type.TEXT:
             if not isinstance(value, str):

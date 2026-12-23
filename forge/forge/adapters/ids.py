@@ -29,8 +29,10 @@ import json
 from dataclasses import dataclass
 
 from forge.domain.errors import NotFound
+from forge.domain.grading import DONE_STATUSES, PipelineEnded
 from forge.domain.ids import (
     ContestId,
+    PipelineId,
     PublicationId,
     SubmissionId,
     TaskId,
@@ -41,7 +43,6 @@ from forge.domain.ids import (
 from forge.domain.names import WorkspaceOwner, entrant_owner
 from forge.domain.threads import ThreadChange, ThreadKind
 
-PLATFORM_ORG = "unicon"
 WORKSPACE_MARK = "@"
 
 CONTEST = "contest"
@@ -54,7 +55,7 @@ PUBLISHED_PREFIX = "published/"
 SUBMISSION_PREFIX = "submission/"
 PROTECTED_PREFIXES = (PUBLISHED_PREFIX, SUBMISSION_PREFIX)
 EVERY_TAG = ""
-"""The tag prefix that reserves every tag of a task or workflow repo (P30)."""
+"""The tag prefix that reserves every tag of a task or workflow repo."""
 
 
 class MalformedId(NotFound):
@@ -209,7 +210,7 @@ def place_of_repo(owner: str, name: str) -> ContestId | TaskId | WorkspaceId:
 
 def thread_change(owner: str, name: str, number: int) -> ThreadChange:
     """The change to the thread numbered `number` in the repository: an
-    announcement for a contest's or a task's own, a clarification for a
+    announcement for a contest's or a task's own, a question for a
     desk. `MalformedId` for any other repository.
     """
     place = place_of_repo(owner, name)
@@ -217,7 +218,7 @@ def thread_change(owner: str, name: str, number: int) -> ThreadChange:
     if is_workspace(place):
         workspace = parse_workspace(WorkspaceId(place))
         contest = ContestRef(workspace.org, workspace.contest).id
-        return ThreadChange(made, ThreadKind.CLARIFICATION, contest, asker=workspace.owner)
+        return ThreadChange(made, ThreadKind.QUESTION, contest, asker=workspace.owner)
     if place.count("/") == 1:
         return ThreadChange(made, ThreadKind.ANNOUNCEMENT, ContestId(place))
     task = parse_task(TaskId(place))
@@ -230,7 +231,7 @@ THREAD_EVENTS = frozenset({"issues", "issue_comment"})
 
 
 def thread_pushed(kind: str, body: bytes) -> ThreadChange | None:
-    """The thread a forge push of `kind` names, read from its body, or none
+    """The thread a git host push of `kind` names, read from its body, or none
     for a push that names no thread of the platform's: another kind of push,
     a pull request, a repository the platform did not name, or an issue that
     does not carry the label of the thread its repository holds, such as an
@@ -250,6 +251,23 @@ def thread_pushed(kind: str, body: bytes) -> ThreadChange | None:
     except ValueError, KeyError, TypeError, AttributeError, MalformedId:
         return None
     return change if change.kind.value in labels else None
+
+
+PIPELINE_EVENTS = frozenset(f"workflow_run_{status}" for status in DONE_STATUSES)
+
+
+def pipeline_ended(kind: str, body: bytes) -> PipelineEnded | None:
+    """The task's pipeline Forgejo says has ended, or none for another kind
+    of event, another repository's, or a body that does not read."""
+    if kind not in PIPELINE_EVENTS:
+        return None
+    try:
+        run = json.loads(body)["run"]
+        repository = run["repository"]
+        task = task_of_repo(str(repository["owner"]["login"]), str(repository["name"]))
+        return PipelineEnded(task.id, PipelineId(str(int(run["id"]))))
+    except ValueError, KeyError, TypeError, MalformedId:
+        return None
 
 
 def publication_id(task: TaskRef, number: int) -> PublicationId:
@@ -284,12 +302,12 @@ def parse_thread(value: ThreadId) -> tuple[str, str, int]:
 def _split(value: str, parts: int) -> list[str]:
     pieces = value.split("/")
     if len(pieces) != parts or not all(pieces):
-        raise MalformedId(f"{value} is not an id of this forge")
+        raise MalformedId(f"{value} is not an id of this git host")
     return pieces
 
 
 def _numbered(value: str) -> tuple[str, int]:
     head, separator, number = value.rpartition("#")
     if not separator or not number.isdigit():
-        raise MalformedId(f"{value} is not an id of this forge")
+        raise MalformedId(f"{value} is not an id of this git host")
     return head, int(number)

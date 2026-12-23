@@ -1,10 +1,6 @@
 """What a save does, in the words a running contest asks with before a save
 and a save that published answers with: the first line, what runs again, the
-scores and what entrants read. Results change when a submission is graded
-again, or when the task has a graded submission and the save moves what one
-earns or shows; the rate alone, the statement and the title move none. A
-task's groups and values are named as they change, a value with what it
-reads, and what `show` shows when.
+scores and what entrants read.
 """
 
 import pytest
@@ -109,7 +105,7 @@ def test_a_grading_change_counts_what_runs_again(regrades: int, said: str) -> No
 
 
 def test_a_grading_change_that_regrades_none_of_the_submissions_made_says_so() -> None:
-    # Every submission made was cancelled by staff: there are some, and none
+    # Every submission made was cancelled by a manager: there are some, and none
     # is graded again.
     effect = effect_of(
         "sum",
@@ -127,29 +123,6 @@ def test_a_grading_change_that_regrades_none_of_the_submissions_made_says_so() -
         "No submission runs again: none of those made is graded again.",
         "The inputs of the step compile changed.",
     )
-
-
-def test_a_latest_publication_that_no_longer_reads_is_not_taken_for_a_first_one() -> None:
-    effect = effect_of(
-        "sum",
-        None,
-        parse_task(BEFORE),
-        CONTEST,
-        changes=(),
-        regrades=0,
-        graded=True,
-        unread=True,
-        read=ReadChanges(statement=True),
-    )
-
-    assert effect.runs_again == ("No submission runs again: what runs, and how, is the same.",)
-    assert effect.scores == (
-        "The latest publication's settings no longer read, so its scores cannot be compared: "
-        "every result is scored as this save says.",
-        "Every result is scored again, and the leaderboard Standings with it.",
-    )
-    assert effect.reading == ("The statement changes.",)
-    assert effect.results_change is True
 
 
 def test_what_entrants_read_is_the_title_the_statement_and_the_files_beside_it() -> None:

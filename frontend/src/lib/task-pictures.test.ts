@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { publicPathOf, taskPictureHref } from './task-pictures';
+import { publicPathOf, taskFileHref } from './task-pictures';
 
 const SUM = { org: 'acme', contest: 'spring', task: 'sum' };
 const ROUTE = '/api/v1/orgs/acme/contests/spring/tasks/sum/public';
@@ -35,13 +35,13 @@ describe('a task’s own pictures', () => {
   });
 
   it('reads each from the task’s own route, every part encoded on its own', () => {
-    expect(taskPictureHref(SUM, 'public/diagram.png')).toBe(`${ROUTE}/diagram.png`);
-    expect(taskPictureHref(SUM, './public/figures/my%20tree.png')).toBe(
+    expect(taskFileHref(SUM, 'public/diagram.png')).toBe(`${ROUTE}/diagram.png`);
+    expect(taskFileHref(SUM, './public/figures/my%20tree.png')).toBe(
       `${ROUTE}/figures/my%20tree.png`,
     );
-    expect(
-      taskPictureHref({ org: 'a b', contest: 'c', task: 'd' }, 'public/x.png'),
-    ).toBe('/api/v1/orgs/a%20b/contests/c/tasks/d/public/x.png');
-    expect(taskPictureHref(SUM, 'https://example.com/x.png')).toBeNull();
+    expect(taskFileHref({ org: 'a b', contest: 'c', task: 'd' }, 'public/x.png')).toBe(
+      '/api/v1/orgs/a%20b/contests/c/tasks/d/public/x.png',
+    );
+    expect(taskFileHref(SUM, 'https://example.com/x.png')).toBeNull();
   });
 });

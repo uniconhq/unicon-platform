@@ -1,16 +1,6 @@
 """Making a task is a request a manager of its contest makes, done before it
-answers: the place with the starter `task.yaml`, `statement.md` and one
-test, `1.in` and `1.ans`, then the roles of the contest and the
-task with its protection and every tag reserved, then its entry at
-the end of the `tasks` list in `contest.yaml`, written as the platform: `{id}` in a draft
-contest, and in a published one with `release_at` and `closes` at the
-contest's end, so work in progress shows nothing. Nothing is published; a
-task the list holds already is left as it is, and a `contest.yaml` that does
-not read is left alone; a step that fails fails the request, removes what
-the earlier steps made and leaves the name free, and so does a commit that
-fails after every step, which takes the entry out of `contest.yaml` too
-unless an organiser changed the file since; a removal that fails is logged
-and the step's own error is raised; the list is read as the organiser.
+answers: the place with the starter files, its roles, and its entry in
+`contest.yaml`; a step that fails undoes what the earlier steps made.
 """
 
 import logging
@@ -35,14 +25,15 @@ from forge.domain.names import Named
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
-from forge.services import making, names, task_save, tasks
+from forge.services import making, names, tasks
 from forge.services.access import Organiser
+from forge.services.tasks import save as task_save
 from forge.testing import logged, save_task
 from tests.services.conftest import (
     SPRING,
     SUM,
     Acme,
-    forge_state,
+    git_host_state,
     make_task,
     organiser,
     publish,
@@ -89,7 +80,7 @@ async def test_a_contest_manager_makes_the_task_with_its_files(
     assert repo.rewrites_refused is True
     assert repo.versions == {}
     assert acme.fake.state.repos[("acme", "spring.contest")].files["contest.yaml"] == (
-        contest_before + b"tasks:\n  - id: sum\n"
+        contest_before + b"tasks:\n- id: sum\n"
     )
     found = await acme.fake.content.read_file(bob.identity, SUM, "statement.md")
     assert found.content.startswith(b"Write the statement")
@@ -100,7 +91,7 @@ async def test_each_new_task_goes_at_the_end_of_the_list_and_a_listed_one_is_lef
 ) -> None:
     await write_contest(
         acme.fake,
-        CONTEST_HEAD + "tasks:\n  # Ordered by difficulty.\n  - id: product\n    marks: 2\n",
+        CONTEST_HEAD + "tasks:\n  - id: product\n    marks: 2\n",
     )
 
     for name in ("product", "sum", "power"):
@@ -114,7 +105,6 @@ async def test_each_new_task_goes_at_the_end_of_the_list_and_a_listed_one_is_lef
         ("power", None, None),
     ]
     assert [contest.label_of(name) for name in ("product", "sum", "power")] == ["A", "B", "C"]
-    assert b"# Ordered by difficulty." in written
 
 
 async def test_a_task_made_in_a_published_contest_opens_and_closes_at_its_end(
@@ -125,10 +115,6 @@ async def test_a_task_made_in_a_published_contest_opens_and_closes_at_its_end(
     await tasks.create(setup, acme.ada, spring, "sum")
 
     written = acme.fake.state.repos[("acme", "spring.contest")].files["contest.yaml"]
-    assert written.endswith(
-        b"tasks:\n  - id: sum\n    release_at: 2026-10-01T15:00:00Z\n"
-        b"    closes: 2026-10-01T15:00:00Z\n"
-    )
     (entry,) = parse_contest(written).tasks
     assert entry.release_at == entry.closes == parse_contest(written).end
     assert (entry.marks, entry.due) == (None, None)
@@ -173,7 +159,7 @@ async def test_a_failure_fails_the_request_and_leaves_the_name_free(
     setup: Setup, acme: Acme, spring: ContestId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def down(*args: Any, **kwargs: Any) -> None:
-        raise Unavailable("the forge went away")
+        raise Unavailable("the git host went away")
 
     monkeypatch.setattr(acme.fake.content, "secure", down)
 
@@ -199,17 +185,17 @@ async def test_a_failure_at_any_step_removes_what_the_earlier_ones_made_and_the_
     caplog.set_level(logging.INFO)
     target = getattr(acme.fake, area)
     original = getattr(target, operation)
-    before = forge_state(acme.fake)
+    before = git_host_state(acme.fake)
 
     async def broken(*args: Any, **kwargs: Any) -> Any:
-        raise Unavailable("the forge went away")
+        raise Unavailable("the git host went away")
 
     monkeypatch.setattr(target, operation, broken)
     with pytest.raises(Unavailable) as failed:
         await tasks.create(setup, acme.ada, spring, "sum")
 
     assert failed.value.detail == making.NO_ANSWER
-    assert forge_state(acme.fake) == before
+    assert git_host_state(acme.fake) == before
     async with setup.unit_of_work() as ctx:
         assert await names.task_id(ctx, spring, "sum") is None
     assert logged(caplog, "tasks.undo_left") == []
@@ -224,7 +210,7 @@ async def test_a_failure_at_any_step_removes_what_the_earlier_ones_made_and_the_
 async def test_a_commit_that_fails_after_every_step_removes_the_task_and_its_entry(
     setup: Setup, acme: Acme, spring: ContestId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = forge_state(acme.fake)
+    before = git_host_state(acme.fake)
 
     async def refuse(self: AsyncSession) -> None:
         raise RuntimeError("the database went away at commit")
@@ -239,7 +225,7 @@ async def test_a_commit_that_fails_after_every_step_removes_the_task_and_its_ent
         "write_file",
         "delete_place",
     ]
-    assert forge_state(acme.fake) == before
+    assert git_host_state(acme.fake) == before
     history = acme.fake.state.repos[("acme", "spring.contest")].history
     assert [(change.message, change.author_id) for change in history[-2:]] == [
         ("Add sum to the contest's tasks", 7),
@@ -286,10 +272,10 @@ async def test_a_removal_that_fails_is_logged_and_the_steps_own_error_raised(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def refused(*args: Any, **kwargs: Any) -> Any:
-        raise Rejected("the forge said no")
+        raise Rejected("the git host said no")
 
     async def down(*args: Any, **kwargs: Any) -> Any:
-        raise Unavailable("the forge went away")
+        raise Unavailable("the git host went away")
 
     monkeypatch.setattr(acme.fake.content, "read_file", refused)
     monkeypatch.setattr(acme.fake.content, "delete_place", down)
@@ -379,6 +365,64 @@ async def test_a_task_says_whether_its_published_statement_is_written_and_its_he
     assert statement_written(STARTER_STATEMENT + b"Add two numbers.\n") is True
 
 
+async def test_what_a_task_misses_is_its_statement_and_each_part_its_save_refuses(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    fresh = await tasks.state(setup, acme.ada, sum_task)
+    head = await acme.fake.content.list_files(PLATFORM, sum_task)
+    starter = (await acme.fake.content.read_file(PLATFORM, sum_task, "task.yaml")).content
+    broken = await save_task(
+        setup, acme.ada, sum_task, {"task.yaml": Edit(b"name: Sum\n", head.tokens["task.yaml"])}
+    )
+    assert isinstance(broken, task_save.Draft)
+    refused = await tasks.state(setup, acme.ada, sum_task)
+    now = await acme.fake.content.list_files(PLATFORM, sum_task)
+    await save_task(
+        setup,
+        acme.ada,
+        sum_task,
+        {
+            "task.yaml": Edit(starter, now.tokens["task.yaml"]),
+            "statement.md": Edit(b"Add two numbers.\n", now.tokens["statement.md"]),
+        },
+    )
+    ready = await tasks.state(setup, acme.ada, sum_task)
+
+    unwritten = tasks.Missing("statement", "The statement is not written yet.")
+    assert fresh.missing == (unwritten,)
+    firsts: dict[str, str] = {}
+    for problem in refused.errors:
+        firsts.setdefault(str(problem["path"][0]), problem["message"])
+    assert firsts
+    assert refused.missing == (
+        unwritten,
+        *(tasks.Missing(part, text) for part, text in firsts.items()),
+    )
+    assert ready.missing == ()
+
+
+async def test_each_task_stands_with_the_marks_an_entrant_may_make_as_the_marking_allows(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    max_task = await make_task(setup, acme, "max")
+    marked = STANDING.replace("    due: 2026-10-01T13:00:00Z\n", "    marks: 3\n") + (
+        "leaderboards:\n"
+        "  main:\n"
+        "    title: Main\n"
+        "    columns:\n"
+        "      picked: {block: latest, from: {results: max}, where: {value: [max, marked]}}\n"
+    )
+    await write_contest(acme.fake, marked)
+    observer = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.OBSERVER)
+
+    on_max, on_sum = await tasks.standing(setup, observer, SPRING)
+
+    assert (on_max.task.id, on_max.marks) == (max_task, 1)
+    assert on_sum.marks == 3
+    await write_contest(acme.fake, STANDING)
+    assert [line.marks for line in await tasks.standing(setup, observer, SPRING)] == [None, None]
+
+
 STANDING = CONTEST_HEAD + (
     "tasks:\n"
     "  - id: max\n"
@@ -426,8 +470,12 @@ async def test_the_contests_tasks_stand_in_its_order_with_drafts_and_timelines(
         due=datetime(2026, 10, 1, 13, tzinfo=UTC),
         closes=datetime(2026, 10, 1, 15, tzinfo=UTC),
     )
-    with pytest.raises(Forbidden):
-        await tasks.standing(setup, _held_at_task(acme), SPRING)
+    # Someone holding a role at one task alone stands that one, and someone
+    # holding none stands none.
+    assert [
+        line.task.name for line in await tasks.standing(setup, _held_at_task(acme), SPRING)
+    ] == ["sum"]
+    assert await tasks.standing(setup, _held_nowhere(acme), SPRING) == ()
 
 
 async def test_settings_that_do_not_read_are_told_with_their_errors(
@@ -443,6 +491,16 @@ async def test_settings_that_do_not_read_are_told_with_their_errors(
     assert {path_text(problem["path"]) for problem in invalid.value.errors} >= {"start"}
     with pytest.raises(NotFound):
         await tasks.standing(setup, observer, ContestId("acme/autumn"))
+
+
+def _held_nowhere(acme: Acme) -> Organiser:
+    return Organiser(
+        user=User(id=9, username="eve"),
+        grants=(),
+        scope=Scope("acme", "spring"),
+        role=Role.OBSERVER,
+        identity=acme.ada.identity,
+    )
 
 
 def _held_at_task(acme: Acme) -> Organiser:

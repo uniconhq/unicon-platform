@@ -1,7 +1,7 @@
 [project]
 name = "unicon-forge"
 version = "0.31.0"
-description = "The Unicon contest API as a Python package: domain, services, tables, and the forge port with its implementations"
+description = "The Unicon contest API as a Python package: domain, services, tables, and the port with its adapters"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,7 +9,7 @@ requires-python = ">=3.14"
 dependencies = [
     "pydantic>=2.13.5",
     "pydantic-settings>=2.15.0",
-    "sqlalchemy[asyncio]>=2.0.52",
+    "sqlalchemy[asyncio]>=2.1.1",
     "psycopg[binary]>=3.3.5",
     "alembic>=1.20.0",
     "httpx>=0.28.1",
@@ -62,23 +62,62 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+preview = true
+explicit-preview-rules = true
+select = [
+    "E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ARG", "ASYNC", "BLE", "DTZ", "ERA", "S110",
+    "C901", "PLR0912", "PLR0915", "SLF001", "PLC2701",
+]
 
 [tool.ruff.lint.per-file-ignores]
 "forge/db/alembic/versions/*" = ["E501", "I001"]
+# A test asks for a fixture by naming it, and a stand-in takes what the real
+# one takes. A test has the event loop to itself, so blocking it holds up nothing.
+"tests/*" = ["ARG", "ASYNC"]
+# What one of these imports is what it offers.
+"forge/{api/*,testing,**/__init__}.py" = ["F401"]
+# Only these are held to short functions and to no private name of another module.
+"!forge/{adapters/registries/{__init__,no_wheel,pypi}.py,domain/{ci_files,run_plan}/**,services/{grading,publications,results,submissions,tasks,workflows}/**}" = ["C901", "PLR0912", "PLR0915", "SLF001", "PLC2701"]
 
 [tool.mypy]
 python_version = "3.14"
 strict = true
+warn_unreachable = true
+enable_error_code = [
+    "exhaustive-match",
+    "ignore-without-code",
+    "possibly-undefined",
+    "redundant-expr",
+    "truthy-bool",
+]
 plugins = ["pydantic.mypy"]
 files = ["forge", "tests"]
+
+[[tool.mypy.overrides]]
+# What one of these imports is what it offers.
+module = [
+    "forge.api.*",
+    "forge.db.tables",
+    "forge.domain.definitions",
+    "forge.domain.run_plan",
+    "forge.domain.run_task",
+    "forge.port",
+    "forge.services.entrants",
+    "forge.services.grading",
+    "forge.services.submissions",
+    "forge.services.tasks",
+    "forge.services.tasks.save",
+    "forge.services.workflows",
+    "forge.testing",
+]
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-q"
-markers = ["live: needs a running forge, named by UNICON_LIVE_FORGE_URL"]
+markers = ["live: needs a running Forgejo, named by UNICON_LIVE_FORGEJO_URL"]
 
 [tool.importlinter]
 root_package = "forge"
@@ -120,7 +159,6 @@ modules = [
 name = "the shared adapter modules import no group, so only build and the fakes join them"
 type = "forbidden"
 source_modules = [
-    "forge.adapters.cached",
     "forge.adapters.fake_world",
     "forge.adapters.forgejo_http",
     "forge.adapters.http",
@@ -171,8 +209,8 @@ name = "Services import each other in no new ring"
 type = "acyclic_siblings"
 ancestors = ["forge.services"]
 ignore_imports = [
-  "forge.services.entries -> forge.services.leaderboards",
   "forge.services.invites -> forge.services.entrants",
-  "forge.services.pipelines -> forge.services.gradings",
-  "forge.services.run_read -> forge.services.gradings",
+  # A new grading is started, a refused start ends it, and an end may add the
+  # next attempt. Closed by the one import made where it is used.
+  "forge.services.grading.attempts -> forge.services.grading.starting",
 ]

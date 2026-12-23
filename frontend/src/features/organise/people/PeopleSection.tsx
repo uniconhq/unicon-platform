@@ -1,8 +1,9 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type SubmitEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChange } from '@/api/change';
 import { queryView } from '@/api/query';
-import type { Holder, RoleName, ScopeNames } from '@/api/types';
+import type { Holder, ScopeNames } from '@/api/schema';
+import type { RoleName } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
@@ -24,14 +25,14 @@ import {
   sectionOf,
   taskSectionPath,
 } from '@/lib/sections';
-import { ROLE_LABEL, roleAbilities, type RolePlace } from '../roles';
-import { usePeopleMay } from '../may';
+import { ROLE_LABEL, useRoleAbilities, type RolePlace } from '../shared/roles';
+import { usePeopleMay } from '../shared/may';
 import { InvitesSection } from '../invites/InvitesSection';
 import { holdersQuery, useHolders, useRoleChanges } from './holders';
 import tableClasses from '@/ui/table.module.css';
 import classes from './people.module.css';
 
-/** The roles the caller may give: the admin role only where the server says so. */
+/** The admin role only where the server says so. */
 function roleOptions(giveAdmin: boolean) {
   const roles: RoleName[] = giveAdmin
     ? ['admin', 'manager', 'observer']
@@ -39,27 +40,30 @@ function roleOptions(giveAdmin: boolean) {
   return roles.map((role) => ({ value: role, label: ROLE_LABEL[role] }));
 }
 
-/** Each role's abilities, highest first, each saying it includes the one below. */
 function RoleAbilities({ kind }: { kind: RolePlace['kind'] }) {
   return (
-    <div className={classes.roles} role="group" aria-label="What each role can do">
-      {(['admin', 'manager', 'observer'] as const).map((role) => {
-        const { below, adds } = roleAbilities(role, kind);
-        return (
-          <section key={role} aria-label={ROLE_LABEL[role]}>
-            <h3 className={classes.role}>{ROLE_LABEL[role]}</h3>
-            <ul className={classes.abilities}>
-              {below !== null && (
-                <li>Everything a {ROLE_LABEL[below].toLowerCase()} can do, and:</li>
-              )}
-              {adds.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </div>
+    <Loaded view={useRoleAbilities()} compact>
+      {(abilities) => (
+        <div className={classes.roles} role="group" aria-label="What each role can do">
+          {(['admin', 'manager', 'observer'] as const).map((role) => {
+            const { below, adds } = abilities[kind][role];
+            return (
+              <section key={role} aria-label={ROLE_LABEL[role]}>
+                <h3 className={classes.role}>{ROLE_LABEL[role]}</h3>
+                <ul className={classes.abilities}>
+                  {below !== null && (
+                    <li>Everything a {ROLE_LABEL[below].toLowerCase()} can do, and:</li>
+                  )}
+                  {adds.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </Loaded>
   );
 }
 
@@ -70,7 +74,6 @@ function givenAt(names: ScopeNames): string {
   return 'The task';
 }
 
-/** How deep a place is: the org, a contest or a task. */
 function depthOf(names: ScopeNames): number {
   if (names.contest === null) return 0;
   return names.task === null ? 1 : 2;
@@ -87,12 +90,11 @@ function organisersOf(names: ScopeNames): string {
   return taskSectionPath(names.org, names.contest, names.task, 'organisers');
 }
 
-/** The heading over a refused change of a role, in the row or its dialog. */
 const REFUSED = 'Couldn’t change the role';
 
 /**
- * What every change leaves stale: the list here, and, when the change was
- * to the caller, every answer, since each says what they may do.
+ * When the change was to the caller, every answer goes stale, since each
+ * says what they may do.
  */
 function useAfterChange(place: RolePlace) {
   const queryClient = useQueryClient();
@@ -139,7 +141,7 @@ function HolderRow({
     if ((await change.run(key, made)).ok) setOpen(null);
   };
 
-  const submitRole = (event: FormEvent) => {
+  const submitRole = (event: SubmitEvent) => {
     event.preventDefault();
     if (role === holder.role) {
       show(null);
@@ -246,7 +248,7 @@ const REACHES: Record<RolePlace['kind'], string> = {
   task: 'this task',
 };
 
-/** Each level's own list of organisers, by the name its card and its page have. */
+/** Each level's list of organisers, by the name its card and its page have. */
 const ORGANISERS_OF: Record<RolePlace['kind'], string> = {
   org: sectionOf(ORG_SECTIONS, 'organisers').label,
   contest: sectionOf(CONTEST_SECTIONS, 'organisers').label,
@@ -255,16 +257,11 @@ const ORGANISERS_OF: Record<RolePlace['kind'], string> = {
 
 /**
  * Who organises an org, a contest or a task: each person once, with the
- * highest role they hold here and where it was given, here or at a broader
- * scope that reaches here. Someone becomes an organiser only by accepting an
- * invite, which a manager makes below by username or email address; a
- * manager also changes a role and removes one, and a role given at a broader
- * scope is changed on that scope's page. Only an admin may change or remove
- * an admin. The admin role is offered to a manager too, and the forge refuses
- * it from one, which the section says, as it says why the last admin of a
- * scope cannot be removed or demoted. The rules are the forge's, and each
- * refusal is shown where the change was tried. Someone who does not
- * observe the place is told whose list it is.
+ * highest role they hold here and where it was given. Someone becomes an
+ * organiser only by accepting an invite. A role given at a broader scope is
+ * changed on that scope's page. The admin role is offered only to someone the
+ * server says may give it. The rules are the server's, and each refusal is
+ * shown where the change was tried.
  */
 export function PeopleSection({ place }: { place: RolePlace }) {
   const me = useMe();

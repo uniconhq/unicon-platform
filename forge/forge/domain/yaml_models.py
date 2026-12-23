@@ -4,24 +4,16 @@ file alike whatever `%YAML` line it starts with: only `true` and `false` are
 true and false, so a group named `no` or the country code `NO` is text, and
 `1_000`, `1:30` and a date are text too. Every number with a point or an
 exponent is read as the exact `Decimal` it is written as, never a float, so
-no digit of a bound is lost on its way to a score. The loader refuses a key
-given twice, and an anchor or an alias (`&`, `*`), and the document is
-then validated by a pydantic model that refuses any key it does not know,
-so a typo is an error rather than a setting silently left out. Every
-problem is reported as a path into the YAML, its keys and list indices, and
-a sentence a person reads: `("tasks", 1, "due")`, `Give the time zone with
-the time, such as 2026-06-01T09:00:00Z.` A form shows the sentence beside
-the field the path names.
+no digit of a bound is lost on its way to a score.
 """
 
 import io
 import math
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Annotated, Any, NoReturn, NotRequired, TypedDict
+from typing import Annotated, Any, NoReturn, NotRequired, TypedDict, TypeGuard, override
 
 from pydantic import BaseModel, ConfigDict, PlainValidator, ValidationError
 from pydantic_core import ErrorDetails, PydanticCustomError
@@ -41,17 +33,14 @@ Path = tuple[str | int, ...]
 
 
 def joined(items: Sequence[str]) -> str:
-    """`items` as one sentence: one as it is, or the rest with `and` before the last."""
     if len(items) == 1:
         return items[0]
     return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
 class Problem(TypedDict):
-    """One thing wrong with a definition file: where, as its keys and list
-    indices (empty for the file as a whole), and what. `step` is the flat
-    step a problem inside a box belongs to, when the path can only name the
-    box.
+    """One thing wrong with a definition file. `step` is the flat step a
+    problem inside a box belongs to, when the path can only name the box.
     """
 
     path: Path
@@ -61,8 +50,7 @@ class Problem(TypedDict):
 
 class InvalidDefinition(ServiceError):
     """A definition file that does not validate. `extra["errors"]` lists every
-    problem found as a `Problem`, each with its YAML path; a problem with the
-    file as a whole has an empty path.
+    problem found as a `Problem`.
     """
 
     code = "invalid_definition"
@@ -93,14 +81,10 @@ _SETTINGS_WORDS = {
 
 
 def settings_words(what: str) -> str:
-    """What a definition file is to a person, named by what it holds rather
-    than by its file name: `task.yaml` is "the task's settings".
-    """
     return _SETTINGS_WORDS.get(what, what)
 
 
 def path_text(path: Iterable[str | int]) -> str:
-    """A path as a sentence writes it: keys joined by dots, list indices in brackets."""
     text = ""
     for part in path:
         if isinstance(part, int):
@@ -134,6 +118,7 @@ class CoreResolver(BaseResolver):
 
     yaml_implicit_resolvers: dict[Any, list[tuple[str, re.Pattern[str]]]] = {}  # noqa: RUF012
 
+    @override
     def __init__(self, version: Any = None, loader: Any = None) -> None:
         super().__init__(loader)
 
@@ -150,11 +135,7 @@ for _name, _pattern, _first in _CORE:
 
 
 class _ExactConstructor(SafeConstructor):
-    """The safe constructor with every number that is not whole an exact
-    `Decimal`, every whole one read as 1.2 spells it, and a mapping that
-    gives one key twice refused.
-    """
-
+    @override
     def check_mapping_key(
         self, node: Any, key_node: Any, mapping: Any, key: Any, value: Any
     ) -> bool:
@@ -196,11 +177,23 @@ for _other in ("timestamp", "binary", "set", "omap", "pairs", "merge", "value"):
     _ExactConstructor.add_constructor(TAG + _other, _ExactConstructor.construct_not_core)
 
 
+MOST_NESTED = 150
+"""The most mappings and lists inside one another a file, or a value sent as
+JSON, may hold: more than the deepest formula writes (`blocks.check.MOST_DEPTH`,
+two to a block), and less than Python's own recursion takes."""
+
+
 class _PlainComposer(Composer):
-    """The composer, refusing an anchor (`&`) and an alias (`*`): an alias
-    makes two parts of the file one object, so what is read of one, such
-    as the mark entered for a value, would be read of the other, and a few
-    aliases of aliases could stand for millions of parts."""
+    """The composer, refusing more than `MOST_NESTED` parts inside one another,
+    an anchor (`&`) and an alias (`*`): an alias makes two parts of the file
+    one object, so what is read of one, such as the mark entered for a value,
+    would be read of the other, and a few aliases of aliases could stand for
+    millions of parts."""
+
+    @override
+    def __init__(self, loader: Any = None) -> None:
+        super().__init__(loader=loader)
+        self.nested = 0
 
     def compose_node(self, parent: Any, index: Any) -> Any:
         event = self.parser.peek_event()
@@ -212,7 +205,15 @@ class _PlainComposer(Composer):
                 "write each part out in full",
                 event.start_mark,
             )
-        return super().compose_node(parent, index)
+        if self.nested > MOST_NESTED:
+            raise ComposerError(
+                None, None, f"parts are nested more than {MOST_NESTED} deep", event.start_mark
+            )
+        self.nested += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self.nested -= 1
 
 
 def _reader() -> YAML:
@@ -224,20 +225,23 @@ def _reader() -> YAML:
 
 
 def load_yaml(text: bytes | str) -> object:
-    """The document in `text`, read as YAML 1.2's core schema with every
-    number that is not whole a `Decimal`, and no anchor or alias. Raises
-    `YAMLError` when it does not parse.
-    """
+    """Raises `YAMLError` when it does not parse."""
     return _reader().load(text)
 
 
 class _ExactRepresenter(SafeRepresenter):
-    """The safe representer, writing a `Decimal` as the digits it holds, a
-    text enum as its text, a tuple as a list, and a part given twice out in
-    full each time, since the reader refuses an alias."""
+    """The safe representer, writing a part given twice out in full each
+    time, since the reader refuses an alias."""
 
+    @override
     def ignore_aliases(self, data: Any) -> bool:
         return True
+
+    def represent_text(self, data: str) -> ScalarNode:
+        """Quoted where it holds a line end only some readers of YAML know."""
+        style = '"' if re.search("[\x85\u2028\u2029]", data) else None
+        node: ScalarNode = self.represent_scalar(TAG + "str", str(data), style=style)
+        return node
 
     def represent_decimal(self, data: Decimal) -> ScalarNode:
         """Its digits with no exponent, which YAML 1.1 would read as text,
@@ -251,14 +255,14 @@ class _ExactRepresenter(SafeRepresenter):
 
 
 _ExactRepresenter.add_representer(Decimal, _ExactRepresenter.represent_decimal)
-_ExactRepresenter.add_multi_representer(str, lambda self, data: self.represent_str(str(data)))
+_ExactRepresenter.add_representer(str, _ExactRepresenter.represent_text)
+_ExactRepresenter.add_multi_representer(str, _ExactRepresenter.represent_text)
 _ExactRepresenter.add_representer(tuple, _ExactRepresenter.represent_list)
 
 
 def one_line(value: object, *, double_quoted: bool = False) -> str:
     """`value` as YAML 1.2 on one line, read back by `load_yaml` as the same
-    value: text that would read as something else is quoted, a `Decimal` is
-    written as its digits, and a mapping keeps its order, in flow style.
+    value.
     """
     writer = YAML(typ="safe", pure=True)
     writer.Resolver = CoreResolver
@@ -289,13 +293,12 @@ for _versions, _tag, _regexp, _first in implicit_resolvers:
 
 def dump_yaml(document: Mapping[str, Any]) -> bytes:
     """`document` as a YAML file in block style, read back by `load_yaml` as
-    the same values: a mapping keeps its order, a `Decimal` its digits, and
-    a text outside printable ASCII is written escaped and quoted."""
+    the same values."""
     writer = YAML(typ="safe", pure=True)
     writer.Resolver = _QuotingResolver
     writer.Representer = _ExactRepresenter
     writer.default_flow_style = False
-    writer.allow_unicode = False
+    writer.allow_unicode = True
     writer.width = 1 << 30
     writer.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
     written = io.StringIO()
@@ -304,7 +307,6 @@ def dump_yaml(document: Mapping[str, Any]) -> bytes:
 
 
 def load_mapping(what: str, text: bytes | str) -> dict[str, Any]:
-    """The document in `text`, which must be a mapping at the top."""
     try:
         document = load_yaml(text)
     except YAMLError as error:
@@ -321,7 +323,6 @@ def load_mapping(what: str, text: bytes | str) -> dict[str, Any]:
 
 
 def mapping_or_empty(text: bytes | str | None) -> dict[str, Any]:
-    """The document in `text` if it is a mapping, and an empty one otherwise."""
     if text is None:
         return {}
     try:
@@ -343,108 +344,28 @@ def _yaml_message(what: str, error: YAMLError) -> str:
 
 
 class Model(BaseModel):
-    """A part of a definition file: immutable, and refusing unknown keys."""
+    """Refusing unknown keys, so a typo is an error rather than a setting
+    silently left out."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-ANY = object()
-"""A part of a `Retired` path that matches any key or index."""
-ANY_KEY = object()
-"""A part of a `Retired` path that matches any key of a mapping, never a
-list's index."""
-
-
-@dataclass(frozen=True, slots=True)
-class Retired:
-    """A key, or a value at a key, the format no longer has, and the sentence
-    that says what replaced it, or a function of the value giving it. `path`
-    may hold `ANY` for a list index or a mapping key; `when`, given, says
-    which values at the path are retired, and without it any value is.
-    """
-
-    path: tuple[object, ...]
-    message: str | Callable[[object], str]
-    when: Callable[[object], bool] | None = None
 
 
 UNKNOWN_SETTING = "Unicon does not know this setting. Check its spelling, or remove it."
 
 
-def unknown_keys(
-    document: Mapping[str, Any], model: type[BaseModel], retired: Sequence[Retired] = ()
-) -> list[Problem]:
-    """A problem at each top-level key of `document` that `model` has not,
-    saying what replaced it when `retired` names it."""
-    said = dict(retired_problems(dict(document), retired))
+def unknown_keys(document: Mapping[str, Any], model: type[BaseModel]) -> list[Problem]:
     return [
-        Problem(path=(key,), message=said.get((key,), UNKNOWN_SETTING))
+        Problem(path=(key,), message=UNKNOWN_SETTING)
         for key in document
         if key not in model.model_fields
     ]
 
 
-def retired_problems(document: object, rules: Sequence[Retired]) -> list[tuple[Path, str]]:
-    """Every place in `document` a rule of `rules` names, with its sentence."""
-    found: list[tuple[Path, str]] = []
-    for rule in rules:
-        for path, value in _at(document, rule.path, ()):
-            if rule.when is None or rule.when(value):
-                message = rule.message if isinstance(rule.message, str) else rule.message(value)
-                found.append((path, message))
-    return found
-
-
-def _at(node: object, pattern: tuple[object, ...], path: Path) -> list[tuple[Path, object]]:
-    if not pattern:
-        return [(path, node)]
-    head, rest = pattern[0], pattern[1:]
-    if isinstance(node, dict):
-        every = head is ANY or head is ANY_KEY
-        keys = [key for key in node if isinstance(key, str | int)] if every else [head]
-        return [
-            found
-            for key in keys
-            if key in node
-            for found in _at(node[key], rest, (*path, key))  # type: ignore[arg-type]
-        ]
-    if isinstance(node, list) and (head is ANY or isinstance(head, int)):
-        indices = range(len(node)) if head is ANY else [head]
-        return [
-            found
-            for index in indices
-            if isinstance(index, int) and 0 <= index < len(node)
-            for found in _at(node[index], rest, (*path, index))
-        ]
-    return []
-
-
-def validate[M: Model](
-    model: type[M], what: str, document: dict[str, Any], retired: Sequence[Retired] = ()
-) -> M:
-    """`document` as a `model`, or `InvalidDefinition` listing every problem.
-    A key or value `retired` names is refused with its own sentence, and
-    nothing else is said about it or anything under it.
-    """
-    old = [
-        Problem(path=path, message=message) for path, message in retired_problems(document, retired)
-    ]
+def validate[M: Model](model: type[M], what: str, document: dict[str, Any]) -> M:
     try:
-        found = model.model_validate(document)
+        return model.model_validate(document)
     except ValidationError as error:
-        problems = [
-            problem
-            for problem in problems_of(error)
-            if not any(_under(problem["path"], replaced["path"]) for replaced in old)
-        ]
-        raise InvalidDefinition(what, [*old, *problems]) from None
-    if old:
-        raise InvalidDefinition(what, old)
-    return found
-
-
-def _under(path: Path, top: Path) -> bool:
-    return path[: len(top)] == top
+        raise InvalidDefinition(what, problems_of(error)) from None
 
 
 SHAPES = frozenset(
@@ -462,14 +383,13 @@ SHAPES = frozenset(
     }
 )
 """pydantic's errors for a key the format has not, or a value of another
-kind than its place takes: text, a number, true or false, a list or a
-mapping."""
+kind than its place takes."""
 
 
 def shape_problems(document: object, model: type[BaseModel], at: Path = ()) -> list[Problem]:
-    """A problem at each place under `at` where `document` holds a key
-    `model` has not or a value of another kind than it takes there. A value
-    left out or written empty, or of the right kind but wrong, is not one."""
+    """A problem at each place where `document` holds a key `model` has not
+    or a value of another kind than it takes there. A value left out or
+    written empty, or of the right kind but wrong, is not one."""
     try:
         model.model_validate(document)
     except ValidationError as error:
@@ -487,8 +407,7 @@ def shape_problems(document: object, model: type[BaseModel], at: Path = ()) -> l
 def problems_of(error: ValidationError) -> list[Problem]:
     """Every problem pydantic found, each at its YAML path. A list that is
     too short only because some of its entries failed is not reported
-    again, and a validator's own problems below the model are reported at
-    their own paths.
+    again.
     """
     details = error.errors()
     failed_entries = {tuple(detail["loc"]) for detail in details}
@@ -546,7 +465,8 @@ def _message(detail: ErrorDetails) -> str:
             return "Give at least one." if count == 1 else f"Give at least {count}."
         case "value_error":
             return str(ctx.get("error", detail["msg"]))
-    return detail["msg"]
+        case _:
+            return detail["msg"]
 
 
 def fail(problems: Sequence[tuple[Path, str]]) -> NoReturn:
@@ -557,8 +477,6 @@ def fail(problems: Sequence[tuple[Path, str]]) -> NoReturn:
 
 
 class Problems:
-    """The problems a model validator finds, raised together at the end."""
-
     def __init__(self) -> None:
         self.found: list[tuple[Path, str]] = []
 
@@ -570,7 +488,6 @@ class Problems:
             fail(self.found)
 
     def duplicates(self, ids: Sequence[str], at: Path, key: str = "id") -> None:
-        """Adds a problem for every entry whose `key` an earlier entry gave."""
         seen: set[str] = set()
         for index, value in enumerate(ids):
             if value in seen:
@@ -579,12 +496,28 @@ class Problems:
 
 
 def already_listed(value: object) -> str:
-    """The problem at an entry whose name or value an earlier entry gave."""
     return f"{value!r} is already listed above. Remove this one, or change it."
 
 
+def _options(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list | tuple):
+        raise PydanticCustomError("list_type", "This must be a list.")
+    if not value:
+        raise ValueError("Give at least one option.")
+    found: list[str] = []
+    for option in value:
+        if not isinstance(option, str) or not option.strip() or "\n" in option:
+            raise ValueError("Each option must be one line of text.")
+        if option in found:
+            raise ValueError(already_listed(option))
+        found.append(option)
+    return tuple(found)
+
+
+Options = Annotated[tuple[str, ...], PlainValidator(_options)]
+
+
 def name_rule(value: object, longest: int) -> str:
-    """The problem with a name that breaks the name rule."""
     return (
         f"{value!r} cannot be used as a name. Use at most {longest} lower case letters, "
         "digits, hyphens (-) and underscores (_), starting with a letter or a digit."
@@ -610,22 +543,17 @@ def _handle(value: object) -> str:
 def _number(value: object) -> int | Decimal:
     if not is_number(value):
         raise ValueError("This must be a number.")
-    assert isinstance(value, int | Decimal | float)
     return exact_number(value)
 
 
 def exact_number(value: int | Decimal | float) -> int | Decimal:
-    """A number as the platform holds one: an int, or the exact `Decimal`
-    of a decimal, a float being taken as the shortest decimal that reads
-    back as it.
-    """
+    """A float is taken as the shortest decimal that reads back as it."""
     return Decimal(repr(value)) if isinstance(value, float) else value
 
 
-def is_number(value: object) -> bool:
-    """Whether `value` is a number: an int, a `Decimal` or a float, not a
-    true-or-false, and not an infinity or NaN, which YAML and JSON can spell
-    but no limit, input or plan holds.
+def is_number(value: object) -> TypeGuard[int | Decimal | float]:
+    """Not a true-or-false, and not an infinity or NaN, which YAML and JSON
+    can spell but no limit, input or plan holds.
     """
     if isinstance(value, bool):
         return False
@@ -634,6 +562,21 @@ def is_number(value: object) -> bool:
     if isinstance(value, Decimal):
         return value.is_finite()
     return isinstance(value, float) and math.isfinite(value)
+
+
+def same_number(a: object, b: object) -> bool:
+    """A number with more digits than a float holds is the float nearest it,
+    which is what JSON makes of it."""
+    if not (is_number(a) and is_number(b)):
+        return False
+    return exact_number(a) == exact_number(b) or _nearest(a) == _nearest(b)
+
+
+def _nearest(value: int | Decimal | float) -> float:
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
 
 
 _TIME_EXAMPLE = "such as 2026-06-01T09:00:00Z"
@@ -684,9 +627,6 @@ def read_time(text: str) -> date | None:
 
 
 def _iso_time(text: str) -> datetime | None:
-    """`text` as ISO 8601 names a date and time, or None. A date alone is
-    left to `_DATE`, which reads it as a date.
-    """
     if not text[:1].isdigit():
         return None
     try:
@@ -718,27 +658,21 @@ def _line(value: object) -> str:
 
 
 Text = Annotated[str, PlainValidator(_text)]
-"""Text that is not empty or only spaces."""
 
 Line = Annotated[str, PlainValidator(_line)]
-"""One line of text: not empty, not only spaces, no line break."""
 
 Handle = Annotated[str, PlainValidator(_handle)]
-"""An id following the name rules in `forge.domain.names`."""
 
 Number = Annotated[int | Decimal, PlainValidator(_number)]
-"""A whole number as an int or a decimal one as its exact `Decimal`, and
-never true or false."""
 
 AwareTime = Annotated[datetime, PlainValidator(aware_time)]
-"""A date and time with a timezone, written as YAML writes one or as ISO 8601 text."""
 
 _SIZE = re.compile(r"^\s*(\d+)\s*(B|KB|MB|GB)\s*$", re.IGNORECASE)
 _SIZE_UNITS = {"b": 1, "kb": 1024, "mb": 1024**2, "gb": 1024**3}
 
 
 def parse_size(value: object) -> int:
-    """A size such as `10MB` in bytes. A kilobyte is 1024 bytes."""
+    """A kilobyte is 1024 bytes."""
     match = _SIZE.match(value) if isinstance(value, str) else None
     if match is None:
         raise ValueError("Give a size such as 512KB, 10MB or 1GB.")
@@ -749,9 +683,6 @@ def parse_size(value: object) -> int:
 
 
 def size_in_words(size: int) -> str:
-    """A size in bytes as a person reads it: "512 B" below a kilobyte, then
-    KB, MB or GB to one decimal, a trailing ".0" left off.
-    """
     for unit in ("GB", "MB", "KB"):
         factor = _SIZE_UNITS[unit.lower()]
         if size >= factor:
@@ -760,4 +691,3 @@ def size_in_words(size: int) -> str:
 
 
 Size = Annotated[int, PlainValidator(parse_size)]
-"""A size written as `10MB`, held in bytes."""

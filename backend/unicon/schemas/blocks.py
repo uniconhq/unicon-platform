@@ -1,10 +1,5 @@
 """The blocks a task's values and a leaderboard's columns are built from,
-as the editor reads them (SIMPLER-CORE.md 10.1, 14 and 19): each block
-once, what it gives in words, and its forms, each with the inputs it takes,
-the kind each one takes, where the form may be used and what it gives;
-with the leaves a value and a column may hold, the facts each may read,
-the word a block's `missing` takes to leave out a run or a submission and
-the languages a program may be written in.
+as the editor reads them.
 """
 
 from typing import Literal, Self
@@ -32,19 +27,12 @@ Kind = Literal[
 
 
 class BlockInput(BaseModel):
-    """One input of a form: the `kind` it takes, a number, a group's `runs`,
-    a task's `results`, one `submission`'s results, `either` a number or a
-    submission's results, `best_each`'s value by `name` and its
-    `directions`, `weights` by a repeated input's values, what a missing
-    report or input counts as, a `path`, a folder of the task such as
-    `programs/mean/`, or a `language`, one of the catalogue's `languages`;
-    a list of at least
-    `least` and at most `most` when `least` is given (`most` null for no
-    most), one node otherwise; whether it may be left out; whether its
-    block reads it once for each run or result it goes over (`per_run`),
-    as a fold's `of` and `where` and a pick's `where` and `by` are; and
-    whether it takes a number written out alone, never a leaf or a block
-    (`plain`).
+    """One input of a form: a list of at least `least` and at most `most`
+    when `least` is given (`most` null for no most), one node otherwise;
+    whether its block reads it once for each run or result it goes over
+    (`per_run`), as a fold's `of` and `where` and a pick's `where` and `by`
+    are; and whether it takes a number written out alone, never a leaf or a
+    block (`plain`).
     """
 
     kind: Kind
@@ -68,10 +56,8 @@ class BlockInput(BaseModel):
 
 class BlockForm(BaseModel):
     """One way a block is given its inputs: what it is `given`, in words,
-    such as "numbers" or "a group's runs", its inputs by name, in the order
-    a node writes them, where it may be used, `scope`, a task's value, a
-    leaderboard's column or both, and what it `gives`: a number, one
-    submission's results, or, for `otherwise`, either.
+    such as "numbers" or "a group's runs", and its inputs by name, in the
+    order a node writes them.
     """
 
     given: str
@@ -90,9 +76,9 @@ class BlockForm(BaseModel):
 
 
 class Block(BaseModel):
-    """A block a value or a column may use: the `name` a node gives as `block`, what it
-    gives in words, and its forms. A block with more than one form, such as
-    `min`, means the one its node's inputs fit.
+    """A block a value or a column may use, by the `name` a node gives as
+    `block`. A block with more than one form, such as `min`, means the one
+    its node's inputs fit.
     """
 
     name: str
@@ -109,7 +95,7 @@ class Block(BaseModel):
 
 
 class Language(BaseModel):
-    """A language a program may be written in: its `id` and the `name` shown."""
+    """A language a program may be written in."""
 
     id: str
     name: str

@@ -1,7 +1,13 @@
 import { specCatalogue } from '../src/test/catalogue';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
-import { contestFileOf, contestValuesOf, settingsOf, taskRequestOf } from './settings';
+import {
+  contestFileOf,
+  contestValuesOf,
+  formulaChecks,
+  settingsOf,
+  taskRequestOf,
+} from './settings';
 
 type Schemas = components['schemas'];
 
@@ -9,7 +15,7 @@ const CATALOGUE = specCatalogue();
 
 /**
  * A contest manager writes the course gradebook, the olympiad leaderboard
- * and ICPC, and a hold, into the contest's settings. The API is stubbed.
+ * and ICPC, and a freeze, into the contest's settings. The API is stubbed.
  */
 
 const START = [
@@ -21,6 +27,22 @@ const START = [
   'tasks: []',
   '',
 ].join('\n');
+
+/** Spring, as its manager reads it. */
+const SPRING = {
+  name: 'spring',
+  state: 'draft',
+  start: '2030-10-01T09:00:00Z',
+  end: '2030-10-01T14:00:00Z',
+  may: {
+    manage: true,
+    edit_admin_settings: false,
+    locked_keys: ['name', 'description', 'state', 'visibility', 'registration'],
+    see_people: true,
+    manage_people: true,
+    give_admin: false,
+  },
+} satisfies Schemas['ListedContest'];
 
 function json(route: Route, body: unknown, status = 200) {
   return route.fulfill({
@@ -36,6 +58,8 @@ async function stub(page: Page) {
     /** The settings as last saved, or none while `yaml` holds them. */
     values: null as Record<string, unknown> | null,
     saves: 0,
+    /** Each column's line as the server gives it, by `leaderboard.column`, where not plain. */
+    lines: {} as Record<string, string>,
   };
 
   await page.route('**/api/v1/**', (route) => {
@@ -65,34 +89,11 @@ async function stub(page: Page) {
     } satisfies Schemas['Me']),
   );
   await page.route('**/api/v1/blocks', (route) => json(route, CATALOGUE));
-  await page.route('**/api/v1/orgs/acme/contests', (route) =>
-    route.fulfill({
-      status: 403,
-      contentType: 'application/problem+json',
-      body: JSON.stringify({
-        type: 'about:blank',
-        title: 'Forbidden',
-        status: 403,
-        detail: 'This needs the observer role at acme.',
-        code: 'forbidden',
-      }),
-    }),
-  );
+  await formulaChecks(page);
+  // The org's contests are the ones the manager holds a role in.
+  await page.route('**/api/v1/orgs/acme/contests', (route) => json(route, [SPRING]));
   await page.route('**/api/v1/orgs/acme/contests/spring', (route) =>
-    json(route, {
-      name: 'spring',
-      state: 'draft',
-      start: '2030-10-01T09:00:00Z',
-      end: '2030-10-01T14:00:00Z',
-      may: {
-        manage: true,
-        edit_admin_settings: false,
-        locked_keys: ['name', 'description', 'state', 'visibility', 'registration'],
-        see_people: true,
-        manage_people: true,
-        give_admin: false,
-      },
-    } satisfies Schemas['ListedContest']),
+    json(route, SPRING),
   );
   await page.route('**/api/v1/orgs/acme/contests/spring/organise/entrants', (route) =>
     json(route, []),
@@ -128,13 +129,14 @@ async function stub(page: Page) {
       settingsOf(
         state.values ?? contestValuesOf(state.yaml),
         `token-${String(state.saves)}`,
+        state.lines,
       ),
     );
   });
   return state;
 }
 
-async function addBoard(page: Page, name: string) {
+async function addLeaderboard(page: Page, name: string) {
   await page.getByRole('button', { name: 'Add a leaderboard' }).click();
   await page
     .getByRole('region', { name: 'Leaderboard leaderboard', exact: true })
@@ -147,20 +149,20 @@ async function addBoard(page: Page, name: string) {
   });
 }
 
-test('writes the three leaderboards and a hold, and marks a refused column', async ({
+test('writes the three leaderboards and a freeze, and marks a refused column', async ({
   page,
 }) => {
   const state = await stub(page);
   await page.goto('/orgs/acme/contests/spring/leaderboards');
 
-  const gradebook = await addBoard(page, 'Gradebook');
+  const gradebook = await addLeaderboard(page, 'Gradebook');
   await gradebook.getByRole('radio', { name: 'Entrants' }).click();
   await gradebook.getByRole('radio', { name: 'Only their own row' }).click();
 
-  const olympiad = await addBoard(page, 'Olympiad');
+  const olympiad = await addLeaderboard(page, 'Olympiad');
   await olympiad.getByRole('radio', { name: 'Anyone' }).click();
 
-  const icpc = await addBoard(page, 'ICPC');
+  const icpc = await addLeaderboard(page, 'ICPC');
   await icpc.getByRole('radio', { name: 'Anyone' }).click();
   await icpc.getByRole('textbox', { name: 'Name' }).nth(1).fill('solved');
   await icpc.getByRole('button', { name: 'Add a column', exact: true }).click();
@@ -188,7 +190,7 @@ test('writes the three leaderboards and a hold, and marks a refused column', asy
       string,
       { title?: string; audience?: { who?: string; rows?: string }; sort?: unknown }
     >;
-    hold: { from: string; until: string };
+    freeze: { from: string; until: string };
   };
   expect(saved.leaderboards['gradebook']?.audience).toMatchObject({
     who: 'entrants',
@@ -201,8 +203,8 @@ test('writes the three leaderboards and a hold, and marks a refused column', asy
     { penalty: 'asc' },
     { last_solve: 'asc' },
   ]);
-  expect(saved.hold.until).toBe('staff');
-  expect(new Date(saved.hold.from).getTime()).toBe(
+  expect(saved.freeze.until).toBe('organisers');
+  expect(new Date(saved.freeze.from).getTime()).toBe(
     new Date('2030-10-01T14:00:00Z').getTime() - 60 * 60 * 1000,
   );
 
@@ -219,7 +221,7 @@ test('writes the three leaderboards and a hold, and marks a refused column', asy
 test('explains the top ten rows to entrants', async ({ page }) => {
   await stub(page);
   await page.goto('/orgs/acme/contests/spring/leaderboards');
-  const card = await addBoard(page, 'Standings');
+  const card = await addLeaderboard(page, 'Standings');
   await card.getByRole('radio', { name: 'Entrants', exact: true }).click();
   await card.getByRole('radio', { name: 'The top rows', exact: true }).click();
   await expect(
@@ -248,6 +250,39 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
       summary: {text: hello}
       recent: {block: latest, from: {results: sum}}
 `;
+  state.lines = {
+    'standings.sum_pick': 'highest(sum, sum.points)',
+    'public.recent': 'latest(sum)',
+  };
+  const pick = {
+    block: 'highest',
+    from: { results: 'sum' },
+    by: { value: ['sum', 'points'] },
+  };
+  await formulaChecks(page, {
+    'highest(sum, sum.points)': {
+      tree: pick,
+      kind: 'submission',
+      names: ['sum', 'sum.points'],
+      kinds: { sum_pick: 'submission', total: 'number' },
+    },
+    'latest(sum)': {
+      tree: { block: 'latest', from: { results: 'sum' } },
+      kind: 'submission',
+      names: ['sum'],
+      kinds: { summary: 'text', recent: 'submission' },
+    },
+    'sum(sum.points) + sum_pick.points': {
+      tree: {
+        block: 'add',
+        of: [
+          { block: 'sum', over: { results: 'sum' }, of: { value: ['sum', 'points'] } },
+          { value: ['sum_pick', 'points'] },
+        ],
+      },
+      kinds: { sum_pick: 'submission', total: 'number' },
+    },
+  });
   await page.route('**/tasks/sum/request', (route) =>
     json(
       route,
@@ -303,9 +338,9 @@ test('a column’s flow shows its task and its picked column, and its tray uses 
 test('an added column opens its formula with its visible name', async ({ page }) => {
   await stub(page);
   await page.goto('/orgs/acme/contests/spring/leaderboards');
-  const board = await addBoard(page, 'Standings');
-  await board.getByRole('button', { name: 'Add a column', exact: true }).click();
-  const card = board.getByRole('group', { name: 'column_2', exact: true });
+  const leaderboard = await addLeaderboard(page, 'Standings');
+  await leaderboard.getByRole('button', { name: 'Add a column', exact: true }).click();
+  const card = leaderboard.getByRole('group', { name: 'column_2', exact: true });
   await expect(
     card.getByRole('textbox', { name: 'column_2', exact: true }),
   ).toBeFocused();

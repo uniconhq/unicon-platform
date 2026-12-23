@@ -1,27 +1,28 @@
-"""`build` picks the fakes for `UNICON_FORGE=fake`, the in-memory CI with
-them, and Forgejo Actions for `UNICON_FORGE=forgejo`.
+"""`build` picks the fakes for `UNICON_GIT_HOST=fake`, the in-memory CI with
+them, and Forgejo Actions for `UNICON_GIT_HOST=forgejo`.
 """
 
-from forge import adapters
+from forge.adapters import build
 from forge.adapters.ci.fake import FakeGrading
 from forge.adapters.ci.forgejo import ForgejoGrading
-from forge.settings import ForgejoSettings, S3Settings, Settings
+from forge.settings import ForgejoSettings, S3Settings
+from forge.testing import settings_for_tests
 
 
 def test_the_fakes_grade_with_the_in_memory_ci() -> None:
-    forge = adapters.build(Settings.for_tests(), sign_in_redirect_uri="http://app.test/cb")
+    adapters = build(settings_for_tests(), sign_in_redirect_uri="http://app.test/cb")
 
-    assert isinstance(forge.grading, FakeGrading)
+    assert isinstance(adapters.grading, FakeGrading)
 
 
 async def test_forgejo_grades_with_forgejo_actions() -> None:
-    settings = Settings.for_tests(
-        forge="forgejo",
-        forge_public_url="http://forge.test",
+    settings = settings_for_tests(
+        git_host="forgejo",
+        forgejo_public_url="http://forgejo.test",
+        artifact_max=1024**3,
         forgejo=ForgejoSettings(
             internal_url="http://forgejo:3000",
             admin_token="admin",
-            admin_password="password",
             oauth_client_id="client",
             oauth_client_secret="secret",
             platform_account="platform",
@@ -33,7 +34,7 @@ async def test_forgejo_grades_with_forgejo_actions() -> None:
         ),
     )
 
-    forge = adapters.build(settings, sign_in_redirect_uri="http://app.test/cb")
+    adapters = build(settings, sign_in_redirect_uri="http://app.test/cb")
 
-    assert isinstance(forge.grading, ForgejoGrading)
-    await forge.aclose()
+    assert isinstance(adapters.grading, ForgejoGrading)
+    await adapters.aclose()

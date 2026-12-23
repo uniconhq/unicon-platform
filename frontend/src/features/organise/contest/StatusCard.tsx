@@ -1,46 +1,40 @@
-import { ReadOnlyAt } from '../ReadOnlyAt';
+import { ReadOnlyAt } from '../shared/ReadOnlyAt';
 import type { ApiError } from '@/api/problem';
 import { useState, type ReactNode } from 'react';
-import { $api, queryView } from '@/api/query';
-import type { TaskStanding } from '@/api/types';
+import { useServerClock } from '@/api/use-server-time';
+import type { Blocker } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
-import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { Group } from '@/ui/layout';
-import { standingOf } from '@/lib/contest-state';
-import { contestPath, taskPath } from '@/lib/organiser-paths';
+import { standingOf } from '../shared/contest-state';
+import { taskPath } from '@/lib/organiser-paths';
 import { contestSectionPath, taskCardPath } from '@/lib/sections';
-import { formatDateTime, serverNow } from '@/lib/time';
-import { DefinitionErrors } from '../DefinitionErrors';
-import { SaveOutcome, type Outcome } from '../files/SaveOutcome';
-import { definitionErrorsOf } from '../files/refusals';
-import type { ContestValues } from '../forms/contest-values';
-import { isoOf } from '../forms/times';
-import { DEFAULT_WAYS, registrationSentence } from '../forms/ways';
-import type { SettingsBody } from '../forms/settings-hooks';
-import { writeAt } from '../forms/values';
-import { usePlaceMay } from '../may';
-import { FieldBox } from './ContestFile';
-import { contestPlaceOf, useOpenedField } from './opened';
-import { useContestChange } from './save';
-import { useContestSettings } from './settings';
-import { labelOf, useTaskTitles } from './task-entry';
+import { formatDateTime } from '@/lib/time';
+import { DefinitionErrors } from '../shared/DefinitionErrors';
+import { SaveAnswer } from '../shared/SaveAnswer';
+import { definitionErrorsOf } from '../shared/refusals';
+import type { ContestValues } from '../shared/contest-values';
+import { isoOf } from '../shared/times';
+import { writeAt } from '../shared/values';
+import { usePlaceMay } from '../shared/may';
+import { FieldBox } from '../shared/FieldBox';
+import { contestPlaceOf, useOpenedField } from '../shared/opened-field';
+import { useContestSave } from '../shared/use-contest-save';
+import { contestPlace, placeHref } from '../shared/contest-places';
+import { useContestSettings } from '../shared/contest-settings';
 import { visibilitySentence } from './words';
-import shared from '../organise.module.css';
-import type { ProblemPath } from '../problem-path';
-import { Checklist, StatusBox, type Check } from '../hub/Status';
+import shared from '../shared/organise.module.css';
+import type { ProblemPath } from '../shared/problem-path';
+import { Checklist, StatusBox, type Check } from '../shared/Status';
 
-const STANDINGS = '/api/v1/orgs/{org}/contests/{contest}/organise/tasks';
-
-/** A time the form holds, as a date and time, or that it is not set. */
 function when(local: string): string {
-  const at = new Date(local);
-  return Number.isNaN(at.getTime()) ? 'at a time not set yet' : formatDateTime(at);
+  return Number.isNaN(Date.parse(local))
+    ? 'at a time not set yet'
+    : formatDateTime(local);
 }
 
-/** The contest's dates as the standing reads them, from the form's local times. */
 function dated(values: ContestValues) {
   const state =
     values.state === 'published' || values.state === 'archived'
@@ -53,112 +47,29 @@ function dated(values: ContestValues) {
   } as const;
 }
 
-/**
- * How a task stands for opening the contest: published without errors, with
- * a statement written, or what stops it. A published statement that is blank
- * or still the one a new task starts with stops it too (M57), and its line
- * goes to the task's Statement card. A last save with problems over a
- * publication that would open is only a warning, as the forge's opening
- * refusal does not check it either.
- */
-function taskCheck(
-  org: string,
-  contest: string,
-  standing: TaskStanding,
-  titles: ReadonlyMap<string, string>,
-): Check {
-  const { latest, draft, errors, statement_written } = standing.state;
-  const name = labelOf(standing, titles);
-  const to = taskPath(org, contest, standing.task.name);
-  if (draft && errors.length > 0) {
-    if (latest !== null && statement_written) {
-      return {
-        key: name,
-        ok: false,
-        warning: true,
-        text: `${name}: its last save has problems, so entrants get the publication before it. The contest can open with it.`,
-        to,
-      };
-    }
-    return { key: name, ok: false, text: `${name}: its last save has problems`, to };
-  }
-  if (latest === null)
-    return { key: name, ok: false, text: `${name}: not published yet`, to };
-  if (!statement_written) {
-    return {
-      key: name,
-      ok: false,
-      text: `${name}: statement not written yet`,
-      to: taskCardPath(org, contest, standing.task.name, 'statement'),
-    };
-  }
-  return { key: name, ok: true, text: `${name}: published`, to };
+function fixedAt(org: string, contest: string, { task, card }: Blocker): string {
+  if (card === 'tasks') return placeHref(org, contest, contestPlace(['tasks']));
+  if (card === 'entry') return contestSectionPath(org, contest, 'entry');
+  if (task === null) return contestSectionPath(org, contest, 'settings');
+  return card === null
+    ? taskPath(org, contest, task)
+    : taskCardPath(org, contest, task, card);
 }
 
-/**
- * What opening the contest needs, each item linking to where it is fixed. A
- * withdrawn task is not counted (#450): entrants never see it, so it needs
- * nothing to open.
- */
-function checksOf(
-  org: string,
-  contest: string,
-  values: ContestValues,
-  listed: TaskStanding[],
-  titles: ReadonlyMap<string, string>,
-): Check[] {
-  const tasks = listed.filter((task) => !task.withdrawn);
-  const settings = contestSectionPath(org, contest, 'settings');
-  const timed =
-    values.name.trim() !== '' &&
-    values.start !== '' &&
-    values.end !== '' &&
-    Date.parse(values.end) > Date.parse(values.start);
-  const ways = values.ways ?? DEFAULT_WAYS;
-  return [
-    {
-      key: 'times',
-      ok: timed,
-      text: timed
-        ? 'Name and times set'
-        : 'Give it a name, a start and an end after it',
-      to: `${settings}?field=start`,
-    },
-    {
-      key: 'tasks',
-      ok: tasks.length > 0,
-      text: tasks.length > 0 ? 'At least one task' : 'Add a task',
-      to: `${contestPath(org, contest)}?part=tasks`,
-    },
-    ...tasks.map((task) => taskCheck(org, contest, task, titles)),
-    {
-      key: 'entry',
-      ok: ways.length > 0,
-      text: registrationSentence(values),
-      to: contestSectionPath(org, contest, 'entry'),
-    },
-    {
-      key: 'boards',
-      ok: values.boards.length > 0,
-      warning: true,
-      text:
-        values.boards.length > 0
-          ? 'A leaderboard'
-          : 'No leaderboard yet, so nobody sees a ranking. The contest can open without one.',
-      to: contestSectionPath(org, contest, 'boards'),
-    },
-  ];
+function checksOf(org: string, contest: string, opening: Blocker[]): Check[] {
+  return opening.map((blocker) => ({
+    key: blocker.text,
+    ok: false,
+    text: blocker.text,
+    to: fixedAt(org, contest, blocker),
+  }));
 }
 
-/** What opening the contest will do, said before it is done. */
 function openingSentences(values: ContestValues, now: Date): string[] {
-  const ways = values.ways ?? DEFAULT_WAYS;
   const registration =
-    ways.length === 0
-      ? 'Nobody can register, since it has no way in.'
-      : values.opens !== '' && Date.parse(values.opens) > now.getTime()
-        ? `Registration opens ${when(values.opens)}.`
-        : 'Registration opens now.';
+    values.opens !== '' && Date.parse(values.opens) > now.getTime()
+      ? `Registration opens ${when(values.opens)}.`
+      : 'Registration opens now.';
   const starts =
     Date.parse(values.start) > now.getTime()
       ? `It starts ${when(values.start)}.`
@@ -169,10 +80,9 @@ function openingSentences(values: ContestValues, now: Date): string[] {
 type Ask = 'open' | 'draft' | 'archive' | null;
 
 /**
- * A refusal about this card's own setting, where it stands
- * (#438: a contest that has started never goes back to draft), as its
- * sentences alone, here where the button was; null for any other refusal,
- * which says where each problem is.
+ * A refusal about this card's own setting (a contest that has started never
+ * goes back to draft), as its sentences alone, here where the button was;
+ * null for any other refusal, which says where each problem is.
  */
 function ownRefusals(error: ApiError) {
   const errors = definitionErrorsOf(error);
@@ -189,59 +99,45 @@ function ownRefusals(error: ApiError) {
 }
 
 /**
- * What opening the contest needs while it is a draft, and an admin's
- * buttons. Its state is the page header's badge. Going back to draft
- * after the start is the forge's to refuse, so the button stays while live.
+ * Going back to draft after the start is the server's to refuse, so the
+ * button stays while live.
  */
 export function StatusCard({ org, contest }: { org: string; contest: string }) {
   const settings = useContestSettings(org, contest);
-  const tasks = queryView(
-    $api.useQuery(
-      'get',
-      STANDINGS,
-      { params: { path: { org, contest } } },
-      { staleTime: 0 },
-    ),
-  );
-  const titles = useTaskTitles(
-    org,
-    contest,
-    tasks.state === 'ready' ? tasks.data.map((standing) => standing.task.name) : [],
-  );
   const admin = usePlaceMay({ kind: 'contest', org, contest }).edit_admin_settings;
-  const { apply, write, pending } = useContestChange(org, contest);
+  const save = useContestSave({ kind: 'contest', org, contest });
+  const { at } = useServerClock();
   const [asking, setAsking] = useState<Ask>(null);
-  const [refused, setRefused] = useState<Outcome<SettingsBody> | null>(null);
   const { field } = useOpenedField(settings.state === 'ready');
 
-  const run = async (change: Parameters<typeof apply>[0]) => {
-    setRefused(null);
-    const outcome = await apply(change, { retry: true });
+  const setState = async (state: string) => {
+    await save.send({ change: (fresh) => writeAt(fresh, ['state'], state) });
     setAsking(null);
-    if (outcome.kind === 'refused') setRefused(outcome);
   };
+  const ownRefusal =
+    save.state.stage === 'refused' ? ownRefusals(save.state.error) : null;
 
   return (
     <StatusBox field={field === 'state' ? 'state' : undefined}>
       <Loaded view={settings} compact>
-        {(values) => {
-          if (values === null) {
+        {(read) => {
+          if (read === null) {
             return <BodyText>The contest’s settings cannot be read.</BodyText>;
           }
-          const now = serverNow();
-          const standing = standingOf(dated(values), now);
-          const checks =
-            tasks.state === 'ready'
-              ? checksOf(org, contest, values, tasks.data, titles)
-              : [];
-          const blocked = checks.some((check) => !check.ok && check.warning !== true);
+          const now = new Date(at);
+          const standing = standingOf(dated(read.values), now);
+          const checks = checksOf(org, contest, read.opening);
+          const blocked = checks.length > 0;
           const actions: ReactNode[] = [];
           if (admin && standing === 'draft') {
             actions.push(
               <FieldBox key="open" name="state">
                 <Button
-                  disabled={blocked || tasks.state !== 'ready'}
-                  loading={pending && asking === null}
+                  disabled={blocked}
+                  title={
+                    blocked ? checks.map((check) => check.text).join(' ') : undefined
+                  }
+                  loading={save.busy && asking === null}
                   onClick={() => setAsking('open')}
                 >
                   Open the contest
@@ -270,54 +166,38 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
           return (
             <>
               <ReadOnlyAt place={{ kind: 'contest', org, contest }} allowed={admin} />
-              {standing === 'draft' && (
-                <Loaded view={tasks} compact>
-                  {() => <Checklist label="Before it opens" checks={checks} />}
-                </Loaded>
-              )}
+              {standing === 'draft' &&
+                (blocked ? (
+                  <Checklist label="Before it opens" checks={checks} />
+                ) : (
+                  <BodyText>Nothing keeps it from opening.</BodyText>
+                ))}
               {actions.length > 0 && <Group gap="xs">{actions}</Group>}
-              {refused?.kind === 'refused' &&
-              refused.error.code === 'confirmation_required' ? (
-                <SaveOutcome
-                  outcome={refused}
-                  onConfirm={(body, asked) => {
-                    void write({ ...body, confirm: true, asked }).then((answer) =>
-                      setRefused(answer.kind === 'refused' ? answer : null),
-                    );
-                  }}
-                  onCancel={() => setRefused(null)}
-                  onReload={() => setRefused(null)}
-                />
+              {ownRefusal !== null ? (
+                <div className={shared.panel} role="alert">
+                  {ownRefusal}
+                </div>
               ) : (
-                refused?.kind === 'refused' && (
-                  <div className={shared.panel} role="alert">
-                    {ownRefusals(refused.error) ?? (
-                      <>
-                        <ErrorBlock
-                          error={refused.error}
-                          compact
-                          heading="Couldn’t save"
-                        />
-                        <DefinitionErrors
-                          errors={definitionErrorsOf(refused.error)}
-                          placeOf={contestPlaceOf(org, contest, refused.body.values)}
-                        />
-                      </>
-                    )}
-                  </div>
-                )
+                <SaveAnswer
+                  save={save}
+                  problems={(error) => (
+                    <DefinitionErrors
+                      errors={definitionErrorsOf(error)}
+                      placeOf={contestPlaceOf(org, contest, read.stored)}
+                    />
+                  )}
+                  onReload={save.drop}
+                />
               )}
               <ConfirmDialog
                 opened={asking === 'open'}
                 onClose={() => setAsking(null)}
                 title="Open the contest?"
                 confirm="Open the contest"
-                loading={pending}
-                onConfirm={() =>
-                  void run((fresh) => writeAt(fresh, ['state'], 'published'))
-                }
+                loading={save.busy}
+                onConfirm={() => void setState('published')}
               >
-                {openingSentences(values, now).map((sentence) => (
+                {openingSentences(read.values, now).map((sentence) => (
                   <BodyText key={sentence}>{sentence}</BodyText>
                 ))}
               </ConfirmDialog>
@@ -327,10 +207,8 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                 title="Put the contest back to draft?"
                 confirm="Back to draft"
                 variant="danger"
-                loading={pending}
-                onConfirm={() =>
-                  void run((fresh) => writeAt(fresh, ['state'], 'draft'))
-                }
+                loading={save.busy}
+                onConfirm={() => void setState('draft')}
               >
                 <BodyText>
                   Only its organisers see it until it is opened again: entrants can no
@@ -347,14 +225,16 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                 title="Archive the contest?"
                 confirm="Archive"
                 variant="danger"
-                loading={pending}
-                onConfirm={() =>
-                  void run((fresh) => writeAt(fresh, ['state'], 'archived'))
-                }
+                loading={save.busy}
+                onConfirm={() => void setState('archived')}
               >
                 <BodyText>
                   Nobody can submit to its tasks any more, though they can still be
                   read. Its entrants and their results stay as they are.
+                </BodyText>
+                <BodyText tone="secondary">
+                  To undo it, open the contest’s Settings page, press Every change, and
+                  restore the settings as they were before.
                 </BodyText>
               </ConfirmDialog>
             </>

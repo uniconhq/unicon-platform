@@ -1,10 +1,6 @@
-from pathlib import Path
-
 import pytest
 
-from forge.domain import workflow_description
 from forge.domain.workflow_description import description_of
-from tests.conftest import sibling
 
 
 @pytest.mark.parametrize(
@@ -29,13 +25,6 @@ def test_description_is_cut_at_a_word_boundary() -> None:
     found = description_of("word " * 600)
     assert len(found) <= 2048
     assert found.endswith("word")
-
-
-def test_bootstrap_uses_the_same_description_rule() -> None:
-    assert (
-        Path(workflow_description.__file__).read_text()
-        == sibling("deploy", "bootstrap", "workflow_description.py").read_text()
-    )
 
 
 @pytest.mark.parametrize("marker", ["[", "<", "[x]("])

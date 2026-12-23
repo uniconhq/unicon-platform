@@ -1,60 +1,71 @@
-import { useState, type FormEvent } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useState, type SubmitEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useChange } from '@/api/change';
+import { toApiError } from '@/api/problem';
 import { queryView } from '@/api/query';
-import type { Announcement } from '@/api/types';
+import type { Announcement, AnnouncementText } from '@/api/schema';
+import { useSendKey } from '@/api/send-key';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
+import { LeaveGuard } from '@/ui/LeaveGuard';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { TextInput } from '@/ui/TextInput';
 import { Textarea } from '@/ui/Textarea';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useFallbackPoll } from '@/live';
-import { useEntrantName } from '../entrants/names';
-import { usePlaceMay } from '../may';
+import { useEntrantName } from '../entrants/entrants';
+import { ChangedMeanwhile, SAVE_OVER } from '../shared/ChangedMeanwhile';
+import { usePlaceMay } from '../shared/may';
+import { nowOf } from '../shared/refusals';
 import { announcementAnchor } from '@/ui/threads/anchors';
 import { AnnouncementContent } from '@/ui/threads/ThreadParts';
 import { itemClass } from '@/ui/threads/item-class';
 import {
   announcementsQuery,
   useAnnouncementChanges,
-  useManagedAnnouncements,
   type AnnouncementPlace,
 } from './announcements';
 import classes from '@/ui/threads/threads.module.css';
 import { Group, Stack } from '@/ui/layout';
 
+const CHANGED = 'announcement_changed';
+const BEHIND = new Set([CHANGED]);
+
 /**
- * A title and a text, the one form for posting an announcement and for
- * editing one. It keeps what was typed when the server refuses it, and the
- * refusal says which field it was about. It sends once at a time, until
- * the list has been read again, so a second click while the page catches up
- * never posts the same announcement twice.
+ * The one form for posting an announcement and for editing one. It sends
+ * once at a time, until the list has been read again. An edit goes over what
+ * was `seen`: what it said as the edit began, or as last shown since, not
+ * what the page has read meanwhile.
  */
 function Composer({
   label,
   initial,
   onSend,
+  onChanged,
   onCancel,
 }: {
   label: string;
-  initial: { title: string; body: string };
-  onSend: (text: { title: string; body: string }) => Promise<void>;
+  initial: AnnouncementText;
+  onSend: (text: AnnouncementText, seen: AnnouncementText) => Promise<void>;
+  onChanged: () => Promise<void>;
   onCancel?: () => void;
 }) {
   const [title, setTitle] = useState(initial.title);
   const [body, setBody] = useState(initial.body);
-  const change = useChange();
+  const [seen, setSeen] = useState(initial);
+  const change = useChange({ reread: onChanged, behind: BEHIND });
+  const sending = change.pending !== null;
+  const now = nowOf<AnnouncementText>(change.error, CHANGED);
 
-  const send = async (event: FormEvent) => {
+  const send = async (event: SubmitEvent) => {
     event.preventDefault();
-    if ((await change.run('send', () => onSend({ title, body }))).ok) {
+    const outcome = await change.run('send', () => onSend({ title, body }, seen));
+    if (outcome.ok) {
       setTitle(initial.title);
       setBody(initial.body);
-    }
+    } else setSeen(nowOf<AnnouncementText>(outcome.error, CHANGED) ?? seen);
   };
 
   return (
@@ -63,30 +74,56 @@ function Composer({
       onSubmit={(event) => void send(event)}
       aria-label={label}
     >
-      <TextInput label="Title" value={title} onChange={setTitle} required />
-      <Textarea label="Text" value={body} onChange={setBody} rows={4} required />
-      {change.error !== null && (
-        <ErrorBlock error={change.error} compact heading="Couldn’t save" />
+      <TextInput
+        label="Title"
+        value={title}
+        onChange={setTitle}
+        required
+        readOnly={sending}
+      />
+      <Textarea
+        label="Text"
+        value={body}
+        onChange={setBody}
+        rows={4}
+        required
+        readOnly={sending}
+      />
+      {now !== null ? (
+        <ChangedMeanwhile
+          error={toApiError(change.error)}
+          now={[
+            { label: 'Title now', value: now.title },
+            { label: 'Text now', value: now.body, rows: 4 },
+          ]}
+        />
+      ) : (
+        change.error !== null && (
+          <ErrorBlock error={change.error} compact heading="Couldn’t save" />
+        )
       )}
       <Group gap={8}>
-        <Button type="submit" loading={change.pending !== null}>
-          {label}
+        <Button type="submit" loading={sending}>
+          {now === null ? label : SAVE_OVER}
         </Button>
         {onCancel !== undefined && (
-          <Button variant="secondary" onClick={onCancel}>
+          <Button variant="secondary" disabled={sending} onClick={onCancel}>
             Cancel
           </Button>
         )}
       </Group>
+      <LeaveGuard
+        dirty={title !== seen.title || body !== seen.body}
+        what="Your changes to the announcement"
+      />
     </form>
   );
 }
 
 /**
- * One announcement with, for a manager, Edit and Close while it is open, and
- * Reopen once it is closed; there is no delete. Close asks first, saying what
- * entrants will then see, on the contest's page or the task's (`where`), and,
- * for a public answer (M62), that its asker loses the answer.
+ * Close asks first, saying what entrants will then see, on the contest's
+ * page or the task's (`where`), and, for a public answer, that its asker
+ * loses the answer.
  */
 function Managed({
   announcement,
@@ -123,11 +160,11 @@ function Managed({
         <Composer
           label={`Save ${name}`}
           initial={{ title: announcement.title, body: announcement.body }}
-          onSend={async (text) => {
-            await changes.edit(announcement.number, text);
+          onSend={async (text, seen) => {
+            await changes.edit(announcement.number, { ...text, seen });
             setEditing(false);
-            await onChanged();
           }}
+          onChanged={onChanged}
           onCancel={() => setEditing(false)}
         />
       </li>
@@ -215,16 +252,16 @@ function Managed({
 }
 
 /**
- * The announcements of a contest or a task for its organisers: every one,
- * newest first, closed ones kept and marked so, with a composer, Edit, Close
- * and Reopen for a manager. There is no delete anywhere, since a message
- * people have already read should not vanish.
+ * The announcements of a contest or a task for its organisers, closed ones
+ * kept and marked so. There is no delete anywhere, since a message people
+ * have already read should not vanish.
  */
 export function AnnouncementsSection({ place }: { place: AnnouncementPlace }) {
   const queryClient = useQueryClient();
   const manages = usePlaceMay(place).manage;
-  const view = queryView(useManagedAnnouncements(place, useFallbackPoll(60_000)));
+  const view = queryView(useQuery<Announcement[]>(announcementsQuery(place)));
   const changes = useAnnouncementChanges(place);
+  const sendKey = useSendKey<string>();
   const readAgain = () =>
     queryClient.invalidateQueries({ queryKey: announcementsQuery(place).queryKey });
 
@@ -238,9 +275,11 @@ export function AnnouncementsSection({ place }: { place: AnnouncementPlace }) {
               label="Post announcement"
               initial={{ title: '', body: '' }}
               onSend={async (text) => {
-                await changes.post(text);
-                await readAgain();
+                const idempotency_key = sendKey.keyFor(JSON.stringify(text));
+                await changes.post({ ...text, idempotency_key });
+                sendKey.forget();
               }}
+              onChanged={readAgain}
             />
           </Stack>
         </Card>

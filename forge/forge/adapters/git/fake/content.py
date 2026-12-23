@@ -1,5 +1,5 @@
 """The content area in memory. A contest or task is made bare, as at a real
-forge, and `secure` attaches its roles and its protection; a person reaches
+git host, and `secure` attaches its roles and its protection; a person reaches
 it through an org role, or through a contest or task role once attached. A
 scope's three roles are attached together, and `secure` counts each.
 """
@@ -202,7 +202,7 @@ class FakeContent:
         repo = self._state.repo(*location(place))
         self._state.require_write(as_, repo)
         if author is not None and not self._state.may_write(author, repo):
-            raise Forbidden("You no longer have write access to this task at the forge.")
+            raise Forbidden("You no longer have write access to this task in Forgejo.")
         _check(repo, {path: expected})
         return VersionId(
             self._state.commit(repo, {path: content}, message, self._author(as_, author))
@@ -230,7 +230,7 @@ class FakeContent:
         repo = self._state.repo(*location(place))
         self._state.require_write(as_, repo)
         if author is not None and not self._state.may_write(author, repo):
-            raise Forbidden("You no longer have write access to this task at the forge.")
+            raise Forbidden("You no longer have write access to this task in Forgejo.")
         _check(repo, {path: expected.get(path) for path in files})
         for path, content in files.items():
             if content is None and path not in repo.files:

@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
-import { server, sessionList, signedIn } from '@/test/server';
-import { publicContest } from '@/test/contestant';
+import { problem, server, sessionList, signedIn, someone } from '@/test/server';
+import userEvent from '@/test/user-event';
+import { publicContest } from '@/test/entrant';
 import { workflowItem } from '@/test/workflows';
 
 describe('HomePage', () => {
@@ -31,6 +32,22 @@ describe('HomePage', () => {
       'href',
       'http://localhost:3300/user/sign_up',
     );
+  });
+
+  it('says the account could not be read, and tries again when asked', async () => {
+    let healthy = false;
+    server.use(
+      sessionList,
+      http.get('/api/v1/me', () =>
+        healthy ? HttpResponse.json(someone) : problem(429, 'rate_limited'),
+      ),
+    );
+    renderApp('/');
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    healthy = true;
+    await userEvent.click(again);
+    expect(await screen.findByRole('heading', { name: 'Contests' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('lists the public contests for a visitor, each a link to its page', async () => {

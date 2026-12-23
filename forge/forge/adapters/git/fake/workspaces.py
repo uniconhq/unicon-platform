@@ -3,7 +3,7 @@ written and keeps its note beside it, as a tag with a message does.
 """
 
 from collections.abc import Sequence
-from datetime import datetime
+from dataclasses import replace
 from urllib.parse import quote
 
 from forge.adapters.git.fake.state import Repo, State
@@ -21,7 +21,14 @@ from forge.adapters.ids import (
     submission_id,
 )
 from forge.domain.content import Files
-from forge.domain.errors import Conflict, Forbidden, NotFound, Rejected, Unavailable
+from forge.domain.errors import (
+    Conflict,
+    Forbidden,
+    Misconfigured,
+    NotFound,
+    Rejected,
+    Unavailable,
+)
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import (
     ContestId,
@@ -34,7 +41,7 @@ from forge.domain.ids import (
 from forge.domain.names import WorkspaceOwner
 from forge.domain.publication_record import Publication, read_note
 from forge.domain.roles import Scope
-from forge.domain.submissions import Submitted, write_note
+from forge.domain.submissions import Note, Submitted, write_note
 from forge.domain.submissions import read_note as read_submission_note
 from forge.domain.uploads import ATTRIBUTES_FILE, Door, attributes_text, upload_info
 from forge.port.uploads import SubmissionPlace
@@ -105,6 +112,7 @@ class FakeWorkspaces:
         if held := _numbers(repo, SUBMISSION_PREFIX):
             raise Conflict(f"{key[1]} holds {len(held)} submissions")
         del self._state.repos[key]
+        self._uploads.forget_place(SubmissionPlace(workspace, task))
 
     def _open(
         self,
@@ -173,12 +181,18 @@ class FakeWorkspaces:
         task_name = parse_task(task).task
         repo = self._state.repo(ref.org, ref.submission_repo(task_name))
         return tuple(
-            _submitted(repo, ref, task_name, number, self._state.clock.now())
-            for number in _numbers(repo, SUBMISSION_PREFIX)
+            _submitted(repo, ref, task_name, number) for number in _numbers(repo, SUBMISSION_PREFIX)
         )
 
     async def record_submission(
-        self, as_: Identity, workspace: WorkspaceId, task: TaskId, files: Files, *, key: str
+        self,
+        as_: Identity,
+        workspace: WorkspaceId,
+        task: TaskId,
+        files: Files,
+        note: Note,
+        *,
+        after: int = 0,
     ) -> Submitted:
         """Commit the files as `as_` over whatever the place held, then a
         `.gitattributes` listing its pointers when it holds any, and name that
@@ -187,7 +201,7 @@ class FakeWorkspaces:
         submissions take the number first, and `lose_submission_answer`
         names the submission and then fails as if the answer were lost.
         """
-        self._state.record("record_submission", as_, workspace=workspace, task=task, key=key)
+        self._state.record("record_submission", as_, workspace=workspace, task=task, key=note.key)
         self._state.check_up()
         ref = parse_workspace(workspace)
         task_name = parse_task(task).task
@@ -202,19 +216,20 @@ class FakeWorkspaces:
             version = self._state.commit(repo, listing, ATTRIBUTES_MESSAGE, self._state.author(as_))
         for _ in range(NUMBERING_ATTEMPTS):
             numbers = _numbers(repo, SUBMISSION_PREFIX)
-            number = (numbers[-1] if numbers else 0) + 1
+            number = max([after, *numbers]) + 1
             name = f"{SUBMISSION_PREFIX}{number}"
             if self._state.racing_submissions:
                 self._state.racing_submissions -= 1
-                self._state.create_version(PLATFORM, repo, name, at=version)
+                other = replace(note, key=f"{note.key}-{number}", uploads=())
+                self._state.create_version(PLATFORM, repo, name, at=version, note=write_note(other))
             try:
-                self._state.create_version(PLATFORM, repo, name, at=version, note=write_note(key))
+                self._state.create_version(PLATFORM, repo, name, at=version, note=write_note(note))
             except Conflict:
                 continue
             if self._state.lose_submission_answer:
                 self._state.lose_submission_answer = False
                 raise Unavailable("the answer to naming the submission was lost")
-            return _submitted(repo, ref, task_name, number, self._state.clock.now())
+            return _submitted(repo, ref, task_name, number)
         raise Conflict(f"could not number the next submission in {ref.submission_repo(task_name)}")
 
     async def read_submission_file(
@@ -237,21 +252,6 @@ class FakeWorkspaces:
         if len(content) > max_size:
             raise Rejected(f"{path} is larger than {max_size} bytes")
         return content
-
-    async def read_submission_blob(
-        self, as_: Identity, submission: SubmissionId, path: str, *, max_size: int
-    ) -> bytes:
-        self._state.record("read_submission_blob", as_, submission=submission, path=path)
-        self._state.check_up()
-        ref, task_name, number = parse_submission(submission)
-        repo = self._state.repo(ref.org, ref.submission_repo(task_name))
-        self._state.require_read(as_, repo)
-        files = self._state.version_files(repo, f"{SUBMISSION_PREFIX}{number}")
-        if path not in files:
-            raise NotFound(f"{submission} has no file {path}")
-        if len(files[path]) > max_size:
-            raise Rejected(f"{path} is larger than {max_size} bytes")
-        return files[path]
 
     async def download(self, as_: Identity, submission: SubmissionId, path: str) -> Door:
         self._state.record("download", as_, submission=submission, path=path)
@@ -335,14 +335,17 @@ def _ref(contest: ContestId, owner: WorkspaceOwner) -> WorkspaceRef:
     return WorkspaceRef(parent.org, parent.contest, owner)
 
 
-def _submitted(repo: Repo, ref: WorkspaceRef, task: str, number: int, now: datetime) -> Submitted:
+def _submitted(repo: Repo, ref: WorkspaceRef, task: str, number: int) -> Submitted:
     name = f"{SUBMISSION_PREFIX}{number}"
+    try:
+        note = read_submission_note(repo.notes[name])
+    except ValueError as exc:
+        raise Misconfigured(f"{repo.name} at {name}: {exc}") from None
     return Submitted(
         id=submission_id(ref, task, number),
         number=number,
         version=VersionId(repo.versions[name]),
-        key=read_submission_note(repo.notes.get(name)),
-        at=repo.version_times.get(name, now),
+        note=note,
     )
 
 

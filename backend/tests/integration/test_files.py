@@ -1,10 +1,5 @@
-"""A contest's and a task's files through the routes: a folder's entries, a
-file at the latest and at an older version, the history, a write that
-answers with its version at a contest and as a save at a task, a stale
-token answered as a conflict, a binary file's round trip through base64, a
-rollback as a new change, and the refusals a write meets: an admin-only key
-changed by a manager, a `contest.yaml` that does not validate or opens the
-contest before its task is published, and a path that leaves the place.
+"""A contest's and a task's files through the routes: reading, history,
+writes and rollbacks, and the refusals a write meets.
 """
 
 import base64
@@ -12,7 +7,7 @@ import re
 
 import httpx
 from forge.api.types import Role
-from forge.testing import FakeForge
+from forge.testing import FakeAdapters
 
 from tests.integration.conftest import CONTEST, ORIGIN, SPRING, TASK, prepared, read, sign_in_as
 
@@ -29,7 +24,7 @@ async def _put(
 
 
 async def test_a_tasks_top_folder_lists_its_starter_files(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     listed = await client.get(f"{TASK}/tree")
     missing = await client.get(f"{TASK}/tree", params={"path": "data"})
@@ -43,7 +38,7 @@ async def test_a_tasks_top_folder_lists_its_starter_files(
         "statement.md": "file",
         "task.yaml": "file",
     }
-    # The forge's adapter said where it looked; a person is told this instead.
+    # Forgejo's adapter said where it looked; a person is told this instead.
     assert (missing.status_code, missing.json()["detail"]) == (
         404,
         "This could not be found. It may have been removed: reload the page to see what is "
@@ -52,7 +47,7 @@ async def test_a_tasks_top_folder_lists_its_starter_files(
 
 
 async def test_a_folder_lists_how_each_small_file_starts(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     listed = await client.get(f"{TASK}/tree")
 
@@ -67,7 +62,7 @@ async def test_a_folder_lists_how_each_small_file_starts(
 
 
 async def test_a_contest_write_answers_its_version_and_shows_in_the_history(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     before = await read(client, f"{CONTEST}/files/contest.yaml")
     changed = before["content"].replace(
@@ -95,7 +90,7 @@ async def test_a_contest_write_answers_its_version_and_shows_in_the_history(
 
 
 async def test_a_write_with_a_stale_token_is_a_conflict_and_writes_nothing(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     before = await read(client, f"{CONTEST}/files/contest.yaml")
     first = before["content"].replace("state: draft", "description: One\nstate: draft")
@@ -114,7 +109,7 @@ async def test_a_write_with_a_stale_token_is_a_conflict_and_writes_nothing(
 
 
 async def test_a_binary_file_goes_and_comes_back_as_base64(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     encoded = base64.b64encode(BINARY).decode("ascii")
 
@@ -129,7 +124,7 @@ async def test_a_binary_file_goes_and_comes_back_as_base64(
 
 
 async def test_content_that_is_not_base64_is_a_validation_error(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     refused = await _put(
         client, f"{CONTEST}/files/logo.png", "not base64!", None, encoding="base64"
@@ -140,7 +135,7 @@ async def test_content_that_is_not_base64_is_a_validation_error(
 
 
 async def test_a_rollback_writes_the_older_file_back_as_a_new_change(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     first = await _put(client, f"{CONTEST}/files/notes.md", "one\n", None)
     current = await read(client, f"{CONTEST}/files/notes.md")
@@ -160,19 +155,28 @@ async def test_a_rollback_writes_the_older_file_back_as_a_new_change(
     assert history[0]["version"] == rolled.json()["version"]
 
 
-async def test_a_task_write_is_a_save_and_answers_as_one(
-    client: httpx.AsyncClient, sum_task: FakeForge
+async def test_a_tasks_file_is_written_only_by_the_tasks_save(
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     example = await read(client, f"{TASK}/files/1.in")
 
     written = await _put(client, f"{TASK}/files/1.in", "1 2\n", example["token"])
+    saved = await client.post(
+        f"{TASK}/save",
+        json={
+            "changes": [
+                {"path": "1.in", "content": "1 2\n", "encoding": "utf-8", "token": example["token"]}
+            ]
+        },
+        headers=ORIGIN,
+    )
 
-    assert written.status_code == 200
-    assert written.json()["number"] == 1
+    assert written.status_code == 405
+    assert (await prepared(client, saved)).json()["number"] == 1
 
 
 async def test_a_managers_change_to_an_admin_only_key_is_refused_naming_it(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await sum_task.orgs.grant_role(8, SPRING, Role.MANAGER)
     await sign_in_as(client, sum_task, 8)
@@ -189,7 +193,7 @@ async def test_a_managers_change_to_an_admin_only_key_is_refused_naming_it(
 
 
 async def test_a_contest_file_that_does_not_validate_is_refused_with_its_errors(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     before = await read(client, f"{CONTEST}/files/contest.yaml")
     broken = before["content"].replace("visibility: signed-in", "visibility: public")
@@ -204,7 +208,7 @@ async def test_a_contest_file_that_does_not_validate_is_refused_with_its_errors(
 
 
 async def test_a_contest_opened_before_its_task_is_published_is_refused_at_its_state(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     before = await read(client, f"{CONTEST}/files/contest.yaml")
     opened = before["content"].replace("state: draft", "state: published")
@@ -218,13 +222,15 @@ async def test_a_contest_opened_before_its_task_is_published_is_refused_at_its_s
     ]
 
 
-async def test_a_path_that_leaves_the_place_is_refused_before_the_forge_is_asked(
-    client: httpx.AsyncClient, sum_task: FakeForge
+async def test_a_path_that_leaves_the_place_is_refused_before_forgejo_is_asked(
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     sum_task.reset_calls()
 
     read_refused = await client.get(f"{TASK}/files/%2E%2E%2Fother.task%2Ftask.yaml")
-    write_refused = await _put(client, f"{TASK}/files/%2E%2E%2Fother.task%2Ftask.yaml", "x", None)
+    write_refused = await _put(
+        client, f"{CONTEST}/files/%2E%2E%2Fother.task%2Ftask.yaml", "x", None
+    )
 
     for refused in (read_refused, write_refused):
         assert refused.status_code == 422

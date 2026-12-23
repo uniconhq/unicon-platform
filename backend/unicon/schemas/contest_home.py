@@ -1,8 +1,6 @@
-"""What a signed-in person reads of the contests they may see: the list, a
-contest's home and a task's page. A contest is `where` it is, by the names
-of its org and itself, and `name` is its title. Every time is the server's,
-and `now` on the home is the server's clock when it was read, so a countdown
-agrees with the times the server enforces.
+"""What a signed-in person reads of the contests they may see. `now` on the
+home is the server's clock when it was read, so a countdown agrees with the
+times the server enforces.
 """
 
 import dataclasses
@@ -30,8 +28,8 @@ class ContestNames(BaseModel):
 
 
 class ContestSummary(BaseModel):
-    """A contest the caller sees, with its title, when it runs, who sees it,
-    and the status of the caller's entrant, null when they are in none.
+    """A contest the caller sees, with the status of the caller's entrant,
+    null when they are in none.
     """
 
     where: ContestNames
@@ -43,11 +41,8 @@ class ContestSummary(BaseModel):
 
 
 class TaskEntry(BaseModel):
-    """A task released to the caller: its name, the label its place in the
-    contest gives it, its title, whether they may submit to it now, and
-    when it falls due, null when it has no due, and closes for them, their
-    extension on it included. A task's standing on the contest's leaderboards is the
-    leaderboards' own to say, the home's `standing` among them.
+    """A task released to the caller, with when it falls due and closes for
+    them, their extension on it included.
     """
 
     name: str
@@ -61,11 +56,9 @@ class TaskEntry(BaseModel):
 class ContestHome(BaseModel):
     """A contest's home for the caller. `organises` says the caller holds a
     role at the contest, which keeps them from registering; `registration`
-    is their registration panel, as `entrants/mine` answers it: their
-    entrant, whether and how they may register, and whether to ask them for
-    a code. `standing` is their own row of each leaderboard they read, as
-    that leaderboard's route shows it to them, empty unless they are in an
-    approved entrant.
+    is their registration panel, as `entrants/mine` answers it. `standing`
+    is their own row of each leaderboard they read, empty unless they are in
+    an approved entrant.
     """
 
     where: ContestNames
@@ -106,13 +99,11 @@ class Submissions(BaseModel):
 
 
 InputType = Literal["text", "number", "boolean", "enum", "file", "folder"]
-"""The types a contestant input has."""
+"""The types an entrant input has."""
 
 
 class InputPart(BaseModel):
-    """One part of an input given in parts: the title on its form, and the
-    most that part may hold, in bytes.
-    """
+    """One part of an input given in parts."""
 
     title: str | None = None
     max_size: int
@@ -126,13 +117,10 @@ class InputPart(BaseModel):
 
 
 class InputField(BaseModel):
-    """One input the contestant gives, with what its form shows: its
-    `type`, its `label`, the task's, else its key, the `options` of an enum,
-    the `default` a value takes when it is left out, `min` and `max` of a
-    number, exactly, `max_size`, the most its files may total in bytes, and
-    `parts`, on an input given in parts. A number input's default is
-    served as its exact digits, as its bounds are. The submit panel shows
-    one field or drop zone per input.
+    """One input the entrant gives, with what its form shows: its
+    `label`, the task's, else its key, and `max_size`, the most its files
+    may total in bytes. A number input's default is served as its exact
+    digits, as its bounds are.
     """
 
     id: str
@@ -163,10 +151,9 @@ class InputField(BaseModel):
 
 class TaskRun(BaseModel):
     """A run whose inputs the task's `show` shows now, before any
-    submission: the entry's `of`, a group or `all`, its place there from 1,
-    and its `key`, the inputs of its test the entry names, a
-    number or text as it is and a file or folder as `{"file": <path>}` or
-    `{"folder": <path>}`.
+    submission: its place in its group from 1, and its `key`, the inputs of
+    its test the entry names, a number or text as it is and a file or folder
+    as `{"file": <path>}` or `{"folder": <path>}`.
     """
 
     group: str
@@ -175,17 +162,14 @@ class TaskRun(BaseModel):
 
 
 class TaskPage(BaseModel):
-    """A task as the caller reads it: its statement in Markdown, the caps a
-    submit is counted against, the inputs a contestant gives, when it falls
-    due and closes for them, and `marks`, how many of their entrant's
-    submissions they may mark, null unless the contest's entry for the
-    task gives `marks` or a leaderboard reads which of the task's
-    submissions an entrant marks, and their entrant is approved; `runs`,
-    the runs whose inputs its `show` shows at a moment that has come, and
-    `shown_inputs`, the task's settings it shows then, by name, a number or
-    text as it is and a file or folder as `{"file": <path>}` or
-    `{"folder": <path>}`, each fetched by its own route; and nothing else
-    the task holds.
+    """A task as the caller reads it, with its statement in Markdown.
+    `marks`, how many of their entrant's submissions they may mark, is null
+    unless the contest's entry for the task gives `marks` or a leaderboard
+    reads which of the task's submissions an entrant marks, and their
+    entrant is approved. `shown_inputs` are the task's settings its `show`
+    shows now, by name, a number or text as it is and a file or folder as
+    `{"file": <path>}` or `{"folder": <path>}`, each fetched by its own
+    route.
     """
 
     name: str
@@ -204,8 +188,7 @@ class TaskPage(BaseModel):
 
 class ShownFile(BaseModel):
     """One file of an input `show` shows: its path below the folder, null
-    for an input that is a file, and the address the download door serves
-    it at.
+    for an input that is a file.
     """
 
     path: str | None

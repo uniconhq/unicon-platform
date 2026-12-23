@@ -12,12 +12,16 @@ export function submissionHref(number: number): string {
 }
 
 /**
- * Where a counted submission on a leaderboard opens: for staff, as the board
+ * Where a counted submission on a leaderboard opens: for organisers, as the leaderboard
  * says, the entrant's submissions to the task; for anyone else, their own.
  */
-export function countedSubmissionTo(org: string, contest: string, staff: boolean) {
+export function countedSubmissionTo(
+  org: string,
+  contest: string,
+  asOrganiser: boolean,
+) {
   return (task: string, number: number, entrant: string): string =>
-    staff
+    asOrganiser
       ? entrantGradingsPath(org, contest, task, entrant)
       : `${taskPagePath(org, contest, task)}${submissionHref(number)}`;
 }

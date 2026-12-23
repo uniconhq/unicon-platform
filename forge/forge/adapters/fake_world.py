@@ -32,4 +32,4 @@ class FakeWorld:
 
     def check_up(self) -> None:
         if self.unavailable:
-            raise Unavailable("the fake forge is switched off")
+            raise Unavailable("the fake git host is switched off")

@@ -1,30 +1,42 @@
-"""Grading runs at the CI: starting a grading's run as the platform, with a
-token of its own that reads only its submission, reading where that run is
-and its artifacts once it has ended, and deleting the tokens of gradings
-that have ended.
+"""A grading's pipeline at Forgejo Actions: starting it as the platform, with
+a token of its own that reads only its submission, reading where it is and
+its artifacts once it has ended, cancelling it, and deleting the tokens of
+gradings that have ended.
 
-A run is started once per grading and never again. What it runs is the
-task's own files at the publication's version; the port hands the CI no
-steps.
+What a pipeline runs is the task's own files at the publication's version;
+the port hands Forgejo no steps.
 """
 
 import uuid
 from collections.abc import AsyncGenerator
 from typing import Protocol
 
-from forge.domain.grading import Artifact, Dispatch, Run, RunInput, RunState
-from forge.domain.ids import RunId, TaskId
+from forge.domain.grading import Artifact, Dispatch, PipelineEnded, PipelineInput, PipelineState
+from forge.domain.ids import PipelineId, TaskId
 
 
 class GradingPort(Protocol):
-    async def start(self, row: Dispatch, run: RunInput) -> Run:
-        """Start the grading's run, with `run` as its `run` input
-        (`RunInput.text`). A grading of a submission is first given a token
+    async def start(self, row: Dispatch, run: PipelineInput) -> PipelineId:
+        """Start the grading's pipeline, with `run` as its `run` input
+        (`PipelineInput.text`). A grading of a submission is first given a token
         that reads that submission alone, which goes in `run`; it stays
-        until `drop_token`. `Rejected` when the CI answers without a
-        run, or the input is over its cap; `Unavailable` when no answer
-        came back; `NotFound` when the CI knows no such publication.
+        until `drop_token`. Started again, as after a start whose answer was
+        lost, it gets a new token, and Forgejo cancels its earlier pipeline.
+        `Rejected` when Forgejo answers without a pipeline, or the input is
+        over its cap; `Unavailable` when no answer came back; `NotFound` when
+        it knows no such publication.
         """
+        ...
+
+    async def cancel(self, task: TaskId, pipeline: PipelineId) -> None:
+        """Stop the task's pipeline; one that has ended, or that Forgejo no
+        longer has, stays as it is."""
+        ...
+
+    def read_event(self, kind: str, body: bytes) -> PipelineEnded | None:
+        """The task's pipeline an event of `kind` says has ended, or none for
+        any other event and for a body that does not read. The body holds the
+        pipeline's inputs, a token among them, so no error quotes it."""
         ...
 
     async def token_holders(self) -> list[uuid.UUID]:
@@ -35,21 +47,22 @@ class GradingPort(Protocol):
         """Delete the grading's token; one that is not there changes nothing."""
         ...
 
-    async def run_state(self, task: TaskId, run: RunId) -> RunState:
-        """Where the CI has the task's run `run`. `NotFound` when it has no
-        such run; `Unavailable` when it did not answer.
+    async def pipeline_state(self, task: TaskId, pipeline: PipelineId) -> PipelineState:
+        """Where Forgejo has the task's pipeline, with its jobs' statuses
+        when it reads `blocked`. `NotFound` when it has no such pipeline;
+        `Unavailable` when it did not answer.
         """
         ...
 
-    async def artifacts(self, task: TaskId, run: RunId) -> list[Artifact]:
-        """The artifacts of the task's run `run`, listed afresh. `NotFound`
-        when it has no such run; `Unavailable` when it did not answer.
+    async def artifacts(self, task: TaskId, pipeline: PipelineId) -> list[Artifact]:
+        """The artifacts of the task's pipeline, listed afresh. `NotFound`
+        when it has no such pipeline; `Unavailable` when it did not answer.
         """
         ...
 
     def artifact_zip(self, task: TaskId, artifact: int) -> AsyncGenerator[bytes]:
         """The zip of the task's artifact `artifact`, in chunks, only as far
         as the caller reads. `NotFound` when it is gone; `Unavailable` when
-        the CI did not answer.
+        Forgejo did not answer.
         """
         ...

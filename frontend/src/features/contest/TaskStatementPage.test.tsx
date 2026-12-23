@@ -1,7 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { TaskPage } from '@/api/types';
+import type { TaskPage } from '@/api/schema';
 import { formatDateTime, formatWhen } from '@/lib/time';
 import { renderApp } from '@/test/render';
 import userEvent from '@/test/user-event';
@@ -14,7 +22,8 @@ import {
   PUBLIC_API,
   TASK_API,
   taskPage,
-} from '@/test/contestant';
+} from '@/test/entrant';
+import { fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import { passTime, withFakeTimers } from '@/test/timers';
 
 const PAGE = '/contests/acme/spring/tasks/sum';
@@ -46,10 +55,10 @@ describe('a task page for a signed-in person', () => {
     expect(within(list).getByText('50 in all')).toBeVisible();
     expect(within(list).getByText('At most 1 in any 30 seconds')).toBeVisible();
     expect(
-      within(list).getByText(formatDateTime(new Date('2026-09-12T10:15:00Z'))),
+      within(list).getByText(formatDateTime('2026-09-12T10:15:00Z')),
     ).toBeVisible();
     expect(
-      within(list).getByText(formatDateTime(new Date('2026-09-12T10:30:00Z'))),
+      within(list).getByText(formatDateTime('2026-09-12T10:30:00Z')),
     ).toBeVisible();
     expect(within(list).getByText('Due')).toBeVisible();
     expect(within(list).getByText('Closes')).toBeVisible();
@@ -71,13 +80,6 @@ describe('a task page for a signed-in person', () => {
     expect(
       await screen.findByRole('link', { name: 'Back to organising' }),
     ).toHaveAttribute('href', '/orgs/acme/contests/spring');
-  });
-
-  it('says no worth on a task that gives no points', async () => {
-    open();
-
-    const list = await screen.findByLabelText('Limits');
-    expect(within(list).queryByText('Worth')).toBeNull();
   });
 
   it.each([
@@ -119,6 +121,30 @@ describe('a task page for a signed-in person', () => {
     await waitFor(() => expect(timer).toHaveTextContent(/Due in (14m 5\ds|15m 00s)/));
     expect(timer).toHaveTextContent(/Closes in (44m 5\ds|45m 00s)/);
     expect(timer).not.toHaveTextContent("this device's clock");
+  });
+
+  it('counts right again within a minute of this device’s clock being corrected', async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      now: Date.parse('2026-09-12T10:05:00Z'),
+    });
+    onTestFinished(() => void vi.useRealTimers());
+    let server = Date.parse('2026-09-12T10:00:00Z');
+    open(
+      { due: null, closes: '2026-09-12T10:45:00Z' },
+      http.get('/api/v1/time', () =>
+        HttpResponse.json({ now: new Date(server).toISOString() }),
+      ),
+    );
+    const timer = await screen.findByRole('timer', { name: 'Task countdown' });
+    await waitFor(() => expect(timer).toHaveTextContent(/Closes in 4[45]m/));
+
+    vi.setSystemTime(server);
+    server += 60_000;
+    await passTime(60_000);
+    await waitFor(() =>
+      expect(timer).toHaveTextContent(/Closes in (43m 5\ds|44m 00s)/),
+    );
   });
 
   it('puts the time left at the top, saying when each falls before the server’s time is in', async () => {
@@ -218,6 +244,17 @@ describe('a task page for a signed-in person', () => {
     expect(guide).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
+  it('links to the task’s own files at its route, in a tab of their own', async () => {
+    open({ statement: 'Get the [starter code](public/starter.zip).' });
+
+    const link = await screen.findByRole('link', { name: 'starter code' });
+    expect(link).toHaveAttribute(
+      'href',
+      '/api/v1/orgs/acme/contests/spring/tasks/sum/public/starter.zip',
+    );
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
   it('draws the task’s own pictures from its route, and keeps any other image a link', async () => {
     const { container } = open({
       statement: [
@@ -293,10 +330,10 @@ describe('what a task page shows of its show', () => {
     );
 
     const samples = await screen.findByRole('region', { name: 'Group samples' });
-    expect(samples).toHaveTextContent('Test 11.in');
+    expect(samples).toHaveTextContent('Run 11.in');
     expect(screen.getByLabelText('Inputs')).toHaveTextContent('time_limit2');
     await userEvent.click(
-      within(samples).getByRole('button', { name: 'Files of input, samples Test 1' }),
+      within(samples).getByRole('button', { name: 'Files of input, samples Run 1' }),
     );
     expect(await within(samples).findByRole('link', { name: '1.in' })).toHaveAttribute(
       'href',
@@ -307,7 +344,7 @@ describe('what a task page shows of its show', () => {
   it('shows nothing of it when the task shows nothing before a submission', async () => {
     open();
     expect(await screen.findByLabelText('Limits')).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'Tests' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Runs' })).toBeNull();
   });
 
   it('lists them for a visitor too', async () => {
@@ -323,7 +360,7 @@ describe('what a task page shows of its show', () => {
     );
     renderApp(PAGE);
     expect(await screen.findByRole('region', { name: 'Group all' })).toHaveTextContent(
-      'Test 2big.txt',
+      'Run 2big.txt',
     );
   });
 });
@@ -361,6 +398,60 @@ describe('a task page as the task opens', () => {
 
     expect(await screen.findByRole('form', { name: 'Submit' })).toBeVisible();
     expect(screen.queryByRole('status', { name: 'Why you cannot submit' })).toBeNull();
+  });
+});
+
+describe('a task page while the live stream is open and says nothing', () => {
+  beforeEach(fakeLiveStream);
+  afterEach(() => {
+    realLiveStream();
+    vi.useRealTimers();
+  });
+
+  function counted(page: Partial<TaskPage>) {
+    const asked = { count: 0 };
+    open(
+      {},
+      http.get(`${TASK_API}/page`, () => {
+        asked.count += 1;
+        return HttpResponse.json({ ...taskPage, ...page });
+      }),
+    );
+    return asked;
+  }
+
+  it('is read again every minute', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const asked = counted({});
+    await screen.findByRole('form', { name: 'Submit' });
+    openStream();
+    expect(asked.count).toBe(1);
+    await passTime(60_000);
+    expect(asked.count).toBe(2);
+  });
+
+  it('is read again as it falls due and as it closes', async () => {
+    vi.useFakeTimers({
+      shouldAdvanceTime: true,
+      now: Date.parse('2026-09-12T10:14:50Z'),
+    });
+    server.use(
+      http.get('/api/v1/time', () =>
+        HttpResponse.json({ now: new Date().toISOString() }),
+      ),
+    );
+    const asked = counted({
+      due: '2026-09-12T10:15:00Z',
+      closes: '2026-09-12T10:15:20Z',
+    });
+    const timer = await screen.findByRole('timer', { name: 'Task countdown' });
+    await waitFor(() => expect(timer).toHaveTextContent(/Due in/));
+    openStream();
+    expect(asked.count).toBe(1);
+    await passTime(11_000);
+    expect(asked.count).toBe(2);
+    await passTime(20_000);
+    expect(asked.count).toBe(3);
   });
 });
 

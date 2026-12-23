@@ -27,9 +27,8 @@ def natural(text: str) -> tuple[tuple[int, int, str], ...]:
 
 
 def scalar_to_text(value: object) -> str:
-    """A scalar's one spelling as text: a boolean as `true` or `false`, a
-    number as the shortest decimal equal to it, no exponent and no trailing
-    zeros, an integer without a point; text and an enum's word as they are.
+    """A scalar's one spelling as text: a number as the shortest decimal
+    equal to it, no exponent and no trailing zeros.
     """
     if isinstance(value, bool):
         return "true" if value else "false"
@@ -47,10 +46,7 @@ def scalar_to_text(value: object) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Kind:
-    """What a value is, to check it against the port it is given to: its
-    type, the options it may take when it is an enum or the words an outcome
-    lists, and where it came from.
-    """
+    """What a value is, to check it against the port it is given to."""
 
     type: Type
     options: frozenset[str] | None = None
@@ -77,16 +73,14 @@ def stray_units(workflow: RunWorkflow) -> list[Problem]:
 
 
 class Refused(Exception):
-    """One problem with a value, said in a sentence; the run workflow's
-    checks (`forge.domain.run_workflow`) say theirs with it too.
-    """
+    """One problem with a value, said in a sentence."""
 
 
 def literal_or_reference(raw: object, *, flat: bool = False) -> Kind | Reference | None:
     """The kind of `raw` when it is true or false or a number; for text,
     the reference it is whole, none for plain text. `Refused` for anything
     else, for a `${{ }}` that is no reference, and for text holding `${{`
-    that is not one whole reference (Decision 22).
+    that is not one whole reference.
     """
     if isinstance(raw, bool):
         return Kind(Type.BOOLEAN)
@@ -151,7 +145,6 @@ def accepted_types(port: Port) -> tuple[Type, ...]:
 
 
 def type_in_words(kind: Type) -> str:
-    """A type as a sentence names one value of it."""
     return {
         Type.TEXT: "text",
         Type.NUMBER: "a number",

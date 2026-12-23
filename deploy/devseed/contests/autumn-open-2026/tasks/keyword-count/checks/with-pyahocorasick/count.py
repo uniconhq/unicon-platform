@@ -1,4 +1,5 @@
-# pyahocorasick is the task's, built from its C source.
+# pyahocorasick is the task's, from conda-forge, since PyPI has no build of it
+# for the task's Python.
 from pathlib import Path
 
 import ahocorasick

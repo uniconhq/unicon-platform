@@ -1,13 +1,5 @@
-"""The contest's leaderboards as each viewer reads them (SIMPLER-CORE.md
-10.2, the leaderboards note's 6.3): a visitor and an entrant read a leaderboard
-for everyone with each row's values as that row's entrant is shown them,
-and only their own row of the gradebook; a withdrawn task's columns are
-listed to no entrant, and only staff are told a header's bounds; the hold
-keeps every row but the viewer's own as it stood at its `from`, counting
-the rest held, until its `until` or a manager of the contest ends it
-early, asked first, the end kept with who and when, a hold written again
-with a later `from` holding afresh; and the contest home shows an entrant
-their own row of each leaderboard they read.
+"""The contest's leaderboards as each viewer reads them: a visitor, an entrant
+and organisers, before, during and after the freeze.
 """
 
 import uuid
@@ -17,27 +9,36 @@ from typing import Any
 
 import pytest
 
+from forge.domain.errors import NotFound
 from forge.domain.grading import GradingStatus
 from forge.domain.leaderboards import Counted, LeaderboardCell, LeaderboardView, LeaderboardViewRow
 from forge.domain.roles import Scope
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import contest_home, leaderboards, submissions
-from forge.testing import FakeClock
-from tests.services.conftest import SPRING, Acme, signed_in, upload, write_contest
+from forge.services import contest_home, release, submissions
+from forge.services.results import leaderboards
+from forge.testing import FakeClock, register_entrant
+from tests.services.conftest import (
+    SPRING,
+    Acme,
+    reached,
+    signed_in,
+    upload,
+    write_contest,
+)
 from tests.services.test_examples import BASE, _judged, _task, _workflows
-from tests.services.test_pipelines import (
+from tests.services.test_publication_checks import (
     AFTER_CLOSE,
     ALL_RIGHT,
     BEFORE_CLOSE,
     LIVE,
     _checked,
     _ended,
+    _observer,
     _rows,
-    _staff,
     _submit,
 )
-from tests.services.test_run_read import CODE, Islands
+from tests.services.test_read_artifacts import CODE, Islands
 from tests.services.test_run_task_saves import TASKS
 
 CONTEST = Scope("acme", "spring")
@@ -69,9 +70,9 @@ leaderboards:
 total, shown after the close; and a gradebook each entrant reads alone."""
 
 OPEN = LIVE + LEADERBOARDS
-HOLD_FROM = datetime(2026, 9, 26, 14, tzinfo=UTC)
-HELD = LIVE + "hold: {from: 2026-09-26T14:00:00Z, until: staff}\n" + LEADERBOARDS
-"""The leaderboards, held from 14:00 until staff end it."""
+FREEZE_FROM = datetime(2026, 9, 26, 14, tzinfo=UTC)
+FROZEN = LIVE + "freeze: {from: 2026-09-26T14:00:00Z, until: organisers}\n" + LEADERBOARDS
+"""The leaderboards, frozen from 14:00 until a manager ends it."""
 
 
 def at(hour: int, minute: int) -> datetime:
@@ -99,8 +100,7 @@ async def _again(setup: Setup, acme: Acme, islands: Islands, session: Any) -> No
     made = await upload(setup, acme.fake, session, islands.task, CODE, input="code")
     await submissions.submit(
         setup,
-        session,
-        islands.task,
+        await reached(setup, session, islands.task),
         {"code": SubmittedInput(uploads=(made.id,)), "language": SubmittedInput(value="python")},
         idempotency_key=uuid.uuid4().hex,
     )
@@ -113,7 +113,7 @@ def _cells(row: LeaderboardViewRow) -> list[tuple[str, Fraction | None, bool]]:
 
 
 def _rows_of(leaderboard: LeaderboardView) -> list[tuple[str, int | None, int]]:
-    return [(row.name, row.place, row.held) for row in leaderboard.rows]
+    return [(row.name, row.place, row.frozen) for row in leaderboard.rows]
 
 
 async def _standings(setup: Setup, session: Any) -> LeaderboardView:
@@ -130,16 +130,16 @@ async def test_everyone_reads_each_row_as_its_own_entrant_is_shown_it(
     first = await _entrant(setup, acme, islands, 20)
     await _entrant(setup, acme, islands, 21)
     clock.set(BEFORE_CLOSE)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     visitor = await leaderboards.seen(setup, None, SPRING)
     entrant = await leaderboards.seen(setup, first, SPRING)
-    [everyone, staffs] = await leaderboards.seen(setup, staff, SPRING)
+    [everyone, organisers] = await leaderboards.seen(setup, observer, SPRING)
 
     # A visitor reads the leaderboard for everyone and no gradebook. The total
     # is shown only after the close, so it has no number on any row, and
     # why, and what each cell counted, is told to nobody but the row's own
-    # entrant (item 127).
+    # entrant.
     assert [leaderboard.key for leaderboard in visitor] == ["standings"]
     [standings] = visitor
     assert _rows_of(standings) == [("entrant20", 1, 0), ("entrant21", 1, 0)]
@@ -162,26 +162,82 @@ async def test_everyone_reads_each_row_as_its_own_entrant_is_shown_it(
         None,
         (LeaderboardCell("total", None, hidden=True),),
     )
-    # Staff read every value, of both leaderboards.
+    # Organisers read every value, of both leaderboards.
     assert [cell.number for cell in everyone.rows[0].cells] == [1, 100, 1]
-    assert [len(staffs.rows), staffs.rows[0].cells[0].number] == [2, 100]
+    assert [len(organisers.rows), organisers.rows[0].cells[0].number] == [2, 100]
 
     clock.set(AFTER_CLOSE)
     after = await _standings(setup, None)
     assert [cell.number for cell in after.rows[1].cells] == [1, 100, 1]
 
 
+async def test_anyone_reads_an_archived_contests_leaderboard_for_everyone_and_nothing_else(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    islands = await _checked(
+        setup, acme, contest=OPEN.replace("visibility: everyone", "visibility: hidden")
+    )
+    entrant = await _entrant(setup, acme, islands, 20)
+    clock.set(AFTER_CLOSE)
+    await write_contest(
+        acme.fake,
+        OPEN.replace("visibility: everyone", "visibility: hidden").replace(
+            "state: published", "state: archived"
+        ),
+    )
+    acme.fake.add_user(30, "stranger")
+    stranger = await signed_in(setup, acme.fake, 30)
+
+    for reader in (None, stranger):
+        assert [each.key for each in await leaderboards.seen(setup, reader, SPRING)] == [
+            "standings"
+        ]
+    assert [each.key for each in await leaderboards.seen(setup, entrant, SPRING)] == [
+        "standings",
+        "gradebook",
+    ]
+
+    await write_contest(
+        acme.fake,
+        (LIVE + LEADERBOARDS.replace("who: everyone", "who: entrants"))
+        .replace("visibility: everyone", "visibility: hidden")
+        .replace("state: published", "state: archived"),
+    )
+    for reader in (None, stranger):
+        with pytest.raises(NotFound):
+            await leaderboards.seen(setup, reader, SPRING)
+
+
+async def test_someone_waiting_for_approval_in_a_hidden_contest_reads_no_leaderboard(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    hidden = OPEN.replace("visibility: everyone", "visibility: hidden")
+    islands = await _checked(setup, acme, contest=hidden)
+    await _entrant(setup, acme, islands, 20)
+    acme.fake.add_user(30, "waiting")
+    await register_entrant(setup, SPRING, 30, status="pending")
+    waiting = await signed_in(setup, acme.fake, 30)
+
+    assert await leaderboards.seen(setup, waiting, SPRING) == ()
+    assert await leaderboards.seen(setup, waiting, SPRING, "standings") == ()
+
+    await write_contest(acme.fake, hidden.replace("state: published", "state: archived"))
+    assert [each.key for each in await leaderboards.seen(setup, waiting, SPRING)] == ["standings"]
+
+
 async def test_a_column_shows_a_value_to_no_entrant_whose_show_lists_it_under_no_values(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     # Every run's score is shown after the deadline, but total is listed
-    # under no moment's values, so only staff read it on a leaderboard,
+    # under no moment's values, so only organisers read it on a leaderboard,
     # even after the close; sample_score, listed always, reads at once.
     unlisted = TASKS["islands"][0].replace("values: [st1, st2, total]", "values: [st1, st2]")
     clock.set(at(13, 0))
     islands = await _checked(setup, acme, unlisted, contest=OPEN)
     first = await _entrant(setup, acme, islands, 20)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
     clock.set(AFTER_CLOSE)
 
     for viewer in (None, first):
@@ -191,8 +247,8 @@ async def test_a_column_shows_a_value_to_no_entrant_whose_show_lists_it_under_no
             ("total", None),
             ("tries", Fraction(1)),
         ]
-    staffs = await _standings(setup, staff)
-    assert [cell.number for cell in staffs.rows[0].cells] == [1, 100, 1]
+    organisers = await _standings(setup, observer)
+    assert [cell.number for cell in organisers.rows[0].cells] == [1, 100, 1]
 
 
 @pytest.mark.parametrize(
@@ -228,10 +284,10 @@ async def test_a_column_giving_an_outcomes_word_shows_it_with_its_colour(
     [row] = await _rows(setup, "grading")
     await _ended(setup, row, judged)
     clock.set(BEFORE_CLOSE)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
-    # Staff, who read every cell at once, see it as a visitor does.
-    for viewer in (None, staff):
+    # Organisers, who read every cell at once, see it as a visitor does.
+    for viewer in (None, observer):
         cell = (await _standings(setup, viewer)).rows[0].cells[2]
         assert (cell.number, cell.text, cell.outcome) == (
             None,
@@ -249,25 +305,25 @@ async def test_a_withdrawn_tasks_columns_are_listed_to_no_entrant_and_read_nothi
     await write_contest(
         acme.fake, OPEN.replace("  - id: islands\n", "  - {id: islands, withdrawn: true}\n")
     )
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     entrant = await _standings(setup, first)
-    staffs = await _standings(setup, staff)
+    organisers = await _standings(setup, observer)
 
     assert (entrant.headers, entrant.rows[0].cells, entrant.rows[0].place) == ((), (), None)
-    assert entrant.dropped == ("sample", "tries")
-    # Staff still read the columns, over no results.
-    assert [header.name for header in staffs.headers] == ["sample", "total", "tries"]
-    assert [cell.number for cell in staffs.rows[0].cells] == [0, 0, 0]
+    assert (entrant.sort, entrant.dropped) == ((), ())
+    # Organisers still read the columns, over no results.
+    assert [header.name for header in organisers.headers] == ["sample", "total", "tries"]
+    assert [cell.number for cell in organisers.rows[0].cells] == [0, 0, 0]
 
 
-async def test_only_staff_are_told_a_headers_bounds_and_that_they_are_staff(
+async def test_only_organisers_are_told_a_headers_bounds_and_that_they_are_organisers(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(at(13, 0))
     islands = await _checked(setup, acme, contest=OPEN)
     entrant = await _entrant(setup, acme, islands, 20)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     def bounds(leaderboard: LeaderboardView) -> list[tuple[str, Fraction | None, Fraction | None]]:
         return [(each.name, each.at_least, each.at_most) for each in leaderboard.headers]
@@ -277,14 +333,14 @@ async def test_only_staff_are_told_a_headers_bounds_and_that_they_are_staff(
         clock.set(moment)
         for viewer in (None, entrant):
             seen = await _standings(setup, viewer)
-            assert (bounds(seen), seen.staff) == (none, False)
-        staffs = await _standings(setup, staff)
-        assert bounds(staffs) == [
+            assert (bounds(seen), seen.as_organiser) == (none, False)
+        organisers = await _standings(setup, observer)
+        assert bounds(organisers) == [
             ("sample", 0, 1),
             ("total", Fraction(0), Fraction(100)),
             ("tries", 0, 50),
         ]
-        assert staffs.staff
+        assert organisers.as_organiser
 
 
 MARKED = OPEN.replace(
@@ -295,13 +351,13 @@ MARKED = OPEN.replace(
 """The standings with a column that reads a fact, bounded whatever the task's values."""
 
 
-async def test_only_staff_are_told_the_bounds_of_a_column_over_a_fact(
+async def test_only_organisers_are_told_the_bounds_of_a_column_over_a_fact(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(at(13, 0))
     islands = await _checked(setup, acme, contest=MARKED)
     entrant = await _entrant(setup, acme, islands, 20)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     def marked(leaderboard: LeaderboardView) -> tuple[Fraction | None, Fraction | None]:
         (header,) = [each for each in leaderboard.headers if each.name == "marked"]
@@ -309,7 +365,7 @@ async def test_only_staff_are_told_the_bounds_of_a_column_over_a_fact(
 
     for viewer in (None, entrant):
         assert marked(await _standings(setup, viewer)) == (None, None)
-    assert marked(await _standings(setup, staff)) == (Fraction(0), Fraction(1))
+    assert marked(await _standings(setup, observer)) == (Fraction(0), Fraction(1))
 
 
 MIXED = """\
@@ -334,7 +390,7 @@ leaderboards:
 released at 13:00."""
 
 
-async def test_staff_are_told_the_bounds_of_a_task_not_yet_released(
+async def test_organisers_are_told_the_bounds_of_a_task_not_yet_released(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(at(12, 0))
@@ -347,20 +403,20 @@ async def test_staff_are_told_the_bounds_of_a_task_not_yet_released(
     )
     await _task(setup, acme, "a", shown)
     await _task(setup, acme, "b", shown)
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     async def bounds(session: Any) -> list[tuple[str, Fraction | None, Fraction | None]]:
         [leaderboard] = await leaderboards.seen(setup, session, SPRING, "both")
         return [(each.name, each.at_least, each.at_most) for each in leaderboard.headers]
 
     every = [("tries", Fraction(0), Fraction(100)), ("best", Fraction(0), Fraction(2))]
-    assert await bounds(staff) == every
+    assert await bounds(observer) == every
     clock.set(at(13, 0))
-    assert await bounds(staff) == every
+    assert await bounds(observer) == every
     assert await bounds(None) == [("tries", None, None), ("best", None, None)]
 
 
-async def _held_contest(setup: Setup, acme: Acme, clock: FakeClock, contest: str) -> Any:
+async def _frozen_contest(setup: Setup, acme: Acme, clock: FakeClock, contest: str) -> Any:
     """entrant20 submitting at 13:00 and 14:30, entrant21 at 14:45, each
     graded; both sessions, read at 14:50."""
     clock.set(at(13, 0))
@@ -374,32 +430,32 @@ async def _held_contest(setup: Setup, acme: Acme, clock: FakeClock, contest: str
     return first, second
 
 
-async def test_the_hold_keeps_other_rows_as_they_stood_at_from_and_counts_the_rest(
+async def test_the_freeze_keeps_other_rows_as_they_stood_at_from_and_counts_the_rest(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    first, _ = await _held_contest(setup, acme, clock, HELD)
-    staff = await _staff(setup, acme)
+    first, _ = await _frozen_contest(setup, acme, clock, FROZEN)
+    observer = await _observer(setup, acme)
 
     visitor = await _standings(setup, None)
     entrant = await _standings(setup, first)
-    staffs = await _standings(setup, staff)
+    organisers = await _standings(setup, observer)
 
     # Others read entrant20 with only the submission made before 14:00,
-    # and entrant21 with none, each told how many are held; a row with
+    # and entrant21 with none, each told how many are frozen; a row with
     # nothing left reads no hidden value, so its total is the fallback.
-    assert visitor.held_from == HOLD_FROM
+    assert visitor.frozen_from == FREEZE_FROM
     assert _rows_of(visitor) == [("entrant20", 1, 1), ("entrant21", 2, 1)]
     assert [cell.number for cell in visitor.rows[0].cells] == [1, None, 1]
     assert [cell.number for cell in visitor.rows[1].cells] == [0, 0, 0]
-    # Their own row is whole to its entrant; the other is held.
+    # Their own row is whole to its entrant; the other is frozen.
     assert _rows_of(entrant) == [("entrant20", 1, 0), ("entrant21", 2, 1)]
     assert entrant.rows[0].cells[2] == LeaderboardCell(
         "tries", Fraction(2), (Counted("islands", 1), Counted("islands", 2))
     )
-    # Staff read every row whole.
-    assert staffs.held_from is None
-    assert [row.held for row in staffs.rows] == [0, 0]
-    assert [(row.name, row.cells[2].number) for row in staffs.rows] == [
+    # Organisers read every row whole.
+    assert organisers.frozen_from is None
+    assert [row.frozen for row in organisers.rows] == [0, 0]
+    assert [(row.name, row.cells[2].number) for row in organisers.rows] == [
         ("entrant21", Fraction(1)),
         ("entrant20", Fraction(2)),
     ]
@@ -408,19 +464,21 @@ async def test_the_hold_keeps_other_rows_as_they_stood_at_from_and_counts_the_re
 async def test_the_contest_home_shows_an_entrant_their_own_row_of_each_leaderboard(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    first, second = await _held_contest(setup, acme, clock, HELD)
+    first, second = await _frozen_contest(setup, acme, clock, FROZEN)
 
-    home = await contest_home.home(setup, first, SPRING)
-    staff_home = await contest_home.home(setup, await signed_in(setup, acme.fake, 7), SPRING)
+    home = await contest_home.home(setup, await release.seen(setup, first, SPRING))
+    organisers_home = await contest_home.home(
+        setup, await release.seen(setup, await signed_in(setup, acme.fake, 7), SPRING)
+    )
 
     assert [(leaderboard.key, _rows_of(leaderboard)) for leaderboard in home.standing] == [
         ("standings", [("entrant20", 1, 0)]),
         ("gradebook", [("entrant20", None, 0)]),
     ]
     assert [cell.number for cell in home.standing[0].rows[0].cells] == [1, None, 2]
-    assert staff_home.standing == ()
-    # The other entrant's own row is whole to them, past the hold.
-    other = await contest_home.home(setup, second, SPRING)
+    assert organisers_home.standing == ()
+    # The other entrant's own row is whole to them, past the freeze.
+    other = await contest_home.home(setup, await release.seen(setup, second, SPRING))
     assert [cell.number for cell in other.standing[0].rows[0].cells] == [1, None, 1]
 
 
@@ -443,20 +501,20 @@ async def test_a_value_whose_row_still_runs_after_the_reveal_waits_for_every_vie
     clock.set(AFTER_CLOSE)
 
     visitor = await _standings(setup, None)
-    staff = await _standings(setup, await _staff(setup, acme))
-    graded, grading = staff.rows
+    organisers = await _standings(setup, await _observer(setup, acme))
+    graded, grading = organisers.rows
     own = await _standings(setup, sessions[[20, 21].index(int(grading.name[-2:]))])
 
     # The grading row's total still waits on its runs, so the latest
     # pick passes over its submission and the total falls back to 0, as
-    # staff read it; it is hidden from nobody, so the leaderboard keeps its
+    # organisers read it; it is hidden from nobody, so the leaderboard keeps its
     # places.
     assert visitor.dropped == ()
     assert _rows_of(visitor) == [(graded.name, 1, 0), (grading.name, 2, 0)]
-    assert [_cells(row) for row in visitor.rows] == [_cells(row) for row in staff.rows]
+    assert [_cells(row) for row in visitor.rows] == [_cells(row) for row in organisers.rows]
     assert _cells(visitor.rows[1])[1] == ("total", Fraction(0), False)
-    # Only its own entrant, and staff, are told it waits.
-    waits = (Counted("islands", running.submission_number),)
+    # Only its own entrant, and organisers, are told it waits.
+    waits = (Counted("islands", running.submission.number),)
     assert grading.cells[1].waiting == waits
     assert own.rows[1].cells[1].waiting == waits
     assert not visitor.rows[1].told

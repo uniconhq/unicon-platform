@@ -8,7 +8,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Land back from the forge
+         * Land back from Forgejo
          * @description The attempt's `next` was made safe by forge when the sign-in started,
          *     and the attempt comes back signed, so it is used as it is.
          */
@@ -21,7 +21,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/forge-url": {
+    "/api/v1/auth/forgejo-url": {
         parameters: {
             query?: never;
             header?: never;
@@ -29,13 +29,13 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Where a browser reaches the forge's own pages
-         * @description The account lives at the forge, so the app links there for the
+         * Where a browser reaches Forgejo's own pages
+         * @description The account lives at Forgejo, so the app links there for the
          *     password, the email and two-factor, and signs the browser out there too.
          *     Served here rather than built into the app, so one image fits every
          *     deployment.
          */
-        get: operations["getForgeUrl"];
+        get: operations["getForgejoUrl"];
         put?: never;
         post?: never;
         delete?: never;
@@ -51,7 +51,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Start a sign-in through the forge */
+        /** Start a sign-in through Forgejo */
         get: operations["startLogin"];
         put?: never;
         post?: never;
@@ -85,7 +85,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Where to create a forge account, when sign-up is open */
+        /** Where to create a Forgejo account, when sign-up is open */
         get: operations["getRegisterUrl"];
         put?: never;
         post?: never;
@@ -125,8 +125,8 @@ export interface paths {
         };
         /**
          * Every published contest the caller may enter or has entered
-         * @description Newest start first, each with the status of the caller's entrant. An
-         *     organiser finds their own contests from their orgs.
+         * @description Newest start first. An organiser finds their own contests from their
+         *     orgs.
          */
         get: operations["listMyContests"];
         put?: never;
@@ -137,7 +137,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/events/forge/{org}": {
+    "/api/v1/events/forgejo": {
         parameters: {
             query?: never;
             header?: never;
@@ -147,13 +147,34 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * An event the forge pushes for an org
-         * @description The signature is the hex HMAC-SHA256 of the raw body under the org's
+         * An event Forgejo pushes
+         * @description The signature is the hex HMAC-SHA256 of the raw body under the event
          *     secret, in the first of forge's signature headers the request carries,
          *     `X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is
          *     in `X-Forgejo-Event` or `X-Gitea-Event`.
          */
-        post: operations["receiveForgeEvent"];
+        post: operations["receiveForgejoEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/formulas/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check a formula's line
+         * @description Checked among the values or columns `body` carries, each problem at
+         *     the span of the text it is about.
+         */
+        post: operations["checkFormula"];
         delete?: never;
         options?: never;
         head?: never;
@@ -191,7 +212,7 @@ export interface paths {
         get: operations["getMe"];
         put?: never;
         post?: never;
-        /** Delete the account at the forge */
+        /** Delete the account at Forgejo */
         delete: operations["deleteMe"];
         options?: never;
         head?: never;
@@ -207,7 +228,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Deactivate the account at the forge */
+        /** Deactivate the account at Forgejo */
         post: operations["deactivateMe"];
         delete?: never;
         options?: never;
@@ -224,8 +245,8 @@ export interface paths {
         };
         /**
          * The invites waiting for the signed-in user
-         * @description Pending ones, lapsed ones flagged, including any sent to an address the
-         *     forge has confirmed is theirs.
+         * @description Pending ones, expired ones flagged, including any sent to an address
+         *     Forgejo has confirmed is theirs.
          */
         get: operations["listMyInvites"];
         put?: never;
@@ -361,7 +382,7 @@ export interface paths {
         };
         /**
          * The org's display name and description, and what the caller may do there
-         * @description As they stand at the forge; `display_name` is null while the org has
+         * @description As they stand at Forgejo; `display_name` is null while the org has
          *     none of its own.
          */
         get: operations["getOrg"];
@@ -370,28 +391,13 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change the org's description and display name */
-        patch: operations["updateOrg"];
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/clarifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         /**
-         * Every question still open across the org
-         * @description Oldest first, each only where the caller observes its contest.
+         * Change the org's description and display name
+         * @description A profile that is no longer `seen` is `org_changed`, with the display
+         *     name and description it has now as `now`, unless it is already what was
+         *     sent.
          */
-        get: operations["listClarificationInbox"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
+        patch: operations["updateOrg"];
         trace?: never;
     };
     "/api/v1/orgs/{org}/contests": {
@@ -403,8 +409,7 @@ export interface paths {
         };
         /**
          * The org's contests
-         * @description The contests the forge lets the caller read, by name, each with its
-         *     state and dates and what the caller may do there.
+         * @description The contests the caller holds a role in or above, by name.
          */
         get: operations["listContests"];
         put?: never;
@@ -425,8 +430,7 @@ export interface paths {
         };
         /**
          * The contest, as the org's list tells it
-         * @description The contest's state and dates, null when its settings do not read,
-         *     and what the caller may do there.
+         * @description The state and dates are null when its settings do not read.
          */
         get: operations["getContest"];
         put?: never;
@@ -454,7 +458,8 @@ export interface paths {
         /**
          * Post an announcement
          * @description Posted as the caller. An empty or too long title or text is
-         *     `invalid_message`, naming which.
+         *     `invalid_message`, naming which. The same `idempotency_key` sent
+         *     again answers with the announcement it posted.
          */
         post: operations["postContestAnnouncement"];
         delete?: never;
@@ -478,7 +483,9 @@ export interface paths {
         head?: never;
         /**
          * Change an announcement's title and text
-         * @description Changed as the caller, keeping what it answers.
+         * @description Changed as the caller, keeping what it answers. One that no longer
+         *     says `seen` is `announcement_changed`, with the title and body it has
+         *     now as `now`, unless it already says what was sent.
          */
         patch: operations["editContestAnnouncement"];
         trace?: never;
@@ -523,99 +530,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/clarifications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Every question of the contest, answered ones included
-         * @description Oldest first.
-         */
-        get: operations["listContestClarifications"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/contests/{contest}/clarifications/{asker}/{number}/announcement": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Turn an answer into an announcement every contestant reads
-         * @description On the task the question names, or else, or when that task is
-         *     withdrawn, on the contest, where every entrant reads it, pointing at
-         *     the question, which stays private. The question is marked answered
-         *     unless `mark` is false, and gets a message, "Answered publicly in the
-         *     announcement" and its title, which only its readers see, with the
-         *     announcement's `task`, `number` and `title` as the message's
-         *     `announcement`, so the page writes the message with the title as a
-         *     link to it. Answers with the announcement and the question as
-         *     it now stands. Sent again after a failure part way, it finishes the
-         *     announcement it posted rather than posting a second.
-         */
-        post: operations["answerQuestionPublicly"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/contests/{contest}/clarifications/{asker}/{number}/answered": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Mark a question answered, closing it
-         * @description With or without a reply first; marking a marked one changes nothing.
-         */
-        put: operations["markQuestionAnswered"];
-        post?: never;
-        /**
-         * Take the answered mark off a question, opening it again
-         * @description Unmarking one that is not marked changes nothing.
-         */
-        delete: operations["unmarkQuestionAnswered"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/contests/{contest}/clarifications/{asker}/{number}/replies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Reply to a question, leaving it open
-         * @description Posted as the caller.
-         */
-        post: operations["replyToQuestion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/orgs/{org}/contests/{contest}/entrants": {
         parameters: {
             query?: never;
@@ -628,9 +542,7 @@ export interface paths {
         /**
          * Register a new entrant with the caller as its first member
          * @description Pending until an organiser decides it, or approved at once when it is
-         *     complete and the caller came in by a way that approves straight away. A
-         *     registration the contest's rules refuse comes back with the rule's code,
-         *     such as `registration_closed`, `wrong_invite_code` or `contest_full`.
+         *     complete and the caller came in by a way that approves straight away.
          */
         post: operations["registerEntrant"];
         delete?: never;
@@ -648,8 +560,7 @@ export interface paths {
         };
         /**
          * The caller's registration panel for the contest
-         * @description Their entrant, null when they are in none, their invites into the
-         *     contest's entrants, and whether and how they may register.
+         * @description The entrant is null when they are in none.
          */
         get: operations["getMyEntry"];
         put?: never;
@@ -671,8 +582,7 @@ export interface paths {
         put?: never;
         /**
          * Ask someone into the caller's entrant
-         * @description By username or by email address; the mail goes out after the answer.
-         *     The members and the invites waiting count against the contest's most.
+         * @description The members and the invites waiting count against the contest's most.
          */
         post: operations["inviteIntoMyEntrant"];
         delete?: never;
@@ -771,6 +681,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/orgs/{org}/contests/{contest}/freeze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the contest's freeze stands */
+        get: operations["getFreeze"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/freeze/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the contest's freeze early
+         * @description Without `confirm`, nothing changes and the answer is
+         *     `confirmation_required` with `action` `end_freeze`. A freeze already ended
+         *     or not started yet answers as it stands; a contest with no freeze is
+         *     `not_found`.
+         */
+        post: operations["endFreeze"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/orgs/{org}/contests/{contest}/gradings": {
         parameters: {
             query?: never;
@@ -780,24 +730,16 @@ export interface paths {
         };
         /**
          * The contest's gradings as one feed, newest first
-         * @description At most `limit` gradings of the contest's tasks the caller observes,
-         *     newest first, every attempt a row of its own, so a submission graded
-         *     again shows more than once, or, with `latest`, only each submission's
-         *     latest attempt. One whose run is overdue or lost reads as
-         *     `system_error` with the reason, and a filter by status takes it as it
-         *     reads, so `status=system_error&latest=true` gives the failed gradings
-         *     the queue's `failed` counts. A task, username or entrant the contest does not have, or a task
-         *     the caller does not observe, gives no rows; a username that breaks the
-         *     forge's rule for one is a `validation_error`.
+         * @description Of the contest's tasks the caller observes. Every attempt is a row of
+         *     its own, so a submission graded again shows more than once unless
+         *     `latest` is set; `status=system_error&latest=true` gives the failed
+         *     gradings the queue's `failed` counts. A task, username or entrant the
+         *     contest does not have gives no rows.
          *
-         *     With `regrade`, the regrade of many a summary of `/gradings/regrades`
-         *     names, it lists that regrade's gradings, one per submission, its latest
-         *     attempt of the regrade, newest first, each with `change`, what it did
-         *     to the submission beside the result it replaced, the earlier attempt
-         *     and its own by number; `change` narrows them to one kind, and `user` and
-         *     `entrant` narrow as ever, while `task`, `status` and `latest` are not
-         *     read with it. A regrade the caller cannot see gives no rows, and so
-         *     does `change` without `regrade`.
+         *     With `regrade`, it lists that regrade's gradings, one per submission,
+         *     each with `change`; `task`, `status`, `latest` and `before` are not read
+         *     with it.
+         *     `change` without `regrade` gives no rows.
          */
         get: operations["listContestGradings"];
         put?: never;
@@ -816,14 +758,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * How many of the contest's gradings wait for a machine or for staff
-         * @description `queued`, whose run is not started yet, and `dispatched`, whose run
-         *     the CI holds until a machine takes it, counted when asked over the
-         *     contest's tasks the caller observes, one that is overdue or lost
-         *     reading as a system error and not counted there; and `failed`, the
-         *     submissions' latest attempts that read as a system error, which wait
-         *     for their retry or for staff: the gradings the feed gives with
-         *     `status=system_error&latest=true`.
+         * How many of the contest's gradings wait for a machine or for a manager
+         * @description Counted when asked, over the contest's tasks the caller observes.
+         *     `dispatched` is a run the CI holds until a machine takes it; `failed`
+         *     is the submissions' latest attempts that read as a system error, the
+         *     gradings the feed gives with `status=system_error&latest=true`.
          */
         get: operations["getContestQueueDepth"];
         put?: never;
@@ -843,12 +782,10 @@ export interface paths {
         };
         /**
          * Each task's latest regrade of many, with what it changed
-         * @description The latest regrade of each of the contest's tasks the caller
-         *     observes, newest first, a staff rejudge or the regrade a save that
-         *     changed how the task grades started, summed up by what it did to each
-         *     submission, until a newer regrade of the task replaces it or a manager
-         *     of the task dismisses it. Each summary's `id` reads its gradings on the
-         *     feed, `?regrade=<id>`, narrowed to one kind with `&change=`.
+         * @description A manager's rejudge or the regrade a save that changed how the task
+         *     grades started, until a newer regrade of the task replaces it or a
+         *     manager of the task dismisses it. Each summary's `id` reads its
+         *     gradings on the feed, `?regrade=<id>`.
          */
         get: operations["listContestRegrades"];
         put?: never;
@@ -876,52 +813,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/hold": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Where the contest's hold stands
-         * @description Its `from` and `until`, whether it holds now, and who ended it early
-         *     and when, if anyone did.
-         */
-        get: operations["getHold"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/contests/{contest}/hold/end": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * End the contest's hold early
-         * @description From now on every caller reads every row as it stands. Without
-         *     `confirm`, nothing changes and the answer is `confirmation_required`
-         *     with `action` `end_hold` and, as its detail, what becomes visible and
-         *     that this hold cannot be put back. A hold already ended, early or at
-         *     its `until`, or not started yet, answers as it stands; a contest with
-         *     no hold is `not_found`. The answer is read once the end has landed.
-         */
-        post: operations["endHold"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/orgs/{org}/contests/{contest}/home": {
         parameters: {
             query?: never;
@@ -929,12 +820,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * The contest's home
-         * @description The contest's dates, the caller's registration panel, the server's
-         *     clock, and the tasks released to the caller, each with when it falls
-         *     due and closes for their entrant.
-         */
+        /** The contest's home */
         get: operations["getContestHome"];
         put?: never;
         post?: never;
@@ -1075,8 +961,7 @@ export interface paths {
         };
         /**
          * Every entrant of the contest
-         * @description The earliest registered first, each with its members and the way
-         *     each came in by.
+         * @description The earliest registered first.
          */
         get: operations["listEntrants"];
         put?: never;
@@ -1099,8 +984,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an entrant that has submitted nothing
-         * @description Every member's access to its workspace goes, and the invites into it
-         *     are withdrawn; one that has submitted is `entrant_has_submissions`.
+         * @description The invites into it are withdrawn.
          */
         delete: operations["deleteEntrant"];
         options?: never;
@@ -1119,8 +1003,9 @@ export interface paths {
         put?: never;
         /**
          * Approve a pending entrant
-         * @description Refused as `entrant_incomplete` while it has fewer members than the
-         *     contest asks. Its workspace starts being made at once.
+         * @description An entrant whose extension would let it submit after hidden results
+         *     were shown asks with `confirmation_required` and `hiding`, as an
+         *     extension does; `confirm` approves it.
          */
         post: operations["approveEntrant"];
         delete?: never;
@@ -1139,12 +1024,10 @@ export interface paths {
         get?: never;
         /**
          * Give an entrant more time on the contest's tasks
-         * @description It moves the entrant's due and close on the named tasks, or on every
-         *     task when none are named, in place of any extension it had; zero takes
-         *     it away. An extension allowing submissions after hidden results were
-         *     shown asks with `confirmation_required` and `hiding`; `confirm` saves it.
-         *     Unknown tasks, or shortening an extension past an existing submission
-         *     or its due time, remain `invalid_extension`.
+         * @description On the named tasks, or on every task when none are named, in place of
+         *     any extension it had; zero takes it away. An extension allowing
+         *     submissions after hidden results were shown asks with
+         *     `confirmation_required` and `hiding`; `confirm` saves it.
          */
         put: operations["extendEntrant"];
         post?: never;
@@ -1166,8 +1049,9 @@ export interface paths {
         post?: never;
         /**
          * Take someone out of an entrant
-         * @description Their access to its workspace goes. Null when that leaves the entrant
-         *     with nobody and no submissions, which goes too.
+         * @description Null when that leaves the entrant with nobody and no submissions,
+         *     which goes too. The last member of an entrant that has submitted is
+         *     refused with `entrant_has_submissions`: remove the entrant instead.
          */
         delete: operations["removeEntrantMember"];
         options?: never;
@@ -1186,9 +1070,8 @@ export interface paths {
         put?: never;
         /**
          * Move someone to another entrant of the contest
-         * @description Answers with the entrant they are in now. Refused as `entrant_full`
-         *     when it has no room, and as `entrant_has_submissions` for the last
-         *     member of an entrant that has submitted, whose results would have
+         * @description Answers with the entrant they are in now. The last member of an
+         *     entrant that has submitted is refused, since its results would have
          *     nobody.
          */
         post: operations["moveEntrantMember"];
@@ -1267,11 +1150,99 @@ export interface paths {
         put?: never;
         /**
          * Take a rejection back, leaving the entrant pending
-         * @description The reason goes, and the entrant waits for a decision again. It takes
-         *     a place again, so a full contest refuses it with `contest_full`, and a
-         *     member who holds a role at the contest by now with `is_staff`.
+         * @description It takes a place again, so a full contest refuses it with
+         *     `contest_full`, and a member who holds a role at the contest by now with
+         *     `is_organiser`.
          */
         post: operations["reopenEntrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/organise/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every question of the contest, answered ones included
+         * @description Oldest first.
+         */
+        get: operations["listContestQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/organise/questions/{asker}/{number}/announcement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn an answer into an announcement every entrant reads
+         * @description On the task the question names, or, when it names none or that task
+         *     is withdrawn, on the contest, pointing at the question, which stays
+         *     private. The question is marked answered unless `mark` is false. Sent
+         *     again after a failure part way, it finishes the announcement it posted
+         *     rather than posting a second.
+         */
+        post: operations["answerQuestionPublicly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/organise/questions/{asker}/{number}/answered": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a question answered, closing it
+         * @description With or without a reply first; marking a marked one changes nothing.
+         */
+        put: operations["markQuestionAnswered"];
+        post?: never;
+        /**
+         * Take the answered mark off a question, opening it again
+         * @description Unmarking one that is not marked changes nothing.
+         */
+        delete: operations["unmarkQuestionAnswered"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/organise/questions/{asker}/{number}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reply to a question, marking it answered or not
+         * @description Posted as the caller.
+         */
+        post: operations["replyToQuestion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1287,13 +1258,33 @@ export interface paths {
         };
         /**
          * The contest's tasks in its order, each with where it stands and its timeline
-         * @description Every task the contest's `tasks` lists, in that order, each with its
-         *     letter, its latest publication, whether a draft sits on it and the
-         *     draft's errors, and its timeline. A task the contest does not list is
-         *     not here. Settings that do not read are `invalid_definition`, naming
-         *     `contest.yaml`, with every one of its `errors` at its path.
+         * @description Every task the contest's `tasks` lists that the caller holds a role
+         *     at or above, in that order. A task the contest does not list is at
+         *     `/organise/tasks/unlisted`.
          */
         get: operations["listTaskStandings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/organise/tasks/unlisted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The contest's tasks that its settings do not list
+         * @description By name, for the task's own `take-out` to remove: a removal that
+         *     stopped halfway leaves one, and so does an entry deleted from
+         *     `contest.yaml`. Needs the manager role at the contest.
+         */
+        get: operations["listUnlistedTasks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1425,15 +1416,11 @@ export interface paths {
         };
         /**
          * The contest's tasks
-         * @description The tasks the forge lets the caller read, by name, each with whether
-         *     they manage it.
+         * @description The tasks the caller holds a role at or above, by name.
          */
         get: operations["listTasks"];
         put?: never;
-        /**
-         * Make a task in the contest
-         * @description Not found when the contest is not there.
-         */
+        /** Make a task in the contest */
         post: operations["createTask"];
         delete?: never;
         options?: never;
@@ -1450,11 +1437,7 @@ export interface paths {
         };
         /**
          * Where the task's files stand
-         * @description The head, the latest publication, and when the head is a draft, the
-         *     errors that keep it from publishing, worked out again on every read;
-         *     whether the task's results are released, with every release and
-         *     take-back, who and when; what the caller may do there; and what a
-         *     statement's picture may be.
+         * @description A draft head's errors are worked out again on every read.
          */
         get: operations["getTask"];
         put?: never;
@@ -1482,7 +1465,8 @@ export interface paths {
         /**
          * Post an announcement
          * @description Posted as the caller. An empty or too long title or text is
-         *     `invalid_message`, naming which.
+         *     `invalid_message`, naming which. The same `idempotency_key` sent
+         *     again answers with the announcement it posted.
          */
         post: operations["postTaskAnnouncement"];
         delete?: never;
@@ -1506,7 +1490,9 @@ export interface paths {
         head?: never;
         /**
          * Change an announcement's title and text
-         * @description Changed as the caller, keeping what it answers.
+         * @description Changed as the caller, keeping what it answers. One that no longer
+         *     says `seen` is `announcement_changed`, with the title and body it has
+         *     now as `now`, unless it already says what was sent.
          */
         patch: operations["editTaskAnnouncement"];
         trace?: never;
@@ -1560,14 +1546,7 @@ export interface paths {
         };
         /** One file at a version */
         get: operations["readTaskFile"];
-        /**
-         * Write one file
-         * @description A save of the task. A file named by its `upload` is one the
-         *     caller uploaded for this path: one that is not theirs for it is
-         *     `invalid_inputs`, and one whose bytes have not arrived
-         *     `upload_not_ready`.
-         */
-        put: operations["writeTaskFile"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1584,9 +1563,8 @@ export interface paths {
         };
         /**
          * The task's gradings, newest first
-         * @description At most `limit` of the task's gradings, newest first, each as the feed
-         *     gives it, with who submitted it. One that ended with no result reads as
-         *     `system_error` with the reason in `error`.
+         * @description One that ended with no result reads as `system_error` with the reason
+         *     in `error`.
          */
         get: operations["listGradings"];
         put?: never;
@@ -1608,13 +1586,11 @@ export interface paths {
         put?: never;
         /**
          * End a submission whose grading is a system error, saying why
-         * @description The grading as it now stands, `cancelled` with `cancel_reason`, the
-         *     sentence its contestant reads; one that reads as a system error because
-         *     its run is overdue or lost keeps that as its `error`. A sentence that is
-         *     empty or over 500 characters is `invalid_reason`, a grading that is not
-         *     a system error `wrong_status` with its status as `current`, and an
-         *     earlier attempt of a submission graded again `conflict`, since the
-         *     latest is the one to cancel.
+         * @description For when a regrade would only repeat the fault. `cancel_reason` is
+         *     the sentence its entrant reads, and the grading keeps its `error`. A
+         *     grading that is not a system error is `wrong_status`, and an earlier
+         *     attempt of a submission graded again `conflict`, since the latest is
+         *     the one to cancel.
          */
         post: operations["cancelGrading"];
         delete?: never;
@@ -1634,14 +1610,12 @@ export interface paths {
         put?: never;
         /**
          * Grade a finished grading again as a new attempt
-         * @description The new attempt, queued. The old one is kept as it was, unless it reads
-         *     as a system error only because its run is overdue or lost: then it is
-         *     ended with that reason, and its run cancelled at the CI. One that is not
-         *     finished is `wrong_status` with its status as `current`, and so is a
-         *     submission staff cancelled, which that ended, as `cancelled`; an earlier
-         *     attempt of a submission graded again is `conflict`, since the latest is
-         *     the one to retry, and so is one while another attempt of it is being
-         *     graded.
+         * @description The new attempt, queued, against the publication the old one graded
+         *     against; the old one is kept as it was. Without room under the task's
+         *     most submissions it ends `over_limit`, as the grading's `retry_limit`
+         *     says beforehand. One that is not finished, or a submission a manager
+         *     cancelled, is `wrong_status`; an earlier attempt of a submission graded
+         *     again is `conflict`, since the latest is the one to retry.
          */
         post: operations["retryGrading"];
         delete?: never;
@@ -1661,12 +1635,30 @@ export interface paths {
         put?: never;
         /**
          * Run a done grading's scoring again, the grading kept
-         * @description The grading, its scoring queued again at the publication it last
-         *     scored against, any of it still open stopped. One that is not done is
-         *     `wrong_status` with its status as `current`; an earlier attempt, or a
-         *     grading with no scoring, is `conflict`.
+         * @description Queued again at the publication it last scored against, any of it
+         *     still open stopped.
          */
         post: operations["scoreGradingAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How many gradings the task has, and how many wait for a machine or for a manager
+         * @description As a contest's, for one task.
+         */
+        get: operations["getTaskQueueDepth"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1699,11 +1691,8 @@ export interface paths {
         };
         /**
          * The files of a setting the task shows
-         * @description A setting the task's `show` lists under `inputs` now that is a file or
-         *     a folder, read with exactly the rights the statement is read with: the
-         *     file, or each file in the folder, by its address at the download door.
-         *     A setting not shown now, one given as a number or text, or one that is
-         *     not there is `not_found`.
+         * @description Read with exactly the rights the statement is read with. A setting
+         *     not shown now, or one given as a number or text, is `not_found`.
          */
         get: operations["listTaskShownInputFiles"];
         put?: never;
@@ -1785,7 +1774,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The marks the caller's row holds on the task */
+        /** The marks the caller's entrant holds on the task */
         get: operations["getMyMarks"];
         put?: never;
         post?: never;
@@ -1804,13 +1793,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Mark one of the row's own submissions to the task
+         * Mark one of the entrant's own submissions to the task
          * @description Marking a submission already marked changes nothing.
          */
         put: operations["markSubmission"];
         post?: never;
         /**
-         * Take the mark off one of the row's submissions to the task
+         * Take the mark off one of the entrant's submissions to the task
          * @description Taking off a mark the submission does not have changes nothing.
          */
         delete: operations["unmarkSubmission"];
@@ -1897,13 +1886,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The task's grading queue: each closed row's submissions its cells counted
-         * @description Each row the task has closed for, its extension included, by name,
-         *     with the submissions to the task a cell of any leaderboard counted,
-         *     each with the cells that counted it and the mark of each `entered`
-         *     value, null while missing; a caller with a role at the task alone is
-         *     listed only the cells that read this task alone. A row with nothing
-         *     counted is left out. A task never published is `not_found`.
+         * The task's grading queue: each entrant it closed for, with their counted submissions
+         * @description Each entrant the task has closed for, their extension included, with the
+         *     submissions a cell of any leaderboard counted. A caller with a role at
+         *     the task alone is listed only the cells that read this task alone. An
+         *     entrant with nothing counted is left out.
          */
         get: operations["readGradingQueue"];
         put?: never;
@@ -1922,8 +1909,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A row's submission scored, with everything its row is not shown yet
-         * @description A row with no submission of that number is `not_found`.
+         * An entrant's submission scored, with everything they are not shown yet
+         * @description An entrant with no submission of that number is `not_found`.
          */
         get: operations["getOrganisedSubmission"];
         put?: never;
@@ -1944,12 +1931,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enter a mark for one of a row's submission's entered values
-         * @description The mark as it was kept. Null or "" clears it, and the answer's
-         *     `mark` is then null. A value the task's live version gives no
+         * Enter a mark for one of an entrant's submission's entered values
+         * @description Null or "" clears it. Every mark is kept, the latest counts, and a
+         *     regrade never touches one. A value the task's live version gives no
          *     `entered` block, or a mark that is not a plain number within its
-         *     bounds, is `invalid_mark`; a row with no submission of that number is
-         *     `not_found`.
+         *     bounds, is `invalid_mark`. A mark no longer as `seen` is `mark_changed`,
+         *     with what it is now in `mark`; one already as sent is not.
          */
         post: operations["enterMark"];
         delete?: never;
@@ -1967,11 +1954,8 @@ export interface paths {
         };
         /**
          * What one submission of an entrant was made with
-         * @description Each input's files by their paths in the submission and the
-         *     addresses the download door reads them at,
-         *     `/-/downloads/<org>/<contest>/<task>/entrants/<entrant>/<number>/<path>`,
-         *     or the value given, and each part's the same of an input given in parts.
-         *     A row with no such submission is `not_found`.
+         * @description Each file by its path in the submission and its address at the
+         *     download door. An entrant with no such submission is `not_found`.
          */
         get: operations["listOrganisedSubmissionFiles"];
         put?: never;
@@ -1990,37 +1974,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A text a row's submission names, as organisers read it
-         * @description A text the submission's result names, as `output` and `name`, read
-         *     as organisers read the submission. Any other is `not_found`.
+         * A text an entrant's submission names, as organisers read it
+         * @description A text the submission's result names. Any other is `not_found`.
          */
         get: operations["readOrganisedSubmissionText"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/uploads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Ask for a slot to upload one file into the task at a path
-         * @description The address to send the file to, or `ready` for a file the task's
-         *     place at the forge already holds. Nothing is in the task until a save
-         *     names the upload for the same path. A path that leaves the task is
-         *     `invalid_path`, and a name, digest or size that is not one
-         *     `invalid_inputs`, naming the path.
-         */
-        post: operations["requestTaskFileUploadSlot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2034,12 +1993,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * A released task's page
-         * @description The statement, the caps a submit is counted against, the form of the
-         *     inputs a contestant gives, when it falls due and closes for the
-         *     caller, and the runs and settings its `show` shows now.
-         */
+        /** A released task's page */
         get: operations["getTaskPage"];
         put?: never;
         post?: never;
@@ -2076,7 +2030,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The task's latest package preparation */
+        /**
+         * The package preparation of the task's latest save
+         * @description Null when the latest save had no packages to prepare.
+         */
         get: operations["readTaskPreparation"];
         put?: never;
         post?: never;
@@ -2095,17 +2052,10 @@ export interface paths {
         };
         /**
          * A file under a task's public/, such as a statement's image
-         * @description `path` is the file's path under `public/`, served with the statement:
-         *     read with exactly the rights the statement is read with, as the task's
-         *     latest publication holds it, and, for a signed-in caller holding a role
-         *     reaching the task, whether or not it is released, as the task's head
-         *     holds it, the draft the statement's preview draws. Each answer carries
-         *     an `ETag` of its bytes and is asked again each time; `If-None-Match`
-         *     with that tag is answered 304 while the bytes are the same. A path with
-         *     an empty, `.` or `..` segment, or a file that is not there, is
-         *     `not_found`, the same as a task the caller may not read; one larger
-         *     than a page is served is `public_file_too_large`, with the `limit` in
-         *     bytes.
+         * @description Read with exactly the rights the statement is read with, as the
+         *     task's latest publication holds it; for a caller holding a role reaching
+         *     the task, as the task's head holds it, the draft the statement's preview
+         *     draws. A file larger than a page is served is `public_file_too_large`.
          */
         get: operations["getTaskPublicFile"];
         put?: never;
@@ -2144,12 +2094,9 @@ export interface paths {
         put?: never;
         /**
          * Put a withdrawn task back in its contest
-         * @description Needs the manager role at the contest. Takes `withdrawn` out of the
-         *     task's entry, after which it scores exactly as before; checked as a
-         *     save of the contest's settings is, so what a leaderboard or a timeline
-         *     refuses is `invalid_definition` naming `contest.yaml`. Answers the notes
-         *     the leaderboards report, as that save does. A task not withdrawn changes
-         *     nothing.
+         * @description Needs the manager role at the contest. Checked as a save of the
+         *     contest's settings is, so what a leaderboard or a timeline refuses is
+         *     `invalid_definition` naming `contest.yaml`.
          */
         post: operations["putBackTask"];
         delete?: never;
@@ -2167,11 +2114,9 @@ export interface paths {
         };
         /**
          * What a regrade changed, value by value
-         * @description Each submission whose values the regrade changed, old to
-         *     new, worked out on read, a bounded few and the rest counted; how many
-         *     are still running and how many it cannot compare; and, for a manager
-         *     or admin of the contest, each leaderboard that reads the task before and
-         *     after. A regrade of another task is `not_found`, the same as none.
+         * @description Worked out on read, a bounded few and the rest counted. Each
+         *     leaderboard that reads the task before and after is for a manager or
+         *     admin of the contest alone. A regrade of another task is `not_found`.
          */
         get: operations["readRunRegrade"];
         put?: never;
@@ -2193,8 +2138,8 @@ export interface paths {
         put?: never;
         /**
          * Take the task's regrade off the contest's page
-         * @description For everyone; one dismissed already stays so. A regrade of another
-         *     task is `not_found`, the same as none.
+         * @description For everyone. A regrade of another task is `not_found`, the same as
+         *     none.
          */
         post: operations["dismissRegrade"];
         delete?: never;
@@ -2215,8 +2160,7 @@ export interface paths {
         /**
          * Grade every submission of the task again against its current publication
          * @description How many new attempts it queued, and how many earlier attempts it
-         *     cancelled first and left to finish. A task with no publication is
-         *     `not_found`.
+         *     cancelled first and left to finish.
          */
         post: operations["rejudgeTask"];
         delete?: never;
@@ -2251,8 +2195,7 @@ export interface paths {
         };
         /**
          * The task request at the head
-         * @description Read back from `task.yaml` and `grade.yml`, with the token a save
-         *     of them carries.
+         * @description Read back from `task.yaml` and `grade.yml`.
          */
         get: operations["getTaskRequest"];
         put?: never;
@@ -2274,10 +2217,9 @@ export interface paths {
         put?: never;
         /**
          * Save the task as it was at an older version
-         * @description The task's request and files as they were at `version`, saved again
-         *     as a new save with a save's checks and answers: an uploaded file points
-         *     at its old upload, and a file added since is removed. A version the
-         *     task never had is `not_found`.
+         * @description Saved again as a new save with a save's checks and answers: an
+         *     uploaded file points at its old upload, and a file added since is
+         *     removed.
          */
         post: operations["restoreTask"];
         delete?: never;
@@ -2297,14 +2239,10 @@ export interface paths {
         put?: never;
         /**
          * Take a release of a task's results back
-         * @description From now on the task works as if it had never been released: what
-         *     `after_release` lists is hidden again, gradings made from now on keep its
-         *     runs late, and an extension is allowed again. Without `confirm`, nothing
-         *     changes and the answer is `confirmation_required` with `action`
-         *     `hide_again` and the warning as its detail: "Entrants may already have
-         *     seen these results; hiding them again won't undo that." A task not
-         *     released answers as it stands. The answer is read once the take-back
-         *     has landed.
+         * @description From now on the task works as if it had never been released. Without
+         *     `confirm`, nothing changes and the answer is `confirmation_required`
+         *     with `action` `hide_again`, since entrants may already have seen the
+         *     results. A task not released answers as it stands.
          */
         post: operations["hideTaskResults"];
         delete?: never;
@@ -2324,12 +2262,9 @@ export interface paths {
         put?: never;
         /**
          * Release a task's results
-         * @description From now on every entrant is shown what the task's `show` lists under
-         *     `after_release`. Without `confirm`, nothing changes and the answer is `confirmation_required`
-         *     with `action` `release` and, as its detail, what becomes visible, to
-         *     whom, and that it can be taken back. A task already released answers as
-         *     it stands. A task with no publication is `not_found`. The answer is
-         *     read once the release has landed.
+         * @description Without `confirm`, nothing changes and the answer is
+         *     `confirmation_required` with `action` `release`. A task already
+         *     released answers as it stands.
          */
         post: operations["releaseTaskResults"];
         delete?: never;
@@ -2394,12 +2329,8 @@ export interface paths {
         };
         /**
          * The files of a run's input the task shows
-         * @description A run's own input that is a file or a folder, which a run entry of
-         *     the task's `show` names at a moment that has come, the run named by the
-         *     entry's `of` and its place there as the task's page lists it, read with
-         *     exactly the rights the statement is read with: the file, or each file
-         *     in the folder, by its address at the download door. A run or an input
-         *     not shown now is `not_found`, the same as one that is not there.
+         * @description Read with exactly the rights the statement is read with. A run or an
+         *     input not shown now is `not_found`.
          */
         get: operations["listTaskRunInputFiles"];
         put?: never;
@@ -2424,20 +2355,10 @@ export interface paths {
          * @description A valid save publishes and one that is not is kept as a draft with its
          *     errors. Once the contest has started, until it is archived, every save
          *     that would publish something new is refused as `confirmation_required`
-         *     unless it is confirmed or kept as a draft, with `changes`, what would
-         *     change how the task grades, `regrades`, how many submissions it would
-         *     grade again, and what the save does, as a published save's `effect`
-         *     gives it: `results_change`, `summary`, `runs_again`, `scores` and
-         *     `reading`, and `asked`, the head and latest publication it was worked
-         *     out from. A confirmation sent with that `asked` is asked again when
-         *     either has moved since, so a change someone made after the question is
-         *     never published unread. A change naming an upload writes the pointer to
-         *     the file the caller uploaded for that path; one that is not theirs for this task and
-         *     path is `invalid_inputs`, and one whose bytes have not arrived
-         *     `upload_not_ready`. A change with `remove: true` removes the file it
-         *     names, with the token it was read with, a moved one being `conflict` as
-         *     an edit's is; the state left is checked as any other, so removing a
-         *     group's last test or a file an input names keeps the save as a draft.
+         *     unless it is confirmed or kept as a draft, with `asked`, the head and
+         *     latest publication it was worked out from. A confirmation sent with
+         *     that `asked` is asked again when either has moved since, so a change
+         *     someone made after the question is never published unread.
          */
         post: operations["saveTask"];
         delete?: never;
@@ -2457,10 +2378,8 @@ export interface paths {
         put?: never;
         /**
          * What a draft show would hide of what entrants are shown now
-         * @description What the draft `show` hides, or shows later, of what entrants are
-         *     shown now under the publication they are on, the question the save asks
-         *     before it hides anything. A draft that does not read is
-         *     `invalid_definition`, as the preview's. Nothing is saved.
+         * @description The question the save asks before it hides anything. Nothing is
+         *     saved.
          */
         post: operations["readTaskShowHidden"];
         delete?: never;
@@ -2480,13 +2399,8 @@ export interface paths {
         put?: never;
         /**
          * What an entrant would be shown of a made-up submission under a draft show
-         * @description A made-up graded submission of the task as saved, with the draft's
-         *     `show` in its place, read at the moment picked as its entrant would read
-         *     it then, with `hidden` the runs staff read that the entrant would not be
-         *     shown, and each run's made-up result. Nothing needs publishing: the saved
-         *     task is checked as its save checks it, and the draft `show` alone, and a
-         *     problem is `invalid_definition` at its path, as the save words it.
-         *     Nothing is saved.
+         * @description Read at the moment picked as its entrant would read it then. Nothing
+         *     needs publishing and nothing is saved.
          */
         post: operations["previewTaskShow"];
         delete?: never;
@@ -2507,11 +2421,10 @@ export interface paths {
         put?: never;
         /**
          * Submit the caller's uploads and values to the task
-         * @description The new submission, its grading queued. The same `idempotency_key`
-         *     sent again answers with the submission it made and makes nothing. A
-         *     submit the task's rules refuse answers with the rule's code, such as
-         *     `rate_limited` with `retry_at` or `submission_limit` with `limit`,
-         *     before anything is written.
+         * @description The same `idempotency_key` sent again answers with the submission it
+         *     made and makes nothing. One answered with a 503 and sent again unchanged
+         *     within the hour counts from when it first arrived, so a close in between
+         *     does not refuse it.
          */
         post: operations["createSubmission"];
         delete?: never;
@@ -2549,9 +2462,8 @@ export interface paths {
         };
         /**
          * What one of the caller's own submissions was made with
-         * @description Each input's files by their paths in the submission and their
-         *     addresses at the download door, or its value, and each part's the
-         *     same of an input given in parts.
+         * @description Each file by its path in the submission and its address at the
+         *     download door.
          */
         get: operations["listMySubmissionFiles"];
         put?: never;
@@ -2571,11 +2483,8 @@ export interface paths {
         };
         /**
          * The files of a run's input one of the caller's own submissions shows them
-         * @description A run's own input that is a file or a folder, which the submission's
-         *     result shows the caller now, the run named by the entry's `of` it is
-         *     shown under and its place there: the file, or each file in the folder,
-         *     by its address at the download door. A run or an input the result does not show now is
-         *     `not_found`, the same as one that is not there.
+         * @description The file, or each file in the folder, by its address at the download
+         *     door. A run or an input the result does not show now is `not_found`.
          */
         get: operations["listMySubmissionRunInputFiles"];
         put?: never;
@@ -2595,10 +2504,8 @@ export interface paths {
         };
         /**
          * A text one of the caller's own submissions shows them
-         * @description A text the submission's result shows the caller now, where it shows
-         *     it: a run's, by the group and place it is shown at, or the steps done
-         *     once's, with neither. Any other is `not_found`, the same as one that
-         *     is not there.
+         * @description A run's, by the group and place it is shown at, or the steps done
+         *     once's, with neither. One the result does not show now is `not_found`.
          */
         get: operations["readMySubmissionText"];
         put?: never;
@@ -2621,17 +2528,10 @@ export interface paths {
         /**
          * Take the task out of its contest: remove it, or withdraw it once anyone has submitted
          * @description Needs the manager role at the contest. `confirmed` is what the
-         *     organiser agreed to, as the task list's `take_out` said: `remove`, while
-         *     nobody has submitted to the task, takes its entry out of the contest's
-         *     `tasks`, so the letters after it move up, and deletes the task with its
-         *     roles; `withdraw`, once anyone has, marks its entry `withdrawn`, so it
-         *     keeps its letter, entrants no longer see it or submit to it and no
-         *     leaderboard counts it, and its submissions are kept. Refused as
-         *     `take_out_changed`, with `submissions` and `take_out` as they are now,
-         *     when it would now do the other, and as `take_out_refused` when a
-         *     leaderboard's column reads a task to be removed, with the titles of
-         *     those `leaderboards`, or the settings cannot be edited line by line.
-         *     Withdrawing a withdrawn task changes nothing.
+         *     organiser agreed to, as the task list's `take_out` said: `remove` moves
+         *     the letters after it up, while `withdraw` keeps its letter and its
+         *     submissions. Refused as `take_out_changed` when it would now do the
+         *     other.
          */
         post: operations["takeOutTask"];
         delete?: never;
@@ -2668,10 +2568,9 @@ export interface paths {
         put?: never;
         /**
          * Ask for a slot to upload one file for the task
-         * @description The address to send the file to, or `ready` for a file the forge
-         *     already holds, which needs no upload at all. A path the input does not
-         *     take is `invalid_inputs` and a file over the input's `max_size`
-         *     `too_large`, naming the limit and the input.
+         * @description `ready` for a file Forgejo already holds, which needs no upload at
+         *     all. A path the input does not take is `invalid_inputs` and a file over
+         *     the input's `max_size` `too_large`.
          */
         post: operations["requestUploadSlot"];
         delete?: never;
@@ -2691,11 +2590,9 @@ export interface paths {
         put?: never;
         /**
          * Say an upload's bytes are there
-         * @description Forge asks the forge whether the place holds the object: `verified`
-         *     when it does, `upload_not_ready` when it does not. The forge keeps
-         *     nothing that is not what its address named, so an upload either arrived
-         *     as declared or did not arrive. Asked again, it answers the same. A
-         *     contestant's upload and an organiser's are completed alike.
+         * @description `upload_not_ready` when Forgejo does not hold the object yet.
+         *     Forgejo keeps nothing that is not what its address named, so an upload
+         *     either arrived as declared or did not arrive.
          */
         post: operations["completeUpload"];
         delete?: never;
@@ -2713,16 +2610,10 @@ export interface paths {
         };
         /**
          * The inputs of the workflow the task names
-         * @description The workflow the task request names as it is saved now, a draft
-         *     included, with each input it declares, in the workflow's order. A
-         *     workflow declares no defaults; an entrant input's `default` is the
-         *     task's own. A request that names no workflow or one that cannot be
-         *     read answers with `problem`, the reason, and no inputs,
-         *     so the form can mend it. `newer` names the workflow's latest version when
-         *     it comes after the one the task names, which the task keeps until it is
-         *     saved naming another. `text_values` names the values that give text, in
-         *     the file's order, and `value_words` the words of each value that gives
-         *     an outcome as it is, which a check may expect.
+         * @description As the task is saved now, a draft included. A workflow declares no
+         *     defaults; an entrant input's `default` is the task's own. A request
+         *     that names no workflow or one that cannot be read answers with
+         *     `problem` and no inputs, so the form can mend it.
          */
         get: operations["getTaskWorkflowForm"];
         put?: never;
@@ -2823,13 +2714,17 @@ export interface paths {
         };
         /**
          * The org's machines
-         * @description Each with whether it is online and what it has, null before its first start.
+         * @description Each with whether it is online and what it has, null before its first start
+         *     and when what its runner reports does not read, which `problem` then says.
+         *     `kind` is how it was set up, null before its first start, and `update` the lines
+         *     to run on a Standard machine that is out of date, null for any other.
          */
         get: operations["listMachines"];
         put?: never;
         /**
          * Add a machine
-         * @description The command to run on the machine, and the token it asks for, shown only here.
+         * @description The command to run on the machine for each way to set it up, and the token it
+         *     asks for, shown only here.
          *     `invalid_name` for a name that is empty, too long or not printable;
          *     `conflict` when another of the org's machines has it, ignoring case.
          */
@@ -2852,6 +2747,26 @@ export interface paths {
         post?: never;
         /** Remove a machine at once */
         delete: operations["removeMachine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/orgs/{org}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every question still open across the org
+         * @description Oldest first, each only where the caller observes its contest.
+         */
+        get: operations["listQuestionInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2913,8 +2828,7 @@ export interface paths {
         };
         /**
          * The platform's primitives
-         * @description exec, the one primitive, with its declared ports, for the editor's
-         *     palette. Every primitive is public; a session is all it needs.
+         * @description For the editor's palette.
          */
         get: operations["listPrimitives"];
         put?: never;
@@ -3016,6 +2930,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/roles/abilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What each role lets its holder do at each kind of place
+         * @description Each role at an org, a contest and a task, the lowest first: the role
+         *     below it, whose abilities it has too, and what it adds.
+         */
+        get: operations["getRoleAbilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/time": {
         parameters: {
             query?: never;
@@ -3044,8 +2979,7 @@ export interface paths {
         put?: never;
         /**
          * Copy a workflow at a version
-         * @description A new workflow under `owner` holding the source's files at
-         *     its version, with nothing written about where they came from.
+         * @description Nothing is written about where the files came from.
          */
         post: operations["copyWorkflow"];
         delete?: never;
@@ -3081,7 +3015,7 @@ export interface paths {
         /**
          * The workflows one may read
          * @description The caller's own, their orgs' and the platform's, by owner and then
-         *     name, each saying whether they may edit it.
+         *     name.
          */
         get: operations["listWorkflows"];
         put?: never;
@@ -3104,10 +3038,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * A workflow as its page shows it
-         * @description Its versions and whether the caller may edit it.
-         */
+        /** A workflow as its page shows it */
         get: operations["getWorkflow"];
         put?: never;
         post?: never;
@@ -3126,18 +3057,15 @@ export interface paths {
         };
         /**
          * The draft's request
-         * @description Its request, read back from `main.yml` and `values.yaml`, with the
-         *     token a save carries, which covers both.
+         * @description Read back from `main.yml` and `values.yaml`, with one token covering
+         *     both.
          */
         get: operations["getWorkflowDraft"];
         /**
          * Save the draft
-         * @description Build `main.yml` and `values.yaml` from the request and write them
-         *     with the file changes together, problems and all. A step id, `use`,
-         *     port or file name, or output name `main.yml` can't hold is
-         *     `invalid_definition` at its path, and a change to `values.yaml` is
-         *     `invalid_inputs`. Each carries its token; a conflict or a refusal
-         *     writes nothing.
+         * @description `main.yml` and `values.yaml` are built from the request and written
+         *     with the file changes together, problems and all, but for a name
+         *     `main.yml` can't hold. A conflict or a refusal writes nothing.
          */
         put: operations["saveWorkflow"];
         post?: never;
@@ -3241,50 +3169,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * The draft's files and folders
-         * @description Read as the owner or an org manager; uploads carry their size and digest.
-         */
+        /** The draft's files and folders */
         get: operations["listWorkflowFiles"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workflows/{owner}/{name}/uploads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Upload a file into the workflow
-         * @description The same upload door as a task's files. The draft save puts the upload at its path.
-         */
-        post: operations["requestWorkflowFileUploadSlot"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workflows/{owner}/{name}/uploads/{upload}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Say a workflow file has arrived */
-        post: operations["completeWorkflowFileUpload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3302,12 +3190,9 @@ export interface paths {
         put?: never;
         /**
          * Freeze the saved draft under a version
-         * @description Made only when the saved draft passes every check a version must;
-         *     otherwise `invalid_definition` with every problem in `errors`, and no
-         *     version made. Each error may carry `step`, the flat step a problem
-         *     inside a box belongs to. Given the token the draft was saved with, `conflict` when
-         *     someone has saved since; `invalid_name` for a name that is not `v` and
-         *     a whole number from 1.
+         * @description Made only when the saved draft passes every check a version must.
+         *     Given the token the draft was saved with, `conflict` when someone has
+         *     saved since.
          */
         post: operations["createWorkflowVersion"];
         delete?: never;
@@ -3325,9 +3210,8 @@ export interface paths {
         };
         /**
          * The request at a version
-         * @description Its request, read back from `main.yml` and `values.yaml`. Read as
-         *     the caller: `not_found` when there is no such version or they may not
-         *     read it.
+         * @description `not_found` when there is no such version or the caller may not read
+         *     it.
          */
         get: operations["getWorkflowVersion"];
         put?: never;
@@ -3347,11 +3231,8 @@ export interface paths {
         };
         /**
          * A version's inputs and outputs, for drawing it as a box
-         * @description Read as the caller: `not_found` when there is no such version or they
-         *     may not read it, in the same words as the version itself. A workflow of
-         *     the test format answers `run` false, with both lists empty. Given the
-         *     inputs a task repeats, each output says whether it is given `once` for
-         *     every run of that task; without them, only where its port says so.
+         * @description Without `repeated`, an output says it is given `once` only where
+         *     its port says so.
          */
         get: operations["getWorkflowBox"];
         put?: never;
@@ -3369,12 +3250,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * The files and folders a version was frozen with
-         * @description Read as the caller, as the version itself is: anyone who may read it
-         *     sees what it ships with, and `not_found` in the same words otherwise.
-         *     Each file's `href` is where the download door serves it.
-         */
+        /** The files and folders a version was frozen with */
         get: operations["listWorkflowVersionFiles"];
         put?: never;
         post?: never;
@@ -3413,11 +3289,9 @@ export interface paths {
         put?: never;
         /**
          * Check a request on its own
-         * @description Every problem a version of the request would be refused for, each
-         *     at its place in the request, against the primitives its steps use as
-         *     the caller reads them, and the pipes its links make. Nothing is
-         *     written. Given `owner` and `name`, a draft that would hold that
-         *     workflow is refused, and the problem carries `step`.
+         * @description Every problem a version of the request would be refused for, and the
+         *     pipes its links make. Nothing is written. Given `owner` and `name`, a
+         *     draft that would hold that workflow is refused.
          */
         post: operations["checkWorkflow"];
         delete?: never;
@@ -3465,6 +3339,24 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * Abilities
+         * @description Each role's abilities at an org, a contest and a task.
+         */
+        Abilities: {
+            contest: components["schemas"]["AbilitiesAt"];
+            org: components["schemas"]["AbilitiesAt"];
+            task: components["schemas"]["AbilitiesAt"];
+        };
+        /**
+         * AbilitiesAt
+         * @description Each role's abilities at one kind of place, the lowest first.
+         */
+        AbilitiesAt: {
+            admin: components["schemas"]["RoleAbilities"];
+            manager: components["schemas"]["RoleAbilities"];
+            observer: components["schemas"]["RoleAbilities"];
+        };
+        /**
          * AcceptedInvite
          * @description What accepting an invite did: the invite as it stands now, and, for a
          *     place in a contest, the entrant the caller is in now, null for a role.
@@ -3509,9 +3401,7 @@ export interface components {
         };
         /**
          * Announcement
-         * @description One announcement: where it is, by the names of its contest and task,
-         *     its number there, what it says, when it was posted, whether it is
-         *     closed, whether it answers a question, and, for an organiser, which.
+         * @description `answers` is set only for an organiser.
          */
         Announcement: {
             answers: components["schemas"]["AnsweredQuestion"] | null;
@@ -3534,11 +3424,8 @@ export interface components {
         };
         /**
          * AnnouncementLink
-         * @description The announcement a message names: on the question's contest, or on
-         *     the task of it named `task`, by its number there, and its `title` as
-         *     the message names it, so a page writes the message with the title as
-         *     the link; none when the message no longer reads as the platform wrote
-         *     it, edited at the forge.
+         * @description The announcement a message names. `title` is none when the message
+         *     no longer reads as the platform wrote it, edited at the git host.
          */
         AnnouncementLink: {
             /** Number */
@@ -3550,9 +3437,19 @@ export interface components {
         };
         /**
          * AnnouncementRequest
-         * @description An announcement's title and text, as posted or as edited.
+         * @description An announcement's title and text. `idempotency_key` is made once for
+         *     each announcement, as a submit's is, so one sent again is posted once.
          */
         AnnouncementRequest: {
+            /** Body */
+            body: string;
+            /** Idempotency Key */
+            idempotency_key: string;
+            /** Title */
+            title: string;
+        };
+        /** AnnouncementText */
+        AnnouncementText: {
             /** Body */
             body: string;
             /** Title */
@@ -3560,14 +3457,31 @@ export interface components {
         };
         /**
          * AnsweredQuestion
-         * @description The clarification an announcement answers: whose desk it is in, the
-         *     asking entrant's `entrant.<id>`, and the question's number there.
+         * @description The asking entrant's `entrant.<id>` and the question's number there.
          */
         AnsweredQuestion: {
             /** Asker */
             asker: string;
             /** Number */
             number: number;
+        };
+        /**
+         * Approval
+         * @enum {string}
+         */
+        Approval: "auto" | "manual";
+        /**
+         * ApproveRequest
+         * @description Approving an entrant whose extension would let it submit after hidden
+         *     results were shown. Without `confirm` nothing changes, and the answer is
+         *     `confirmation_required` with `hiding`.
+         */
+        ApproveRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
         };
         /**
          * Better
@@ -3577,9 +3491,9 @@ export interface components {
         Better: "higher" | "lower";
         /**
          * Block
-         * @description A block a value or a column may use: the `name` a node gives as `block`, what it
-         *     gives in words, and its forms. A block with more than one form, such as
-         *     `min`, means the one its node's inputs fit.
+         * @description A block a value or a column may use, by the `name` a node gives as
+         *     `block`. A block with more than one form, such as `min`, means the one
+         *     its node's inputs fit.
          */
         Block: {
             /** Forms */
@@ -3590,12 +3504,24 @@ export interface components {
             words: string;
         };
         /**
+         * Blocker
+         * @description Something that keeps a contest from opening. `card` is the part
+         *     to mend: of `task`, or of the contest when `task` is none. It is none for
+         *     the task, or the contest's settings, as a whole.
+         */
+        Blocker: {
+            /** Card */
+            card: ("statement" | "tasks" | "entry") | null;
+            /** Task */
+            task: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
          * BlockForm
          * @description One way a block is given its inputs: what it is `given`, in words,
-         *     such as "numbers" or "a group's runs", its inputs by name, in the order
-         *     a node writes them, where it may be used, `scope`, a task's value, a
-         *     leaderboard's column or both, and what it `gives`: a number, one
-         *     submission's results, or, for `otherwise`, either.
+         *     such as "numbers" or "a group's runs", and its inputs by name, in the
+         *     order a node writes them.
          */
         BlockForm: {
             /** Given */
@@ -3617,19 +3543,12 @@ export interface components {
         };
         /**
          * BlockInput
-         * @description One input of a form: the `kind` it takes, a number, a group's `runs`,
-         *     a task's `results`, one `submission`'s results, `either` a number or a
-         *     submission's results, `best_each`'s value by `name` and its
-         *     `directions`, `weights` by a repeated input's values, what a missing
-         *     report or input counts as, a `path`, a folder of the task such as
-         *     `programs/mean/`, or a `language`, one of the catalogue's `languages`;
-         *     a list of at least
-         *     `least` and at most `most` when `least` is given (`most` null for no
-         *     most), one node otherwise; whether it may be left out; whether its
-         *     block reads it once for each run or result it goes over (`per_run`),
-         *     as a fold's `of` and `where` and a pick's `where` and `by` are; and
-         *     whether it takes a number written out alone, never a leaf or a block
-         *     (`plain`).
+         * @description One input of a form: a list of at least `least` and at most `most`
+         *     when `least` is given (`most` null for no most), one node otherwise;
+         *     whether its block reads it once for each run or result it goes over
+         *     (`per_run`), as a fold's `of` and `where` and a pick's `where` and `by`
+         *     are; and whether it takes a number written out alone, never a leaf or a
+         *     block (`plain`).
          */
         BlockInput: {
             /**
@@ -3676,10 +3595,8 @@ export interface components {
          *     and no unit. `once` is whether it is given once for every run, which
          *     `show` lists under `outputs`, rather than for each run, which a run
          *     entry lists: null when its port does not say and the task's repeated
-         *     inputs were not given. `outcomes` are an outcome's words, each with
-         *     its colour, null on any other output. `kind` is what a task's formula
-         *     reads it as: a number, as one whose port is not known yet is taken, or
-         *     text.
+         *     inputs were not given. `kind` is what a task's formula reads it as: a
+         *     number, as one whose port is not known yet is taken, or text.
          */
         BoxOutput: {
             /** At Least */
@@ -3709,7 +3626,7 @@ export interface components {
         };
         /**
          * CancelRequest
-         * @description Why staff end the submission, a sentence its contestant reads.
+         * @description Why a manager ends the submission, a sentence its entrant reads.
          */
         CancelRequest: {
             /** Reason */
@@ -3753,11 +3670,9 @@ export interface components {
         };
         /**
          * CellDiff
-         * @description One displayed cell of a row, its number before the regrade and
-         *     after, exactly, null where it was or is missing, its text and its
-         *     outcome's word and colour before and after, null where it had none,
-         *     and the submissions the cell after leaves out as still waiting, as
-         *     the leaderboard does.
+         * @description One displayed cell of a row before the regrade and after, and the
+         *     submissions the cell after leaves out as still waiting, as the
+         *     leaderboard does.
          */
         CellDiff: {
             /** After */
@@ -3777,11 +3692,8 @@ export interface components {
         };
         /**
          * Change
-         * @description One entry of a place's history: the version it made, who made it, what
-         *     they said about it and when. `author` is the username of `author_id`,
-         *     which the history names whether or not they still hold a role there, and
-         *     none when the forge knows no such account, the change has no author, or
-         *     the platform made it, which is no person (a new task's first files).
+         * @description One entry of a place's history. `author` is none when the git host knows
+         *     no such account, the change has no author, or the platform made it.
          */
         Change: {
             /**
@@ -3800,7 +3712,6 @@ export interface components {
         };
         /**
          * ChangeKind
-         * @description What a regrade did to one submission, as the module says.
          * @enum {string}
          */
         ChangeKind: "regraded" | "new" | "running" | "failed" | "over_limit";
@@ -3834,11 +3745,46 @@ export interface components {
             problems: components["schemas"]["DefinitionProblem"][];
         };
         /**
+         * CheckedFormula
+         * @description A line checked: `tree` and `kind` are none when it cannot be read; its
+         *     problems come in the order of the text; and `kinds` says what each
+         *     value or column of its place gives, this one's among them.
+         */
+        CheckedFormula: {
+            kind: components["schemas"]["Kind"] | null;
+            /** Kinds */
+            kinds: {
+                [key: string]: components["schemas"]["Kind"];
+            };
+            /** Names */
+            names: string[];
+            /** Problems */
+            problems: components["schemas"]["FormulaProblem"][];
+            /** Tree */
+            tree: unknown | null;
+            /** Words */
+            words: string | null;
+        };
+        /**
+         * CheckFormula
+         * @description A line to check, `where` saying whose it is: `task` with its place
+         *     in `task`, or `leaderboard` with its place in `leaderboard`.
+         */
+        CheckFormula: {
+            leaderboard?: components["schemas"]["LeaderboardPlace"] | null;
+            task?: components["schemas"]["TaskPlace"] | null;
+            /** Text */
+            text: string;
+            /**
+             * Where
+             * @enum {string}
+             */
+            where: "task" | "leaderboard";
+        };
+        /**
          * CheckRun
-         * @description One run of a check as its save graded it: its `id`, its `key` as
-         *     the plan gives it, its `state`, null for a run its steps graded, the
-         *     numbers its steps reported, exactly, and the outcomes, each a word
-         *     with its colour.
+         * @description One run of a check as its save graded it: its `state` is null for a
+         *     run its steps graded.
          */
         CheckRun: {
             /** Id */
@@ -3859,65 +3805,31 @@ export interface components {
             state: ("skipped" | "system_error") | null;
         };
         /**
-         * Clarification
-         * @description One question: its contest by name, whose desk it is in, the asking
-         *     entrant's `entrant.<id>`, its number there, the task it names, what it
-         *     asks, when, whether it is answered and whether it is open, every
-         *     message under it, oldest first, and whether the reader manages its
-         *     contest, who may reply to it, mark it and answer it publicly.
-         */
-        Clarification: {
-            /** Answered */
-            answered: boolean;
-            /**
-             * Asked At
-             * Format: date-time
-             */
-            asked_at: string;
-            /** Asker */
-            asker: string;
-            /** Body */
-            body: string;
-            /** Closed */
-            closed: boolean;
-            contest: components["schemas"]["ScopeNames"];
-            /** May Answer */
-            may_answer: boolean;
-            /** Messages */
-            messages: components["schemas"]["Message"][];
-            /** Number */
-            number: number;
-            /** Task */
-            task: string | null;
-            /** Title */
-            title: string;
-        };
-        /**
          * Closed
-         * @description Why a task is not open to a row, the first of these that applies; and,
-         *     to a person who holds no approved row, `not_approved` where it is
-         *     otherwise open, as a submit would be refused.
+         * @description The first of these that applies; `not_approved` is for a person who
+         *     holds no approved row, where the task is otherwise open.
          * @enum {string}
          */
         Closed: "withdrawn" | "not_released" | "archived" | "closed" | "not_approved";
         /**
          * CommentRequest
-         * @description One message under a question: a contestant's follow-up or an
-         *     organiser's reply.
+         * @description One message under a question: an entrant's follow-up or an
+         *     organiser's reply. `idempotency_key` is made once for each message, as a
+         *     submit's is, so one sent again is posted once.
          */
         CommentRequest: {
             /** Body */
             body: string;
+            /** Idempotency Key */
+            idempotency_key: string;
         };
         /**
          * ContestHome
          * @description A contest's home for the caller. `organises` says the caller holds a
          *     role at the contest, which keeps them from registering; `registration`
-         *     is their registration panel, as `entrants/mine` answers it: their
-         *     entrant, whether and how they may register, and whether to ask them for
-         *     a code. `standing` is their own row of each leaderboard they read, as
-         *     that leaderboard's route shows it to them, empty unless they are in an
-         *     approved entrant.
+         *     is their registration panel, as `entrants/mine` answers it. `standing`
+         *     is their own row of each leaderboard they read, empty unless they are in
+         *     an approved entrant.
          */
         ContestHome: {
             /** Description */
@@ -3961,8 +3873,8 @@ export interface components {
         };
         /**
          * ContestSummary
-         * @description A contest the caller sees, with its title, when it runs, who sees it,
-         *     and the status of the caller's entrant, null when they are in none.
+         * @description A contest the caller sees, with the status of the caller's entrant,
+         *     null when they are in none.
          */
         ContestSummary: {
             /**
@@ -3983,8 +3895,6 @@ export interface components {
         };
         /**
          * ContestVisibility
-         * @description Who sees the contest at all: anyone, guests included; anyone signed
-         *     in; or only its contestants and organisers.
          * @enum {string}
          */
         ContestVisibility: "everyone" | "signed-in" | "hidden";
@@ -4013,8 +3923,7 @@ export interface components {
         };
         /**
          * CountedBy
-         * @description A leaderboard's cell that counted a submission: the leaderboard's key and the
-         *     column's name.
+         * @description A leaderboard's cell that counted a submission.
          */
         CountedBy: {
             /** Column */
@@ -4054,10 +3963,10 @@ export interface components {
         };
         /**
          * CreateVersion
-         * @description A name to freeze the saved draft under, `v` and a whole number from
-         *     1 with no leading zero, such as `v1` or `v10`, and the token
-         *     the caller saved it with, so the version is of that save; with none, of
-         *     whatever is saved now. `revision` also checks that the files have not moved.
+         * @description A name to freeze the saved draft under, such as `v1` or `v10`, and the
+         *     token the caller saved it with, so the version is of that save; with
+         *     none, of whatever is saved now. `revision` also checks that the files
+         *     have not moved.
          */
         CreateVersion: {
             /** Revision */
@@ -4080,14 +3989,10 @@ export interface components {
         };
         /**
          * DeclaredInput
-         * @description One input a workflow declares, as the task form shows it: its id, its
-         *     type, its options on an enum, whether a task may leave it out, and the
-         *     title, line of help and unit the workflow gives the organiser for it,
-         *     each none when it gives none. Who gives it, and whether it repeats, are
-         *     the task's (SIMPLER-CORE.md 8), so the form reads each as given once by
-         *     the task until it says. A workflow gives no defaults: an entrant input's
-         *     `default` is the task's, in `task.yaml`. An option of an input that gives
-         *     a program's language is named as a language.
+         * @description One input a workflow declares, as the task form shows it. Who gives
+         *     it, and whether it repeats, are the task's, so the form reads each as
+         *     given once by the task until it says. A workflow gives no defaults: an
+         *     entrant input's `default` is the task's, in `task.yaml`.
          */
         DeclaredInput: {
             /** Help */
@@ -4107,8 +4012,7 @@ export interface components {
         };
         /**
          * DefaultLimits
-         * @description The submission limits a task has when its `task.yaml` sets none: at
-         *     most `max` in all, and at most `count` in any `per` seconds.
+         * @description The submission limits a task has when its `task.yaml` sets none.
          */
         DefaultLimits: {
             /**
@@ -4131,7 +4035,7 @@ export interface components {
          * DefinitionError
          * @description One thing wrong with a definition file: where, as its keys and list
          *     indices, such as `["tasks", 1, "due"]`, empty for the file as a whole
-         *     and one file path for a file, and a sentence a form shows there.
+         *     and one file path for a file.
          */
         DefinitionError: {
             /** Message */
@@ -4142,9 +4046,9 @@ export interface components {
         /**
          * DefinitionProblem
          * @description One problem: where in the request, as its keys and list indices,
-         *     such as `["steps", 1, "with", "binary"]`, empty for the file as a whole,
-         *     and what is wrong there. `step` is the flat step a problem inside a box
-         *     belongs to, when the path can only name the box; none otherwise.
+         *     such as `["steps", 1, "with", "binary"]`, empty for the file as a whole.
+         *     `step` is the flat step a problem inside a box belongs to, when the path
+         *     can only name the box; none otherwise.
          */
         DefinitionProblem: {
             /** Message */
@@ -4156,8 +4060,7 @@ export interface components {
         };
         /**
          * Draft
-         * @description A save kept as a draft: the version its files were written as, the
-         *     errors that kept it from publishing, and what it held back.
+         * @description A save kept as a draft.
          */
         Draft: {
             /** Errors */
@@ -4166,6 +4069,19 @@ export interface components {
             held_back: string[];
             /** Version */
             version: string;
+        };
+        /**
+         * EditAnnouncementRequest
+         * @description An announcement's new title and text. `seen` is the title and text the
+         *     caller was shown when the edit began: when they have changed since, nothing
+         *     is written.
+         */
+        EditAnnouncementRequest: {
+            /** Body */
+            body: string;
+            seen: components["schemas"]["AnnouncementText"];
+            /** Title */
+            title: string;
         };
         /**
          * Entered
@@ -4184,10 +4100,8 @@ export interface components {
         };
         /**
          * EnteredMark
-         * @description A mark as it was kept: the value, the mark as the plain decimal it
-         *     counts as, or null when it was cleared, the user id of who entered it,
-         *     and when. Every mark entered is kept, a clear included, and the latest
-         *     is the value's.
+         * @description A mark as it was kept, null when it was cleared. Every mark entered
+         *     is kept, a clear included, and the latest is the value's.
          */
         EnteredMark: {
             /**
@@ -4205,14 +4119,16 @@ export interface components {
         /**
          * EnterMarkRequest
          * @description A mark for one of a submission's values that reads an `entered`
-         *     block: the value's name, and the mark written out as a plain decimal,
-         *     such as `7.5`, as text so it stays exact. Null or "" clears the mark.
-         *     The forge checks a mark against the bounds the task's live version
-         *     gives, and does not read them when the mark is cleared.
+         *     block, written out as a plain decimal, such as `7.5`, as text so it
+         *     stays exact. Null or "" clears the mark. `seen` is the mark the caller was
+         *     shown, as the queue gives it, null for none: when it has changed since,
+         *     nothing is written.
          */
         EnterMarkRequest: {
             /** Mark */
             mark?: string | null;
+            /** Seen */
+            seen: string | null;
             /** Value */
             value: string;
         };
@@ -4257,7 +4173,8 @@ export interface components {
         };
         /**
          * EntrantRef
-         * @description An entrant by its id and the name it is shown under.
+         * @description An entrant by its id and the name it is shown under, its own or its
+         *     member's username, empty when Forgejo gives none.
          */
         EntrantRef: {
             /**
@@ -4269,10 +4186,40 @@ export interface components {
             name: string;
         };
         /**
+         * EntryDefaults
+         * @description `approval` is how each kind of way approves who comes in by it when
+         *     the way does not say.
+         */
+        EntryDefaults: {
+            /** Approval */
+            approval: {
+                [key: string]: components["schemas"]["Approval"];
+            };
+            /** Ways */
+            ways: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
          * EntryKind
          * @enum {string}
          */
         EntryKind: "file" | "directory";
+        /**
+         * EntryMay
+         * @description None for each change the person may make, and otherwise the sentence
+         *     the change would refuse with (`refusals`).
+         */
+        EntryMay: {
+            /** Invite */
+            invite: string | null;
+            /** Leave */
+            leave: string | null;
+            /** Move */
+            move: string | null;
+            /** Rename */
+            rename: string | null;
+        };
         /**
          * ExtensionRequest
          * @description How long, in seconds, the extension moves the due and the close of
@@ -4294,11 +4241,9 @@ export interface components {
          * FailedCheck
          * @description A check that refused its save, for the task's organisers: its
          *     `index` in `checks`, from 1; why it failed, a sentence each, at most
-         *     20; its `runs`; the outcome of each of its steps done once, and of
+         *     20; and by step (`steps`), the outcome of each step done once, and of
          *     each step done per run the outcome it gives once for all its runs
-         *     (`compile_error`, else `finished`), by step (`steps`); the number each
-         *     value's program reported, exactly, or its text, by value; and the fault
-         *     of its steps, null when none. Entrants never read a check.
+         *     (`compile_error`, else `finished`). Entrants never read a check.
          */
         FailedCheck: {
             /** Error */
@@ -4320,22 +4265,19 @@ export interface components {
         };
         /**
          * FeedEntry
-         * @description One grading among a task's or a contest's: the grading as an
-         *     organiser reads it, its task by name, null for a task the platform has
-         *     no name for, its `label`, the letter of its place in the contest's
-         *     `tasks`, null once the contest no longer lists it or its settings do
-         *     not read, and `by`, whose submission it is: the `entrant` by its id and
-         *     `entrant_name`, the name it is shown under, and the member who
-         *     submitted it by `user_id` and `username`, both null when a reconcile
-         *     found it at the forge, the username null when the forge did not say.
-         *     `may_manage` says whether the caller manages its task, so may cancel
-         *     or retry it.
+         * @description One grading among a task's or a contest's: `task` is null for a task
+         *     the platform has no name for, and `label` null once the contest no
+         *     longer lists it or its settings do not read. In `by`, `username` is
+         *     null when Forgejo did not say. `may` says whether the caller may
+         *     retry the grading, score it again and cancel it: null for each they
+         *     may, and otherwise the sentence the action would be refused with.
          */
         FeedEntry: {
             by: components["schemas"]["Submitter"];
             grading: components["schemas"]["Grading"];
             /** Label */
             label: string | null;
+            may: components["schemas"]["GradingMay"];
             /** May Manage */
             may_manage: boolean;
             /** Task */
@@ -4372,13 +4314,11 @@ export interface components {
         };
         /**
          * FileContent
-         * @description One file at one version, with the token a write presents back, and
-         *     `upload` when it is a file an organiser uploaded: its `content` is then
-         *     the pointer to the bytes, never opened as text, and `upload` the size
-         *     and SHA-256 of what it holds. A typed file has none. `version` is the
-         *     commit holding the file as read, the latest change to it or the one it
-         *     was read at; null when the forge names no commit and it was not read
-         *     at one. `href` is where the download door serves it: a task's file at
+         * @description One file at one version, with the token a write presents back. For a
+         *     file an organiser uploaded, `content` is the pointer to the bytes, never
+         *     opened as text, and `upload` the size and SHA-256 of what it holds.
+         *     `version` is null when Forgejo names no commit and it was not read at
+         *     one. `href` is where the download door serves it: a task's file at
          *     `version`, a workflow draft's as last saved; null for a contest's file
          *     and a task's without a version.
          */
@@ -4413,29 +4353,79 @@ export interface components {
             parts: components["schemas"]["FinishedPart"][];
         };
         /**
-         * ForgeUrl
-         * @description Where a browser reaches the forge's own pages: sign-in and the account
+         * ForgejoUrl
+         * @description Where a browser reaches Forgejo's own pages: sign-in and the account
          *     settings. No trailing slash.
          */
-        ForgeUrl: {
+        ForgejoUrl: {
             /** Url */
             url: string;
         };
         /**
+         * Formula
+         * @description A task's stored value as a page shows it: its line, and what it gives.
+         */
+        Formula: {
+            kind: components["schemas"]["Kind"];
+            /** Text */
+            text: string;
+        };
+        /**
+         * FormulaProblem
+         * @description One problem with a line, at the text from `at[0]` up to `at[1]`.
+         */
+        FormulaProblem: {
+            /** At */
+            at: [
+                number,
+                number
+            ];
+            /** Text */
+            text: string;
+        };
+        /**
+         * FreezeRequest
+         * @description Ending the contest's freeze early. Without `confirm` nothing changes,
+         *     and the answer is `confirmation_required` with the words to show.
+         */
+        FreezeRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm: boolean;
+        };
+        /**
+         * FreezeState
+         * @description Where the contest's freeze stands: its `from` and `until`, both null with
+         *     no freeze; and, once a manager ended it early, who, null when Forgejo gives
+         *     none, and when.
+         */
+        FreezeState: {
+            /** Active */
+            active: boolean;
+            /** Ended At */
+            ended_at: string | null;
+            /** Ended By */
+            ended_by: number | null;
+            /** Ended By Name */
+            ended_by_name: string | null;
+            /** From */
+            from: string | null;
+            /** Until */
+            until: string | "organisers" | null;
+        };
+        /**
          * Grading
-         * @description One grading as an organiser managing its task reads it: the submission
-         *     by its number, the publication it grades against, its attempt and
-         *     whether that is the submission's `latest`, the one staff cancel or
-         *     retry, the member who submitted it, `submitted_by`, null when a
-         *     reconcile found it at the forge, where it stands, the reason it failed,
-         *     the sentence staff cancelled it with, its times, and whether
-         *     the platform made it by itself, `automatic`, retrying the attempt before
-         *     it once that failed.
+         * @description One grading as an organiser managing its task reads it: `latest`, the
+         *     attempt a manager cancels or retries; `submitted_by`, the member who sent the
+         *     submission; and `automatic`, the platform made it by itself, retrying
+         *     the attempt before it once that failed.
          *
          *     On a latest attempt that has not finished with a result, still being
-         *     graded, a system error or staff cancelled, `last_good` is the latest
+         *     graded, a system error or a manager cancelled, `last_good` is the latest
          *     earlier attempt that did, the one its submission counts meanwhile on
-         *     the leaderboards and to its contestant; null on any other, and when no
+         *     the leaderboards and to its entrant; null on any other, and when no
          *     attempt has a result.
          *
          *     An attempt that is `over_limit` was made to grade a delayed submission
@@ -4449,7 +4439,7 @@ export interface components {
          *     when a retry would grade it. `regrade` is the regrade of many the
          *     attempt belongs to, null for none; `change`, given only on the feed read
          *     by `regrade`, what that regrade did to the submission. `scored` says
-         *     whether the grading has scoring, so staff may score it again.
+         *     whether the grading has scoring, so a manager may score it again.
          */
         Grading: {
             /** Attempt */
@@ -4500,34 +4490,38 @@ export interface components {
              */
             submitted_at: string;
             /** Submitted By */
-            submitted_by: number | null;
+            submitted_by: number;
+        };
+        /**
+         * GradingMay
+         * @description None for each action the reader may take, else the sentence it would
+         *     refuse with.
+         */
+        GradingMay: {
+            /** Cancel */
+            cancel: string | null;
+            /** Retry */
+            retry: string | null;
+            /** Score Again */
+            score_again: string | null;
         };
         /**
          * GradingStatus
-         * @description Where one grading stands. `queued` waits for its run to be started,
-         *     which happens as soon as the request that made it commits; `dispatched`
-         *     is held by the CI, waiting for a machine; `running` has had a job of its
-         *     run taken by a machine. It ends `done` with a result, `system_error`, a
-         *     grading that failed for a reason of the platform's, never a grade: its
-         *     run could not be started, never began, is gone, or a step of it gave
-         *     nothing or what it gave did not read;
-         *     `cancelled`, by staff ending one in `system_error`, or
-         *     by a rejudge replacing one still being graded; or `over_limit`, made to
-         *     grade a delayed submission again and ended at once, run by nothing,
-         *     since its entrant had no room left under the task's `submissions.max`.
+         * @description Where one grading stands. `system_error` is a failure for a reason of
+         *     the platform's, never a grade. `over_limit` was made to grade a delayed
+         *     submission again and ended at once, since its entrant had no room left
+         *     under the task's `submissions.max`.
          * @enum {string}
          */
         GradingStatus: "queued" | "dispatched" | "running" | "done" | "cancelled" | "system_error" | "over_limit";
         /**
          * Grant
-         * @description What an invite gives once accepted: an organiser's place in a contest,
-         *     which registers the person or puts them in the entrant it names, and
-         *     lets them in by the contest's invite way; a member's place in their
-         *     entrant, asked by one of its members; or one of the organiser roles at
-         *     the invite's scope.
+         * @description What an invite gives once accepted. An entrant place registers the
+         *     person or puts them in the entrant it names, and lets them in by the
+         *     contest's invite way.
          * @enum {string}
          */
-        Grant: "contestant" | "member" | "admin" | "manager" | "observer";
+        Grant: "entrant" | "member" | "admin" | "manager" | "observer";
         /**
          * GrantRequest
          * @description Give the named user `role` at the scope, moving them from any other
@@ -4540,11 +4534,10 @@ export interface components {
         };
         /**
          * Header
-         * @description One displayed column, the same for every row: its `name`, the
-         *     `decimals` it is shown to, null when the leaderboard gives none, the least and
-         *     most it can give, both null unless both are known, and each
-         *     self-reported value it reads, which a page marks on the column's
-         *     header.
+         * @description One displayed column, the same for every row: `decimals` is null when
+         *     the leaderboard gives none, the least and most it can give both null
+         *     unless both are known, and each self-reported value it reads a page
+         *     marks on the column's header.
          */
         Header: {
             /** At Least */
@@ -4577,8 +4570,7 @@ export interface components {
         /**
          * Holder
          * @description Someone holding `role` at the scope asked about, held directly at
-         *     `at_names`: that scope, or a broader one, such as the org of a contest
-         *     whose admin is listed at the contest. `may_change` says whether the
+         *     `at_names`: that scope, or a broader one. `may_change` says whether the
          *     caller may change or take the role, held here and not above.
          */
         Holder: {
@@ -4589,47 +4581,11 @@ export interface components {
             user: components["schemas"]["Person"];
         };
         /**
-         * HoldRequest
-         * @description Ending the contest's hold early. Without `confirm` nothing changes,
-         *     and the answer is `confirmation_required` with the words to show.
-         */
-        HoldRequest: {
-            /**
-             * Confirm
-             * @default false
-             */
-            confirm: boolean;
-        };
-        /**
-         * HoldState
-         * @description Where the contest's hold stands: its `from` and `until`, a time or
-         *     `staff`, both null with no hold; whether it holds now; and, once staff
-         *     ended it early, who, by user id and username, null when the forge gives
-         *     none, and when.
-         */
-        HoldState: {
-            /** Ended At */
-            ended_at: string | null;
-            /** Ended By */
-            ended_by: number | null;
-            /** Ended By Name */
-            ended_by_name: string | null;
-            /** From */
-            from: string | null;
-            /** Holding */
-            holding: boolean;
-            /** Until */
-            until: string | "staff" | null;
-        };
-        /**
          * InputField
-         * @description One input the contestant gives, with what its form shows: its
-         *     `type`, its `label`, the task's, else its key, the `options` of an enum,
-         *     the `default` a value takes when it is left out, `min` and `max` of a
-         *     number, exactly, `max_size`, the most its files may total in bytes, and
-         *     `parts`, on an input given in parts. A number input's default is
-         *     served as its exact digits, as its bounds are. The submit panel shows
-         *     one field or drop zone per input.
+         * @description One input the entrant gives, with what its form shows: its
+         *     `label`, the task's, else its key, and `max_size`, the most its files
+         *     may total in bytes. A number input's default is served as its exact
+         *     digits, as its bounds are.
          */
         InputField: {
             /** Default */
@@ -4656,8 +4612,7 @@ export interface components {
         };
         /**
          * InputPart
-         * @description One part of an input given in parts: the title on its form, and the
-         *     most that part may hold, in bytes.
+         * @description One part of an input given in parts.
          */
         InputPart: {
             /** Max Size */
@@ -4668,8 +4623,7 @@ export interface components {
         /**
          * Invitation
          * @description One of the caller's own invites into an entrant of the contest, still
-         *     waiting: the invite, the entrant, whether an organiser sent it, and when
-         *     it lapses.
+         *     waiting.
          */
         Invitation: {
             /** By Organiser */
@@ -4688,14 +4642,11 @@ export interface components {
         };
         /**
          * Invite
-         * @description An invite: where it is to, by its names, and the title of the contest
-         *     it is at or under, null at an org; what it grants, a place in a
-         *     contest (`contestant`), a member's place in an entrant (`member`) or an
-         *     organiser role, the entrant it asks someone into, if any, the username
-         *     or the address it names, who sent it, where it stands, whether it has
-         *     lapsed, its dates, and what became of its mail: `waiting`, `sent`,
-         *     `failed`, or `off` where the deployment sends no mail. `may_change`
-         *     says whether the caller may send it again or withdraw it.
+         * @description An invite: the title of the contest it is at or under, null at an org;
+         *     what it grants, a place in a contest (`entrant`), a member's place in
+         *     an entrant (`member`) or an organiser role; and what became of its mail:
+         *     `waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.
+         *     `may_change` says whether the caller may send it again or withdraw it.
          */
         Invite: {
             /** Contest Title */
@@ -4736,9 +4687,7 @@ export interface components {
         };
         /**
          * InvitedIn
-         * @description An invite into an entrant still waiting: its id, the username or the
-         *     address it names, who sent it, whether an organiser sent it, and when it
-         *     lapses.
+         * @description An invite into an entrant still waiting.
          */
         InvitedIn: {
             /** By Organiser */
@@ -4762,11 +4711,11 @@ export interface components {
         };
         /**
          * InviteRequest
-         * @description Who to invite, by exactly one of `username` and `email`, to what, for
-         *     how many days the invite stands, 14 unless given, and, for a place in a
-         *     contest, the `entrant` it puts them straight into, by its id, or none to
-         *     register them on their own. A member's place in an entrant is offered by
-         *     the entrant's members, never here.
+         * @description Who to invite, by exactly one of `username` and `email`, for how many
+         *     days the invite stands, 14 unless given, and, for a place in a contest,
+         *     the `entrant` it puts them straight into, or none to register them on
+         *     their own. A member's place in an entrant is offered by the entrant's
+         *     members, never here.
          */
         InviteRequest: {
             /** Days */
@@ -4779,7 +4728,7 @@ export interface components {
              * Grants
              * @enum {string}
              */
-            grants: "admin" | "manager" | "observer" | "contestant";
+            grants: "admin" | "manager" | "observer" | "entrant";
             /** Username */
             username?: string | null;
         };
@@ -4789,8 +4738,15 @@ export interface components {
          */
         InviteStatus: "pending" | "accepted" | "declined" | "withdrawn";
         /**
+         * Kind
+         * @description What an input of a block takes, or what a form gives. `either` is a
+         *     number or a submission's results.
+         * @enum {string}
+         */
+        Kind: "number" | "text" | "runs" | "run" | "results" | "submission" | "number_or_text" | "either" | "name" | "directions" | "weights" | "missing" | "path" | "language";
+        /**
          * Language
-         * @description A language a program may be written in: its `id` and the `name` shown.
+         * @description A language a program may be written in.
          */
         Language: {
             /** Id */
@@ -4800,35 +4756,34 @@ export interface components {
         };
         /**
          * Leaderboard
-         * @description One leaderboard as the caller reads it: the headers of the columns listed
-         *     to them, the keys its rows were sorted by and the sort keys `dropped`,
-         *     hidden on a row served or not listed, its rows cut to its audience, and
-         *     `held_from`, when the hold holds other rows from, null when it holds
-         *     nothing for the caller. `staff` says the caller reads it as staff, who
-         *     alone are told a header's bounds.
+         * @description One leaderboard as the caller reads it: the sort keys `dropped`,
+         *     hidden on a row served, its rows cut to its audience, and
+         *     `frozen_from`, null when nothing is frozen for the caller. `as_organiser`
+         *     says the caller reads it as an organiser, and organisers alone are told a header's
+         *     bounds.
          */
         Leaderboard: {
+            /** As Organiser */
+            as_organiser: boolean;
             audience: components["schemas"]["LeaderboardAudience"];
             /** Dropped */
             dropped: string[];
+            /** Frozen From */
+            frozen_from: string | null;
             /** Headers */
             headers: components["schemas"]["Header"][];
-            /** Held From */
-            held_from: string | null;
             /** Key */
             key: string;
             /** Rows */
             rows: components["schemas"]["LeaderboardRow"][];
             /** Sort */
             sort: components["schemas"]["SortKey"][];
-            /** Staff */
-            staff: boolean;
             /** Title */
             title: string;
         };
         /**
          * LeaderboardAudience
-         * @description Who a leaderboard is for: `staff`, `entrants` or `everyone`, and which
+         * @description Who a leaderboard is for: `organisers`, `entrants` or `everyone`, and which
          *     `rows` they are given: `all`, `own`, or a number of top rows.
          */
         LeaderboardAudience: {
@@ -4838,19 +4793,16 @@ export interface components {
              * Who
              * @enum {string}
              */
-            who: "staff" | "entrants" | "everyone";
+            who: "organisers" | "entrants" | "everyone";
         };
         /**
          * LeaderboardCell
          * @description One listed column of a row: its `number`, null when missing, hidden,
          *     waiting or text; its `text`, null when it is a number, missing or an
-         *     outcome's word; its `outcome`, an outcome's word with its colour, drawn
-         *     as the runs table draws it;
-         *     whether it is `hidden` from the caller, having read
-         *     something they are not shown, told only on the caller's own row and to
-         *     staff and false elsewhere; the submissions it counted; and those it
-         *     left out as still waiting, both null unless the row is the caller's
-         *     own or they are staff.
+         *     outcome's word; whether it is `hidden` from the caller, told only on the
+         *     caller's own row and to organisers and false elsewhere; and `counted` and
+         *     `waiting`, both null unless the row is the caller's own or they are
+         *     organisers.
          */
         LeaderboardCell: {
             /** Column */
@@ -4870,9 +4822,7 @@ export interface components {
         /**
          * LeaderboardDiff
          * @description One leaderboard that reads the regraded task, directly or through another
-         *     leaderboard's column, as staff read it, every row and cell and no hold: its
-         *     key and title, its displayed columns' headers as they stand after, the
-         *     columns it sorts by, and each row in its order after the regrade;
+         *     leaderboard's column, as organisers read it, every row and cell and no freeze;
          *     `unread` with no rows when the publication the results counted under
          *     before no longer reads, so there is nothing to compare.
          */
@@ -4891,50 +4841,58 @@ export interface components {
             unread: boolean;
         };
         /**
+         * LeaderboardPlace
+         * @description A leaderboard's column's place: the contest's tasks, by id; and, when
+         *     known, each task's values' trees in the publication the contest resolves
+         *     it against, by name.
+         */
+        LeaderboardPlace: {
+            /** Column */
+            column: string;
+            /** Leaderboard */
+            leaderboard: string;
+            /** Leaderboards */
+            leaderboards?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Task Values */
+            task_values?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            } | null;
+            /** Tasks */
+            tasks?: string[];
+        };
+        /**
          * LeaderboardRow
          * @description A row on the leaderboard: its place, shared by rows equal on every sort
-         *     key, null on a leaderboard with no `sort`, when a sort key was dropped for
-         *     the caller, and on a leaderboard showing them only their own row; whose it
-         *     is; its listed cells in order; `held`, how many of its submissions
-         *     the hold keeps from the caller; and `grading`, how many of its
-         *     submissions to the tasks the leaderboard reads still grade, a value the
-         *     caller is shown still to come, null unless the row is the caller's
-         *     own or they are staff.
+         *     key, null on a leaderboard with no `sort`, when the caller is not given
+         *     every sort key, and on a leaderboard showing them only their own row;
+         *     `frozen`, how many of its submissions the freeze keeps from the caller; and
+         *     `grading`, how many of its submissions still grade, null unless the row
+         *     is the caller's own or they read it as an organiser.
          */
         LeaderboardRow: {
             /** Cells */
             cells: components["schemas"]["LeaderboardCell"][];
+            entrant: components["schemas"]["EntrantRef"];
+            /** Frozen */
+            frozen: number;
             /** Grading */
             grading: number | null;
-            /** Held */
-            held: number;
             /** Place */
             place: number | null;
-            row: components["schemas"]["LeaderboardRowOwner"];
-        };
-        /**
-         * LeaderboardRowOwner
-         * @description Whose a row is: an entrant by its id, and the name it is shown under,
-         *     its own or its member's username, empty when the forge gives none.
-         */
-        LeaderboardRowOwner: {
-            /**
-             * Entrant
-             * Format: uuid
-             */
-            entrant: string;
-            /** Name */
-            name: string;
         };
         /**
          * LimitSource
-         * @description A container limit raised to `n * scale + add` when that is more,
-         *     `scale` and `add` exactly as the declaration writes them, `n` read
-         *     from exactly one of `input`; `sum`, the sum of an input over every
-         *     program of a programs port, `<port>.<input>`; and `max`, the largest
-         *     of one. The other two are null. The input is a number, or an enum
-         *     whose options the declaration gives each a number, which this leaves
-         *     out.
+         * @description A container limit raised to `n * scale + add` when that is more, `n`
+         *     read from exactly one of `input`; `sum`, the sum of an input over every
+         *     program of a programs port, `<port>.<input>`; and `max`, the largest of
+         *     one. The input is a number, or an enum whose options the declaration
+         *     gives each a number, which this leaves out.
          */
         LimitSource: {
             /**
@@ -4956,10 +4914,9 @@ export interface components {
         };
         /**
          * ListedContest
-         * @description A contest in its org's list or read alone, by name, with its state,
-         *     start and end as its settings say them, all three null when its
-         *     settings cannot be read. `may` is what the caller may do there, told
-         *     even then.
+         * @description A contest in its org's list or read alone: its state, start and end
+         *     are all three null when its settings cannot be read. `may` is what the
+         *     caller may do there, told even then.
          */
         ListedContest: {
             /** End */
@@ -4983,28 +4940,20 @@ export interface components {
         };
         /**
          * Locks
-         * @description When an entrant's roster locks: at the contest's start, or at the
-         *     entrant's first submission.
+         * @description When an entrant's roster locks.
          * @enum {string}
          */
         Locks: "start" | "first_submission";
         /**
          * MailStatus
-         * @description What became of an invite's mail: `waiting` until it is handed to the
-         *     mail server, `sent` once it took it, `failed` when it could not be sent,
-         *     the server refusing, not answering, or there being no address to send it
-         *     to, and `off` where the deployment has no mail server. A mail still
-         *     `waiting` minutes on was cut short by a restart, and is sent again from
-         *     the invite.
+         * @description What became of an invite's mail. One a restart cut short is `failed`.
          * @enum {string}
          */
         MailStatus: "waiting" | "sent" | "failed" | "off";
         /**
          * Marks
-         * @description The marks the caller's row holds on a task, for a leaderboard reading which
-         *     of its submissions an entrant marks: the numbers of the submissions
-         *     marked, the most it may hold, and the row's close on the task, after
-         *     which they are frozen.
+         * @description The marks the caller's entrant holds on a task, frozen after the entrant's
+         *     close on the task.
          */
         Marks: {
             /**
@@ -5022,12 +4971,9 @@ export interface components {
         /**
          * Me
          * @description The signed-in user and their roles at every scope. `degraded` is set
-         *     when the forge did not answer and the identity comes from the session.
-         *     `orgs` are the names of the orgs a role of theirs reaches, at the org or
-         *     inside it; `contests` the contests a role of theirs is held at or
-         *     inside, and `tasks` the tasks one is held at, by name only; and
-         *     `workflow_owners` the owners they may make a workflow under: their own
-         *     username first, then each org they manage.
+         *     when Forgejo did not answer and the identity comes from the session.
+         *     `workflow_owners` are the owners they may make a workflow under: their
+         *     own username first, then each org they manage.
          */
         Me: {
             /** Contests */
@@ -5046,9 +4992,7 @@ export interface components {
         };
         /**
          * Member
-         * @description Someone in an entrant: their id, who they are, null once their account
-         *     is gone, the way they came in by, `invite`, `signup` or `organiser`, that
-         *     way's name, if it has one, and when they joined.
+         * @description Someone in an entrant: `user` is null once their account is gone.
          */
         Member: {
             /**
@@ -5076,9 +5020,7 @@ export interface components {
         };
         /**
          * Message
-         * @description One message under a question: whether the asker wrote it, what it
-         *     says, when, and, on the message a public answer leaves, the
-         *     announcement it was answered in.
+         * @description `announcement` is set on the message a public answer leaves.
          */
         Message: {
             announcement: components["schemas"]["AnnouncementLink"] | null;
@@ -5093,6 +5035,17 @@ export interface components {
             from_asker: boolean;
         };
         /**
+         * Missing
+         * @description `statement`, or the top key of `task.yaml` its save is refused at,
+         *     `task` for the file as a whole, with the first problem there.
+         */
+        Missing: {
+            /** Part */
+            part: string;
+            /** Text */
+            text: string;
+        };
+        /**
          * MoveRequest
          * @description The entrant of the same contest to move the member to, by its id.
          */
@@ -5105,12 +5058,13 @@ export interface components {
         };
         /**
          * MyEntry
-         * @description The caller's registration panel: their entrant, if any, their own
-         *     invites into the contest's entrants, whether the registration window is
-         *     open, whether they can register and, when they cannot, why; whether to
-         *     ask them for a code, true only when a code would let them in; and the
-         *     contest's sizes, the most and the fewest people in an entrant, and when
-         *     an entrant's roster locks, at the `start` or at its `first_submission`.
+         * @description The caller's registration panel. `asks_code` is true only when a code
+         *     would let them in. `may` says whether the caller may rename their
+         *     entrant, invite someone into it, leave it, and move to another by
+         *     accepting its invite: null for each they may, and otherwise the sentence
+         *     the change would be refused with before it looks at what it is given.
+         *     `leaving_deletes` says whether their leaving would delete the entrant,
+         *     nobody being left in it and nothing submitted.
          */
         MyEntry: {
             /** Asks Code */
@@ -5122,7 +5076,10 @@ export interface components {
             fewest: number;
             /** Invitations */
             invitations: components["schemas"]["Invitation"][];
+            /** Leaving Deletes */
+            leaving_deletes: boolean;
             locks: components["schemas"]["Locks"];
+            may: components["schemas"]["EntryMay"];
             /** Most */
             most: number;
             refused: components["schemas"]["Refusal"] | null;
@@ -5147,12 +5104,10 @@ export interface components {
         };
         /**
          * NewMachine
-         * @description A machine made at the CI: the command that sets it up, and the token
-         *     it asks for, shown once.
+         * @description The token is shown once.
          */
         NewMachine: {
-            /** Command */
-            command: string;
+            commands: components["schemas"]["SetupCommands"];
             /** Id */
             id: number;
             /** Name */
@@ -5175,8 +5130,7 @@ export interface components {
         /**
          * OnceShown
          * @description What a grading's steps done once reported, and what a step done per
-         *     run gives once for all its runs, as its reader is shown it: numbers,
-         *     exactly, outcomes, and texts, the compile log among them; for an
+         *     run gives once for all its runs, the compile log among them; for an
          *     entrant, only the reports `show` lists under `outputs`, by name.
          */
         OnceShown: {
@@ -5213,7 +5167,7 @@ export interface components {
         /**
          * Option
          * @description One option of an enum input: its `id`, what a submission gives, and
-         *     its `name`, what the form shows, a language by its name.
+         *     its `name`, what the form shows.
          */
         Option: {
             /** Id */
@@ -5223,9 +5177,7 @@ export interface components {
         };
         /**
          * Org
-         * @description An org as its organisers read it: the name it is shown under, none
-         *     while it has none of its own, its description, and what the reader may
-         *     do there.
+         * @description An org as its organisers read it.
          */
         Org: {
             /** Description */
@@ -5294,12 +5246,9 @@ export interface components {
         /**
          * OrganisedResult
          * @description A submission's grading as organisers read it beside the grading
-         *     itself: the payload its contestant reads, with everything filled in as
+         *     itself: the payload its entrant reads, with everything filled in as
          *     once the task has revealed. `status` is the grading's own, as in the
-         *     gradings routes. Every value, run, field and setting is there at once,
-         *     each value with the first moment it shows at and what it read, and
-         *     `facts` holds `seconds_late`,
-         *     `seconds` and `compiled` as the values read them.
+         *     gradings routes.
          */
         OrganisedResult: {
             /** Attempt */
@@ -5351,9 +5300,7 @@ export interface components {
         };
         /**
          * OrganisedSubmission
-         * @description One submission of an entrant, as organisers read it: its number
-         *     among the entrant's, when it was taken, and its grading with everything
-         *     filled in.
+         * @description One submission of an entrant, as organisers read it.
          */
         OrganisedSubmission: {
             grading: components["schemas"]["OrganisedResult"] | null;
@@ -5367,24 +5314,30 @@ export interface components {
         };
         /**
          * OrgMachine
-         * @description One machine as the Machines section shows it: what it has, from its
-         *     showing label, none before its first start.
+         * @description What it has is read from its showing label, none before its first
+         *     start and when its labels do not read, which `problem` then tells.
+         *     `kind` is none before its first start, and `update` is the lines to run on
+         *     a Standard machine that is out of date.
          */
         OrgMachine: {
             /** Id */
             id: number;
+            /** Kind */
+            kind: ("standard" | "strict") | null;
             /** Name */
             name: string;
             /** Online */
             online: boolean;
+            /** Problem */
+            problem: string | null;
             spec: components["schemas"]["Spec"] | null;
+            /** Update */
+            update: string | null;
         };
         /**
          * OrgMay
-         * @description At an org: change what it says about itself (`orgs.update`), make a
-         *     contest in it (`contests.create`), read, change and give admin to its
-         *     organisers (`roles.holders`, `roles.grant` and `roles.revoke`), and
-         *     add, list and remove its machines (`machines`).
+         * @description At an org: edit it, make a contest in it, see, change and give admin
+         *     to its organisers, and manage its machines.
          */
         OrgMay: {
             /** Create Contest */
@@ -5399,6 +5352,16 @@ export interface components {
             manage_people: boolean;
             /** See People */
             see_people: boolean;
+        };
+        /**
+         * OrgProfile
+         * @description An org's own fields at the git host, which its admin changes.
+         */
+        OrgProfile: {
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string | null;
         };
         /**
          * Outcome
@@ -5437,7 +5400,7 @@ export interface components {
         };
         /**
          * Person
-         * @description Someone as another person sees them, by their forge id. Their email
+         * @description Someone as another person sees them, by their Forgejo id. Their email
          *     stays out.
          */
         Person: {
@@ -5480,11 +5443,9 @@ export interface components {
         };
         /**
          * PlaceMay
-         * @description At a contest or a task: change it (`files.write`, `task_save.save`
-         *     and every other manager's action there), change its admin-only
-         *     settings, and read, change and give admin to its organisers.
-         *     `locked_keys` are the settings file's top keys a save of theirs may not
-         *     change: the admin-only ones, unless they are an admin.
+         * @description At a contest or a task. `locked_keys` are the settings file's top keys
+         *     a save of theirs may not change: the admin-only ones, unless they are an
+         *     admin.
          */
         PlaceMay: {
             /** Edit Admin Settings */
@@ -5500,13 +5461,14 @@ export interface components {
             /** See People */
             see_people: boolean;
         };
-        /** Preparation */
+        /**
+         * Preparation
+         * @description `errors` are the problems behind `reason` that have a place in the
+         *     task, such as a package that cannot be installed; empty otherwise.
+         */
         Preparation: {
-            /**
-             * Deadline At
-             * Format: date-time
-             */
-            deadline_at: string;
+            /** Errors */
+            errors: components["schemas"]["DefinitionError"][];
             /**
              * Id
              * Format: uuid
@@ -5519,7 +5481,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "preparing" | "ready" | "refused" | "replaced";
+            status: "preparing" | "ready" | "refused";
         };
         /** Preparing */
         Preparing: {
@@ -5540,9 +5502,7 @@ export interface components {
         /**
          * Primitive
          * @description A primitive, `ref` being what a step's `use:` names and `name` the id
-         *     a new step of it takes. Its declaration is in `title` and
-         *     `description`, what the editor shows of it, and in `forms`, the ways to
-         *     use it.
+         *     a new step of it takes.
          */
         Primitive: {
             /** Description */
@@ -5560,9 +5520,8 @@ export interface components {
         };
         /**
          * PrimitiveForm
-         * @description One way to use a primitive. The editor shows `description`; the
-         *     ports and limits are what a step of this form gives and takes. Nothing
-         *     here is the step's choice of form: the save picks it.
+         * @description One way to use a primitive. Nothing here is the step's choice of form:
+         *     the save picks it.
          */
         PrimitiveForm: {
             /** Description */
@@ -5588,19 +5547,13 @@ export interface components {
         };
         /**
          * PrimitivePort
-         * @description One port: its type, the options an enum takes, whether it may be left out,
-         *     on an input whether the primitive runs what arrives there, on a `number`
-         *     output which way is `better` and the bounds every value lies within,
-         *     both inclusive, on a `programs` port the `inputs` each program takes and
-         *     the `outputs` the primitive gives of each, on a file or folder input
-         *     whether it takes several values, a list wired one item at a time
-         *     (`many`), and a sentence saying what it takes or gives back, none when
-         *     the primitive gives none. An outcome output carries `outcomes`: each
-         *     word it may give, in the declaration's order, with the colour it is
-         *     shown in (`finished`: green); none on every other port. `reserved` marks
-         *     the declaration's own `outcome` port, which forge alone reads and no
-         *     workflow wires. An input port's `accepts` lists the types a wire into it
-         *     may carry; an output's is none.
+         * @description One port: on a `number` output the bounds every value lies within,
+         *     both inclusive; on a file or folder input whether it takes several
+         *     values, a list wired one item at a time (`many`). An outcome output
+         *     carries `outcomes`: each word it may give, in the declaration's order,
+         *     with the colour it is shown in; none on every other port. `reserved`
+         *     marks the declaration's own `outcome` port, which forge alone reads and
+         *     no workflow wires. An output's `accepts` is none.
          */
         PrimitivePort: {
             /** Accepts */
@@ -5663,20 +5616,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /**
-         * PublicAnswer
-         * @description A public answer: the announcement every entrant reads, and the
-         *     question as it now stands, with the message naming it.
-         */
+        /** PublicAnswer */
         PublicAnswer: {
             announcement: components["schemas"]["Announcement"];
-            question: components["schemas"]["Clarification"];
+            question: components["schemas"]["Question"];
         };
         /**
          * PublicAnswerRequest
-         * @description An answer made public: the announcement's title and text, and
-         *     whether to mark the question answered, as a reply's "Mark it answered"
-         *     does; it is unless `mark` is false.
+         * @description An answer made public, and whether to mark the question answered, as a
+         *     reply's "Mark it answered" does.
          */
         PublicAnswerRequest: {
             /** Body */
@@ -5691,15 +5639,9 @@ export interface components {
         };
         /**
          * Publication
-         * @description One publication: its number among the task's publications, the version
-         *     it froze, whether it changed how the task grades and what, and when.
-         *     Which workflow each of its
-         *     workflow names was at the forge stays out. `check` is where its save's
-         *     check stands, null once it passed or on a task that is not checked;
-         *     once it is `refused`, `failed_checks` lists each of the task's checks
-         *     that did not get what it expects, or `failed_packages` the log of each
-         *     build of its packages that failed, which names the package; both empty
-         *     otherwise.
+         * @description One publication. Which workflow each of its workflow names was at
+         *     Forgejo stays out. Once `check` is `refused`, `failed_checks` lists each
+         *     of the task's checks that did not get what it expects, empty otherwise.
          */
         Publication: {
             /**
@@ -5716,11 +5658,6 @@ export interface components {
              * @default []
              */
             failed_checks: components["schemas"]["FailedCheck"][];
-            /**
-             * Failed Packages
-             * @default []
-             */
-            failed_packages: string[];
             /** Grading Changed */
             grading_changed: boolean;
             /** Number */
@@ -5730,9 +5667,8 @@ export interface components {
         };
         /**
          * PublicContest
-         * @description A public contest `where` it is, by the names of its org and itself,
-         *     with its title as `name`, what it says of itself and when it runs.
-         *     `tasks` are its released tasks, and empty in the list of contests.
+         * @description A public contest, with its title as `name`. `tasks` are its released
+         *     tasks, and empty in the list of contests.
          */
         PublicContest: {
             /** Description */
@@ -5756,8 +5692,7 @@ export interface components {
         /**
          * PublicStatement
          * @description A released task of a public contest with its statement in Markdown,
-         *     and the runs and settings its `show` shows now, as a task's page has
-         *     them.
+         *     and the runs and settings its `show` shows now.
          */
         PublicStatement: {
             /**
@@ -5778,8 +5713,7 @@ export interface components {
         };
         /**
          * PublicTask
-         * @description A released task of a public contest: its name, the label the contest
-         *     gives it, and its title.
+         * @description A released task of a public contest.
          */
         PublicTask: {
             /** Label */
@@ -5791,17 +5725,12 @@ export interface components {
         };
         /**
          * Published
-         * @description A save that published: the new publication's number among the task's,
-         *     whether it changed how the task grades, and what, the notes the save
-         *     makes of the task beside publishing it, how many submissions it
-         *     `regraded`, queued to be graded again against it, and `rescored`,
-         *     scored again without grading, and what it did,
-         *     `effect`, in the words the question before a save in a running contest
-         *     uses. `check` is `checking` while the new publication is checked before
-         *     it takes over, as is a save of the same files that checks a refused one
-         *     again. `regrade` is the regrade the save started, whose summary the
-         *     task's regrades read, null when it started none now: a task checked
-         *     first starts its regrade once the check passes.
+         * @description A save that published: how many submissions it `regraded`, queued to
+         *     be graded again against it, and `rescored`, scored again without
+         *     grading. `check` is `checking` while the new publication is checked
+         *     before it takes over, as is a save of the same files that checks a
+         *     refused one again. `regrade` is null when it started none now: a task
+         *     checked first starts its regrade once the check passes.
          */
         Published: {
             /** Changes */
@@ -5832,24 +5761,72 @@ export interface components {
             notes: string[];
         };
         /**
+         * Question
+         * @description One question. `asker` is its desk, the entrant's `entrant.<id>`;
+         *     `may_answer` is whether the reader manages its contest.
+         */
+        Question: {
+            /** Answered */
+            answered: boolean;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /** Asker */
+            asker: string;
+            /** Body */
+            body: string;
+            /** Closed */
+            closed: boolean;
+            contest: components["schemas"]["ScopeNames"];
+            /** May Answer */
+            may_answer: boolean;
+            /** Messages */
+            messages: components["schemas"]["Message"][];
+            /** Number */
+            number: number;
+            /** Task */
+            task: string | null;
+            /** Title */
+            title: string;
+        };
+        /**
          * QuestionRequest
          * @description A question's title and text, and the name of the task it is about,
-         *     when it is about one released to the asker.
+         *     when it is about one released to the asker. `idempotency_key` is made
+         *     once for each question, as a submit's is, so one sent again is asked once.
          */
         QuestionRequest: {
             /** Body */
             body: string;
+            /** Idempotency Key */
+            idempotency_key: string;
             /** Task */
             task?: string | null;
             /** Title */
             title: string;
         };
         /**
+         * QueuedEntrant
+         * @description An entrant in a task's grading queue: when the task closed for them, their
+         *     extension included, and the submissions their cells counted, oldest first.
+         */
+        QueuedEntrant: {
+            /**
+             * Closed At
+             * Format: date-time
+             */
+            closed_at: string;
+            entrant: components["schemas"]["EntrantRef"];
+            /** Submissions */
+            submissions: components["schemas"]["QueuedSubmission"][];
+        };
+        /**
          * QueueDepth
-         * @description How many of a contest's gradings wait: for a machine, `queued`, whose
-         *     run is not started yet, and `dispatched`, whose run the CI holds until a
-         *     machine takes it; and for staff, `failed`, the latest attempts of
-         *     submissions that read as a system error.
+         * @description `dispatched` gradings are held by the CI until a machine takes them;
+         *     `failed` counts latest attempts that read as a system error, and `total`
+         *     every grading there is, done or not.
          */
         QueueDepth: {
             /** Dispatched */
@@ -5858,13 +5835,25 @@ export interface components {
             failed: number;
             /** Queued */
             queued: number;
+            /** Total */
+            total: number;
         };
         /**
          * QueuedMark
          * @description One of the task's `entered` values and the submission's mark for it,
-         *     null while none is entered.
+         *     null while none is entered, with the least and the most it may be.
          */
         QueuedMark: {
+            /**
+             * At Least
+             * @example 82.5
+             */
+            at_least: string;
+            /**
+             * At Most
+             * @example 82.5
+             */
+            at_most: string;
             /** Mark */
             mark: string | null;
             /** Value */
@@ -5872,9 +5861,8 @@ export interface components {
         };
         /**
          * QueuedSubmission
-         * @description A submission a row's cells counted: its number, each cell that
-         *     counted it, and each of the task's `entered` values with its mark, in
-         *     the task's order.
+         * @description A submission an entrant's cells counted, with each of the task's `entered`
+         *     values and its mark, in the task's order.
          */
         QueuedSubmission: {
             /** Counted By */
@@ -5883,22 +5871,6 @@ export interface components {
             marks: components["schemas"]["QueuedMark"][];
             /** Number */
             number: number;
-        };
-        /**
-         * QueueRow
-         * @description A row in a task's grading queue: whose it is, when the task closed
-         *     for it, its extension included, and the submissions to the task its
-         *     cells counted, oldest first.
-         */
-        QueueRow: {
-            /**
-             * Closed At
-             * Format: date-time
-             */
-            closed_at: string;
-            row: components["schemas"]["LeaderboardRowOwner"];
-            /** Submissions */
-            submissions: components["schemas"]["QueuedSubmission"][];
         };
         /**
          * Rate
@@ -5920,16 +5892,14 @@ export interface components {
         };
         /**
          * Refusal
-         * @description Why the caller cannot register now: the code registering would be
-         *     refused with, or `forge_unavailable` when their addresses could not be
-         *     checked just now, and its sentence.
+         * @description Why the caller cannot register now, as a code and its sentence.
          */
         Refusal: {
             /**
              * Code
              * @enum {string}
              */
-            code: "registration_closed" | "is_staff" | "already_registered" | "invite_required" | "wrong_invite_code" | "domain_not_allowed" | "contest_full" | "forge_unavailable";
+            code: "registration_closed" | "is_organiser" | "already_registered" | "invite_required" | "wrong_invite_code" | "domain_not_allowed" | "contest_full" | "forgejo_unavailable";
             /** Detail */
             detail: string;
         };
@@ -5952,17 +5922,15 @@ export interface components {
         };
         /**
          * RegradeCause
-         * @description What started a regrade of many: staff's `rejudge` of the task, or the
-         *     `save` that published a change to how it grades.
          * @enum {string}
          */
         RegradeCause: "rejudge" | "save";
         /**
          * RegradeChange
-         * @description What a regrade did to one submission: `change`, and the attempt
-         *     whose result it replaced, `earlier`, the one that counted when the
-         *     regrade began, null when there was none, beside its own attempt, `now`,
-         *     null while it has no result.
+         * @description What a regrade did to one submission: the attempt whose result it
+         *     replaced, `earlier`, the one that counted when the regrade began, null
+         *     when there was none, beside its own attempt, `now`, null while it has no
+         *     result.
          *
          *     `regraded`, graded with an earlier result; `new`, graded with no earlier
          *     result; `running`, still being graded; `failed`, no result yet, its
@@ -5995,17 +5963,13 @@ export interface components {
         /**
          * RegradeSummary
          * @description A task's latest regrade of many as the contest's page shows it, "Regrade
-         *     of A: 120 graded": its id, the one the feed is read by; its task by name
-         *     and `label`, the letter of its place in the contest's `tasks`, null once
-         *     the contest no longer lists it; what started it, `cause`, a staff
-         *     `rejudge` or the `save` that published `publication`, the publication
-         *     its attempts grade against; when and by whom, by user id and
-         *     `started_by_name`, their username, null when the forge does not say; how
-         *     many submissions it took, `total`; how many it `graded`, finishing with
-         *     a result (`regraded` and `new` together); whether any is still
-         *     `running`; and `counts`, by change. It stays until a newer regrade of
-         *     the task replaces it or a manager of the task dismisses it.
-         *     `may_manage` says whether the caller may dismiss it.
+         *     of A: 120 graded": `label`, the letter of its place in the contest's
+         *     `tasks`, null once the contest no longer lists it; `cause`, a manager's
+         *     `rejudge` or the `save` that published `publication`;
+         *     `started_by_name`, null when Forgejo does not say; and how many it
+         *     `graded`, finishing with a result (`regraded` and `new` together). It
+         *     stays until a newer regrade of the task replaces it or a manager of the
+         *     task dismisses it.
          */
         RegradeSummary: {
             cause: components["schemas"]["RegradeCause"];
@@ -6049,12 +6013,10 @@ export interface components {
         };
         /**
          * Rejudged
-         * @description What a rejudge did: the publication the new attempts grade against,
-         *     how many it queued, how many unfinished attempts against an older
-         *     publication it cancelled first, how many it left to finish against
-         *     the current one, how many delayed submissions it ended `over_limit`,
-         *     their entrants at the task's most submissions, and `regrade`, the
-         *     regrade of many it is kept as, null when it made no attempt.
+         * @description What a rejudge did: `cancelled`, the unfinished attempts against an
+         *     older publication it cancelled first; `left_running`, those it left to
+         *     finish against the current one; and `regrade`, null when it made no
+         *     attempt.
          */
         Rejudged: {
             /** Cancelled */
@@ -6069,6 +6031,21 @@ export interface components {
             queued: number;
             /** Regrade */
             regrade: string | null;
+        };
+        /**
+         * ReplyRequest
+         * @description An organiser's reply, and whether it marks the question answered.
+         */
+        ReplyRequest: {
+            /** Body */
+            body: string;
+            /** Idempotency Key */
+            idempotency_key: string;
+            /**
+             * Mark
+             * @default false
+             */
+            mark: boolean;
         };
         /**
          * RequestChange
@@ -6106,51 +6083,31 @@ export interface components {
         };
         /**
          * Result
-         * @description The attempt of a submission's grading that counts, as its contestant
+         * @description The attempt of a submission's grading that counts, as its entrant
          *     sees it: the latest that finished with a result, as the leaderboards
          *     count it, so a regrade under way, a failure or a cancel leaves the
-         *     result as it was, and while none has, the latest. Its id, attempt and
-         *     status, in the contestant's words: `queued` until its run is started,
-         *     `grading` while it is graded, `graded` once it has a result, `delayed`
-         *     while it has none and its grading failed on the platform's side,
-         *     `over_limit` once it was to be graded again with no room left under the
-         *     task's most submissions, and `cancelled` once staff end it; organisers
-         *     read the grading's own status in the gradings routes. A `delayed` one
-         *     carries nothing else: it is tried again once by itself, and then waits
-         *     for staff, who grade it again or end it: then it is `cancelled`, with
-         *     `reason`, the sentence they gave, which is null on every other status. A
-         *     delayed one is graded again only while its
-         *     entrant's submissions with a result, those waiting that are not
-         *     delayed, and the delayed ones made before it are fewer than the task's
-         *     most, so the first ones to get a result count, and otherwise it is
-         *     `over_limit`, with `limit`,
-         *     the most it reached ("Not graded: you had reached the limit of 10
-         *     submissions for this task."), and nothing else; `limit` is null on every
-         *     other status.
+         *     result as it was, and while none has, the latest. Its status is in the
+         *     entrant's words: `delayed` while it has no result and its grading
+         *     failed on the platform's side; organisers read the grading's own status
+         *     in the gradings routes. A `delayed` one is tried again once by itself,
+         *     and then waits for a manager, who grades it again or ends it: then it is
+         *     `cancelled`, with `reason`, the sentence they gave. A delayed one is
+         *     graded again only while its entrant's submissions with a result, those
+         *     waiting that are not delayed, and the delayed ones made before it are
+         *     fewer than the task's most, so the first ones to get a result count,
+         *     and otherwise it is `over_limit`, with `limit`, the most it reached.
          *
-         *     `run_values` holds each value of its scoring its entrant is shown,
-         *     worked out on every read, and `runs` the runs its run entries show,
-         *     each with the fields it names: those listed under `always` from the
-         *     start, those under `after_deadline` once the task reveals, and those
-         *     under `after_release` while staff have released the task's results,
-         *     hidden again when they take the release back. The moments are
-         *     separate, so a release before the deadline shows `after_release`'s
-         *     and not `after_deadline`'s. `once` holds what its steps done once
-         *     reported, and what a step done per run gives once for all its runs, that
-         *     `outputs` lists, the compile log among them when listed; `compiled`
-         *     1, or 0 when the entrant's code did not compile, while `outputs` lists
-         *     it, null while its compile is still to run; and `inputs` the task's
-         *     settings `inputs` lists, a number or text as it is and a file or
-         *     folder as `{"file": <path>}` or `{"folder": <path>}`, fetched by its
-         *     own route. A task with nothing shown during the contest is `submitted`
-         *     until the reveal, which a page words "Submitted, results after the
-         *     contest". A grading whose runs failed for the platform is `delayed`
-         *     with the runs it gave, a value reading one of them `waiting`; before
-         *     the reveal, one that failed only on runs its entrant is not shown is
-         *     `graded`. `reveal_at` is when the task
-         *     reveals, until then, as what its entrant reads changes then with no
-         *     grading's change to say so, so a page open on it reads it again then;
-         *     null once it has revealed.
+         *     The moments of `show` are separate, so a release before the deadline
+         *     shows `after_release`'s and not `after_deadline`'s. `compiled` is 1, or
+         *     0 when the entrant's code did not compile, while `outputs` lists it,
+         *     null while its compile is still to run. A task with nothing shown during
+         *     the contest is `submitted` until the reveal. A grading whose runs failed
+         *     for the platform is `delayed` with the runs it gave, a value reading one
+         *     of them `waiting`; before the reveal, one that failed only on runs its
+         *     entrant is not shown is `graded`. `reveal_at` is when the task reveals,
+         *     until then, as what its entrant reads changes then with no grading's
+         *     change to say so, so a page open on it reads it again then; null once
+         *     it has revealed.
          */
         Result: {
             /** Attempt */
@@ -6198,8 +6155,8 @@ export interface components {
         /**
          * Results
          * @description Where a task's results stand: whether they are released now, showing
-         *     every entrant what the task's `show` lists under `after_release`, and every
-         *     release and take-back, oldest first.
+         *     every entrant what the task's `show` lists under `after_release`, and
+         *     every release and take-back, oldest first.
          */
         Results: {
             /** History */
@@ -6209,9 +6166,8 @@ export interface components {
         };
         /**
          * ResultsAction
-         * @description One staff action on a task's results: `released` or `hidden_again`,
-         *     by whom, by user id and `by_name`, their username, null when the forge
-         *     does not say, and when.
+         * @description One manager's action on a task's results. `by_name` is null when
+         *     Forgejo does not say.
          */
         ResultsAction: {
             /**
@@ -6248,6 +6204,16 @@ export interface components {
          */
         Role: "admin" | "manager" | "observer";
         /**
+         * RoleAbilities
+         * @description What a role lets its holder do at a kind of place: everything the
+         *     role `below` it does, null for the lowest, and each thing it `adds`.
+         */
+        RoleAbilities: {
+            /** Adds */
+            adds: string[];
+            below: components["schemas"]["Role"] | null;
+        };
+        /**
          * RollbackFile
          * @description Write a contest's file as it was at `version` back as a new change,
          *     `token` being the one of the file as it is now, and `confirm` and
@@ -6270,37 +6236,31 @@ export interface components {
         };
         /**
          * RowDiff
-         * @description One row of a leaderboard before the regrade and after: whose it is, its
-         *     place on each side, null on a leaderboard with no `sort` or, before, for a
-         *     row that had none, its displayed cells, and its submissions of the
-         *     task the regrade is still grading, whose earlier result the after
-         *     side reads until it ends.
+         * @description One row of a leaderboard before the regrade and after: its place on
+         *     each side, null on a leaderboard with no `sort` or, before, for a row
+         *     that had none, and its submissions of the task the regrade is still
+         *     grading, whose earlier result the after side reads until it ends.
          */
         RowDiff: {
             /** Cells */
             cells: components["schemas"]["CellDiff"][];
+            entrant: components["schemas"]["EntrantRef"];
             /** Place After */
             place_after: number | null;
             /** Place Before */
             place_before: number | null;
             /** Regrading */
             regrading: components["schemas"]["Counted"][];
-            row: components["schemas"]["LeaderboardRowOwner"];
         };
         /**
          * RunRegradeSummary
-         * @description A regrade by what it changed: its `id`, what started it,
-         *     the publication it grades against, how many submissions it took,
-         *     `total`, how many are still `running`, how many ended with no
-         *     result, `failed`, and how many it cannot compare, `unread`, since
-         *     the publication their result counted under no longer reads;
-         *     `changed`, each submission whose values it changed, old
-         *     to new, in the order they were made, at most 100, with `more_changed`
-         *     counting the rest, an attempt compared with the one that counted when
-         *     the regrade began, both worked out as organisers read them, the
-         *     extensions and marks as they stand now; and `leaderboards`, each leaderboard that reads the
-         *     task before and after, given to a manager or admin of the contest
-         *     alone, null for anyone else.
+         * @description A regrade by what it changed: how many it cannot compare, `unread`,
+         *     since the publication their result counted under no longer reads;
+         *     `changed`, each submission whose values it changed, in the order they
+         *     were made, at most 100, with `more_changed` counting the rest, an
+         *     attempt compared with the one that counted when the regrade began, the
+         *     extensions and marks as they stand now; and `leaderboards`, given to a
+         *     manager or admin of the contest alone, null for anyone else.
          */
         RunRegradeSummary: {
             cause: components["schemas"]["RegradeCause"];
@@ -6328,16 +6288,11 @@ export interface components {
         };
         /**
          * RunShown
-         * @description One run of a grading as its entrant sees it: the entry of `show`
-         *     that shows it, by its `of`, a group or `all`, its place there from 1
-         *     ("Test 3"), its `key`, the inputs of its test the entry names, a file
-         *     as `{"file": <path>}`, and of its result only the outputs the entry
-         *     names: the numbers its steps reported, each by its title and unit,
-         *     exactly, its outcomes, each by its title with its word and colour, and
-         *     its texts. A run two entries show is shown under each; a run no entry
+         * @description One run of a grading as its entrant sees it: its place in its group
+         *     from 1 ("Test 3"), and of its result only the outputs the entry of
+         *     `show` names. A run two entries show is shown under each; a run no entry
          *     shows is never shown, even when a value shown reads it.
-         *     Organisers read every run, under `all` in the task's order, with its
-         *     `id`, which counts every run of the task, its `state`, and every
+         *     Organisers read every run, under `all` in the task's order, and every
          *     output; `id` and `state` are null for an entrant. A run a row holds
          *     that the task's latest publication no longer has is `dropped`, listed
          *     to organisers after the rest; never to an entrant.
@@ -6380,17 +6335,15 @@ export interface components {
         };
         /**
          * RunValue
-         * @description One value of a task's scoring as its reader sees it: its name,
-         *     its `number`, exact, null when it is missing, waiting or text; its
-         *     `text`, null when it is a number, missing or waiting, or an outcome;
-         *     its `outcome`, for a value giving an outcome column's word, with that
-         *     word's colour, null otherwise; whether
-         *     it is `waiting` for staff, which an entrant reads as "being checked",
-         *     told only once the runs it waits on are shown; and whether it
-         *     is `self_reported`, reading a column the entrant could set. Organisers
-         *     also read the first moment `show` lists it under, null when never,
-         *     what it read: `runs` by id, `values` and `facts`, and, for a value whose
-         *     program gave no number, why (`error`); each is null for an entrant.
+         * @description One value of a task's scoring as its reader sees it: its `number`,
+         *     null when it is missing, waiting or text; its `text`, null when it is a
+         *     number, missing or waiting, or an outcome; whether it is `waiting` for
+         *     organisers, which an entrant reads as "being checked", told only once the
+         *     runs it waits on are shown; and whether it is `self_reported`, reading a
+         *     column the entrant could set. Organisers also read the first moment
+         *     `show` lists it under, null when never, what it read, and, for a value
+         *     whose program gave no number, why (`error`); each is null for an
+         *     entrant.
          */
         RunValue: {
             /** Error */
@@ -6436,10 +6389,8 @@ export interface components {
         /**
          * SaveEffect
          * @description What a save does, in the words and parts a running contest's
-         *     `confirmation_required` asks with: `summary`, "Results change." or
-         *     "Nobody's result changes.", with `results_change` its flag; and the
-         *     sentences under "Runs again", "Scores" and "What entrants read", each
-         *     list holding at least one, a "nothing changes" line when nothing does.
+         *     `confirmation_required` asks with. Each list holds at least one
+         *     sentence, a "nothing changes" line when nothing does.
          */
         SaveEffect: {
             /** Reading */
@@ -6455,12 +6406,11 @@ export interface components {
         };
         /**
          * SaveRequest
-         * @description The files a save writes, several at once, and the task `request`
-         *     when it changes. `keep_as_draft` writes them
-         *     as a draft that says what it held back and publishes nothing, on any
-         *     save. Otherwise, while the task's contest runs, `confirm` publishes a
-         *     save, which every save that would publish something new needs then; an
-         *     empty save with `confirm` publishes a draft kept earlier. `asked` is the
+         * @description The files a save writes, and the task `request` when it changes.
+         *     `keep_as_draft` writes them as a draft and publishes nothing, on any
+         *     save. Otherwise, while the task's contest runs, every save that would
+         *     publish something new needs `confirm`; an empty save with `confirm`
+         *     publishes a draft kept earlier. `asked` is the
          *     `confirmation_required`'s own: with it, the confirmation stands only
          *     while the head and the latest publication are the ones asked about.
          */
@@ -6489,8 +6439,7 @@ export interface components {
         /**
          * ScopeNames
          * @description The names of the org, the contest and the task a scope reaches, as far
-         *     down as it does, in the shape of an address: `acme`, `acme/spring`,
-         *     `acme/spring/sum`.
+         *     down as it does: `acme`, `acme/spring`, `acme/spring/sum`.
          */
         ScopeNames: {
             /** Contest */
@@ -6520,9 +6469,8 @@ export interface components {
         };
         /**
          * SessionInfo
-         * @description One place this user is signed in, described by its device and its
-         *     times. The address a session came from is kept for the record and stays
-         *     out of the answer.
+         * @description One place this user is signed in. The address a session came from is
+         *     kept for the record and stays out of the answer.
          */
         SessionInfo: {
             /**
@@ -6549,15 +6497,26 @@ export interface components {
          * Settings
          * @description A contest's settings as their form reads them: `contest.yaml`'s data
          *     as plain values, its leaderboards and their columns as lists of named
-         *     entries, with the token a save presents back. When the file does not read as
-         *     settings, `values` is null and `unreadable` says why; a file not there
-         *     yet has empty values and no token. `machines` are the choices of where
-         *     the contest's gradings run, as the form offers them, and `pool` the one
-         *     it grades on now.
+         *     entries. When the file does not read as settings, `values` is null and
+         *     `unreadable` says why; a file not there yet has empty values and no
+         *     token. `machines` are the choices of where the contest's gradings run,
+         *     and `pool` the one it grades on now. `opening` is what still keeps a
+         *     draft or archived contest from opening, each as the save that opens it
+         *     would be refused, empty once it is open; and `defaults` what a contest's ways in
+         *     are where its settings say nothing.
          */
         Settings: {
+            defaults: components["schemas"]["EntryDefaults"];
+            /** Formulas */
+            formulas: {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
             /** Machines */
             machines: components["schemas"]["Option"][];
+            /** Opening */
+            opening: components["schemas"]["Blocker"][];
             /** Pool */
             pool: string;
             /** Token */
@@ -6570,6 +6529,17 @@ export interface components {
             } | null;
             /** Version */
             version: string | null;
+        };
+        /**
+         * SetupCommands
+         * @description The line that sets a machine up each way. Each asks for the runner's
+         *     token, so the token is in neither the shell's history nor `ps`.
+         */
+        SetupCommands: {
+            /** Standard */
+            standard: string;
+            /** Strict */
+            strict: string;
         };
         /**
          * ShowHidden
@@ -6600,8 +6570,7 @@ export interface components {
         /**
          * ShownFile
          * @description One file of an input `show` shows: its path below the folder, null
-         *     for an input that is a file, and the address the download door serves
-         *     it at.
+         *     for an input that is a file.
          */
         ShownFile: {
             /** Download */
@@ -6637,8 +6606,7 @@ export interface components {
         /**
          * ShownOutput
          * @description One number a run reported, named by the title its workflow gives it,
-         *     or by its own name, with its unit, null when it has none, and the
-         *     number exactly.
+         *     or by its own name.
          */
         ShownOutput: {
             /**
@@ -6654,10 +6622,8 @@ export interface components {
         /**
          * ShowPreview
          * @description What an entrant would be shown at `moment` of a made-up graded
-         *     submission under the draft (`result`). `hidden` counts the runs staff
+         *     submission under the draft (`result`). `hidden` counts the runs organisers
          *     read that the entrant would not be shown, which no entrant is told.
-         *     `sample` is each run's made-up result in the task's order, by output
-         *     name, a number exactly, an outcome with its colour, or "text".
          */
         ShowPreview: {
             /** Hidden */
@@ -6675,7 +6641,7 @@ export interface components {
         };
         /**
          * ShowPreviewRequest
-         * @description A staff preview of a draft `show`: the draft, as `scoring.show` in
+         * @description An organiser's preview of a draft `show`: the draft, as `scoring.show` in
          *     `task.yaml` holds it, and the moment to read it at.
          */
         ShowPreviewRequest: {
@@ -6696,8 +6662,7 @@ export interface components {
         };
         /**
          * Slot
-         * @description A slot for one file: where to send it, and when the slot stops being
-         *     good. `ready` is true for a file the forge already holds, which is sent
+         * @description `ready` is true for a file the git host already holds, which is sent
          *     again by sending nothing.
          */
         Slot: {
@@ -6770,8 +6735,7 @@ export interface components {
         Status: "pending" | "approved" | "rejected" | "withdrawn" | "removed";
         /**
          * Submission
-         * @description One of the caller's submissions of the task: its number among them,
-         *     when it was taken, and its grading.
+         * @description One of the caller's submissions of the task.
          */
         Submission: {
             grading: components["schemas"]["Result"] | null;
@@ -6785,11 +6749,11 @@ export interface components {
         };
         /**
          * SubmissionChange
-         * @description One submission a regrade changed: its latest attempt of the regrade,
-         *     `grading`, which the task's gradings read in full, the submission by
-         *     `number`, and each value it changed.
+         * @description One submission a regrade changed: `grading` is its latest attempt of
+         *     the regrade, and `entrant` whose it is, since numbers are each entrant's own.
          */
         SubmissionChange: {
+            entrant: components["schemas"]["EntrantRef"];
             /**
              * Grading
              * Format: uuid
@@ -6812,16 +6776,10 @@ export interface components {
         };
         /**
          * SubmissionState
-         * @description Where a submission stands as its contestant is told, in TASK-FORMAT.md
-         *     section 1.7's words, which say nothing of the CI's stages: `queued`
-         *     until its run is started, `grading` while the CI holds it or runs it,
-         *     `graded` once it has a result, `delayed` while it has none and its
-         *     latest attempt failed for a reason of the platform's, `over_limit` once
-         *     it was to be graded again and its entrant had no room left under the
-         *     task's `submissions.max`, and `cancelled` once staff ended it. A run
-         *     task's submission with no run shown during the contest is `submitted`
-         *     once graded and until the task reveals, which a page words "Submitted,
-         *     results after the contest", since `graded` would read as nothing run.
+         * @description Where a submission stands as its entrant is told, in words that
+         *     say nothing of the CI's stages. A run task's submission with no run
+         *     shown during the contest is `submitted` once graded and until the task
+         *     reveals, since `graded` would read as nothing run.
          * @enum {string}
          */
         SubmissionState: "queued" | "grading" | "graded" | "submitted" | "delayed" | "over_limit" | "cancelled";
@@ -6829,9 +6787,8 @@ export interface components {
          * SubmitRequest
          * @description A submit: `idempotency_key` is 8 to 128 letters, digits, `-` and `_`,
          *     made once by the browser for this submit, so sending it again answers
-         *     with the submission it made and makes nothing. `inputs` is keyed by the
-         *     id of each of the task's contestant inputs, and forge checks them
-         *     against the task's inputs; a value left out takes its default.
+         *     with the submission it made and makes nothing. A value left out of
+         *     `inputs` takes its default.
          */
         SubmitRequest: {
             /** Idempotency Key */
@@ -6843,8 +6800,7 @@ export interface components {
         };
         /**
          * SubmittedFile
-         * @description One submitted file: its path in the submission and where the download
-         *     door serves it.
+         * @description One submitted file.
          */
         SubmittedFile: {
             /** Href */
@@ -6854,12 +6810,11 @@ export interface components {
         };
         /**
          * SubmittedFileInput
-         * @description What one input of a submission was: its files, or the value
-         *     given, a number as its exact decimal digits; or, for an input given
-         *     in parts, its `parts` by number from "1", only the parts given,
-         *     its own `files` empty and `value` null, and `parts` null on any other.
-         *     It is read leniently from the submission's `submission.json`: a member
-         *     of the wrong type is left out rather than failing the answer.
+         * @description What one input of a submission was: for an input given in parts, its
+         *     `parts` by number from "1", only the parts given, its own `files` empty
+         *     and `value` null, and `parts` null on any other. It is read leniently
+         *     from the submission's `submission.json`: a member of the wrong type is
+         *     left out rather than failing the answer.
          */
         SubmittedFileInput: {
             /** Files */
@@ -6885,11 +6840,9 @@ export interface components {
         };
         /**
          * SubmittedInput
-         * @description What a contestant gives for one input: the uploads of its files; or,
-         *     for a text, number, true-or-false or enum input, its value. A number is
-         *     given as the text of its plain decimal digits, `2.5`, the form every
-         *     number is served in, so it is checked and written exactly, never read
-         *     into a float on the way.
+         * @description What an entrant gives for one input. A number is given as the text
+         *     of its plain decimal digits, so it is checked and written exactly, never
+         *     read into a float on the way.
          */
         SubmittedInput: {
             /** Parts */
@@ -6919,10 +6872,8 @@ export interface components {
         };
         /**
          * Submitter
-         * @description Whose a submission is, as an organiser recognises it: the entrant, by
-         *     its id and the name it is shown under, none once it is gone; and the
-         *     member who submitted it, by user id and username, none when a reconcile
-         *     found it at the forge, the username none when the forge did not say.
+         * @description Whose a submission is, and the member who sent it. The username is
+         *     none when Forgejo does not say.
          */
         Submitter: {
             /**
@@ -6933,7 +6884,7 @@ export interface components {
             /** Entrant Name */
             entrant_name: string | null;
             /** User Id */
-            user_id: number | null;
+            user_id: number;
             /** Username */
             username: string | null;
         };
@@ -6946,16 +6897,14 @@ export interface components {
         };
         /**
          * TakeOut
-         * @description What taking a task out of its contest does: `remove` it, while nobody
-         *     has submitted to it, or `withdraw` it, once anyone has.
+         * @description `remove` while nobody has submitted to the task, `withdraw` once anyone has.
          * @enum {string}
          */
         TakeOut: "remove" | "withdraw";
         /**
          * TakeOutRequest
-         * @description What taking a task out of its contest should do, as the organiser
-         *     confirmed it: `remove` or `withdraw`, as the task list's `take_out`
-         *     said when the dialog asked.
+         * @description What taking a task out of its contest should do, as the task list's
+         *     `take_out` said when the dialog asked.
          */
         TakeOutRequest: {
             confirmed: components["schemas"]["TakeOut"];
@@ -6976,6 +6925,8 @@ export interface components {
             head_statement_written: boolean;
             latest: components["schemas"]["Publication"] | null;
             may: components["schemas"]["PlaceMay"];
+            /** Missing */
+            missing: components["schemas"]["Missing"][];
             pictures: components["schemas"]["Pictures"];
             results: components["schemas"]["Results"];
             /** Statement Written */
@@ -6987,11 +6938,8 @@ export interface components {
         };
         /**
          * TaskEntry
-         * @description A task released to the caller: its name, the label its place in the
-         *     contest gives it, its title, whether they may submit to it now, and
-         *     when it falls due, null when it has no due, and closes for them, their
-         *     extension on it included. A task's standing on the contest's leaderboards is the
-         *     leaderboards' own to say, the home's `standing` among them.
+         * @description A task released to the caller, with when it falls due and closes for
+         *     them, their extension on it included.
          */
         TaskEntry: {
             /** Closes */
@@ -7007,34 +6955,15 @@ export interface components {
             title: string;
         };
         /**
-         * TaskFileUploadRequest
-         * @description One file an organiser puts into the task: the `path` it goes to in the
-         *     task's files, its size in bytes, the SHA-256 of its content in lowercase
-         *     hex and, when the browser knows it, its content type.
-         */
-        TaskFileUploadRequest: {
-            /** Content Type */
-            content_type?: string | null;
-            /** Path */
-            path: string;
-            /** Sha256 */
-            sha256: string;
-            /** Size */
-            size: number;
-        };
-        /**
          * TaskPage
-         * @description A task as the caller reads it: its statement in Markdown, the caps a
-         *     submit is counted against, the inputs a contestant gives, when it falls
-         *     due and closes for them, and `marks`, how many of their entrant's
-         *     submissions they may mark, null unless the contest's entry for the
-         *     task gives `marks` or a leaderboard reads which of the task's
-         *     submissions an entrant marks, and their entrant is approved; `runs`,
-         *     the runs whose inputs its `show` shows at a moment that has come, and
-         *     `shown_inputs`, the task's settings it shows then, by name, a number or
-         *     text as it is and a file or folder as `{"file": <path>}` or
-         *     `{"folder": <path>}`, each fetched by its own route; and nothing else
-         *     the task holds.
+         * @description A task as the caller reads it, with its statement in Markdown.
+         *     `marks`, how many of their entrant's submissions they may mark, is null
+         *     unless the contest's entry for the task gives `marks` or a leaderboard
+         *     reads which of the task's submissions an entrant marks, and their
+         *     entrant is approved. `shown_inputs` are the task's settings its `show`
+         *     shows now, by name, a number or text as it is and a file or folder as
+         *     `{"file": <path>}` or `{"folder": <path>}`, each fetched by its own
+         *     route.
          */
         TaskPage: {
             /** Closes */
@@ -7069,9 +6998,32 @@ export interface components {
             title: string;
         };
         /**
+         * TaskPlace
+         * @description A task's value's place: `groups` besides `all`, and in `keys` each
+         *     input set for each run with the values its runs take, which `weights`
+         *     name.
+         */
+        TaskPlace: {
+            /** Columns */
+            columns?: {
+                [key: string]: "number" | "text";
+            };
+            /** Groups */
+            groups?: string[];
+            /** Keys */
+            keys?: {
+                [key: string]: unknown[];
+            };
+            /** Value */
+            value: string;
+            /** Values */
+            values?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
          * TaskRelease
-         * @description Whether the task is released, visible and open to one person now, and
-         *     when it is not open, the first reason why.
+         * @description When it is not open, the first reason why.
          */
         TaskRelease: {
             closed: components["schemas"]["Closed"] | null;
@@ -7085,10 +7037,13 @@ export interface components {
         /**
          * TaskRequest
          * @description The task request at the head, which forge builds the task's
-         *     Forgejo files and `task.yaml` from, with the token a save carries back
-         *     and the version it was read at.
+         *     Forgejo files and `task.yaml` from.
          */
         TaskRequest: {
+            /** Formulas */
+            formulas: {
+                [key: string]: components["schemas"]["Formula"];
+            };
             /** Request */
             request: {
                 [key: string]: unknown;
@@ -7101,10 +7056,9 @@ export interface components {
         /**
          * TaskRun
          * @description A run whose inputs the task's `show` shows now, before any
-         *     submission: the entry's `of`, a group or `all`, its place there from 1,
-         *     and its `key`, the inputs of its test the entry names, a
-         *     number or text as it is and a file or folder as `{"file": <path>}` or
-         *     `{"folder": <path>}`.
+         *     submission: its place in its group from 1, and its `key`, the inputs of
+         *     its test the entry names, a number or text as it is and a file or folder
+         *     as `{"file": <path>}` or `{"folder": <path>}`.
          */
         TaskRun: {
             /** Group */
@@ -7118,23 +7072,21 @@ export interface components {
         };
         /**
          * TaskStanding
-         * @description One task of a contest as its organisers work from it: the task by
-         *     name, its letter by its place in the contest's `tasks`, where its files
-         *     stand as `GET <task>` gives it, and its timeline from its entry, each
-         *     time at its default where the entry gives none: `release_at`, `due`,
-         *     null on a task with no due, and `closes`.
+         * @description One task of a contest as its organisers work from it.
          *
-         *     `withdrawn` says the task is withdrawn from the contest: it keeps its
-         *     place and its letter, entrants do not see it and no leaderboard counts
-         *     it, until it is put back. `submissions` is how many submissions it has,
-         *     any entrant's, and `take_out` what taking it out of the contest would
-         *     do, for the dialog that asks first: `remove`, while it has none, which
-         *     deletes it, or `withdraw`, once it has; null while it is withdrawn,
-         *     when it can only be put back.
+         *     A `withdrawn` task keeps its place and its letter, entrants do not see it
+         *     and no leaderboard counts it, until it is put back. `take_out` is what
+         *     taking it out of the contest would do, for the dialog that asks first:
+         *     `remove`, while it has no submissions, which deletes it, or `withdraw`,
+         *     once it has; null while it is withdrawn, when it can only be put back.
+         *     `marks` is how many of its submissions an entrant may mark, null while
+         *     no leaderboard reads the ones marked.
          */
         TaskStanding: {
             /** Label */
             label: string;
+            /** Marks */
+            marks: number | null;
             state: components["schemas"]["TaskState"];
             /** Submissions */
             submissions: number;
@@ -7146,15 +7098,15 @@ export interface components {
         };
         /**
          * TaskState
-         * @description Where a task's files stand: the version at their head, the latest
-         *     publication or none, and whether the head is a draft, a state no
-         *     publication froze. A draft carries the errors that keep it from
-         *     publishing; a draft with none was held back, or has not been saved since
-         *     it was made. `statement_written` says whether the latest publication
-         *     holds a statement, there, not blank and not the starter's placeholder,
-         *     false when nothing is published, and `head_statement_written` the same
-         *     of the head. `results` says where the task's results stand, and `may`
-         *     what the caller may do at the task.
+         * @description Where a task's files stand. A draft is a head no publication froze; it
+         *     carries the errors that keep it from publishing, and a draft with none
+         *     was held back, or has not been saved since it was made.
+         *     `statement_written` says whether the latest publication holds a
+         *     statement, not blank and not the starter's placeholder, and
+         *     `head_statement_written` the same of the head. `missing` is what the
+         *     task still needs before it is ready: its statement, `statement`, then
+         *     each part of `task.yaml` its save is refused at, by its top key, with the
+         *     first problem there, the parts in the save's order.
          */
         TaskState: {
             /** Draft */
@@ -7167,6 +7119,8 @@ export interface components {
             head_statement_written: boolean;
             latest: components["schemas"]["Publication"] | null;
             may: components["schemas"]["PlaceMay"];
+            /** Missing */
+            missing: components["schemas"]["Missing"][];
             results: components["schemas"]["Results"];
             /** Statement Written */
             statement_written: boolean;
@@ -7194,9 +7148,8 @@ export interface components {
          * Timeline
          * @description A task's timeline in its contest, from its entry in `contest.yaml`,
          *     each at its default where the entry gives none: `release_at`, the
-         *     contest's start unless the entry says; `due`, after which a submission
-         *     is late, none unless the entry says; and `closes`, the contest's end
-         *     unless the entry says.
+         *     contest's start; `due`, after which a submission is late, none; and
+         *     `closes`, the contest's end.
          */
         Timeline: {
             /**
@@ -7261,10 +7214,9 @@ export interface components {
         };
         /**
          * TreeEntry
-         * @description One entry of a folder, as the forge lists it (`forge.api.files.
-         *     TreeEntry`), with `href`, where the download door serves a file, as
-         *     `FileContent` says; null for a folder. `forge` marks a file or folder
-         *     forge writes itself, which is read but never changed or removed.
+         * @description One entry of a folder, with `href` as `FileContent` says; null for a
+         *     folder. `forge` marks a file or folder forge writes itself, which is
+         *     read but never changed or removed.
          */
         TreeEntry: {
             /** Forge */
@@ -7285,21 +7237,34 @@ export interface components {
             version: string | null;
         };
         /**
+         * UnlistedTask
+         * @description A task of the contest that its settings do not list. Taking it out
+         *     removes it while it has no `submissions`; one that has some can only be
+         *     listed in the settings again.
+         */
+        UnlistedTask: {
+            /** Submissions */
+            submissions: number;
+            task: components["schemas"]["Named"];
+        };
+        /**
          * UpdateOrg
-         * @description The org's description, and its display name when given.
+         * @description The org's description, and its display name when given. `seen` is what
+         *     the caller was shown of both when the change began, as the org's read gives
+         *     them: when either has changed since, nothing is written.
          */
         UpdateOrg: {
             /** Description */
             description: string;
             /** Display Name */
             display_name?: string | null;
+            seen: components["schemas"]["OrgProfile"];
         };
         /**
          * Upload
          * @description Where one upload stands: the input it is for, empty for a file an
-         *     organiser puts into the task, its name and content type, the size and
-         *     digest declared for it, and its status. `verified` is an upload a submit
-         *     or a save may name.
+         *     organiser puts into the task. `verified` is an upload a submit or a save
+         *     may name.
          */
         Upload: {
             /** Content Type */
@@ -7321,10 +7286,9 @@ export interface components {
         };
         /**
          * UploadInfo
-         * @description What a file that is an upload holds: the size and SHA-256 of the
-         *     bytes the forge's large-file store keeps for it. Its commit holds the
-         *     pointer to them, which is what `content` and `size` describe, so it is
-         *     never opened as text, and it is changed by uploading it again.
+         * @description The size and SHA-256 of the bytes the git host's large-file store keeps
+         *     for an upload. Its commit holds the pointer to them, which is what
+         *     `content` and `size` describe.
          */
         UploadInfo: {
             /** Digest */
@@ -7334,12 +7298,11 @@ export interface components {
         };
         /**
          * UploadRequest
-         * @description One file to upload for the task's contestant input `input`: where it
+         * @description One file to upload for the task's entrant input `input`: where it
          *     goes under the input, one name for a file input and a path of names for
-         *     a folder input; its size in bytes, the SHA-256 of its content in
-         *     lowercase hex and, when the browser knows it, its content type.
+         *     a folder input.
          *
-         *     The digest is what the forge checks the bytes against as they arrive, so
+         *     The digest is what Forgejo checks the bytes against as they arrive, so
          *     a file that changed between being read and being sent is refused there
          *     rather than committed.
          */
@@ -7359,20 +7322,14 @@ export interface components {
         };
         /**
          * UploadStatus
-         * @description Where an upload stands: `waiting` until the forge holds its bytes,
-         *     `verified` once the forge says it does, and `consumed` once a commit
-         *     holds the pointer to it.
          * @enum {string}
          */
         UploadStatus: "waiting" | "verified" | "consumed";
         /**
          * ValueChange
-         * @description One value of a submission a regrade changed: its `name`, its
-         *     number `before` and `after`, exactly, null where it had none, waits
-         *     or is text; its text and its outcome's word and colour before and
-         *     after, null where it had none; and whether it is `waiting` after, for
-         *     a run or for staff. A value has no direction: up and down are a
-         *     row's place on a leaderboard.
+         * @description One value of a submission a regrade changed: its number `before` and
+         *     `after` are null where it had none, waits or is text. A value has no
+         *     direction: up and down are a row's place on a leaderboard.
          */
         ValueChange: {
             /** After */
@@ -7397,9 +7354,8 @@ export interface components {
         };
         /**
          * VersionContent
-         * @description A workflow's request at one version, read back from its `main.yml`
-         *     and `values.yaml`, and the inputs it declares as a task's form shows
-         *     them, none when the request no longer reads as a workflow.
+         * @description A workflow's request at one version, and the inputs it declares, none
+         *     when the request no longer reads as a workflow.
          */
         VersionContent: {
             /** Inputs */
@@ -7411,8 +7367,6 @@ export interface components {
         };
         /**
          * WayKind
-         * @description How a member came into their entrant: by the contest's invite way, by
-         *     one of its sign-ups, or put there by an organiser.
          * @enum {string}
          */
         WayKind: "invite" | "signup" | "organiser";
@@ -7428,9 +7382,8 @@ export interface components {
         };
         /**
          * WorkflowBox
-         * @description A workflow version as a box. `run` is false for a workflow of the
-         *     test format, and then both lists are empty. `description` is what the
-         *     workflow says it does, or null when it says nothing.
+         * @description A workflow version as a box. `description` is what the workflow says it
+         *     does, or null when it says nothing.
          */
         WorkflowBox: {
             /** Description */
@@ -7441,16 +7394,13 @@ export interface components {
             newer_version: string | null;
             /** Outputs */
             outputs: components["schemas"]["BoxOutput"][];
-            /** Run */
-            run: boolean;
         };
         /**
          * WorkflowDraft
          * @description A workflow's draft: its request as its `main.yml` and `values.yaml`
          *     hold it, with the token a save carries back, one for both, none for a
-         *     workflow not saved yet.
-         *     `revision` names the saved repository, including its files, for
-         *     publishing exactly that save.
+         *     workflow not saved yet. `revision` names the saved repository, including
+         *     its files, for publishing exactly that save.
          */
         WorkflowDraft: {
             /** Request */
@@ -7464,16 +7414,11 @@ export interface components {
         };
         /**
          * WorkflowForm
-         * @description What the task form is built from: the workflow the task's `task.yaml`
-         *     names, as written, and the inputs it declares, in the order the
-         *     workflow gives them, or `problem`, the reason there are none: no
-         *     workflow named, or one that cannot be read or is in an old form; and
-         *     `newer`, the workflow's latest version when it
-         *     comes after the one the task names, which the task keeps until someone
-         *     saves it naming another (Task 10.6.5). `text_values` names the values
-         *     that give text, in the file's order, and `value_words` the words of each
-         *     that gives an outcome as it is, which a check may expect. `limits` are
-         *     what a task allows when its `task.yaml` sets none, for the form to show.
+         * @description `problem` is why there are no inputs: no workflow named, or one that
+         *     cannot be read or is in an old form. `newer` is the workflow's latest
+         *     version when it comes after the one the task names, which the task keeps
+         *     until someone saves it naming another. `value_words` are the words of
+         *     each value that gives an outcome as it is, which a check may expect.
          */
         WorkflowForm: {
             /**
@@ -7539,9 +7484,9 @@ export interface components {
         };
         /**
          * WriteFile
-         * @description One file written, `token` being the one it was read with or null for
-         *     a new file. For a task this is a save, and `confirm`, `asked` and
-         *     `keep_as_draft` do what they do for one.
+         * @description One file of a contest written, `token` being the one it was read with
+         *     or null for a new file, and `confirm` and `asked` answering the question
+         *     a running contest asks first.
          */
         WriteFile: {
             /** Asked */
@@ -7559,11 +7504,6 @@ export interface components {
              * @enum {string}
              */
             encoding: "utf-8" | "base64";
-            /**
-             * Keep As Draft
-             * @default false
-             */
-            keep_as_draft: boolean;
             /** Message */
             message?: string | null;
             /** Token */
@@ -7572,9 +7512,7 @@ export interface components {
         /**
          * WriteSettings
          * @description A contest's settings saved from its form: every value, as `Settings`
-         *     gives them, written into `contest.yaml` as it is, `token` being the one
-         *     they were read with, and `confirm` and `asked` doing what they do for a
-         *     file's write.
+         *     gives them, written into `contest.yaml` as it is.
          */
         WriteSettings: {
             /** Asked */
@@ -7592,46 +7530,10 @@ export interface components {
             };
         };
         /**
-         * WriteTaskFile
-         * @description One file of a task written, as a save: typed content or an upload
-         *     made for this path, `token` being the one it was read with or null for
-         *     a new file, and `confirm`, `asked` and `keep_as_draft` doing what they
-         *     do for a save.
-         */
-        WriteTaskFile: {
-            /** Asked */
-            asked?: string | null;
-            /**
-             * Confirm
-             * @default false
-             */
-            confirm: boolean;
-            /** Content */
-            content?: string | null;
-            /**
-             * Encoding
-             * @default utf-8
-             * @enum {string}
-             */
-            encoding: "utf-8" | "base64";
-            /**
-             * Keep As Draft
-             * @default false
-             */
-            keep_as_draft: boolean;
-            /** Message */
-            message?: string | null;
-            /** Token */
-            token: string | null;
-            /** Upload */
-            upload?: string | null;
-        };
-        /**
          * Written
          * @description A contest's file written: the version the change made, and, for
-         *     `contest.yaml`, each leaderboard's `notes` on the tasks it covers, such as one
-         *     that counts nothing from a task, the notes the organisers' reading of
-         *     the leaderboards carries beside each.
+         *     `contest.yaml`, each leaderboard's `notes` on the tasks it covers, such
+         *     as one that counts nothing from a task.
          */
         Written: {
             /** Notes */
@@ -7675,6 +7577,253 @@ export interface components {
     headers: never;
     pathItems: never;
 }
+export type Abilities = components['schemas']['Abilities'];
+export type AbilitiesAt = components['schemas']['AbilitiesAt'];
+export type AcceptedInvite = components['schemas']['AcceptedInvite'];
+export type AcceptRequest = components['schemas']['AcceptRequest'];
+export type Account = components['schemas']['Account'];
+export type AddMachine = components['schemas']['AddMachine'];
+export type Announcement = components['schemas']['Announcement'];
+export type AnnouncementLink = components['schemas']['AnnouncementLink'];
+export type AnnouncementRequest = components['schemas']['AnnouncementRequest'];
+export type AnnouncementText = components['schemas']['AnnouncementText'];
+export type AnsweredQuestion = components['schemas']['AnsweredQuestion'];
+export type Approval = components['schemas']['Approval'];
+export type ApproveRequest = components['schemas']['ApproveRequest'];
+export type Better = components['schemas']['Better'];
+export type Block = components['schemas']['Block'];
+export type Blocker = components['schemas']['Blocker'];
+export type BlockForm = components['schemas']['BlockForm'];
+export type BlockInput = components['schemas']['BlockInput'];
+export type BoxInput = components['schemas']['BoxInput'];
+export type BoxOutput = components['schemas']['BoxOutput'];
+export type CancelRequest = components['schemas']['CancelRequest'];
+export type Catalogue = components['schemas']['Catalogue'];
+export type CellDiff = components['schemas']['CellDiff'];
+export type Change = components['schemas']['Change'];
+export type ChangeKind = components['schemas']['ChangeKind'];
+export type CheckDefinition = components['schemas']['CheckDefinition'];
+export type Checked = components['schemas']['Checked'];
+export type CheckedFormula = components['schemas']['CheckedFormula'];
+export type CheckFormula = components['schemas']['CheckFormula'];
+export type CheckRun = components['schemas']['CheckRun'];
+export type Closed = components['schemas']['Closed'];
+export type CommentRequest = components['schemas']['CommentRequest'];
+export type ContestHome = components['schemas']['ContestHome'];
+export type ContestNames = components['schemas']['ContestNames'];
+export type ContestSummary = components['schemas']['ContestSummary'];
+export type ContestVisibility = components['schemas']['ContestVisibility'];
+export type CopyWorkflow = components['schemas']['CopyWorkflow'];
+export type Counted = components['schemas']['Counted'];
+export type CountedBy = components['schemas']['CountedBy'];
+export type CreateContest = components['schemas']['CreateContest'];
+export type CreateOrg = components['schemas']['CreateOrg'];
+export type CreateTask = components['schemas']['CreateTask'];
+export type CreateVersion = components['schemas']['CreateVersion'];
+export type CreateWorkflow = components['schemas']['CreateWorkflow'];
+export type DeclaredInput = components['schemas']['DeclaredInput'];
+export type DefaultLimits = components['schemas']['DefaultLimits'];
+export type DefinitionError = components['schemas']['DefinitionError'];
+export type DefinitionProblem = components['schemas']['DefinitionProblem'];
+export type Draft = components['schemas']['Draft'];
+export type EditAnnouncementRequest = components['schemas']['EditAnnouncementRequest'];
+export type Entered = components['schemas']['Entered'];
+export type EnteredMark = components['schemas']['EnteredMark'];
+export type EnterMarkRequest = components['schemas']['EnterMarkRequest'];
+export type Entrant = components['schemas']['Entrant'];
+export type EntrantRef = components['schemas']['EntrantRef'];
+export type EntryDefaults = components['schemas']['EntryDefaults'];
+export type EntryKind = components['schemas']['EntryKind'];
+export type EntryMay = components['schemas']['EntryMay'];
+export type ExtensionRequest = components['schemas']['ExtensionRequest'];
+export type FailedCheck = components['schemas']['FailedCheck'];
+export type FeedEntry = components['schemas']['FeedEntry'];
+export type FileChange = components['schemas']['FileChange'];
+export type FileContent = components['schemas']['FileContent'];
+export type FinishedPart = components['schemas']['FinishedPart'];
+export type FinishParts = components['schemas']['FinishParts'];
+export type ForgejoUrl = components['schemas']['ForgejoUrl'];
+export type Formula = components['schemas']['Formula'];
+export type FormulaProblem = components['schemas']['FormulaProblem'];
+export type FreezeRequest = components['schemas']['FreezeRequest'];
+export type FreezeState = components['schemas']['FreezeState'];
+export type Grading = components['schemas']['Grading'];
+export type GradingMay = components['schemas']['GradingMay'];
+export type GradingStatus = components['schemas']['GradingStatus'];
+export type Grant = components['schemas']['Grant'];
+export type GrantRequest = components['schemas']['GrantRequest'];
+export type Header = components['schemas']['Header'];
+export type Health = components['schemas']['Health'];
+export type HeldRole = components['schemas']['HeldRole'];
+export type Holder = components['schemas']['Holder'];
+export type InputField = components['schemas']['InputField'];
+export type InputPart = components['schemas']['InputPart'];
+export type Invitation = components['schemas']['Invitation'];
+export type Invite = components['schemas']['Invite'];
+export type InvitedIn = components['schemas']['InvitedIn'];
+export type InviteRequest = components['schemas']['InviteRequest'];
+export type InviteStatus = components['schemas']['InviteStatus'];
+export type Kind = components['schemas']['Kind'];
+export type Language = components['schemas']['Language'];
+export type Leaderboard = components['schemas']['Leaderboard'];
+export type LeaderboardAudience = components['schemas']['LeaderboardAudience'];
+export type LeaderboardCell = components['schemas']['LeaderboardCell'];
+export type LeaderboardDiff = components['schemas']['LeaderboardDiff'];
+export type LeaderboardPlace = components['schemas']['LeaderboardPlace'];
+export type LeaderboardRow = components['schemas']['LeaderboardRow'];
+export type LimitSource = components['schemas']['LimitSource'];
+export type ListedContest = components['schemas']['ListedContest'];
+export type ListedTask = components['schemas']['ListedTask'];
+export type Locks = components['schemas']['Locks'];
+export type MailStatus = components['schemas']['MailStatus'];
+export type Marks = components['schemas']['Marks'];
+export type Me = components['schemas']['Me'];
+export type Member = components['schemas']['Member'];
+export type MemberInviteRequest = components['schemas']['MemberInviteRequest'];
+export type Message = components['schemas']['Message'];
+export type Missing = components['schemas']['Missing'];
+export type MoveRequest = components['schemas']['MoveRequest'];
+export type MyEntry = components['schemas']['MyEntry'];
+export type Named = components['schemas']['Named'];
+export type NameRequest = components['schemas']['NameRequest'];
+export type NewMachine = components['schemas']['NewMachine'];
+export type NotReady = components['schemas']['NotReady'];
+export type OnceShown = components['schemas']['OnceShown'];
+export type OpenInviteRequest = components['schemas']['OpenInviteRequest'];
+export type Option = components['schemas']['Option'];
+export type Org = components['schemas']['Org'];
+export type OrganisedEntrant = components['schemas']['OrganisedEntrant'];
+export type OrganisedMember = components['schemas']['OrganisedMember'];
+export type OrganisedResult = components['schemas']['OrganisedResult'];
+export type OrganisedSubmission = components['schemas']['OrganisedSubmission'];
+export type OrgMachine = components['schemas']['OrgMachine'];
+export type OrgMay = components['schemas']['OrgMay'];
+export type OrgProfile = components['schemas']['OrgProfile'];
+export type Outcome = components['schemas']['Outcome'];
+export type Part = components['schemas']['Part'];
+export type PartUploadRequest = components['schemas']['PartUploadRequest'];
+export type Person = components['schemas']['Person'];
+export type Pictures = components['schemas']['Pictures'];
+export type Pipe = components['schemas']['Pipe'];
+export type PlaceMay = components['schemas']['PlaceMay'];
+export type Preparation = components['schemas']['Preparation'];
+export type Preparing = components['schemas']['Preparing'];
+export type Primitive = components['schemas']['Primitive'];
+export type PrimitiveForm = components['schemas']['PrimitiveForm'];
+export type PrimitivePort = components['schemas']['PrimitivePort'];
+export type Problem = components['schemas']['Problem'];
+export type PublicAnswer = components['schemas']['PublicAnswer'];
+export type PublicAnswerRequest = components['schemas']['PublicAnswerRequest'];
+export type Publication = components['schemas']['Publication'];
+export type PublicContest = components['schemas']['PublicContest'];
+export type PublicStatement = components['schemas']['PublicStatement'];
+export type PublicTask = components['schemas']['PublicTask'];
+export type Published = components['schemas']['Published'];
+export type PutBack = components['schemas']['PutBack'];
+export type Question = components['schemas']['Question'];
+export type QuestionRequest = components['schemas']['QuestionRequest'];
+export type QueuedEntrant = components['schemas']['QueuedEntrant'];
+export type QueueDepth = components['schemas']['QueueDepth'];
+export type QueuedMark = components['schemas']['QueuedMark'];
+export type QueuedSubmission = components['schemas']['QueuedSubmission'];
+export type Rate = components['schemas']['Rate'];
+export type Ready = components['schemas']['Ready'];
+export type Refusal = components['schemas']['Refusal'];
+export type RegisterRequest = components['schemas']['RegisterRequest'];
+export type RegisterUrl = components['schemas']['RegisterUrl'];
+export type RegradeCause = components['schemas']['RegradeCause'];
+export type RegradeChange = components['schemas']['RegradeChange'];
+export type RegradeCounts = components['schemas']['RegradeCounts'];
+export type RegradeSummary = components['schemas']['RegradeSummary'];
+export type RejectRequest = components['schemas']['RejectRequest'];
+export type Rejudged = components['schemas']['Rejudged'];
+export type ReplyRequest = components['schemas']['ReplyRequest'];
+export type RequestChange = components['schemas']['RequestChange'];
+export type RestoreRequest = components['schemas']['RestoreRequest'];
+export type Result = components['schemas']['Result'];
+export type Results = components['schemas']['Results'];
+export type ResultsAction = components['schemas']['ResultsAction'];
+export type ResultsRequest = components['schemas']['ResultsRequest'];
+export type Role = components['schemas']['Role'];
+export type RoleAbilities = components['schemas']['RoleAbilities'];
+export type RollbackFile = components['schemas']['RollbackFile'];
+export type RowDiff = components['schemas']['RowDiff'];
+export type RunRegradeSummary = components['schemas']['RunRegradeSummary'];
+export type RunShown = components['schemas']['RunShown'];
+export type RunValue = components['schemas']['RunValue'];
+export type SaveDraft = components['schemas']['SaveDraft'];
+export type SaveEffect = components['schemas']['SaveEffect'];
+export type SaveRequest = components['schemas']['SaveRequest'];
+export type ScopeNames = components['schemas']['ScopeNames'];
+export type SelfReported = components['schemas']['SelfReported'];
+export type ServerTime = components['schemas']['ServerTime'];
+export type SessionInfo = components['schemas']['SessionInfo'];
+export type Settings = components['schemas']['Settings'];
+export type SetupCommands = components['schemas']['SetupCommands'];
+export type ShowHidden = components['schemas']['ShowHidden'];
+export type ShowHiddenRequest = components['schemas']['ShowHiddenRequest'];
+export type ShownFile = components['schemas']['ShownFile'];
+export type ShownInputFiles = components['schemas']['ShownInputFiles'];
+export type ShownOutcome = components['schemas']['ShownOutcome'];
+export type ShownOutput = components['schemas']['ShownOutput'];
+export type ShowPreview = components['schemas']['ShowPreview'];
+export type ShowPreviewRequest = components['schemas']['ShowPreviewRequest'];
+export type SignParts = components['schemas']['SignParts'];
+export type Slot = components['schemas']['Slot'];
+export type SortKey = components['schemas']['SortKey'];
+export type Spec = components['schemas']['Spec'];
+export type State = components['schemas']['State'];
+export type Status = components['schemas']['Status'];
+export type Submission = components['schemas']['Submission'];
+export type SubmissionChange = components['schemas']['SubmissionChange'];
+export type Submissions = components['schemas']['Submissions'];
+export type SubmissionState = components['schemas']['SubmissionState'];
+export type SubmitRequest = components['schemas']['SubmitRequest'];
+export type SubmittedFile = components['schemas']['SubmittedFile'];
+export type SubmittedFileInput = components['schemas']['SubmittedFileInput'];
+export type SubmittedFiles = components['schemas']['SubmittedFiles'];
+export type SubmittedInput = components['schemas']['SubmittedInput'];
+export type SubmittedPart = components['schemas']['SubmittedPart'];
+export type Submitter = components['schemas']['Submitter'];
+export type TakenOut = components['schemas']['TakenOut'];
+export type TakeOut = components['schemas']['TakeOut'];
+export type TakeOutRequest = components['schemas']['TakeOutRequest'];
+export type TaskDetail = components['schemas']['TaskDetail'];
+export type TaskEntry = components['schemas']['TaskEntry'];
+export type TaskPage = components['schemas']['TaskPage'];
+export type TaskPlace = components['schemas']['TaskPlace'];
+export type TaskRelease = components['schemas']['TaskRelease'];
+export type TaskRequest = components['schemas']['TaskRequest'];
+export type TaskRun = components['schemas']['TaskRun'];
+export type TaskStanding = components['schemas']['TaskStanding'];
+export type TaskState = components['schemas']['TaskState'];
+export type TextRef = components['schemas']['TextRef'];
+export type Timeline = components['schemas']['Timeline'];
+export type Toolchain = components['schemas']['Toolchain'];
+export type Transfer = components['schemas']['Transfer'];
+export type TreeEntry = components['schemas']['TreeEntry'];
+export type UnlistedTask = components['schemas']['UnlistedTask'];
+export type UpdateOrg = components['schemas']['UpdateOrg'];
+export type Upload = components['schemas']['Upload'];
+export type UploadInfo = components['schemas']['UploadInfo'];
+export type UploadRequest = components['schemas']['UploadRequest'];
+export type UploadStatus = components['schemas']['UploadStatus'];
+export type ValueChange = components['schemas']['ValueChange'];
+export type Version = components['schemas']['Version'];
+export type VersionContent = components['schemas']['VersionContent'];
+export type WayKind = components['schemas']['WayKind'];
+export type Workflow = components['schemas']['Workflow'];
+export type WorkflowBox = components['schemas']['WorkflowBox'];
+export type WorkflowDraft = components['schemas']['WorkflowDraft'];
+export type WorkflowForm = components['schemas']['WorkflowForm'];
+export type WorkflowItem = components['schemas']['WorkflowItem'];
+export type WorkflowSearch = components['schemas']['WorkflowSearch'];
+export type WriteFile = components['schemas']['WriteFile'];
+export type WriteSettings = components['schemas']['WriteSettings'];
+export type Written = components['schemas']['Written'];
+export type Yanked = components['schemas']['Yanked'];
+export type YankMark = components['schemas']['YankMark'];
+export type YankVersion = components['schemas']['YankVersion'];
 export type $defs = Record<string, never>;
 export interface operations {
     completeLogin: {
@@ -7708,7 +7857,7 @@ export interface operations {
             };
         };
     };
-    getForgeUrl: {
+    getForgejoUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -7723,7 +7872,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ForgeUrl"];
+                    "application/json": components["schemas"]["ForgejoUrl"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -7881,13 +8030,11 @@ export interface operations {
             };
         };
     };
-    receiveForgeEvent: {
+    receiveForgejoEvent: {
         parameters: {
             query?: never;
             header?: never;
-            path: {
-                org: string;
-            };
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -7898,6 +8045,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkFormula: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckFormula"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckedFormula"];
+                };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
             default: {
@@ -8332,37 +8512,6 @@ export interface operations {
             };
         };
     };
-    listClarificationInbox: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Clarification"][];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     listContests: {
         parameters: {
             query?: never;
@@ -8542,7 +8691,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AnnouncementRequest"];
+                "application/json": components["schemas"]["EditAnnouncementRequest"];
             };
         };
         responses: {
@@ -8619,182 +8768,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Announcement"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listContestClarifications: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Clarification"][];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    answerQuestionPublicly: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                asker: string;
-                contest: string;
-                number: number;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PublicAnswerRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PublicAnswer"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    markQuestionAnswered: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                asker: string;
-                contest: string;
-                number: number;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Clarification"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    unmarkQuestionAnswered: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                asker: string;
-                contest: string;
-                number: number;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Clarification"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    replyToQuestion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                asker: string;
-                contest: string;
-                number: number;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CommentRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Clarification"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9121,9 +9094,79 @@ export interface operations {
             };
         };
     };
+    getFreeze: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreezeState"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endFreeze: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FreezeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FreezeState"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listContestGradings: {
         parameters: {
             query?: {
+                /** @description The last grading of the page before, to read those older than it */
+                before?: string | null;
                 /** @description With regrade, what it did to the submission */
                 change?: components["schemas"]["ChangeKind"] | null;
                 /** @description One entrant's submissions */
@@ -9255,74 +9298,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Change"][];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getHold: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HoldState"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    endHold: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HoldRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HoldState"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9674,7 +9649,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveRequest"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -9945,6 +9924,182 @@ export interface operations {
             };
         };
     };
+    listContestQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    answerQuestionPublicly: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asker: string;
+                contest: string;
+                number: number;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicAnswer"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    markQuestionAnswered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asker: string;
+                contest: string;
+                number: number;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unmarkQuestionAnswered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asker: string;
+                contest: string;
+                number: number;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replyToQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asker: string;
+                contest: string;
+                number: number;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplyRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listTaskStandings: {
         parameters: {
             query?: never;
@@ -9977,6 +10132,38 @@ export interface operations {
             };
         };
     };
+    listUnlistedTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlistedTask"][];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listMyQuestions: {
         parameters: {
             query?: never;
@@ -9995,7 +10182,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Clarification"][];
+                    "application/json": components["schemas"]["Question"][];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -10031,7 +10218,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Clarification"];
+                    "application/json": components["schemas"]["Question"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -10068,7 +10255,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Clarification"];
+                    "application/json": components["schemas"]["Question"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -10432,7 +10619,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AnnouncementRequest"];
+                "application/json": components["schemas"]["EditAnnouncementRequest"];
             };
         };
         responses: {
@@ -10561,47 +10748,11 @@ export interface operations {
             };
         };
     };
-    writeTaskFile: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-                path: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WriteTaskFile"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Published"] | components["schemas"]["Draft"] | components["schemas"]["Preparing"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     listGradings: {
         parameters: {
             query?: {
+                /** @description The last grading of the page before, to read those older than it */
+                before?: string | null;
                 limit?: number;
             };
             header?: never;
@@ -10727,6 +10878,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Grading"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTaskQueueDepth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contest: string;
+                org: string;
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueueDepth"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -11287,7 +11471,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueueRow"][];
+                    "application/json": components["schemas"]["QueuedEntrant"][];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -11304,7 +11488,7 @@ export interface operations {
     getOrganisedSubmission: {
         parameters: {
             query: {
-                /** @description The entrant whose row it is */
+                /** @description The entrant whose submission it is */
                 entrant: string;
             };
             header?: never;
@@ -11342,7 +11526,7 @@ export interface operations {
     enterMark: {
         parameters: {
             query: {
-                /** @description The entrant whose row it is */
+                /** @description The entrant whose submission it is */
                 entrant: string;
             };
             header?: never;
@@ -11384,7 +11568,7 @@ export interface operations {
     listOrganisedSubmissionFiles: {
         parameters: {
             query: {
-                /** @description The entrant whose row it is */
+                /** @description The entrant whose submission it is */
                 entrant: string;
             };
             header?: never;
@@ -11422,7 +11606,7 @@ export interface operations {
     readOrganisedSubmissionText: {
         parameters: {
             query: {
-                /** @description The entrant whose row it is */
+                /** @description The entrant whose submission it is */
                 entrant: string;
             };
             header?: never;
@@ -11448,43 +11632,6 @@ export interface operations {
                 };
                 content: {
                     "text/plain; charset=utf-8": string;
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    requestTaskFileUploadSlot: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskFileUploadRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Slot"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -11583,7 +11730,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Preparation"];
+                    "application/json": components["schemas"]["Preparation"] | null;
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -12893,6 +13040,37 @@ export interface operations {
             };
         };
     };
+    listQuestionInbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listOrgRoles: {
         parameters: {
             query?: never;
@@ -13163,6 +13341,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicStatement"];
+                };
+            };
+            /** @description An error, as an RFC 9457 problem document. `code` names it. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getRoleAbilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Abilities"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -13720,79 +13927,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TreeEntry"][];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    requestWorkflowFileUploadSlot: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workflow's name under its owner */
-                name: string;
-                /** @description An org's name or a person's username */
-                owner: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskFileUploadRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Slot"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    completeWorkflowFileUpload: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The workflow's name under its owner */
-                name: string;
-                /** @description An org's name or a person's username */
-                owner: string;
-                upload: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Upload"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */

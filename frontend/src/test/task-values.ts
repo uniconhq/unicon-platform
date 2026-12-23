@@ -1,5 +1,5 @@
 import { parse } from 'yaml';
-import type { DeclaredInput } from '@/api/types';
+import type { DeclaredInput } from '@/api/schema';
 
 /** An input a task's workflow declares, required, with nothing more said of it. */
 export function declared(

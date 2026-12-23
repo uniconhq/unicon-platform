@@ -19,6 +19,7 @@ from bootstrap.images import ManifestError
 
 DEPLOY = Path(__file__).resolve().parent.parent
 EXEC = "ghcr.io/uniconhq/primitive-exec@sha256:" + "a" * 64
+STANDARD = "ghcr.io/uniconhq/standard@sha256:" + "b" * 64
 
 
 def _write(path: Path, document: Any) -> Path:
@@ -26,13 +27,15 @@ def _write(path: Path, document: Any) -> Path:
     return path
 
 
-def test_the_release_manifest_loads_with_no_exec_yet() -> None:
+def test_the_release_manifest_loads_with_no_images_yet() -> None:
     """No exec with what a job's steps need is released, so the release
-    manifest loads, and only reading its exec is refused."""
+    manifest loads, and only reading an image is refused."""
     manifest = images.load(DEPLOY / images.RELEASE_MANIFEST)
 
     with pytest.raises(ManifestError, match="has no exec"):
         _ = manifest.exec
+    with pytest.raises(ManifestError, match="has no standard"):
+        _ = manifest.standard
 
 
 @pytest.mark.parametrize(
@@ -54,10 +57,11 @@ def test_an_image_not_named_by_digest_is_refused(
         images.load(path)
 
 
-def test_a_manifest_names_its_exec(tmp_path: Path) -> None:
-    path = _write(tmp_path / "images.json", {"images": {"exec": EXEC}})
+def test_a_manifest_names_its_images(tmp_path: Path) -> None:
+    named = {"exec": EXEC, "standard": STANDARD}
+    manifest = images.load(_write(tmp_path / "images.json", {"images": named}))
 
-    assert images.load(path).exec == EXEC
+    assert (manifest.exec, manifest.standard) == (EXEC, STANDARD)
 
 
 def test_a_manifest_names_exec_with_its_release_tag_beside_the_digest(

@@ -1,7 +1,6 @@
 """Who is in an entrant, read from outside the entrants service.
 
-`release` and `places` need this and the entrants service needs them, so
-the lookup lives here and neither side imports the other for it.
+It lives here so `release` and `places` and the entrants service need not import each other.
 """
 
 import uuid
@@ -49,10 +48,9 @@ async def settle(
 ) -> tuple[int, ...]:
     """After a part of the entrant's workspace was made with `made_with` and
     no lock held, hold the entrant and, when its members have changed
-    meanwhile, make exactly the members now the people who reach every part
-    of it, so someone who joined is added and someone who left, or was left
-    behind by a change that failed halfway, is taken off. The members now,
-    none for an entrant that is gone.
+    meanwhile, share the workspace with exactly the members now, so someone
+    who joined is added and someone who left, or was left behind by a change
+    that failed halfway, is taken off.
     """
     held = (
         await ctx.db.execute(
@@ -64,6 +62,6 @@ async def settle(
     ).scalar_one_or_none()
     current = tuple(await member_ids(ctx, entrant)) if held is not None else ()
     if set(current) != set(made_with):
-        await ctx.forge.workspaces.share_workspace(workspace, current)
+        await ctx.adapters.workspaces.share_workspace(workspace, current)
         log.info("entrants.access_settled", entrant=str(entrant), members=list(current))
     return current

@@ -1,8 +1,6 @@
-"""The fakes joined into the one `Forge` tests use: the git host in memory,
-the CI in memory, and the object store
-and the mail server in memory beside them, all in one world, so one call log
-holds every call in order. A test reads and turns the CI's records as
-`ci`, and the git host's as `state`.
+"""The fakes joined into the one `Adapters` tests use, all in one world, so one
+call log holds every call in order. A test reads and turns the CI's records
+as `ci`, and the git host's as `state`.
 """
 
 from forge.adapters.ci.fake import FakeCi
@@ -14,11 +12,11 @@ from forge.adapters.registries.fake import FakePackages
 from forge.domain.clock import Clock
 
 
-class FakeForge(FakeGitHost):
+class FakeAdapters(FakeGitHost):
     def __init__(
         self,
         *,
-        public_url: str = "http://forge.test",
+        public_url: str = "http://forgejo.test",
         sign_in_redirect_uri: str = "http://app.test/api/v1/auth/callback",
         clock: Clock | None = None,
     ) -> None:

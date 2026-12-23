@@ -1,40 +1,29 @@
-"""A contestant's submissions of a task: submitting the uploads and values
-they give, and reading their own submissions back, each with its grading as
-the task's `show` shows it, and the files one was made with. Each needs a
-session and no role. Forge reads only the caller's own: anyone else's
-submission is no such submission, the same as one that is not there. A
-run's log names every run, hidden ones too, so it is the organisers'
-alone.
+"""An entrant's own submissions of a task: submitting, and reading them
+back. Anyone else's submission is no such submission, the same as one that
+is not there.
 
-A submission's files are downloaded through the download door
-(`unicon/api/door.py`), so their bytes never pass through here.
-
-A result shows where each text a step wrote is, a run's texts and those
-given once that `show` lists, the compile log among them, but never the
-stored output that holds it, which may be another entrant's and says when
-it was made. The caller reads one at a time by where it is
-shown, a run's group and place, or neither for what is given once, and
-the text, and only while their result shows it to them; any other is no
-such text. A text is plain text the browser is told not to guess the type
-of and that runs nothing, as a run log is.
-
-A run's input that is a file or a folder, which the caller's result shows
-them now, is fetched the same way, by the run's group and place: its route
-answers with each file's address at the download door, which serves it to
-the submission's owner alone.
+A result never names the stored output that holds a text, which may be
+another entrant's and says when it was made, so the caller reads a text by
+where it is shown. A text is served as plain text the browser is told not
+to guess the type of and that runs nothing.
 """
 
+from collections.abc import AsyncIterator
+from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, Path, Query, Response, status
-from forge.api import submissions, tasks
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
+from forge.api import submissions
+from forge.api.errors import NotReady, Unavailable
 from forge.api.submissions import TextAt
 from forge.api.types import ScopeKind
 
-from unicon.api.deps import CurrentSession
+from unicon.api.cookies import read_session_id
+from unicon.api.deps import Arrived
 from unicon.api.downloads import INPUTS, RUNS, submitted, task_downloads
-from unicon.api.guard import PREFIX, TaskAtPath
+from unicon.api.guard import PREFIX, TaskAtPath, TaskReached, TaskReleased
 from unicon.api.v1.contest_home import shown_files
 from unicon.schemas.contest_home import ShownInputFiles
 from unicon.schemas.submissions import NUMBER_MAX, Submission, SubmitRequest, SubmittedFiles
@@ -63,6 +52,31 @@ TEXT_RESPONSES: dict[int | str, dict[str, object]] = {
 }
 
 
+REMEMBERED = timedelta(hours=1)
+_failed: dict[bytes, datetime] = {}
+"""When each submit this process answered with a 503 first arrived, by who
+sent it and all it says."""
+
+
+async def first_arrived(
+    request: Request, arrived: Arrived, body: SubmitRequest
+) -> AsyncIterator[datetime]:
+    """When a submit the server failed first arrived, for that submit sent
+    again, so a close in between does not refuse it. Nothing in it can have
+    changed: a file's hash is fixed when its upload is opened.
+    """
+    for sent in [sent for sent, at in _failed.items() if at < arrived - REMEMBERED]:
+        del _failed[sent]
+    said = f"{read_session_id(request)} {request.url.path} {body.model_dump_json()}"
+    this = sha256(said.encode()).digest()
+    first = _failed.get(this, arrived)
+    try:
+        yield first
+    except NotReady, Unavailable:
+        _failed[this] = first
+        raise
+
+
 @router.post(
     "",
     operation_id="createSubmission",
@@ -71,16 +85,18 @@ TEXT_RESPONSES: dict[int | str, dict[str, object]] = {
     response_model=Submission,
 )
 async def create_submission(
-    session: CurrentSession, scope: TaskAtPath, body: SubmitRequest
+    arrived: Annotated[datetime, Depends(first_arrived)], seen: TaskReached, body: SubmitRequest
 ) -> submissions.Submission:
-    """The new submission, its grading queued. The same `idempotency_key`
-    sent again answers with the submission it made and makes nothing. A
-    submit the task's rules refuse answers with the rule's code, such as
-    `rate_limited` with `retry_at` or `submission_limit` with `limit`,
-    before anything is written.
+    """The same `idempotency_key` sent again answers with the submission it
+    made and makes nothing. One answered with a 503 and sent again unchanged
+    within the hour counts from when it first arrived, so a close in between
+    does not refuse it.
     """
     return await submissions.submit(
-        session, tasks.task_id_of(scope), body.inputs, idempotency_key=body.idempotency_key
+        seen,
+        body.inputs,
+        idempotency_key=body.idempotency_key,
+        arrived=arrived,
     )
 
 
@@ -90,10 +106,8 @@ async def create_submission(
     summary="The caller's own submissions of the task, newest first",
     response_model=list[Submission],
 )
-async def list_my_submissions(
-    session: CurrentSession, scope: TaskAtPath
-) -> tuple[submissions.Submission, ...]:
-    return await submissions.mine(session, tasks.task_id_of(scope))
+async def list_my_submissions(seen: TaskReleased) -> tuple[submissions.Submission, ...]:
+    return await submissions.mine(seen)
 
 
 @router.get(
@@ -102,11 +116,9 @@ async def list_my_submissions(
     summary="One of the caller's own submissions of the task",
     response_model=Submission,
 )
-async def get_my_submission(
-    session: CurrentSession, scope: TaskAtPath, number: Number
-) -> submissions.Submission:
+async def get_my_submission(seen: TaskReleased, number: Number) -> submissions.Submission:
     """With what the task's `show` lets the caller see of its grading now."""
-    return await submissions.one(session, tasks.task_id_of(scope), number)
+    return await submissions.one(seen, number)
 
 
 @router.get(
@@ -116,13 +128,12 @@ async def get_my_submission(
     response_model=SubmittedFiles,
 )
 async def list_my_submission_files(
-    session: CurrentSession, scope: TaskAtPath, number: Number
+    seen: TaskReleased, scope: TaskAtPath, number: Number
 ) -> submissions.SubmittedFiles:
-    """Each input's files by their paths in the submission and their
-    addresses at the download door, or its value, and each part's the
-    same of an input given in parts.
+    """Each file by its path in the submission and its address at the
+    download door.
     """
-    found = await submissions.files(session, tasks.task_id_of(scope), number)
+    found = await submissions.files(seen, number)
     at = f"{task_downloads(scope)}/{found.number}"
     return submissions.SubmittedFiles(found.task, found.number, submitted(found.inputs, at))
 
@@ -135,8 +146,7 @@ async def list_my_submission_files(
     responses=TEXT_RESPONSES,
 )
 async def read_my_submission_text(
-    session: CurrentSession,
-    scope: TaskAtPath,
+    seen: TaskReleased,
     number: Number,
     name: Annotated[str, Query(max_length=255, description="The text's name")],
     group: Annotated[
@@ -148,14 +158,10 @@ async def read_my_submission_text(
         Query(ge=1, le=NUMBER_MAX, description="The run's place in that group, from 1"),
     ] = None,
 ) -> Response:
-    """A text the submission's result shows the caller now, where it shows
-    it: a run's, by the group and place it is shown at, or the steps done
-    once's, with neither. Any other is `not_found`, the same as one that
-    is not there.
+    """A run's, by the group and place it is shown at, or the steps done
+    once's, with neither. One the result does not show now is `not_found`.
     """
-    found = await submissions.read_text(
-        session, tasks.task_id_of(scope), number, TextAt(group, place, name)
-    )
+    found = await submissions.read_text(seen, number, TextAt(group, place, name))
     return Response(content=found, media_type=TEXT, headers=TEXT_HEADERS)
 
 
@@ -166,7 +172,7 @@ async def read_my_submission_text(
     response_model=ShownInputFiles,
 )
 async def list_my_submission_run_input_files(
-    session: CurrentSession,
+    seen: TaskReleased,
     scope: TaskAtPath,
     number: Number,
     group: Annotated[
@@ -181,13 +187,9 @@ async def list_my_submission_run_input_files(
     ],
     name: Annotated[str, Path(max_length=255, description="The input's name")],
 ) -> ShownInputFiles:
-    """A run's own input that is a file or a folder, which the submission's
-    result shows the caller now, the run named by the entry's `of` it is
-    shown under and its place there: the file, or each file in the folder,
-    by its address at the download door. A run or an input the result does not show now is
-    `not_found`, the same as one that is not there.
+    """The file, or each file in the folder, by its address at the download
+    door. A run or an input the result does not show now is `not_found`.
     """
-    task = tasks.task_id_of(scope)
-    found = await submissions.shown_input(session, task, number, group, place, name, listing=True)
+    found = await submissions.shown_input(seen, number, group, place, name, listing=True)
     at = f"{task_downloads(scope)}/{number}/{RUNS}/{quote(group, safe='')}/{place}"
     return shown_files(found, f"{at}/{INPUTS}/{quote(name, safe='')}")

@@ -5,8 +5,10 @@ from collections.abc import Sequence
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select, update
 
-from forge.db.tables import PartUpload
+from forge.db.tables import PartUpload, Upload
+from forge.domain import uploads as rules
 from forge.domain.errors import (
     Conflict,
     InvalidInputs,
@@ -16,18 +18,13 @@ from forge.domain.errors import (
     UploadLimit,
 )
 from forge.domain.ids import TaskId
+from forge.domain.uploads import UploadPurpose
 from forge.port.objects import Part
 from forge.port.uploads import TaskPlace
 from forge.runtime.setup import Setup
 from forge.services import part_uploads, uploads
-from forge.settings import Settings
 from forge.testing import FakeClock
 from tests.services.conftest import Acme, signed_in
-
-
-@pytest.fixture
-def settings(migrated_database_url: str) -> Settings:
-    return Settings.for_tests(database_url=migrated_database_url, upload_part_size=5 * 1024**2)
 
 
 async def _start(
@@ -59,7 +56,7 @@ async def _send(setup: Setup, acme: Acme, transfer: part_uploads.Transfer, body:
 async def test_parts_resume_and_only_verified_forgejo_storage_enters_the_normal_save(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    body = b"x" * (5 * 1024**2) + b"end"
+    body = b"x" * part_uploads.PART_SIZE + b"end"
     made = await _start(setup, acme, sum_task, body)
     owner = await signed_in(setup, acme.fake, 7)
     url = (await part_uploads.sign(setup, owner, made.id, [1]))[1]
@@ -91,8 +88,6 @@ async def test_parts_resume_and_only_verified_forgejo_storage_enters_the_normal_
     async with setup.unit_of_work() as ctx:
         row = (await uploads.for_save(ctx, 7, sum_task, [made.id]))[made.id]
         assert row.status == "verified" and row.repo_path == "data.bin"
-    completed = await uploads.complete(setup, owner, sum_task, made.id)
-    assert completed.status == "verified"
 
 
 async def test_a_digest_refused_by_forgejo_is_deleted_and_reported(
@@ -217,9 +212,9 @@ async def test_size_and_global_open_upload_allowance_are_enforced(
             sum_task,
             path="large.bin",
             digest="f" * 64,
-            size=setup.settings.organiser_file_max + 1,
+            size=part_uploads.FILE_MAX + 1,
         )
-    for index in range(setup.settings.open_part_uploads):
+    for index in range(part_uploads.OPEN_AT_ONCE):
         await _start(setup, acme, sum_task, bytes([index]), path=f"{index}.bin")
     with pytest.raises(UploadLimit):
         await _start(setup, acme, sum_task, b"another", path="another.bin")
@@ -229,7 +224,7 @@ async def test_size_and_global_open_upload_allowance_are_enforced(
     assert (await _start(setup, acme, sum_task, b"another", path="another.bin")).status == "open"
 
 
-async def test_a_finishing_transfer_interrupted_by_a_restart_expires_on_read(
+async def test_a_transfer_whose_copy_ended_unrecorded_expires_on_read(
     setup: Setup, acme: Acme, sum_task: TaskId, clock: FakeClock
 ) -> None:
     made = await _start(setup, acme, sum_task, b"interrupted")
@@ -244,7 +239,31 @@ async def test_a_finishing_transfer_interrupted_by_a_restart_expires_on_read(
     assert acme.fake.objects.multipart == {} and acme.fake.objects.uploads == {}
 
 
-async def test_current_forge_permissions_are_checked_before_start_and_storage(
+async def test_a_copy_to_forgejo_cut_short_by_a_restart_is_made_again_without_sending_the_file(
+    setup: Setup, acme: Acme, sum_task: TaskId, clock: FakeClock
+) -> None:
+    body = b"whole in the store"
+    made = await _start(setup, acme, sum_task, body)
+    acme.fake.objects.multipart.clear()
+    acme.fake.objects.uploads[str(made.id)] = body
+    async with setup.unit_of_work() as ctx:
+        row = await ctx.db.get(PartUpload, made.id)
+        assert row is not None
+        row.status, row.deadline_at = "finishing", ctx.now + part_uploads.FINISH_LIMIT
+    clock.advance(2 * part_uploads.FINISH_LIMIT)
+
+    await part_uploads.reopen_finishing(setup)
+
+    owner = await signed_in(setup, acme.fake, 7)
+    assert (await part_uploads.read(setup, owner, made.id)).status == "finishing"
+    await setup.settle()
+    assert (await part_uploads.read(setup, owner, made.id)).status == "stored"
+    assert await acme.fake.uploads.holds(
+        TaskPlace(sum_task), as_=acme.ada.identity, digest=made.sha256, size=len(body)
+    )
+
+
+async def test_current_git_host_permissions_are_checked_before_start_and_storage(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     from forge.domain.errors import Forbidden
@@ -359,3 +378,25 @@ async def test_a_part_list_behind_the_stores_is_a_conflict_and_the_upload_stays_
         setup, owner, made.id, [(p.number, p.etag) for p in again.parts]
     )
     assert finishing.status == "finishing"
+
+
+async def test_starting_an_upload_clears_the_owners_expired_files_of_that_kind(
+    setup: Setup, acme: Acme, sum_task: TaskId, clock: FakeClock
+) -> None:
+    for body in (b"expired", b"submitted", b"kept"):
+        acme.fake.uploads.put(TaskPlace(sum_task), body)
+    expired = await _start(setup, acme, sum_task, b"expired", path="expired.bin")
+    submitted = await _start(setup, acme, sum_task, b"submitted", path="submitted.bin")
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(
+            update(Upload).where(Upload.id == submitted.id).values(purpose=UploadPurpose.SUBMISSION)
+        )
+    clock.advance(rules.LIFETIME + timedelta(seconds=1))
+    kept = await _start(setup, acme, sum_task, b"kept", path="kept.bin")
+
+    await _start(setup, acme, sum_task, b"new", path="new.bin")
+
+    async with setup.unit_of_work() as ctx:
+        left = set(await ctx.db.scalars(select(Upload.id)))
+    assert expired.id not in left
+    assert left == {submitted.id, kept.id}

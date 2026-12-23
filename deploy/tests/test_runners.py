@@ -1,11 +1,12 @@
 """The development stack's runner: the labels bootstrap writes for it and
-its registration at Forgejo."""
+its registration at Forgejo with Forgejo's own command."""
 
 from __future__ import annotations
 
 import json
 
 from bootstrap import runners
+from tests.forgejo_fake import FakeForgejo
 
 SMALL = runners.Spec(memory_mb=2900, cores=2, disk_gb=3)
 
@@ -20,35 +21,57 @@ def test_the_exec_runners_labels_are_plain_names_and_say_it_is_ours() -> None:
     assert not any(":" in label for label in found)
 
 
-def test_a_runner_is_relabelled_when_its_labels_differ_from_the_last_run() -> None:
-    before = runners.labels(SMALL)
+def test_a_runner_is_reconfigured_when_its_labels_or_secret_differ() -> None:
+    before = runners.labels(SMALL) | runners.identity("a" * 40)
     after = runners.labels(runners.Spec(memory_mb=2900, cores=4, disk_gb=3))
 
-    assert runners.relabelled(before, before) == set()
-    assert runners.relabelled({}, before) == {"runner-exec"}
-    assert runners.relabelled(before, after) == {"runner-exec"}
+    assert runners.reconfigured(before, before) == set()
+    assert runners.reconfigured({}, before) == {"runner-exec"}
+    assert runners.reconfigured(before, before | after) == {"runner-exec"}
+    assert runners.reconfigured(before, before | runners.identity("b" * 40)) == {
+        "runner-exec"
+    }
 
 
-class _Forgejo:
-    def __init__(self) -> None:
-        self.runners: list[dict[str, str]] = []
+def test_the_secret_is_kept_and_the_uuid_follows_it() -> None:
+    made = runners.identity(None)
+    kept = runners.identity(made["DEV_RUNNER_EXEC_SECRET"])
 
-    def api(
-        self, method: str, path: str, *, token: str, body: object = None
-    ) -> tuple[int, object]:
-        assert path == runners.RUNNERS_PATH
-        if method == "GET":
-            return 200, self.runners
-        assert isinstance(body, dict)
-        made = {"uuid": f"id-{len(self.runners)}", "token": "t", "name": body["name"]}
-        self.runners.append(made)
-        return 201, made
+    assert kept == made
+    secret = made["DEV_RUNNER_EXEC_SECRET"]
+    assert made["DEV_RUNNER_EXEC_UUID"] == runners.uuid_of(secret)
 
 
-def test_a_registered_runner_is_listed() -> None:
-    forgejo = _Forgejo()
+def test_the_runner_is_registered_with_forgejos_own_command_on_every_run() -> None:
+    fake = FakeForgejo()
+    secret = runners.new_secret()
 
-    made = runners.register(forgejo, "admin", "dev-exec")  # type: ignore[arg-type]
+    runners.register(fake.forgejo(), secret, "dev-exec", ["mem-1gb", "ours"])
+    runners.register(fake.forgejo(), secret, "dev-exec", ["mem-1gb", "ours"])
 
-    assert made == ("id-0", "t")
-    assert runners.registered(forgejo, "admin") == {"id-0"}  # type: ignore[arg-type]
+    assert len(fake.commands) == 2
+    arguments, user, stdin = fake.commands[0]
+    assert arguments == (
+        "forgejo",
+        "forgejo-cli",
+        "actions",
+        "register",
+        "--secret-stdin=true",
+        "--name",
+        "dev-exec",
+        "--labels",
+        "mem-1gb,ours",
+    )
+    assert user == "git"
+    assert stdin == secret
+    assert secret not in " ".join(arguments)
+
+
+def test_the_secret_is_forty_hex_characters_and_names_the_runners_uuid() -> None:
+    secret = runners.new_secret()
+
+    assert len(secret) == 40
+    assert int(secret, 16) >= 0
+    assert runners.uuid_of("0123456789abcdef" + "0" * 24) == (
+        "30313233-3435-3637-3839-616263646566"
+    )

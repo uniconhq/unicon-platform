@@ -34,7 +34,7 @@ def test_a_missing_env_over_the_forgejo_volume_is_refused() -> None:
     with pytest.raises(
         main.LostEnvironment, match=r"FORGEJO_SECRET_KEY.*unicon_forgejo-data"
     ):
-        main._refuse_to_regenerate_over_existing_data(compose, ENV, {})
+        main.refuse_to_regenerate_over_existing_data(compose, ENV, {})
 
 
 def test_one_deleted_line_over_its_volume_is_refused() -> None:
@@ -45,14 +45,14 @@ def test_one_deleted_line_over_its_volume_is_refused() -> None:
     with pytest.raises(
         main.LostEnvironment, match=r"UNICON_TOKEN_ENCRYPTION_KEY.*unicon_postgres-data"
     ):
-        main._refuse_to_regenerate_over_existing_data(compose, ENV, previous)
+        main.refuse_to_regenerate_over_existing_data(compose, ENV, previous)
 
 
 def test_an_empty_value_counts_as_missing() -> None:
     compose = VolumesPresent({"unicon_garage-meta"})
 
     with pytest.raises(main.LostEnvironment, match="GARAGE_RPC_SECRET"):
-        main._refuse_to_regenerate_over_existing_data(
+        main.refuse_to_regenerate_over_existing_data(
             compose, ENV, {**COMPLETE, "GARAGE_RPC_SECRET": ""}
         )
 
@@ -62,7 +62,7 @@ def test_a_missing_secret_whose_volume_is_gone_is_generated() -> None:
     previous = dict(COMPLETE)
     del previous["GARAGE_RPC_SECRET"]
 
-    main._refuse_to_regenerate_over_existing_data(compose, ENV, previous)
+    main.refuse_to_regenerate_over_existing_data(compose, ENV, previous)
 
     assert compose.asked == ["unicon_garage-meta"]
 
@@ -73,7 +73,7 @@ def test_a_secret_that_is_reapplied_on_every_run_is_not_guarded() -> None:
     del previous["FORGEJO_BACKEND_PASSWORD"]
     del previous["UNICON_DB_PASSWORD"]
 
-    main._refuse_to_regenerate_over_existing_data(compose, ENV, previous)
+    main.refuse_to_regenerate_over_existing_data(compose, ENV, previous)
 
     assert compose.asked == []
 
@@ -81,7 +81,7 @@ def test_a_secret_that_is_reapplied_on_every_run_is_not_guarded() -> None:
 def test_a_complete_env_asks_nothing() -> None:
     compose = VolumesPresent({"unicon_forgejo-data"})
 
-    main._refuse_to_regenerate_over_existing_data(compose, ENV, COMPLETE)
+    main.refuse_to_regenerate_over_existing_data(compose, ENV, COMPLETE)
 
     assert compose.asked == []
 

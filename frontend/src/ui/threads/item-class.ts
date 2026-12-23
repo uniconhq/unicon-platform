@@ -1,4 +1,4 @@
-import type { Announcement } from '@/api/types';
+import type { Announcement } from '@/api/schema';
 import classes from './threads.module.css';
 
 export function itemClass(announcement: Announcement): string {

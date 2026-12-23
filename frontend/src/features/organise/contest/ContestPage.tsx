@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { $api } from '@/api/query';
-import type { ContestHome } from '@/api/types';
+import type { ContestHome } from '@/api/schema';
 import { BY_DEVICE, useServerClock } from '@/api/use-server-time';
 import { Chip } from '@/ui/Chip';
 import { BodyText } from '@/ui/BodyText';
 import { CardGrid, HubCard } from '@/ui/HubCard';
 import { Page, PageHeader } from '@/ui/Page';
 import { PageLink } from '@/ui/PageLink';
-import { standingOf, statusLine } from '@/lib/contest-state';
+import { standingOf, statusLine } from '../shared/contest-state';
 import { contestHomePath } from '@/lib/contest-paths';
 import { useContestParams } from '@/lib/route-params';
 import {
@@ -15,10 +15,10 @@ import {
   contestSectionPath,
   type ContestSectionKey,
 } from '@/lib/sections';
-import { OrganisersLine } from '../hub/lines';
+import { OrganisersLine } from '../people/OrganisersLine';
 import {
   AnnouncementsCard,
-  BoardsCard,
+  LeaderboardsCard,
   EntrantsCard,
   EntryCard,
   FailedGradings,
@@ -27,12 +27,11 @@ import {
 } from './ContestCards';
 import { RegradeSummaries } from '../gradings/RegradeSummaries';
 import { ContestSummary } from './ContestSummary';
-import { ContestTasks } from './ContestTasks';
+import { ContestTasks } from './tasks/ContestTasks';
 import { StatusCard } from './StatusCard';
 
 type Path = { org: string; contest: string };
 
-/** The contest's state, the date that matters and, once the server clock is known, the time left. */
 function ContestStatus({ home }: { home: ContestHome }) {
   const { at, measured, byDevice } = useServerClock();
   // Until the clock is measured, where the contest stands is the server's word at the read.
@@ -52,7 +51,6 @@ function ContestStatus({ home }: { home: ContestHome }) {
   );
 }
 
-/** The line of each section's card in the grid, one per entry of the list. */
 const CARDS: Record<
   Exclude<ContestSectionKey, 'settings'>,
   (props: { path: Path }) => ReactNode
@@ -60,13 +58,13 @@ const CARDS: Record<
   entry: EntryCard,
   entrants: EntrantsCard,
   gradings: GradingsCard,
-  boards: BoardsCard,
+  leaderboards: LeaderboardsCard,
   announcements: AnnouncementsCard,
   questions: QuestionsCard,
   organisers: ({ path }) => <OrganisersLine place={{ kind: 'contest', ...path }} />,
 };
 
-/** A contest's page for its organisers. Each part loads and fails on its own. */
+/** Each part loads and fails on its own. */
 export function ContestPage() {
   const { org, contest } = useContestParams();
   const home = $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/home', {

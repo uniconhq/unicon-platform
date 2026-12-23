@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { byPlace } from '@/api/place';
 import { $api, widenQuery } from '@/api/query';
-import type { Invite, OfferedGrant } from '@/api/types';
+import type { Invite } from '@/api/schema';
+import type { OfferedGrant } from '@/api/types';
 import type { Target } from '@/ui/InviteForm';
-import type { RolePlace } from '../roles';
+import type { RolePlace } from '../shared/roles';
 
 const ORG = '/api/v1/orgs/{org}/invites';
 const CONTEST = '/api/v1/orgs/{org}/contests/{contest}/invites';
@@ -18,7 +19,6 @@ export function invitesQuery(place: RolePlace) {
   });
 }
 
-/** How often the list is read while a mail is still waiting to go out. */
 const WAITING_POLL_MS = 5000;
 
 function waiting(invites: Invite[] | undefined): boolean {
@@ -30,8 +30,8 @@ function waiting(invites: Invite[] | undefined): boolean {
 }
 
 /**
- * The place's invites, read again every few seconds while a mail is still
- * waiting, since it goes out after the route answers and nothing says when.
+ * Read again every few seconds while a mail is still waiting, since it goes
+ * out after the route answers and nothing says when.
  */
 export function useInvites(place: RolePlace) {
   return useQuery<Invite[]>({
@@ -40,10 +40,7 @@ export function useInvites(place: RolePlace) {
   });
 }
 
-/**
- * Make an invite at the place, mail a pending one again, and take one back.
- * Every mutation exists on every render, since hooks cannot be chosen between.
- */
+/** Every mutation exists on every render, since hooks cannot be chosen between. */
 export function useInviteChanges(place: RolePlace) {
   const createOrg = $api.useMutation('post', ORG);
   const createContest = $api.useMutation('post', CONTEST);

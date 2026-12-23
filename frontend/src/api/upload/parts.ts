@@ -3,12 +3,12 @@ import AwsS3, { type AwsS3UploadParameters } from '@uppy/aws-s3';
 import { byPlace, type At } from '@/api/place';
 import { $api, widenQuery } from '@/api/query';
 import { apiClient } from '@/api/client';
-import { ApiError, isApiError } from '@/api/problem';
-import type { components } from '@/api/schema';
+import { ApiError, isTransient } from '@/api/problem';
+import type { FinishedPart, PartUploadRequest, Transfer } from '@/api/schema';
 import { sendPartToStore } from './transfer';
 
 export type MultipartPlace = At<'task' | 'workflow'>;
-export type PartTransfer = components['schemas']['Transfer'];
+export type PartTransfer = Transfer;
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/part-uploads';
 const WORKFLOW = '/api/v1/workflows/{owner}/{name}/part-uploads';
@@ -23,7 +23,7 @@ function client(place: MultipartPlace) {
           answer(apiClient.GET(WORKFLOW, { params: { path }, ...init })),
       });
     },
-    start: (body: components['schemas']['PartUploadRequest'], signal?: AbortSignal) => {
+    start: (body: PartUploadRequest, signal?: AbortSignal) => {
       const init = { body, signal: deadline(signal) };
       return byPlace(place, {
         task: (path) => answer(apiClient.POST(TASK, { params: { path }, ...init })),
@@ -69,11 +69,7 @@ function client(place: MultipartPlace) {
           ),
       });
     },
-    finish: (
-      upload: string,
-      parts: components['schemas']['FinishedPart'][],
-      signal?: AbortSignal,
-    ) => {
+    finish: (upload: string, parts: FinishedPart[], signal?: AbortSignal) => {
       const init = { body: { parts }, signal: deadline(signal) };
       return byPlace(place, {
         task: (path) =>
@@ -157,13 +153,11 @@ function markSending(id: string, by: 1 | -1) {
   for (const watcher of watchers) watcher();
 }
 
-/** Calls `watcher` whenever the uploads this tab is sending change. */
 export function watchSendingHere(watcher: () => void): () => void {
   watchers.add(watcher);
   return () => watchers.delete(watcher);
 }
 
-/** The ids of the uploads this tab is sending now. */
 export function sendingHereNow(): ReadonlySet<string> {
   return sendingNow;
 }
@@ -192,17 +186,9 @@ function pause(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Whether a read failed in a way the next read may not: no answer, or a busy server. */
-function transient(error: unknown): boolean {
-  if (!isApiError(error)) return false;
-  return error.status === 0 || error.status === 429 || error.status >= 500;
-}
-
 /**
- * Waits for the server to finish storing the upload, for up to an hour. A
- * read that gets no answer or a busy server is tried again, each wait longer
- * up to half a minute, so a moment's outage is not reported as a failure
- * while the server finishes.
+ * A read that gets no answer or a busy server is tried again, so a moment's
+ * outage is not reported as a failure while the server finishes.
  */
 async function stored(
   place: MultipartPlace,
@@ -219,7 +205,7 @@ async function stored(
       wait = 1000;
     } catch (error) {
       if (signal?.aborted) throw left();
-      if (!transient(error) || performance.now() >= until) throw error;
+      if (!isTransient(error) || performance.now() >= until) throw error;
       wait = Math.min(wait * 2, 30_000);
     }
   }
@@ -282,7 +268,7 @@ async function sendParts(
     autoProceed: false,
     logger: { debug: () => undefined, warn: () => undefined, error: () => undefined },
   });
-  let failure: Error | null = null;
+  const failures: Error[] = [];
   uppy.use(AwsS3, {
     shouldUseMultipart: true,
     limit: 4,
@@ -351,10 +337,10 @@ async function sendParts(
     abortMultipartUpload: () => Promise.resolve(),
   });
   uppy.on('upload-progress', (_file, progress) =>
-    onShare(file.size === 0 ? 1 : (progress.bytesUploaded ?? 0) / file.size),
+    onShare(file.size === 0 ? 1 : progress.bytesUploaded / file.size),
   );
   uppy.on('upload-error', (_file, error) => {
-    failure = error;
+    failures.push(error);
   });
   // Leaving the page settles the upload at once; destroying the uploader
   // below then stops its requests and retries.
@@ -373,7 +359,7 @@ async function sendParts(
     const result = await Promise.race([uppy.upload(), leaving]);
     if (!result || result.failed?.length)
       throw (
-        failure ??
+        failures.at(-1) ??
         new Error('The upload did not finish. Choose the file again to resume.')
       );
     return transfer.id;

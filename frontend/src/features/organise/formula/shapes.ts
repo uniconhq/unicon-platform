@@ -1,5 +1,5 @@
-import type { Catalogue } from './catalogue';
-import type { FormulaScope } from './parse';
+import type { Catalogue } from '@/api/schema';
+import type { FormulaScope } from './pieces';
 
 type Block = Catalogue['blocks'][number];
 type Form = Block['forms'][number];
@@ -31,7 +31,7 @@ export function inputWords(input: Input, where: FormulaScope['where']): string {
     input.least === null
       ? ''
       : ` (at least ${String(input.least)}${input.most === null ? '' : `, at most ${String(input.most)}`})`;
-  // A task has no submissions, so there a test is a number.
+  // A task has no submissions to compare, so what it checks is a number.
   const kind = where === 'task' && input.kind === 'either' ? 'number' : input.kind;
   return `${kindWords(kind)}${input.per_run ? (where === 'task' ? ' for each run' : ' for each submission') : ''}${input.plain ? ', written out' : ''}${limits}`;
 }

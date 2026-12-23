@@ -1,4 +1,4 @@
-import type { AnnouncementLink } from '@/api/types';
+import type { AnnouncementLink } from '@/api/schema';
 
 /** Where an announcement sits in a list, so a message naming it can link there. */
 export function announcementAnchor(

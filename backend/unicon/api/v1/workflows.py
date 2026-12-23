@@ -1,24 +1,14 @@
-"""Workflows for anyone signed in: making one, the ones they may read, one
-as its page shows it, its request at a version, reading and saving its
-draft as its request, making a version, checking a request on its own,
-copying one, a version's inputs and outputs for drawing it as a box, and
-the files a version was frozen with; and exec, the one primitive, with
-its declared ports.
-
-Every route needs a session and no role: every workflow is public, and
-forge decides who may change one, its owner or a manager or admin of the
-org that owns it, with the forge's own check underneath. A draft saves
-with its problems, but for a name `main.yml` can't hold; a version of one
-is refused `invalid_definition`, with every problem at its path in the
-request in `errors`, the same shape check answers with. A problem inside
-a box may carry `step`, the flat step it belongs to.
+"""Workflows for anyone signed in, and exec, the one primitive. Every route
+needs a session and no role: every workflow is public, and forge decides who
+may change one. A draft saves with its problems, but for a name `main.yml`
+can't hold; a version of one is refused `invalid_definition`.
 """
 
 import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, status
-from forge.api import part_uploads, uploads, workflows
+from forge.api import part_uploads, workflows
 from forge.api.types import ConflictToken, Edit, VersionId
 
 from unicon.api import downloads
@@ -28,9 +18,6 @@ from unicon.schemas.uploads import (
     FinishParts,
     PartUploadRequest,
     SignParts,
-    TaskFileUploadRequest,
-    Upload,
-    UploadSlot,
 )
 from unicon.schemas.workflows import (
     CheckDefinition,
@@ -80,18 +67,16 @@ async def create_workflow(session: CurrentSession, body: CreateWorkflow) -> Work
 @router.get("/workflows", operation_id="listWorkflows", summary="The workflows one may read")
 async def list_workflows(session: CurrentSession) -> list[WorkflowItem]:
     """The caller's own, their orgs' and the platform's, by owner and then
-    name, each saying whether they may edit it.
+    name.
     """
     return [WorkflowItem.of(found) for found in await workflows.listing(session)]
 
 
 @router.post("/workflows/check", operation_id="checkWorkflow", summary="Check a request on its own")
 async def check_workflow(session: CurrentSession, body: CheckDefinition) -> Checked:
-    """Every problem a version of the request would be refused for, each
-    at its place in the request, against the primitives its steps use as
-    the caller reads them, and the pipes its links make. Nothing is
-    written. Given `owner` and `name`, a draft that would hold that
-    workflow is refused, and the problem carries `step`.
+    """Every problem a version of the request would be refused for, and the
+    pipes its links make. Nothing is written. Given `owner` and `name`, a
+    draft that would hold that workflow is refused.
     """
     found = await workflows.check(
         session, body.request, owner=body.owner, name=body.name, paths=body.paths
@@ -153,23 +138,20 @@ async def unyank_workflow_version(
     response_model=Workflow,
 )
 async def copy_workflow(session: CurrentSession, body: CopyWorkflow) -> Workflow:
-    """A new workflow under `owner` holding the source's files at
-    its version, with nothing written about where they came from.
-    """
+    """Nothing is written about where the files came from."""
     made = await workflows.copy(session, body.source, body.owner, body.name)
     return Workflow(owner=made.owner, name=made.name)
 
 
 @router.get(WORKFLOW, operation_id="getWorkflow", summary="A workflow as its page shows it")
 async def get_workflow(session: CurrentSession, owner: Owner, name: Name) -> WorkflowItem:
-    """Its versions and whether the caller may edit it."""
     return WorkflowItem.of(await workflows.view(session, owner, name))
 
 
 @router.get(f"{WORKFLOW}/draft", operation_id="getWorkflowDraft", summary="The draft's request")
 async def get_workflow_draft(session: CurrentSession, owner: Owner, name: Name) -> WorkflowDraft:
-    """Its request, read back from `main.yml` and `values.yaml`, with the
-    token a save carries, which covers both."""
+    """Read back from `main.yml` and `values.yaml`, with one token covering
+    both."""
     return WorkflowDraft.of(await workflows.read_draft(session, owner, name))
 
 
@@ -177,12 +159,9 @@ async def get_workflow_draft(session: CurrentSession, owner: Owner, name: Name) 
 async def save_workflow(
     session: CurrentSession, owner: Owner, name: Name, body: SaveDraft
 ) -> WorkflowDraft:
-    """Build `main.yml` and `values.yaml` from the request and write them
-    with the file changes together, problems and all. A step id, `use`,
-    port or file name, or output name `main.yml` can't hold is
-    `invalid_definition` at its path, and a change to `values.yaml` is
-    `invalid_inputs`. Each carries its token; a conflict or a refusal
-    writes nothing.
+    """`main.yml` and `values.yaml` are built from the request and written
+    with the file changes together, problems and all, but for a name
+    `main.yml` can't hold. A conflict or a refusal writes nothing.
     """
     token = ConflictToken(body.token) if body.token is not None else None
     changes = {
@@ -198,7 +177,6 @@ async def save_workflow(
 async def list_workflow_files(
     session: CurrentSession, owner: Owner, name: Name, path: str = ""
 ) -> list[TreeEntry]:
-    """Read as the owner or an org manager; uploads carry their size and digest."""
     found = await workflows.files(session, owner, name, path)
     return [
         TreeEntry.of(entry, downloads.workflow_draft(owner, name, entry.path)) for entry in found
@@ -218,40 +196,6 @@ async def get_workflow_file(
 
 
 @router.post(
-    f"{WORKFLOW}/uploads",
-    operation_id="requestWorkflowFileUploadSlot",
-    summary="Upload a file into the workflow",
-    status_code=CREATED,
-    response_model=UploadSlot,
-)
-async def request_workflow_file_upload_slot(
-    session: CurrentSession, owner: Owner, name: Name, body: TaskFileUploadRequest
-) -> uploads.Slot:
-    """The same upload door as a task's files. The draft save puts the upload at its path."""
-    return await workflows.file_slot(
-        session,
-        owner,
-        name,
-        path=body.path,
-        size=body.size,
-        sha256=body.sha256,
-        content_type=body.content_type,
-    )
-
-
-@router.post(
-    f"{WORKFLOW}/uploads/{{upload}}/complete",
-    operation_id="completeWorkflowFileUpload",
-    summary="Say a workflow file has arrived",
-    response_model=Upload,
-)
-async def complete_workflow_file_upload(
-    session: CurrentSession, owner: Owner, name: Name, upload: uuid.UUID
-) -> uploads.Upload:
-    return await workflows.complete_file(session, owner, name, upload)
-
-
-@router.post(
     f"{WORKFLOW}/versions",
     operation_id="createWorkflowVersion",
     summary="Freeze the saved draft under a version",
@@ -260,12 +204,9 @@ async def complete_workflow_file_upload(
 async def create_workflow_version(
     session: CurrentSession, owner: Owner, name: Name, body: CreateVersion
 ) -> Version:
-    """Made only when the saved draft passes every check a version must;
-    otherwise `invalid_definition` with every problem in `errors`, and no
-    version made. Each error may carry `step`, the flat step a problem
-    inside a box belongs to. Given the token the draft was saved with, `conflict` when
-    someone has saved since; `invalid_name` for a name that is not `v` and
-    a whole number from 1.
+    """Made only when the saved draft passes every check a version must.
+    Given the token the draft was saved with, `conflict` when someone has
+    saved since.
     """
     token = ConflictToken(body.token) if body.token is not None else None
     revision = VersionId(body.revision) if body.revision is not None else None
@@ -283,9 +224,8 @@ async def create_workflow_version(
 async def get_workflow_version(
     session: CurrentSession, owner: Owner, name: Name, version: str
 ) -> VersionContent:
-    """Its request, read back from `main.yml` and `values.yaml`. Read as
-    the caller: `not_found` when there is no such version or they may not
-    read it.
+    """`not_found` when there is no such version or the caller may not read
+    it.
     """
     return VersionContent.of(await workflows.read_version(session, f"{owner}/{name}@{version}"))
 
@@ -305,11 +245,8 @@ async def get_workflow_box(
         Query(description="The task's repeated inputs, so each output tells whether it is once"),
     ] = None,
 ) -> WorkflowBox:
-    """Read as the caller: `not_found` when there is no such version or they
-    may not read it, in the same words as the version itself. A workflow of
-    the test format answers `run` false, with both lists empty. Given the
-    inputs a task repeats, each output says whether it is given `once` for
-    every run of that task; without them, only where its port says so.
+    """Without `repeated`, an output says it is given `once` only where
+    its port says so.
     """
     return WorkflowBox.of(await workflows.box(session, f"{owner}/{name}@{version}", repeated))
 
@@ -322,10 +259,6 @@ async def get_workflow_box(
 async def list_workflow_version_files(
     session: CurrentSession, owner: Owner, name: Name, version: str, path: str = ""
 ) -> list[TreeEntry]:
-    """Read as the caller, as the version itself is: anyone who may read it
-    sees what it ships with, and `not_found` in the same words otherwise.
-    Each file's `href` is where the download door serves it.
-    """
     found = await workflows.version_files(session, f"{owner}/{name}@{version}", path)
     return [
         TreeEntry.of(entry, downloads.workflow_version(owner, name, version, entry.path))
@@ -335,9 +268,7 @@ async def list_workflow_version_files(
 
 @router.get("/primitives", operation_id="listPrimitives", summary="The platform's primitives")
 async def list_primitives(session: CurrentSession) -> list[Primitive]:
-    """exec, the one primitive, with its declared ports, for the editor's
-    palette. Every primitive is public; a session is all it needs.
-    """
+    """For the editor's palette."""
     return [Primitive.of(found) for found in await workflows.primitives(session)]
 
 

@@ -6,12 +6,10 @@ optional packages, each platform keeps only its own."""
 
 import asyncio
 import base64
-import hashlib
 import json
 import os
 import re
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import NamedTuple
@@ -19,6 +17,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from forge.adapters.registries.download import download, hashed
 from forge.adapters.registries.watch import watched
 from forge.domain.environment import NPM_ENTRY, NPM_NAME, PLATFORMS, NpmPackage
 from forge.domain.errors import Rejected, TooLarge, Unavailable
@@ -32,16 +31,21 @@ TARGETS = {
 }
 """Each platform as npm names it in a package's `os`, `cpu` and `libc`."""
 TREE = re.compile(rf"node_modules/({NPM_NAME})")
-ALLOWED = b"registry.npmjs.org:443"
-"""The one host and port npm's connections may reach."""
-OLDEST = (11, 10)
-"""The first npm that can refuse git dependencies, with `--allow-git=none`."""
+REFUSED = "none://none"
+"""The proxy for every address but the registry's, of a kind npm refuses to
+use, so it connects nowhere else. `--allow-remote=none` would refuse those
+addresses too, but also every package that bundles others, whose archive npm
+opens by its address on the registry."""
+OLDEST = (11, 15)
+"""The first npm that can refuse a dependency from git, a file or a folder."""
 FAILURES = {
     "E404": "a package is not on the npm registry",
     "ETARGET": "no version of a package matches the one asked for",
     "ERESOLVE": "the packages ask for versions of each other that conflict",
     "EALLOWGIT": "a package depends on a git repository, which is not fetched",
-    "E403": "a package depends on an archive somewhere other than the npm registry",
+    "EALLOWFILE": "a package depends on a file, not a package on the npm registry",
+    "EALLOWDIRECTORY": "a package depends on a folder, not a package on the npm registry",
+    "EINVALIDPROXY": "a package depends on an archive somewhere other than the npm registry",
 }
 """What npm's error codes mean, in words for the task's author; npm's own
 words, which may name hosts it tried, are only logged."""
@@ -54,8 +58,8 @@ log = get_logger(__name__)
 
 
 class Held(NamedTuple):
-    """An npm package the toolchain's conda package `piece` installs, at the
-    `version` its `package.json` gives, or none when it gives none."""
+    """An npm or Python package the conda package `piece` installs, at the
+    `version` it gives, or none when it gives none."""
 
     piece: str
     version: str | None
@@ -183,10 +187,9 @@ class NpmResolver:
 
     async def _lock(self, work: Path, cap: int) -> None:
         # npm reads only the configuration written here, and the environment
-        # gives it nothing of the forge's own: no registry, credentials,
-        # proxy or secret. It runs no script and fetches no git repository,
-        # and its connections go through a proxy that reaches only the
-        # registry, so a dependency named by a URL or a file fails.
+        # gives it nothing of forge's own: no registry, credentials,
+        # proxy or secret. It runs no script and reaches only the registry,
+        # so a dependency from git, another address, a file or a folder fails.
         home = work / "home"
         home.mkdir()
         env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home)}
@@ -195,27 +198,28 @@ class NpmResolver:
         code, said = await self._run(env, work, "--version")
         found = re.fullmatch(r"(\d+)\.(\d+)\.\d+\s*", said)
         if code or found is None or (int(found[1]), int(found[2])) < OLDEST:
-            raise Unavailable("npm 11.10 or later is needed to resolve npm packages.")
-        async with _confined() as proxy:
-            code, said = await self._run(
-                env,
-                work,
-                "install",
-                "--package-lock-only",
-                "--ignore-scripts",
-                "--allow-git=none",
-                "--no-audit",
-                "--no-fund",
-                "--no-update-notifier",
-                f"--registry={REGISTRY}",
-                f"--https-proxy={proxy}",
-                f"--proxy={proxy}",
-                "--noproxy=",
-                f"--userconfig={work / 'user.npmrc'}",
-                f"--globalconfig={work / 'global.npmrc'}",
-                f"--cache={work / 'cache'}",
-                watch=(work / "cache", cap),
-            )
+            raise Unavailable("npm 11.15 or later is needed to resolve npm packages.")
+        code, said = await self._run(
+            env,
+            work,
+            "install",
+            "--package-lock-only",
+            "--ignore-scripts",
+            "--allow-git=none",
+            "--allow-file=none",
+            "--allow-directory=none",
+            "--no-audit",
+            "--no-fund",
+            "--no-update-notifier",
+            f"--registry={REGISTRY}",
+            f"--https-proxy={REFUSED}",
+            f"--proxy={REFUSED}",
+            f"--noproxy={urlsplit(REGISTRY).hostname}",
+            f"--userconfig={work / 'user.npmrc'}",
+            f"--globalconfig={work / 'global.npmrc'}",
+            f"--cache={work / 'cache'}",
+            watch=(work / "cache", cap),
+        )
         if code:
             log.warning("npm.failed", said=said[-4000:])
             found = re.search(r"npm error code (\w+)", said)
@@ -261,52 +265,6 @@ class NpmResolver:
                 raise
         said = out if args == ("--version",) else err
         return process.returncode or 0, said.decode(errors="replace")
-
-
-@asynccontextmanager
-async def _confined() -> AsyncIterator[str]:
-    """A proxy on the loopback, for npm alone, that tunnels to the registry's
-    HTTPS port and refuses every other request without connecting anywhere.
-    It closes the connections it still holds itself when it stops, since
-    uvloop's server, the one the API runs on, has no `close_clients`."""
-    held: set[asyncio.StreamWriter] = set()
-
-    async def tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        held.add(writer)
-        try:
-            head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)
-            if head.split(b"\r\n", 1)[0].split() != [b"CONNECT", ALLOWED, b"HTTP/1.1"]:
-                writer.write(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
-                await writer.drain()
-                return
-            host, port = ALLOWED.decode().split(":")
-            upstream, to_upstream = await asyncio.open_connection(host, int(port))
-            held.add(to_upstream)
-            writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-            await asyncio.gather(_pipe(reader, to_upstream), _pipe(upstream, writer))
-        except OSError, TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError:
-            pass
-        finally:
-            writer.close()
-
-    server = await asyncio.start_server(tunnel, "127.0.0.1", 0)
-    try:
-        port = server.sockets[0].getsockname()[1]
-        yield f"http://127.0.0.1:{port}"
-    finally:
-        server.close()
-        for writer in held:
-            writer.close()
-        await server.wait_closed()
-
-
-async def _pipe(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
-    try:
-        while chunk := await source.read(64 * 1024):
-            sink.write(chunk)
-            await sink.drain()
-    finally:
-        sink.close()
 
 
 def _placed(path: str) -> str | None:
@@ -373,23 +331,19 @@ def _checked(name: str, url: str, integrity: str) -> str:
 async def _download(
     client: httpx.AsyncClient, url: str, expected: str, root: Path, name: str, cap: int, used: int
 ) -> tuple[str, int]:
-    sha256, sha512, size = hashlib.sha256(), hashlib.sha512(), 0
     path = root / f"{name.replace('/', '-')}-{os.urandom(8).hex()}.part"
-    try:
-        async with client.stream("GET", url) as response:
-            response.raise_for_status()
-            with path.open("wb") as output:
-                async for chunk in response.aiter_bytes(1024 * 1024):
-                    size += len(chunk)
-                    if used + size > cap:
-                        raise TooLarge(f"The npm packages come to more than {size_in_words(cap)}.")
-                    sha256.update(chunk)
-                    sha512.update(chunk)
-                    output.write(chunk)
-    except httpx.HTTPError as error:
-        raise Unavailable(f"Could not download {name} from the npm registry.") from error
-    if base64.b64encode(sha512.digest()).decode() != expected:
+    size = await download(
+        client,
+        url,
+        path,
+        name=name,
+        source="the npm registry",
+        most=cap - used,
+        larger=TooLarge(f"The npm packages come to more than {size_in_words(cap)}."),
+    )
+    sha512 = await asyncio.to_thread(hashed, path, "sha512")
+    if base64.b64encode(bytes.fromhex(sha512)).decode() != expected:
         raise Rejected(f"{name} did not match the integrity npm locked.")
-    digest = sha256.hexdigest()
+    digest = await asyncio.to_thread(hashed, path)
     os.replace(path, root / digest)
     return digest, size

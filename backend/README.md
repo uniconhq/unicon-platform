@@ -25,7 +25,7 @@ uv run unicon api             # http://localhost:8000
 
 [`.env.example`](.env.example) points at the `deploy` dev stack's services.
 Every `UNICON_*` setting is read by forge, not by this repo.
-`UNICON_FORGE=fake` runs against forge's in-memory fake instead of a git host.
+`UNICON_GIT_HOST=fake` runs against forge's in-memory fake instead of a git host.
 
 `unicon create-org` and `unicon create-account` are operator commands. Run
 `uv run unicon --help` to see them.
@@ -46,7 +46,8 @@ UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:test@localhost:5432/postg
 `tests/unit` needs no database. `tests/integration` runs the app over a real
 Postgres and forge's in-memory fake. It creates and drops its own database
 on the server `UNICON_TEST_DATABASE_URL` names, and is skipped when that is
-not set.
+not set. Both read exec's declaration from a `primitive-exec` checkout beside
+this one, unless `UNICON_EXEC_DECLARATION` names another.
 
 After any change to a route or schema, regenerate `openapi.json` and commit
 it. CI fails if it is stale:
@@ -65,7 +66,9 @@ sibling checkout `../forge`. The image then needs that checkout passed in:
 docker build --build-context forge=../forge .
 ```
 
-CI checks out this repo alone, so it only passes with a released forge pinned.
+CI checks forge and `primitive-exec` out beside this repo, as a laptop has them:
+on a pull request each at its branch of the same name when there is one,
+otherwise at `main`.
 
 ## Release
 

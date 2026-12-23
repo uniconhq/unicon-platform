@@ -37,8 +37,7 @@ def run_id_of(canonical_key: str) -> str:
 
 def canonical(key: Mapping[str, object]) -> str:
     """A run's key as one text, the same for the same key in any version: a
-    number by its amount, so `1` and `1.0` are one key, as a group's pick
-    reads them (`same_value`).
+    number by its amount, so `1` and `1.0` are one key.
     """
     amounts = {
         name: (
@@ -52,9 +51,8 @@ def canonical(key: Mapping[str, object]) -> str:
 
 
 def holds(picked: Mapping[str, object], key: Mapping[str, object]) -> bool:
-    """Whether a group picking runs by `picked`, each value of an input set for each run
-    or list of values, holds the run with `key`: one of each input's values
-    is the run's, as a number by its amount (`same_value`).
+    """Whether a group picking runs by `picked` holds the run with `key`: one
+    of each input's values is the run's, as a number by its amount.
     """
     return all(
         key.get(name) is not None
@@ -69,9 +67,8 @@ def holds(picked: Mapping[str, object], key: Mapping[str, object]) -> bool:
 def listed(
     show: ShowTimes, kind: str, moments: Collection[str] | None = None
 ) -> dict[str, frozenset[str]]:
-    """Each name `show` lists under `kind`, `values`, `inputs` or `outputs`,
-    with the moments that list it, of `moments` when given, in the order
-    first listed.
+    """Each name `show` lists under `kind`, with the moments that list it, in
+    the order first listed.
     """
     found: dict[str, set[str]] = {}
     for moment, shown in show.moments().items():
@@ -84,9 +81,9 @@ def listed(
 def picks(
     show: ShowTimes, moments: Collection[str] | None = None
 ) -> dict[str, dict[str, frozenset[str]]]:
-    """Each run entry's `of` that `show` lists, of `moments` when given, with
-    each field it shows and the moments that show it, both in the order
-    first listed: one `of` listed at two moments shows the fields of both.
+    """Each run entry's `of` that `show` lists, with each field it shows and
+    the moments that show it: one `of` listed at two moments shows the fields
+    of both.
     """
     found: dict[str, dict[str, set[str]]] = {}
     for moment, shown in show.moments().items():
@@ -100,32 +97,29 @@ def picks(
     }
 
 
-def results(of: str, fields: Iterable[str], columns: Collection[str]) -> bool:
-    """Whether a run entry picking runs `of` and showing `fields` shows
-    anything of its runs' results: a field that is not one of the run's own
-    inputs, `columns` the inputs set for each run, which are known before
-    any grading.
+def results(fields: Iterable[str], columns: Collection[str]) -> bool:
+    """Whether a run entry showing `fields` shows anything of its runs'
+    results: a field that is not one of `columns`, the inputs set for each
+    run, which are known before any grading.
     """
     return any(name not in columns for name in fields)
 
 
 def covers(moments: Collection[str], moment: str) -> bool:
-    """Whether something shown at `moments` is shown by `moment`: at it, or
-    `always`, which comes first. The two later moments are not ordered
-    against each other, since a release may come before the deadline.
+    """Whether something shown at `moments` is shown by `moment`. The two
+    later moments are not ordered against each other, since a release may
+    come before the deadline.
     """
     return ALWAYS in moments or moment in moments
 
 
 def shown_when(moments: Collection[str]) -> str:
-    """When something shown at `moments` is first shown, in words: at
-    whichever of them comes first."""
+    """When something shown at `moments` is first shown, in words."""
     return " or ".join(SHOWN_WORDS[moment] for moment in SHOWN_WORDS if moment in moments)
 
 
 def listed_words(shown: Shown) -> list[str]:
-    """What one moment of `show` lists, in words: each value, setting and
-    output by its name, and each field a run entry shows as `score of sample`."""
+    """What one moment of `show` lists, in words."""
     found = [*shown.values, *shown.inputs, *shown.outputs]
     for entry in shown.runs:
         found += [f"{name} of {entry.of}" for name in entry.fields]
@@ -133,19 +127,16 @@ def listed_words(shown: Shown) -> list[str]:
 
 
 def value_moment(show: ShowTimes, name: str) -> str | None:
-    """The first moment `show` lists the value `name` under, in the order
-    it is written, none when it lists it under none."""
+    """The first moment `show` lists the value `name` under, or none."""
     return next((moment for moment, shown in show.moments().items() if name in shown.values), None)
 
 
 @dataclass(frozen=True, slots=True)
 class ShowNames:
-    """What a task's `show` may name, as its save knows the task: its values
-    and its groups; the settings it gives once for every run; the
-    entrant's inputs; the inputs set for each run
-    (`columns`); and each output of the workflow, with
-    whether it is a number or text (true), a file (false), or not known yet,
-    as an output of a manifest the task gives (none).
+    """What a task's `show` may name. `columns` are the inputs set for each
+    run; `outputs` says whether each is a number or text (true), a file
+    (false), or not known yet, as an output of a manifest the task gives
+    (none).
     """
 
     values: Collection[str]
@@ -158,12 +149,8 @@ class ShowNames:
 
 def show_problems(show: ShowTimes, names: ShowNames) -> list[tuple[Path, str]]:
     """Each entry of `show` that names nothing it may show, at its path
-    below `scoring.show`: the same name twice in one list, or a name an
-    earlier moment already lists, since a name has one moment; a value, a
-    setting, a group or a run's field the task does not have; and an output
-    that is a file, since `show` shows numbers and text. Whether an output
-    is given once or for each run is the planner's to check
-    (`once_problems`).
+    below `scoring.show`. A name has one moment, and `show` shows numbers and
+    text, never a file.
     """
     found: list[tuple[Path, str]] = []
     always = show.always
@@ -284,11 +271,9 @@ def _field_problem(name: str, names: ShowNames) -> str | None:
 def once_problems(
     show: ShowTimes, outputs: Collection[str], once: Collection[str]
 ) -> list[tuple[Path, str]]:
-    """Each output `show` lists under `outputs` that a step gives for each
-    run, which a run entry shows among its fields, and each field of a run
-    entry that is an output given once for every run, which `outputs`
-    shows: `outputs` are the workflow's outputs, and `once` those given
-    once, by a step done once or as the same for every item.
+    """Each output `show` lists in the wrong place for its once-ness: one
+    given for each run belongs among a run entry's fields, and one given once
+    under `outputs`.
     """
     found: list[tuple[Path, str]] = []
     for moment, shown in show.moments().items():
@@ -317,20 +302,17 @@ def read_later(
 ) -> list[tuple[Path, str]]:
     """Each value `show` lists that reads, directly or through other
     values, a value or `compiled` shown later than itself, or the runs of a
-    group shown once results are released while it is shown sooner, at its
-    entry, since showing it would give away what is shown later (stage 5
-    section 6 items 39 and 124). A value shown before the deadline may sum up
-    runs a group shows after it, as `reward` does over `all`
-    (SIMPLER-CORE.md 9), which is why its runs are early. A name `show`
-    does not list is free to read. `columns` are the inputs set for each
-    give, a run entry showing only those showing no result.
+    group shown once results are released while it is shown sooner, since
+    showing it would give away what is shown later. A value shown before the
+    deadline may sum up runs a group shows after it, as `reward` does over
+    `all`. A name `show` does not list is free to read.
     """
     show = scoring.show
     shown = {**listed(show, "values"), **listed(show, "outputs")}
     groups = {
         of: frozenset(moment for each in fields.values() for moment in each)
         for of, fields in picks(show).items()
-        if results(of, fields, columns)
+        if results(fields, columns)
     }
     found: list[tuple[Path, str]] = []
     for moment, entries in show.moments().items():
@@ -365,13 +347,12 @@ def read_later(
 
 def _compiled_later(moment: str, scoring: Scoring, columns: Collection[str]) -> str | None:
     """Why `compiled`, listed under the later `moment`, cannot be: a run
-    entry shown `always` shows the runs' results, which tell it then. The
-    two later moments are not ordered against each other.
+    entry shown `always` shows the runs' results, which tell it then.
     """
     if moment == ALWAYS:
         return None
     for entry in scoring.show.always.runs:
-        if results(entry.of, entry.fields, columns):
+        if results(entry.fields, columns):
             return (
                 f"{entry.of}, shown {SHOWN_WORDS[ALWAYS]}, shows {SHOWN_FACTS[0]} with its "
                 f"runs, since their results tell it. Remove {SHOWN_FACTS[0]} here, or show "
@@ -387,11 +368,7 @@ def draft_problems(
     values: ValuesCheck,
 ) -> list[Problem]:
     """Every problem a save would find with `scoring`'s `show` alone, at
-    its path: what it names (`show_problems`), `compiled` shown later than
-    a run entry tells it, an output listed where its once-ness does not
-    fit (`once_problems`, `once` the outputs given once), and a value shown
-    sooner than what it reads (`read_later`, `values` the task's values as
-    checked). What the rest of the task would make of it, such as a hidden
+    its path. What the rest of the task would make of it, such as a hidden
     file a run entry shows the results of, is the save's alone.
     """
     show = scoring.show
@@ -408,10 +385,7 @@ def draft_problems(
 
 
 def members(of: str, scoring: Scoring, keys: Mapping[str, Mapping[str, object]]) -> list[str]:
-    """The ids of the runs a run entry picks `of`, of the runs `keys` holds
-    by id with their keys, in its order: every run for `all`, and a group's
-    runs.
-    """
+    """The ids of the runs a run entry picks `of`, in `keys`' order."""
     if of == ALL:
         return list(keys)
     picked = scoring.groups.get(of)
@@ -428,16 +402,13 @@ and the field, `("runs", "r3", "score")`."""
 
 @dataclass(frozen=True, slots=True)
 class ShownUnder:
-    """What a `show` shows (`Key`), each with the moments it is shown at."""
-
     shown: Mapping[Key, frozenset[str]] = field(default_factory=dict)
 
 
 def shown_under(scoring: Scoring, keys: Mapping[str, Mapping[str, object]]) -> ShownUnder:
-    """What `scoring`'s `show` shows of the runs `keys` holds, by id with
-    their keys, as a publication's runs file has them, each with the
-    moments it is shown at: so moving `score` from `{of: sample}` to
-    `{of: all}` still shows each sample run's score.
+    """What `scoring`'s `show` shows of the runs `keys` holds, run by run:
+    so moving `score` from `{of: sample}` to `{of: all}` still shows each
+    sample run's score.
     """
     found: dict[Key, set[str]] = {}
     for moment, shown in scoring.show.moments().items():
@@ -452,10 +423,9 @@ def shown_under(scoring: Scoring, keys: Mapping[str, Mapping[str, object]]) -> S
 
 
 def openness(*, released: bool, revealed: bool) -> Mapping[str, int]:
-    """How soon each moment of `show` shows an entry now: `RELEASED_OPENNESS`
-    while the task's results are released and its deadline has not passed,
-    and `OPENNESS` otherwise, a release not counting as sooner than the
-    deadline once that has passed, since a take-back hides it again.
+    """How soon each moment of `show` shows an entry now. A release does not
+    count as sooner than the deadline once that has passed, since a
+    take-back hides it again.
     """
     return RELEASED_OPENNESS if released and not revealed else OPENNESS
 
@@ -467,11 +437,9 @@ def hidden(
     rank: Mapping[str, int] = OPENNESS,
 ) -> dict[Key, tuple[str, str | None]]:
     """Each thing `before` holds that `scoring`'s `show` drops or shows later
-    by `rank` (`openness`, SIMPLER-CORE.md 9.4 and 16), with the moment it
-    was shown at and the one it would be shown at, none when dropped. The
-    runs are those `keys` holds as the save leaves them: a run no longer
-    there has nothing left to show. A run's field is compared run by run,
-    whichever entry shows it.
+    by `rank`, with the moment it was shown at and the one it would be shown
+    at, none when dropped. A run no longer in `keys` has nothing left to
+    show.
     """
     now = shown_under(scoring, keys)
     found: dict[Key, tuple[str, str | None]] = {}
@@ -492,8 +460,8 @@ def hidden_again(
     keys: Mapping[str, Mapping[str, object]],
     rank: Mapping[str, int] = OPENNESS,
 ) -> list[Problem]:
-    """A problem at `scoring`'s `show` for each thing `hidden` finds, the
-    runs of one field hidden at once told together.
+    """A problem for each thing `hidden` finds, the runs of one field told
+    together.
     """
     told: dict[tuple[str, str, str, str | None], int] = {}
     for key, (then, at_now) in hidden(before, scoring, keys, rank).items():
@@ -519,8 +487,7 @@ def _soonest(moments: Collection[str], rank: Mapping[str, int]) -> str:
 
 def unreleased(shown: ShownUnder) -> ShownUnder:
     """`shown` without what it shows only once results are released: what a
-    task whose results are not released has shown, a take-back included
-    (stage 5 section 6 item 10).
+    task whose results are not released has shown, a take-back included.
     """
     return ShownUnder(
         {

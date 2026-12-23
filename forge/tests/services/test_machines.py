@@ -1,19 +1,25 @@
-"""An org's Machines section: its admin adds a machine under a name they
-give, given the one-line command and, apart, the token the script asks
-for; lists the org's machines with what each has; and removes one at once.
-A manager may do none of it, and the operator adds the platform's own the
-same way.
+"""An org's Machines section: its admin adds, lists and removes machines. A manager
+may do none of it, and the operator adds the platform's own the same way.
 """
 
 import pytest
 
 from forge.adapters.ci.fake import FAKE_SPEC
 from forge.domain.errors import Conflict, Forbidden, InvalidName, NotFound
-from forge.domain.machines import NAME_MAX, Pool, labels_of, org_label
+from forge.domain.machines import (
+    NAME_MAX,
+    OUTDATED,
+    STANDARD,
+    UNREADABLE,
+    Ask,
+    Pool,
+    labels_of,
+    org_label,
+)
 from forge.domain.roles import Role, Scope
 from forge.runtime.setup import Setup
 from forge.services import machines
-from forge.testing import APP_URL, FORGE_URL
+from forge.testing import APP_URL, FORGEJO_URL, STANDARD_IMAGE
 from tests.services.conftest import ACME, Acme, organiser
 
 LAB = "Lab PC 3 (RTX 4090)"
@@ -22,18 +28,69 @@ LAB = "Lab PC 3 (RTX 4090)"
 async def test_an_admin_adds_a_machine_and_sees_it_once_it_starts(setup: Setup, acme: Acme) -> None:
     added = await machines.add(setup, acme.ada, ACME, f"  {LAB} ")
 
-    assert added.command.startswith(
-        f"curl -fsSLo setup.py {APP_URL}/machines/setup.py && sudo python3 setup.py setup "
-        f"--server {FORGE_URL} --uuid "
+    strict, standard = added.commands.strict, added.commands.standard
+    begun = f"curl -fsSLo setup.py {APP_URL}/machines/setup.py && sudo python3 setup.py setup "
+    assert strict.startswith(f"{begun}--server {FORGEJO_URL} --uuid ")
+    assert strict.endswith(" --owner org-acme")
+    assert standard == (
+        "docker run -it --name unicon-grader --restart unless-stopped -v unicon-cache:/cache "
+        "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
+        f"{STANDARD_IMAGE} {strict.removeprefix(begun)}"
     )
-    assert added.command.endswith(" --owner org-acme")
-    assert added.token and added.token not in added.command
+    assert added.token and added.token not in strict + standard
     [before] = await machines.listed(setup, acme.ada, ACME)
-    assert (before.id, before.name, before.spec) == (added.id, LAB, None)
+    assert (before.id, before.name, before.spec, before.kind) == (added.id, LAB, None, None)
 
     acme.fake.ci.declare(added.id, labels_of(FAKE_SPEC, org_label(ACME)))
     [after] = await machines.listed(setup, acme.ada, ACME)
-    assert (after.online, after.spec) == (True, FAKE_SPEC)
+    assert (after.online, after.spec, after.kind) == (True, FAKE_SPEC, "strict")
+
+
+async def test_a_standard_machine_grades_until_it_is_out_of_date_and_then_shows_its_update(
+    setup: Setup, acme: Acme
+) -> None:
+    added = await machines.add(setup, acme.ada, ACME, LAB)
+    labels = [*labels_of(FAKE_SPEC, org_label(ACME)), STANDARD]
+    ask = Ask(memory_mb=1024, cores=1)
+
+    acme.fake.ci.declare(added.id, labels)
+    [current] = await machines.listed(setup, acme.ada, ACME)
+    assert (current.kind, current.spec, current.update) == ("standard", FAKE_SPEC, None)
+    async with setup.unit_of_work() as ctx:
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is not None
+
+    acme.fake.ci.declare(added.id, [STANDARD, OUTDATED, labels[-2]])
+    [old] = await machines.listed(setup, acme.ada, ACME)
+    assert (old.kind, old.spec, old.problem) == ("standard", FAKE_SPEC, None)
+    assert old.update == (
+        "docker rm -f unicon-grader\n"
+        "docker run -d --name unicon-grader --restart unless-stopped -v unicon-cache:/cache "
+        f"--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit {STANDARD_IMAGE}"
+    )
+    async with setup.unit_of_work() as ctx:
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is None
+
+
+async def test_one_machines_bad_labels_hide_no_other_and_the_list_says_what_is_wrong(
+    setup: Setup, acme: Acme
+) -> None:
+    good, odd = [(await machines.add(setup, acme.ada, ACME, name)).id for name in ("good", "odd")]
+    labels = labels_of(FAKE_SPEC, org_label(ACME))
+    acme.fake.ci.declare(good, labels)
+    acme.fake.ci.declare(odd, [labels[-1].replace("cores8", "cores" + "9" * 5000)])
+
+    listed = await machines.listed(setup, acme.ada, ACME)
+
+    assert [(each.id, each.online, each.spec, each.problem) for each in listed] == [
+        (good, True, FAKE_SPEC, None),
+        (odd, True, None, UNREADABLE),
+    ]
+    ask = Ask(memory_mb=1024, cores=1)
+    async with setup.unit_of_work() as ctx:
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is not None
+    await machines.remove(setup, acme.ada, ACME, good)
+    async with setup.unit_of_work() as ctx:
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is None
 
 
 @pytest.mark.parametrize(
@@ -76,7 +133,7 @@ async def test_an_admin_removes_a_machine_at_once(setup: Setup, acme: Acme) -> N
 async def test_the_operator_adds_the_platforms_own_machine(setup: Setup, acme: Acme) -> None:
     added = await machines.add_ours(setup, LAB)
 
-    assert added.command.endswith("--owner ours")
+    assert added.commands.strict.endswith("--owner ours")
     assert await machines.listed(setup, acme.ada, ACME) == []
 
 

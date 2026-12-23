@@ -1,13 +1,6 @@
 """The rules a person is checked against when they join an entrant, and the
-decisions on an entrant: the window counts each end from its own instant; a
-person qualifies by any one of the contest's ways, an invite way needing an
-accepted invite, a sign-up every condition it gives, a code the contest's
-own, a domain the whole part after an address's last `@`, a pattern the
-whole address, whatever its case; the most lenient way that admits them
-wins; when none does, the refusal says what would help; a code is asked for
-only when a code would let them in. Only a pending entrant is decided, a
-rejection needs a reason, and an extension is at least nothing and at most
-a year.
+decisions on an entrant: the window, the contest's ways, a refusal saying what would
+help, and the bounds of a rejection and an extension.
 """
 
 import time
@@ -40,7 +33,6 @@ from forge.domain.registration import (
     qualify,
     refuse_closed,
     refuse_undecidable,
-    window_open,
 )
 
 OPENS = datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
@@ -72,7 +64,6 @@ def signup(**conditions: Any) -> SignupWay:
     ids=["before", "at-opening", "last-second", "at-closing"],
 )
 def test_the_window_counts_each_end_from_its_own_instant(now: datetime, is_open: bool) -> None:
-    assert window_open(WINDOW, now) is is_open
     if is_open:
         refuse_closed(WINDOW, now)
     else:
@@ -81,7 +72,7 @@ def test_the_window_counts_each_end_from_its_own_instant(now: datetime, is_open:
 
 
 def test_a_contest_without_a_window_takes_registrations_at_any_time() -> None:
-    assert window_open(Registration(), datetime(2000, 1, 1, tzinfo=UTC))
+    refuse_closed(Registration(), datetime(2000, 1, 1, tzinfo=UTC))
     refuse_closed(Registration(), datetime(2100, 1, 1, tzinfo=UTC))
 
 
@@ -117,20 +108,20 @@ def test_the_invite_way_needs_an_accepted_invite_and_approves_straight_away() ->
     )
 
 
-@pytest.mark.parametrize("given", ["", "Sesame", "sesame "])
+@pytest.mark.parametrize("given", ["", "Opensesame", "opensesame "])
 def test_a_code_has_to_be_the_contests_own(given: str) -> None:
-    rules = ways(signup(code="sesame"))
+    rules = ways(signup(code="opensesame"))
 
     with pytest.raises(WrongInviteCode) as refused:
         qualify(rules, emails=(), code=given, invited=False)
 
     assert refused.value.code == "wrong_invite_code"
-    assert qualify(rules, emails=(), code="sesame", invited=False).eligibility == {"code": True}
+    assert qualify(rules, emails=(), code="opensesame", invited=False).eligibility == {"code": True}
 
 
 def test_a_code_left_out_is_asked_for() -> None:
     with pytest.raises(WrongInviteCode, match="asks for a code"):
-        qualify(ways(signup(code="sesame")), emails=(), code=None, invited=False)
+        qualify(ways(signup(code="opensesame")), emails=(), code=None, invited=False)
 
 
 @pytest.mark.parametrize(
@@ -185,7 +176,7 @@ def test_a_domain_under_star_takes_it_and_every_domain_under_it(email: str, pass
             qualify(rules, emails=(email,), code=None, invited=False)
 
 
-def test_an_address_the_forge_never_confirmed_matches_no_domain() -> None:
+def test_an_address_the_git_host_never_confirmed_matches_no_domain() -> None:
     # Only confirmed addresses reach the rules: someone whose student
     # address is unconfirmed has none.
     with pytest.raises(DomainNotAllowed):
@@ -219,14 +210,16 @@ def test_a_pattern_has_to_match_the_whole_address_whatever_its_case(
 
 def test_every_condition_of_a_sign_up_holds_with_one_address() -> None:
     rules = ways(
-        signup(code="sesame", domains=("u.nus.edu",), email_pattern=r"e\d+@.*", approval=AUTO)
+        signup(code="opensesame", domains=("u.nus.edu",), email_pattern=r"e\d+@.*", approval=AUTO)
     )
 
     with pytest.raises(WrongInviteCode):
         qualify(rules, emails=("e1@u.nus.edu",), code="wrong", invited=False)
     with pytest.raises(DomainNotAllowed):
-        qualify(rules, emails=("ada@u.nus.edu", "e1@x.test"), code="sesame", invited=False)
-    found = qualify(rules, emails=("ada@u.nus.edu", "e1@u.nus.edu"), code="sesame", invited=False)
+        qualify(rules, emails=("ada@u.nus.edu", "e1@x.test"), code="opensesame", invited=False)
+    found = qualify(
+        rules, emails=("ada@u.nus.edu", "e1@u.nus.edu"), code="opensesame", invited=False
+    )
     assert found.eligibility == {"code": True, "email": "e1@u.nus.edu"}
 
 
@@ -247,7 +240,7 @@ def test_the_most_lenient_way_that_admits_wins_and_among_equals_the_first() -> N
 
 
 def test_the_refusal_says_what_would_help() -> None:
-    coded = ways(InviteWay(), signup(code="sesame", domains=("u.nus.edu",)))
+    coded = ways(InviteWay(), signup(code="opensesame", domains=("u.nus.edu",)))
     students = ways(InviteWay(), signup(domains=("u.nus.edu",)))
 
     # The right code would let a student in.
@@ -255,21 +248,21 @@ def test_the_refusal_says_what_would_help() -> None:
         qualify(coded, emails=("ada@u.nus.edu",), code=None, invited=False)
     # No code would let someone in at another address.
     with pytest.raises(DomainNotAllowed):
-        qualify(coded, emails=("eve@x.test",), code="sesame", invited=False)
+        qualify(coded, emails=("eve@x.test",), code="opensesame", invited=False)
     with pytest.raises(DomainNotAllowed):
         qualify(students, emails=("eve@x.test",), code=None, invited=False)
     with pytest.raises(InviteRequired, match="only the people its organisers invite"):
-        qualify(ways(InviteWay()), emails=("eve@x.test",), code="sesame", invited=False)
+        qualify(ways(InviteWay()), emails=("eve@x.test",), code="opensesame", invited=False)
 
 
 def test_a_code_is_asked_for_only_when_a_code_would_let_the_person_in() -> None:
-    rules = ways(InviteWay(), signup(code="sesame", domains=("u.nus.edu",)))
+    rules = ways(InviteWay(), signup(code="opensesame", domains=("u.nus.edu",)))
 
     assert asks_code(rules, emails=("ada@u.nus.edu",), invited=False)
     assert not asks_code(rules, emails=("ada@u.nus.edu",), invited=True)
     assert not asks_code(rules, emails=("eve@x.test",), invited=False)
-    assert not asks_code(ways(signup(code="sesame"), signup()), emails=(), invited=False)
-    assert asks_code(ways(signup(code="sesame")), emails=(), invited=False)
+    assert not asks_code(ways(signup(code="opensesame"), signup()), emails=(), invited=False)
+    assert asks_code(ways(signup(code="opensesame")), emails=(), invited=False)
     assert not asks_code(Registration(), emails=(), invited=False)
 
 

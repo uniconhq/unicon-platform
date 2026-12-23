@@ -7,20 +7,20 @@ from datetime import timedelta
 import httpx
 from fastapi import FastAPI
 from forge.api.types import Role, Scope
-from forge.testing import AsUser, FakeClock, FakeForge, OrgId, Setup, name_places
+from forge.testing import AsUser, FakeAdapters, FakeClock, OrgId, Setup, name_places
 
 from tests.integration.conftest import ORIGIN, sign_in
 from unicon.api.cookies import SESSION_COOKIE
 
 
 async def test_me_lists_roles_at_every_scope(
-    client: httpx.AsyncClient, forge: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, fake: FakeAdapters, held_setup: Setup
 ) -> None:
-    await forge.orgs.create_org(OrgId("acme"), description="Acme")
+    await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await name_places(held_setup, "acme", "acme/spring", "acme/spring/sum")
-    await forge.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
-    await forge.orgs.grant_role(7, Scope("acme", "spring", "sum"), Role.OBSERVER)
-    await sign_in(client, forge)
+    await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
+    await fake.orgs.grant_role(7, Scope("acme", "spring", "sum"), Role.OBSERVER)
+    await sign_in(client, fake)
 
     me = await client.get("/api/v1/me")
 
@@ -33,11 +33,11 @@ async def test_me_lists_roles_at_every_scope(
     ]
 
 
-async def test_a_forge_that_is_down_degrades_me(
-    client: httpx.AsyncClient, forge: FakeForge
+async def test_a_forgejo_that_is_down_degrades_me(
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
-    forge.unavailable = True
+    await sign_in(client, fake)
+    fake.unavailable = True
 
     me = await client.get("/api/v1/me")
 
@@ -47,12 +47,12 @@ async def test_a_forge_that_is_down_degrades_me(
 
 
 async def test_a_second_browser_shows_and_is_revoked_from_the_first(
-    client: httpx.AsyncClient, forge: FakeForge, app: FastAPI
+    client: httpx.AsyncClient, fake: FakeAdapters, app: FastAPI
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
     other = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://app.test")
     async with other:
-        await sign_in(other, forge)
+        await sign_in(other, fake)
 
         listed = (await client.get("/api/v1/me/sessions")).json()
         assert len(listed) == 2
@@ -65,9 +65,9 @@ async def test_a_second_browser_shows_and_is_revoked_from_the_first(
 
 
 async def test_sign_out_everywhere_ends_this_session_too(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     gone = await client.delete("/api/v1/me/sessions", headers=ORIGIN)
 
@@ -76,51 +76,51 @@ async def test_sign_out_everywhere_ends_this_session_too(
 
 
 async def test_deactivating_needs_a_fresh_sign_in(
-    client: httpx.AsyncClient, forge: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, fake: FakeAdapters, clock: FakeClock
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
     clock.advance(timedelta(minutes=6))
 
     refused = await client.post("/api/v1/me/deactivate", headers=ORIGIN)
 
     assert refused.status_code == 403
     assert refused.json()["code"] == "fresh_sign_in_required"
-    assert forge.users[7].active is True
+    assert fake.users[7].active is True
 
 
 async def test_deactivating_signs_out_and_turns_the_account_off(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     done = await client.post("/api/v1/me/deactivate", headers=ORIGIN)
 
     assert done.status_code == 204
-    assert forge.users[7].active is False
+    assert fake.users[7].active is False
     assert (await client.get("/api/v1/me")).status_code == 401
 
 
 async def test_a_delete_refusal_names_the_scopes(
-    client: httpx.AsyncClient, forge: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, fake: FakeAdapters, held_setup: Setup
 ) -> None:
-    await forge.orgs.create_org(OrgId("acme"), description="Acme")
+    await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await name_places(held_setup, "acme")
-    await forge.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
-    await sign_in(client, forge)
+    await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
+    await sign_in(client, fake)
 
     refused = await client.delete("/api/v1/me", headers=ORIGIN)
 
     assert refused.status_code == 409
     assert refused.json()["code"] == "sole_admin"
     assert refused.json()["scopes"] == [{"kind": "org", "name": "acme"}]
-    assert 7 in forge.users
+    assert 7 in fake.users
 
 
 async def test_a_delete_refusal_names_the_workflows_owned(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await forge.workflows.create_workflow(AsUser(7, forge.mint(7)), "ada", "classic", {})
-    await sign_in(client, forge)
+    await fake.workflows.create_workflow(AsUser(7, fake.mint(7)), "ada", "classic", {})
+    await sign_in(client, fake)
 
     refused = await client.delete("/api/v1/me", headers=ORIGIN)
 
@@ -128,11 +128,11 @@ async def test_a_delete_refusal_names_the_workflows_owned(
     assert refused.json()["workflows"] == ["ada/classic"]
 
 
-async def test_a_delete_removes_the_account(client: httpx.AsyncClient, forge: FakeForge) -> None:
-    await sign_in(client, forge)
+async def test_a_delete_removes_the_account(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
+    await sign_in(client, fake)
 
     gone = await client.delete("/api/v1/me", headers=ORIGIN)
 
     assert gone.status_code == 204
-    assert 7 not in forge.users
+    assert 7 not in fake.users
     assert (await client.get("/api/v1/me")).status_code == 401

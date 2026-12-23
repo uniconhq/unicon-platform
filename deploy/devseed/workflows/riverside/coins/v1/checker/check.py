@@ -1,10 +1,5 @@
-"""Making Change's checker: are the coins printed worth the amount, and as
-few as can be?
-
-Coins are 1, 7, 10 and 25. `answer` holds the fewest coins for every
-amount from 0 to 1,000,000, two bytes each, little-endian. Score 1 for the
-fewest, 0.5 for coins that add up but are more than needed, and a wrong
-answer, scoring 0, otherwise.
+"""Making Change's checker. `answer` holds the fewest coins for every amount
+from 0 to 1,000,000, two bytes each, little-endian.
 """
 
 from pathlib import Path

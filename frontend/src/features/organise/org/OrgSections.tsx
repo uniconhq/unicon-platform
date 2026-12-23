@@ -2,12 +2,11 @@ import { Card } from '@/ui/Card';
 import { useOrgParam } from '@/lib/route-params';
 import { ORG_SECTIONS, sectionOf } from '@/lib/sections';
 import { PeopleSection } from '../people/PeopleSection';
-import { useOrgMay } from '../may';
-import { SectionPage } from '../SectionPage';
+import { useOrgMay } from '../shared/may';
+import { SectionPage } from '../shared/SectionPage';
 import { OrgProfile } from './OrgProfile';
 import { OrgMachines } from './OrgMachines';
 
-/** Everyone who organises the whole org, and the invites to join them. */
 export function OrgOrganisersPage() {
   const org = useOrgParam();
   return (
@@ -17,7 +16,6 @@ export function OrgOrganisersPage() {
   );
 }
 
-/** The org's display name and description, which its admin changes. */
 export function OrgSettingsPage() {
   const org = useOrgParam();
   const may = useOrgMay(org);
@@ -34,7 +32,6 @@ export function OrgSettingsPage() {
   );
 }
 
-/** The org's grading machines, which its admin adds and removes. */
 export function OrgMachinesPage() {
   const org = useOrgParam();
   const may = useOrgMay(org);

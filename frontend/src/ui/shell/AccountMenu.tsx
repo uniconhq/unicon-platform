@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { Menu, UnstyledButton } from '@mantine/core';
 import { Link, useLocation } from 'react-router';
+import { unsavedForms } from '@/lib/unsaved';
 import { Avatar } from '@/ui/Avatar';
 import { Button } from '@/ui/Button';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { LeaveDialog } from '@/ui/LeaveGuard';
 import {
   currentPath,
-  forgePage,
+  forgejoPage,
   loginHref,
-  useForgeUrl,
+  useForgejoUrl,
   useLogout,
   useSession,
 } from '@/session';
@@ -29,7 +31,8 @@ export function AccountMenu() {
   const location = useLocation();
   const { signOut, clearError, pending, error } = useLogout();
   const [opened, setOpened] = useState(false);
-  const forge = useForgeUrl();
+  const [asking, setAsking] = useState(false);
+  const forgejoUrl = useForgejoUrl();
 
   if (session.status === 'loading') return null;
 
@@ -54,39 +57,55 @@ export function AccountMenu() {
   };
 
   return (
-    <Menu
-      opened={opened || error !== null}
-      onChange={setOpen}
-      position="bottom-end"
-      width={240}
-      withinPortal
-    >
-      <Menu.Target>
-        <UnstyledButton className={classes.trigger} aria-label="Account menu">
-          <Avatar src={user.avatar_url} name={label} size={24} />
-          <span className={classes.username}>{user.username}</span>
-        </UnstyledButton>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Item component={Link} to="/account">
-          Account
-        </Menu.Item>
-        <Menu.Item component="a" href={forgePage(forge, '/user/settings')}>
-          Forgejo
-        </Menu.Item>
-        <Menu.Item
-          closeMenuOnClick={false}
-          disabled={pending}
-          onClick={() => void signOut()}
-        >
-          Sign out
-        </Menu.Item>
-        {error !== null && (
-          <div className={classes.signOutError} role="alert">
-            <ErrorBlock error={error} compact heading="Couldn’t sign out" />
-          </div>
-        )}
-      </Menu.Dropdown>
-    </Menu>
+    <>
+      <Menu
+        opened={opened || error !== null}
+        onChange={setOpen}
+        position="bottom-end"
+        width={240}
+        withinPortal
+      >
+        <Menu.Target>
+          <UnstyledButton className={classes.trigger} aria-label="Account menu">
+            <Avatar src={user.avatar_url} name={label} size={24} />
+            <span className={classes.username}>{user.username}</span>
+          </UnstyledButton>
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item component={Link} to="/account">
+            Account
+          </Menu.Item>
+          <Menu.Item component="a" href={forgejoPage(forgejoUrl, '/user/settings')}>
+            Forgejo
+          </Menu.Item>
+          <Menu.Item
+            closeMenuOnClick={false}
+            disabled={pending}
+            onClick={() => {
+              if (unsavedForms().size === 0) void signOut();
+              else {
+                setOpened(false);
+                setAsking(true);
+              }
+            }}
+          >
+            Sign out
+          </Menu.Item>
+          {error !== null && (
+            <div className={classes.signOutError} role="alert">
+              <ErrorBlock error={error} compact heading="Couldn’t sign out" />
+            </div>
+          )}
+        </Menu.Dropdown>
+      </Menu>
+      <LeaveDialog
+        opened={asking}
+        onStay={() => setAsking(false)}
+        onLeave={() => {
+          setAsking(false);
+          void signOut();
+        }}
+      />
+    </>
   );
 }

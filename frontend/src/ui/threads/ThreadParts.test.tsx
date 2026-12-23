@@ -16,7 +16,7 @@ describe("an open question's badge, for its organisers", () => {
     vi.setSystemTime(new Date(Date.parse(ASKED) + 2 * 60_000));
     renderWithProviders(
       <QuestionThread
-        clarification={question({ asked_at: ASKED })}
+        question={question({ asked_at: ASKED })}
         asker="Red"
         organisers
       />,

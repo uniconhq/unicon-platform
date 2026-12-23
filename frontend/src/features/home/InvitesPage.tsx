@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { $api, queryView, type QueryView } from '@/api/query';
 import { isApiError } from '@/api/problem';
-import type { Invite } from '@/api/types';
+import type { Invite } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { PageTitle } from '@/ui/PageTitle';
 import { SectionTitle } from '@/ui/SectionTitle';
@@ -31,9 +31,8 @@ export function InviteLink() {
 }
 
 /**
- * The invite a mail's link opened, above the rest: with its actions while it
- * is open, or what became of it. One that is not this account's, or whose
- * link a newer mail replaced, answers 404, which says so in words.
+ * An invite that is not this account's, or whose link a newer mail replaced,
+ * answers 404, which says so in words.
  */
 function OpenedInvite({ view }: { view: QueryView<Invite> }) {
   const me = useMe();
@@ -64,11 +63,6 @@ function OpenedInvite({ view }: { view: QueryView<Invite> }) {
   );
 }
 
-/**
- * Every invite waiting for the signed-in person, at `/invites`, which is where
- * an invite's mail links to. The invite the link carried comes first; the
- * others follow, each with Accept and Decline.
- */
 export function InvitesPage() {
   const [token] = useState(readInviteToken);
   const view = queryView(useMyInvites());

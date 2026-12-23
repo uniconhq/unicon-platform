@@ -1,9 +1,9 @@
 """The thread area in memory. Threads are numbered within their repository,
-as the forge numbers issues; posting, editing, closing, marking and
+as the git host numbers issues; posting, editing, closing, marking and
 unmarking need write access to the place and commenting needs read access,
-as at the forge. An event is read from the same shape Forgejo pushes, the
+as at the git host. An event is read from the same shape Forgejo pushes, the
 repository's owner and name and the issue's number, so a test can hand the
-fake what the real forge would send.
+fake what the real git host would send.
 """
 
 from dataclasses import replace

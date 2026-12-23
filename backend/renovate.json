@@ -1,5 +1,5 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["local>uniconhq/runner:renovate-preset"],
+  "extends": ["local>uniconhq/deploy:renovate-preset"],
   "ignoreDeps": ["unicon-forge"]
 }

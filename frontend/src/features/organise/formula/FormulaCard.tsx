@@ -3,22 +3,29 @@ import { Card } from '@/ui/Card';
 import { BodyText } from '@/ui/BodyText';
 import { CardGraph } from '../flow/CardGraph';
 import { SMALL, TASK_PALETTE } from '../flow/graph';
-import { FormulaLine, FormulaTiles } from './Editor';
+import { FormulaLine } from './FormulaLine';
+import { FormulaTiles } from './FormulaTiles';
 import { flowOf, type FlowAbout } from './flow';
-import { readLine } from './parse';
 import { useFormulaTarget } from './target';
 import classes from './formula.module.css';
 
-/** One formula, its controls, its tiles while written, and what it reads. */
+/**
+ * One formula, its controls, its tiles while written, and what it reads, as
+ * the server's latest check of its line says: kept, dimmed, while the line is
+ * being written or does not read.
+ */
 export function FormulaCard({
   head,
   name,
   names,
+  kind,
   ...line
 }: ComponentProps<typeof FormulaLine> & {
   head: ReactNode;
   name: string;
   names: ReadonlyMap<string, Omit<FlowAbout, 'name'>>;
+  /** What the formula gives, as its card's graph says it. */
+  kind: string;
 }) {
   const [focused, setFocused] = useState(false);
   const target = useFormulaTarget();
@@ -31,15 +38,14 @@ export function FormulaCard({
     }),
     [line.scope, name],
   );
-  const reading = useMemo(
-    () => readLine(line.value, scope, line.catalogue),
-    [line.value, scope, line.catalogue],
-  );
-  const [last, setLast] = useState(reading.node);
-  if (reading.node !== null && reading.node !== last) setLast(reading.node);
-  const flow = flowOf(reading.node ?? last, names, {
+  const answer = line.answer;
+  const read = answer !== undefined && answer.tree !== null ? answer.names : null;
+  const [last, setLast] = useState<readonly string[]>([]);
+  if (read !== null && read !== last) setLast(read);
+  const current = answer?.text === line.value && read !== null;
+  const flow = flowOf(line.value.trim() === '' ? [] : (read ?? last), names, {
     name,
-    kind: line.value.trim() === '' ? 'empty' : (reading.kind ?? 'to fix'),
+    kind,
   });
   return (
     <Card>
@@ -76,7 +82,7 @@ export function FormulaCard({
         </div>
         <div
           className={classes.smallFlow}
-          data-stale={reading.node === null || undefined}
+          data-stale={(line.value.trim() !== '' && !current) || undefined}
         >
           {flow.wires.length === 0 ? (
             <BodyText size="sm" tone="secondary">

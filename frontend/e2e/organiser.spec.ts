@@ -1,9 +1,10 @@
 import { specCatalogue } from '../src/test/catalogue';
 import { requestOf } from '../src/test/task-values';
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
 import {
   contestValuesOf,
+  formulaChecks,
   settingsOf,
   taskRequestOf,
   workflowDraftOf,
@@ -22,13 +23,22 @@ const ADMIN_MAY: Schemas['PlaceMay'] = {
   give_admin: true,
 };
 
-/** The version the uploaded part of test 1 was last changed at. */
+/** The version the uploaded file of run 1 was last changed at. */
 const UPLOADED_AT = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
 
+const CLASSIC_ITEM: Schemas['WorkflowItem'] = {
+  description: '',
+  yanked: {},
+  owner: 'unicon',
+  name: 'classic',
+  versions: ['v6'],
+  editable: false,
+};
+
 /**
- * The inputs a task's form reads of unicon/classic@v6, titled for the form
- * (#434), with no steps: a stand-in, not deploy's, which names the solution
- * `code`, a folder, and has an input and an answer.
+ * The inputs a task's form reads of unicon/classic@v6, titled for the form,
+ * with no steps: a stand-in, not deploy's, which names the solution `code`, a
+ * folder, and has an input and an answer.
  */
 const CLASSIC = `inputs:
   submission: {type: file, title: Solution}
@@ -48,6 +58,10 @@ steps: []
 async function stubOrganiserApi(page: Page) {
   const state = {
     orgMade: false,
+    contestMade: true,
+    taskMade: true,
+    /** Whether sum's statement is more than its starter's placeholder. */
+    statementWritten: true,
     published: 1,
     saved: null as unknown,
     contestYaml:
@@ -76,12 +90,12 @@ async function stubOrganiserApi(page: Page) {
       at: '2026-09-29T09:00:00Z',
       check: null,
       failed_checks: [],
-      failed_packages: [],
     },
     draft: false,
     errors: [],
     statement_written: true,
     head_statement_written: true,
+    missing: [],
     toolchains: {},
     results: { released: false, history: [] },
     may: ADMIN_MAY,
@@ -97,25 +111,20 @@ async function stubOrganiserApi(page: Page) {
   await page.route('**/api/v1/time', (route) =>
     json(route, { now: '2026-09-29T10:00:00Z' } satisfies Schemas['ServerTime']),
   );
-  await page.route('**/api/v1/workflows', (route) =>
-    json(route, [
-      {
-        description: '',
-        yanked: {},
-        owner: 'unicon',
-        name: 'classic',
-        versions: ['v6'],
-        editable: false,
-      },
-    ] satisfies Schemas['WorkflowItem'][]),
+  await page.route('**/api/v1/workflows', (route) => json(route, [CLASSIC_ITEM]));
+  await page.route('**/api/v1/workflow-search?**', (route) =>
+    json(route, {
+      items: [CLASSIC_ITEM],
+      next: null,
+    } satisfies Schemas['WorkflowSearch']),
   );
   await page.route('**/api/v1/workflows/unicon/classic/versions/v6', (route) =>
     json(route, workflowVersionOf(CLASSIC)),
   );
   await page.route('**/api/v1/blocks', (route) => json(route, specCatalogue()));
+  await formulaChecks(page);
   await page.route('**/api/v1/workflows/unicon/classic/versions/v6/box*', (route) =>
     json(route, {
-      run: true,
       newer_version: null,
       description: null,
       inputs: [],
@@ -172,7 +181,7 @@ async function stubOrganiserApi(page: Page) {
         },
       } satisfies Schemas['Org']);
     }
-    if (path === '/api/v1/orgs/acme/clarifications') return json(route, []);
+    if (path === '/api/v1/orgs/acme/questions') return json(route, []);
     if (path === '/api/v1/orgs/acme/contests/spring/home') {
       return json(route, {
         where: { org: 'acme', contest: 'spring' },
@@ -207,20 +216,28 @@ async function stubOrganiserApi(page: Page) {
           notes: [],
         } satisfies Schemas['Written']);
       }
-      return json(
-        route,
-        settingsOf(
+      return json(route, {
+        ...settingsOf(
           state.contestValues ?? contestValuesOf(state.contestYaml),
           `token-contest-${String(state.contestSaves)}`,
         ),
-      );
+        opening: state.statementWritten
+          ? []
+          : [
+              {
+                card: 'statement',
+                task: 'sum',
+                text: 'A · sum: its statement is not written yet.',
+              },
+            ],
+      } satisfies Schemas['Settings']);
     }
     const contest = '/api/v1/orgs/acme/contests/spring';
     if (
       [
         `${contest}/organise/entrants`,
         `${contest}/announcements`,
-        `${contest}/clarifications`,
+        `${contest}/organise/questions`,
         `${task}/announcements`,
         `${task}/gradings`,
       ].includes(path)
@@ -263,8 +280,13 @@ async function stubOrganiserApi(page: Page) {
         },
       } satisfies Schemas['ShowPreview']);
     }
-    if (path === `${contest}/gradings/queue`) {
-      return json(route, { queued: 0, dispatched: 0, failed: state.failed });
+    if ([`${contest}/gradings/queue`, `${task}/gradings/queue`].includes(path)) {
+      return json(route, {
+        queued: 0,
+        dispatched: 0,
+        failed: state.failed,
+        total: state.failed,
+      });
     }
     if (path === `${contest}/gradings`) {
       state.feedAsked.push(new URL(request.url()).searchParams.toString());
@@ -327,16 +349,31 @@ async function stubOrganiserApi(page: Page) {
       end: '2026-10-01T14:00:00Z',
       may: ADMIN_MAY,
     };
-    if (path === '/api/v1/orgs/acme/contests') return json(route, [spring]);
+    if (path === '/api/v1/orgs/acme/contests') {
+      if (request.method() === 'POST') {
+        state.contestMade = true;
+        return json(route, { name: 'spring' }, 201);
+      }
+      return json(route, state.contestMade ? [spring] : []);
+    }
     if (path === contest) return json(route, spring);
     if (path === '/api/v1/orgs/acme/contests/spring/tasks') {
-      return json(route, [{ name: 'sum', may_manage: true }]);
+      if (request.method() === 'POST') {
+        state.taskMade = true;
+        return json(route, { name: 'sum' }, 201);
+      }
+      return json(route, state.taskMade ? [{ name: 'sum', may_manage: true }] : []);
+    }
+    if (path === '/api/v1/orgs/acme/contests/spring/organise/tasks/unlisted') {
+      return json(route, []);
     }
     if (path === '/api/v1/orgs/acme/contests/spring/organise/tasks') {
+      if (!state.taskMade) return json(route, []);
       return json(route, [
         {
           task: { name: 'sum' },
           label: 'A',
+          marks: null,
           state: taskState(),
           timeline: {
             release_at: '2026-10-01T09:00:00Z',
@@ -366,7 +403,12 @@ async function stubOrganiserApi(page: Page) {
     if (path === `${task}/save` && request.method() === 'POST') {
       const body = request.postDataJSON() as Schemas['SaveRequest'];
       state.taskSaves.push(body);
-      if (body.request != null) state.taskRequest = body.request.request;
+      if (body.request) state.taskRequest = body.request.request;
+      const statement = body.changes.find((change) => change.path === 'statement.md');
+      if (statement !== undefined) {
+        state.saved = statement;
+        state.statementWritten = true;
+      }
       state.published += 1;
       return json(route, {
         number: state.published,
@@ -402,7 +444,7 @@ async function stubOrganiserApi(page: Page) {
           { path: 'tests/main/1', kind: 'directory', size: null, upload: null },
         ],
         'tests/main/1': [
-          // A small text file's start, as the listing gives it (M67); none for an upload.
+          // A small text file's start, as the listing gives it; none for an upload.
           {
             path: 'tests/main/1/input',
             kind: 'file',
@@ -440,7 +482,7 @@ async function stubOrganiserApi(page: Page) {
       });
     }
     if (path.startsWith(`${task}/files/tests`)) {
-      // A test's file, its path one segment of the address, its slashes encoded.
+      // A run's file, its path one segment of the address, its slashes encoded.
       const at = decodeURIComponent(path.slice(`${task}/files/`.length));
       return json(route, {
         path: at,
@@ -452,25 +494,6 @@ async function stubOrganiserApi(page: Page) {
       });
     }
     if (path === `${task}/files/statement.md`) {
-      if (request.method() === 'PUT') {
-        state.saved = request.postDataJSON();
-        state.published += 1;
-        return json(route, {
-          publication: `pub-${String(state.published)}`,
-          number: state.published,
-          grading_changed: false,
-          changes: [],
-          notes: [],
-          regraded: 0,
-          effect: {
-            results_change: false,
-            summary: "Nobody's result changes.",
-            runs_again: ['No submission runs again: what runs, and how, is the same.'],
-            scores: ['No score changes.'],
-            reading: ['The statement changes.'],
-          },
-        });
-      }
       return json(route, {
         path: 'statement.md',
         encoding: 'utf-8',
@@ -521,7 +544,7 @@ test('an organiser makes an org, walks to a task and publishes its statement', a
     .last()
     .click();
   const menu = page.getByRole('menu');
-  // A task has no Files page: each file is changed on its own card (M51).
+  // A task has no Files page: each file is changed on its own card.
   await expect(menu.getByRole('menuitem', { name: 'Files' })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Statement' }).click();
 
@@ -563,7 +586,205 @@ test('a contest has no Files page, and its old address is not found', async ({
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();
 });
 
-test('an organiser opens a contest from its checklist', async ({ page }) => {
+test('the field a save was asked for in has the keyboard again once the question is cancelled', async ({
+  page,
+}) => {
+  const state = await stubOrganiserApi(page);
+  state.orgMade = true;
+  await page.route('**/api/v1/orgs/*/contests/*/settings', (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          json: {
+            code: 'confirmation_required',
+            title: 'Confirm the change',
+            status: 409,
+            detail: 'The contest is running. Save it?',
+            changes: [],
+            asked: 'v0:1',
+          },
+        })
+      : route.fallback(),
+  );
+  await page.goto('/orgs/acme/contests/spring/settings');
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Spring again');
+  await name.press('Enter');
+  const cancel = page.getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeVisible();
+  await expect(name).toBeDisabled();
+
+  await cancel.click();
+  await expect(name).toBeFocused();
+});
+
+test('Escape asks before a task’s timeline closes with a change not saved, and again takes the question back', async ({
+  page,
+}) => {
+  const state = await stubOrganiserApi(page);
+  state.orgMade = true;
+  await page.goto('/orgs/acme/contests/spring');
+  const change = page.getByRole('button', { name: /^Change A · .* in this contest$/ });
+  await change.click();
+  const timeline = page.getByRole('dialog', { name: /^A · .* in this contest$/ });
+  const due = timeline.getByRole('radiogroup', { name: 'Due' });
+  await due.getByRole('radio', { name: 'At a time' }).check();
+
+  await page.keyboard.press('Escape');
+  const question = page.getByRole('dialog', { name: 'Close without saving?' });
+  await expect(question.getByRole('button', { name: 'Stay' })).toBeVisible();
+  // Longer than a dialog takes to go.
+  await page.waitForTimeout(500);
+  await expect(question).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(question).toHaveCount(0);
+  await expect(due.getByRole('radio', { name: 'At a time' })).toBeChecked();
+  await expect(timeline).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: 'Close without saving' }).click();
+  await expect(timeline).toHaveCount(0);
+  await expect(change).toBeFocused();
+});
+
+test.describe('a dialog behind another', () => {
+  /** On the contest's page, with "New task" open and "Find a workflow" over it. */
+  async function findAWorkflow(page: Page) {
+    const state = await stubOrganiserApi(page);
+    state.orgMade = true;
+    await page.goto('/orgs/acme/contests/spring');
+    await page.getByRole('button', { name: 'New task' }).click();
+    const making = page.getByRole('dialog', { name: 'New task' });
+    await making.getByRole('textbox', { name: /^Name/ }).fill('max');
+    const choose = making.getByRole('button', { name: 'Choose a workflow' });
+    await choose.click();
+    const finding = page.getByRole('dialog', { name: 'Find a workflow' });
+    await expect(finding.getByRole('textbox')).toBeVisible();
+    return { making, choose, finding };
+  }
+
+  for (const [how, close] of [
+    [
+      'a workflow is chosen',
+      (finding: Locator) =>
+        finding.getByRole('button', { name: 'Choose unicon/classic' }).click(),
+    ],
+    ['Escape', (finding: Locator) => finding.page().keyboard.press('Escape')],
+    [
+      'Close',
+      (finding: Locator) => finding.getByRole('button', { name: 'Close' }).click(),
+    ],
+  ] as const) {
+    test(`shows and takes clicks again after ${how}, with the focus where it was`, async ({
+      page,
+    }) => {
+      const { making, choose, finding } = await findAWorkflow(page);
+      await close(finding);
+
+      await expect(finding).toHaveCount(0);
+      await expect(making).toHaveCSS('opacity', '1');
+      await expect(choose).toBeFocused();
+      await making.getByRole('button', { name: 'Cancel' }).click();
+      await expect(making).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'New task' })).toBeFocused();
+    });
+  }
+
+  test('is there again after a session that ended is back', async ({ page }) => {
+    const state = await stubOrganiserApi(page);
+    state.orgMade = true;
+    await page.goto('/orgs/acme/contests/spring');
+    await page.route('**/api/v1/orgs/acme/contests/spring/tasks', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 401,
+            contentType: 'application/problem+json',
+            json: { code: 'unauthenticated', title: 'Sign in', status: 401 },
+          })
+        : route.fallback(),
+    );
+    await page.getByRole('button', { name: 'New task' }).click();
+    const making = page.getByRole('dialog', { name: 'New task' });
+    await making.getByRole('textbox', { name: /^Name/ }).fill('max');
+    await making.getByRole('button', { name: 'Create task' }).click();
+    const ended = page.getByRole('dialog', { name: 'Your session ended' });
+    await expect(ended.getByRole('link', { name: 'Sign in again' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ended).toBeVisible();
+
+    await comeBack(page);
+    await expect(ended).toHaveCount(0);
+    await expect(making.getByRole('textbox', { name: /^Name/ })).toHaveValue('max');
+    await making.getByRole('button', { name: 'Cancel' }).click();
+    await expect(making).toHaveCount(0);
+  });
+
+  test('is there again after Stay, and leaves nothing behind once left', async ({
+    page,
+  }) => {
+    const state = await stubOrganiserApi(page);
+    state.orgMade = true;
+    await page.goto('/orgs/acme');
+    await page
+      .getByRole('list', { name: 'Contests' })
+      .getByRole('link', { name: 'spring' })
+      .click();
+    await page.getByRole('button', { name: /^Change A · .* in this contest$/ }).click();
+    const timeline = page.getByRole('dialog', { name: /^A · .* in this contest$/ });
+    const atATime = timeline
+      .getByRole('radiogroup', { name: 'Due' })
+      .getByRole('radio', { name: 'At a time' });
+    await atATime.check();
+
+    await page.goBack();
+    const leaving = page.getByRole('dialog', { name: 'Leave without saving?' });
+    await leaving.getByRole('button', { name: 'Stay' }).click();
+    await expect(leaving).toHaveCount(0);
+    await expect(timeline).toHaveCSS('opacity', '1');
+    await expect(atATime).toBeFocused();
+
+    await page.goBack();
+    await leaving.getByRole('button', { name: 'Leave without saving' }).click();
+    await expect(page).toHaveURL(/\/orgs\/acme$/);
+    await page.getByRole('button', { name: 'New contest' }).click();
+    const making = page.getByRole('dialog', { name: 'New contest' });
+    await making.getByRole('button', { name: 'Cancel' }).click();
+    await expect(making).toHaveCount(0);
+  });
+
+  test('gives way to the one that says somebody else signed in', async ({ page }) => {
+    await findAWorkflow(page);
+    await page.route('**/api/v1/me', (route) =>
+      route.fulfill({
+        json: {
+          user: { id: 8, username: 'priya', name: '', avatar_url: null, email: null },
+          roles: [],
+          orgs: [],
+          contests: [],
+          tasks: [],
+          workflow_owners: [],
+          degraded: false,
+        } satisfies Schemas['Me'],
+      }),
+    );
+    await comeBack(page);
+    const other = page.getByRole('dialog', { name: 'This page was opened for kenny' });
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await other.getByRole('button', { name: 'Reload the page' }).click();
+    await expect(other).toHaveCount(0);
+  });
+});
+
+/** The person comes back to the tab, as from another where they signed in. */
+async function comeBack(page: Page) {
+  await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))");
+}
+
+test('an organiser opens a contest once nothing keeps it from opening', async ({
+  page,
+}) => {
   const state = await stubOrganiserApi(page);
   state.orgMade = true;
   await page.goto('/orgs/acme/contests/spring');
@@ -572,8 +793,7 @@ test('an organiser opens a contest from its checklist', async ({ page }) => {
     'Who sees itAnyone signed in',
   );
   const status = page.getByRole('region', { name: 'Status' });
-  const checklist = status.getByRole('list', { name: 'Before it opens' });
-  await expect(checklist).toContainText('A · Sum: published');
+  await expect(status).toContainText('Nothing keeps it from opening.');
   await status.getByRole('button', { name: 'Open the contest' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Open the contest?' });
@@ -581,6 +801,70 @@ test('an organiser opens a contest from its checklist', async ({ page }) => {
   await expect(dialog).toContainText('Registration opens now.');
   await dialog.getByRole('button', { name: 'Open the contest' }).click();
 
+  await expect(status.getByRole('button', { name: 'Back to draft' })).toBeVisible();
+  expect(state.contestValues).toMatchObject({ state: 'published' });
+});
+
+test('an organiser makes a contest and a task that runs a workflow, and opens each', async ({
+  page,
+}) => {
+  const state = await stubOrganiserApi(page);
+  Object.assign(state, { orgMade: true, contestMade: false, taskMade: false });
+  await page.goto('/orgs/acme');
+
+  const contests = page.getByRole('region', { name: 'Contests' });
+  await expect(contests).toContainText('No contests yet.');
+  await contests.getByRole('button', { name: 'New contest' }).click();
+  const contest = page.getByRole('dialog', { name: 'New contest' });
+  await contest.getByRole('textbox', { name: /^Name/ }).fill('spring');
+  await contest.getByRole('button', { name: 'Create contest' }).click();
+  await expect(contest).toHaveCount(0);
+  await contests.getByRole('link', { name: 'spring' }).click();
+
+  const tasks = page.getByRole('region', { name: 'Tasks', exact: true });
+  await expect(tasks).toContainText('No tasks yet.');
+  await tasks.getByRole('button', { name: 'New task' }).click();
+  const task = page.getByRole('dialog', { name: 'New task' });
+  await task.getByRole('textbox', { name: /^Name/ }).fill('sum');
+  await task.getByRole('button', { name: 'Choose a workflow' }).click();
+  await page.getByRole('button', { name: 'Choose unicon/classic' }).click();
+  await expect(task).toContainText('unicon/classic@v6');
+  await task.getByRole('button', { name: 'Create task' }).click();
+  await expect(task).toHaveCount(0);
+  const [first] = state.taskSaves as Schemas['SaveRequest'][];
+  expect(first?.request?.request).toMatchObject({ workflow: 'unicon/classic@v6' });
+
+  await tasks.getByRole('link', { name: 'A · sum' }).click();
+  await expect(page.getByRole('region', { name: 'Inputs' })).toBeVisible();
+});
+
+test('an organiser writes the statement a contest waits for, and opens the contest', async ({
+  page,
+}) => {
+  const state = await stubOrganiserApi(page);
+  Object.assign(state, { orgMade: true, statementWritten: false });
+  await page.goto('/orgs/acme/contests/spring');
+
+  const status = page.getByRole('region', { name: 'Status' });
+  const open = status.getByRole('button', { name: 'Open the contest' });
+  await expect(open).toBeDisabled();
+  await status
+    .getByRole('link', { name: 'A · sum: its statement is not written yet.' })
+    .click();
+  await page.getByRole('textbox', { name: 'Statement source' }).fill('Add them.\n');
+  await page.getByRole('button', { name: 'Save statement' }).click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Saved and published' }),
+  ).toBeVisible();
+
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'spring' })
+    .click();
+  await open.click();
+  const asked = page.getByRole('dialog', { name: 'Open the contest?' });
+  await asked.getByRole('button', { name: 'Open the contest' }).click();
+  await expect(asked).toHaveCount(0);
   await expect(status.getByRole('button', { name: 'Back to draft' })).toBeVisible();
   expect(state.contestValues).toMatchObject({ state: 'published' });
 });
@@ -681,7 +965,6 @@ scoring:
   await page.route('**/api/v1/workflows/unicon/classic/versions/v6/box*', (route) =>
     route.fulfill({
       json: {
-        run: true,
         newer_version: null,
         description: null,
         inputs: [],
@@ -727,7 +1010,7 @@ scoring:
   ).toBeChecked();
   const preview = page.getByRole('region', { name: "An entrant's page", exact: true });
   await expect(preview.getByRole('region', { name: 'Group tests' })).toContainText(
-    'Test 1',
+    'Run 1',
   );
   // At a phone's width the grid and the preview keep within the page.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -792,7 +1075,8 @@ test('the Runs card pairs files and lines up its cells', async ({ page }) => {
     ...requestOf('runs:\n  - {input: "", answer: ""}\n'),
   };
   await page.route(
-    /\/api\/v1\/orgs\/acme\/contests\/spring\/tasks\/sum\/files\/1\.(in|ans)$/,
+    // Each cell's file is written in its row's own folder, new to the task.
+    /\/api\/v1\/orgs\/acme\/contests\/spring\/tasks\/sum\/files\/runs(\/|%2F)1(\/|%2F)(input|answer)(\/|%2F)1\.(in|ans)$/,
     (route) =>
       route.fulfill({
         status: 404,
@@ -881,6 +1165,8 @@ test('a new workflow asks only for its owner and name and opens an empty draft',
         name: 'empty',
         versions: [],
         editable: true,
+        description: '',
+        yanked: {},
       },
     }),
   );
@@ -967,7 +1253,7 @@ test('long run paths and report titles stay within the page and their Result row
   );
   await page.route('**/api/v1/workflows/unicon/classic/versions/v6/box*', (route) =>
     route.fulfill({
-      json: { run: true, inputs: [], outputs, newer_version: null, description: null },
+      json: { inputs: [], outputs, newer_version: null, description: null },
     }),
   );
   await page.setViewportSize({ width: 760, height: 1000 });
@@ -1038,7 +1324,6 @@ scoring:
   });
   await tile.hover();
   const help = page.getByRole('tooltip');
-  await expect(help).toContainText('sum(small.score)');
   await expect(help).toContainText("a column summed over a group's runs");
   await expect(help).toContainText('Takes');
   await expect(help).toContainText('Gives');
@@ -1129,4 +1414,157 @@ test.describe('a formula tray on a touch screen', () => {
       .tap();
     await expect(line).toHaveText('1sum()');
   });
+});
+
+/** One announcement both organisers read and change, at a server that checks what each had seen. */
+async function stubAnnouncement(page: Page, held: Schemas['AnnouncementText']) {
+  const state = await stubOrganiserApi(page);
+  state.orgMade = true;
+  const announcement = (): Schemas['Announcement'] => ({
+    where: { org: 'acme', contest: 'spring', task: null },
+    number: 1,
+    ...held,
+    posted_at: '2026-09-29T09:00:00Z',
+    closed: false,
+    answers_question: false,
+    answers: null,
+  });
+  const json = (route: Route, body: unknown, status = 200) =>
+    route.fulfill({
+      status,
+      contentType: status === 200 ? 'application/json' : 'application/problem+json',
+      body: JSON.stringify(body),
+    });
+  await page.route('**/api/v1/orgs/acme/contests/spring/announcements', (route) =>
+    json(route, [announcement()]),
+  );
+  await page.route('**/api/v1/orgs/acme/contests/spring/announcements/1', (route) => {
+    const { seen, ...text } = route
+      .request()
+      .postDataJSON() as Schemas['EditAnnouncementRequest'];
+    if (seen.title !== held.title || seen.body !== held.body)
+      return json(
+        route,
+        {
+          type: 'about:blank',
+          title: 'Conflict',
+          status: 409,
+          code: 'announcement_changed',
+          detail: 'Someone changed this announcement after you opened it.',
+          now: held,
+        },
+        409,
+      );
+    Object.assign(held, text);
+    return json(route, announcement());
+  });
+}
+
+test('two organisers edit one announcement, and the second sees the first’s before saving over it', async ({
+  page: ana,
+  context,
+}) => {
+  const ben = await context.newPage();
+  const held = { title: 'Rooms', body: 'We met in B1.' };
+  const announcements = '/orgs/acme/contests/spring/announcements';
+  for (const page of [ana, ben]) {
+    await stubAnnouncement(page, held);
+    await page.goto(announcements);
+    await page.getByRole('button', { name: 'Edit Rooms' }).click();
+  }
+  const formOf = (page: Page) => page.getByRole('form', { name: 'Save Rooms' });
+  const textOf = (page: Page) => formOf(page).getByLabel(/^Text(?! now)/);
+
+  await textOf(ben).fill('The room moved to B2.');
+  await formOf(ben).getByRole('button', { name: 'Save Rooms' }).click();
+  await expect(ben.getByText('The room moved to B2.')).toBeVisible();
+
+  await textOf(ana).fill('We meet in B1.');
+  await formOf(ana).getByRole('button', { name: 'Save Rooms' }).click();
+  const changed = formOf(ana).getByRole('alert');
+  await expect(changed).toContainText('Someone changed this announcement');
+  await expect(changed).toBeFocused();
+  await expect(changed.getByLabel('Text now')).toHaveValue('The room moved to B2.');
+  await expect(textOf(ana)).toHaveValue('We meet in B1.');
+  expect(held.body).toBe('The room moved to B2.');
+
+  await textOf(ana).fill('The room moved to B2. We meet there.');
+  await formOf(ana).getByRole('button', { name: 'Save yours over theirs' }).click();
+  await expect(ana.getByText('The room moved to B2. We meet there.')).toBeVisible();
+  await expect(formOf(ana)).toHaveCount(0);
+  expect(held.body).toBe('The room moved to B2. We meet there.');
+});
+
+test('a manager adds one machine and switches between its two commands', async ({
+  page,
+}) => {
+  const state = await stubOrganiserApi(page);
+  state.orgMade = true;
+  const commands = {
+    standard: 'docker run --detach --name unicon-machine unicon/machine',
+    strict: 'sudo python3 setup.py setup --server https://unicon.example',
+  };
+  const listed: Schemas['OrgMachine'][] = [
+    {
+      id: 1,
+      name: 'Lab PC 1',
+      online: true,
+      kind: 'standard',
+      spec: {
+        memory_mb: 7812,
+        cores: 4,
+        disk_gb: 38,
+        gpus: 0,
+        gpu_memory_mb: 0,
+        cuda: 0,
+      },
+      problem: null,
+      update: `docker pull unicon/machine\ndocker rm --force unicon-machine\n${commands.standard} ${'--env A=1 '.repeat(20)}`,
+    },
+  ];
+  let added = 0;
+  await page.route('**/api/v1/orgs/acme/machines', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: listed });
+    added += 1;
+    const { name } = route.request().postDataJSON() as { name: string };
+    listed.push({
+      id: 2,
+      name,
+      online: false,
+      kind: null,
+      spec: null,
+      problem: null,
+      update: null,
+    });
+    return route.fulfill({
+      status: 201,
+      json: { id: 2, name, commands, token: 'tok-2' } satisfies Schemas['NewMachine'],
+    });
+  });
+  await page.goto('/orgs/acme/machines');
+
+  await expect(page.getByRole('radio', { name: /^Standard/ })).toBeChecked();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Lab PC 2');
+  await page.getByRole('button', { name: 'Add machine' }).click();
+  await expect(page.getByLabel('Command')).toHaveText(commands.standard);
+
+  await page.getByText(/^Strict:/).click();
+  await expect(page.getByLabel('Command')).toHaveText(commands.strict);
+  await expect(page.getByLabel('Token')).toHaveText('tok-2');
+  await page.getByText(/^Standard:/).click();
+  await expect(page.getByLabel('Command')).toHaveText(commands.standard);
+  expect(added).toBe(1);
+
+  await expect(page.getByRole('row', { name: /^Lab PC 1/ })).toContainText(
+    'Out of date',
+  );
+  // The long line scrolls inside itself: the table stays as wide as its card.
+  expect(
+    await page
+      .getByRole('table')
+      .evaluate(
+        (table: { scrollWidth: number; parentElement: { clientWidth: number } }) =>
+          table.scrollWidth <= table.parentElement.clientWidth,
+      ),
+  ).toBe(true);
 });

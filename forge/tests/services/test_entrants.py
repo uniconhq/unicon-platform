@@ -1,20 +1,6 @@
-"""Registering an entrant and deciding it. The rules are the `registration`
-block's window, capacity and ways, and the `entrants` block's sizes: a
-registration that breaks a rule is refused with that rule's code; one that
-breaks none is one pending entrant with the person as its only member, the
-way they came in by and what let them through kept on their member row, and
-nothing is written at the forge. Two registrations for the last place leave
-one entrant. An entrant that is complete and whose every member came in by a
-way that approves straight away is approved at once. An organiser managing
-the contest approves, rejects with a reason, reopens a rejection, removes
-and extends, each only from the statuses it is allowed from; anyone
-observing it lists the entrants, and nobody else does. An extension is for
-the tasks it names, every task when it names none, and is refused on a task
-the contest does not list, on a task whose reveal has passed, and when
-shortening it would leave a submission after the due or the close it was
-made before; a removed entrant's holds no reveal back. The registration
-panel says whether and how the person may register, asking for a code only
-when a code would let them in.
+"""Registering an entrant and deciding it: the `registration` block's rules and the
+`entrants` block's sizes, an organiser's decisions and extensions, and the registration
+panel.
 """
 
 import asyncio
@@ -23,15 +9,17 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.db.tables import Entrant, EntrantMember
+from forge.domain.definitions import Approval
 from forge.domain.errors import (
     AlreadyRegistered,
     ConfirmationRequired,
-    ContestantConflict,
     ContestFull,
     DomainNotAllowed,
+    EntrantConflict,
     EntrantNameRequired,
     EntrantNameTaken,
     EntrantsAlone,
@@ -40,7 +28,7 @@ from forge.domain.errors import (
     InvalidExtension,
     InvalidReason,
     InviteRequired,
-    IsStaff,
+    IsOrganiser,
     NotFound,
     RegistrationClosed,
     RegistrationRefused,
@@ -54,8 +42,10 @@ from forge.domain.roles import Role, Scope
 from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import account, contests, entrant_view, entrants, roles, submissions, timelines
+from forge.services import account, contests, entrants, release, roles, submissions
 from forge.services.access import Organiser
+from forge.services.entrants import entrant_rows
+from forge.services.publications import entrant_view, timelines
 from forge.testing import FakeClock
 from tests.services.conftest import (
     ACME,
@@ -63,6 +53,7 @@ from tests.services.conftest import (
     Acme,
     Entered,
     organiser,
+    reached,
     signed_in,
     upload,
     write_contest,
@@ -111,19 +102,20 @@ async def people(acme: Acme) -> Acme:
 
 @pytest.fixture
 async def manager(setup: Setup, people: Acme, spring: str) -> Organiser:
-    """ada, checked to manage acme/spring."""
     return await organiser(setup, people.fake, 7, Scope("acme", "spring"), Role.MANAGER)
 
 
 async def _register(setup: Setup, acme: Acme, user_id: int, **options: str) -> entrants.Entrant:
     session = await signed_in(setup, acme.fake, user_id)
-    return await entrants.register(setup, session, SPRING, **options)
+    return await entrants.register(setup, await release.seen(setup, session, SPRING), **options)
 
 
 async def _rows(setup: Setup) -> list[Entrant]:
     async with setup.unit_of_work() as ctx:
         return list(
-            (await ctx.db.execute(select(Entrant).order_by(Entrant.registered_at))).scalars()
+            (
+                await ctx.db.execute(select(Entrant).order_by(Entrant.registered_at, Entrant.id))
+            ).scalars()
         )
 
 
@@ -139,7 +131,7 @@ async def _of(setup: Setup, user_id: int) -> uuid.UUID:
         return found.entrant_id
 
 
-async def test_a_passing_registration_is_one_pending_entrant_and_writes_nothing_at_the_forge(
+async def test_a_passing_registration_is_one_pending_entrant_and_writes_nothing_at_the_git_host(
     setup: Setup, people: Acme, spring: str
 ) -> None:
     await write_contest(people.fake, settings())
@@ -173,10 +165,10 @@ async def test_a_passing_registration_is_one_pending_entrant_and_writes_nothing_
         (settings(opens="2026-09-27T00:00:00Z"), 8, {}, RegistrationClosed),
         (settings(closes="2026-09-26T11:00:00Z"), 8, {}, RegistrationClosed),
         (settings(ways="[]"), 8, {}, RegistrationClosed),
-        (settings(), 7, {}, IsStaff),
+        (settings(), 7, {}, IsOrganiser),
         (settings(ways="[{invite: {}}]"), 8, {}, InviteRequired),
-        (settings(ways="[{signup: {code: sesame}}]"), 8, {"code": "open"}, WrongInviteCode),
-        (settings(ways="[{signup: {code: sesame}}]"), 8, {}, WrongInviteCode),
+        (settings(ways="[{signup: {code: opensesame}}]"), 8, {"code": "open"}, WrongInviteCode),
+        (settings(ways="[{signup: {code: opensesame}}]"), 8, {}, WrongInviteCode),
         (settings(ways="[{signup: {domains: [u.nus.edu]}}]"), 21, {}, DomainNotAllowed),
         (
             settings(ways="[{signup: {email_pattern: '.*@u\\.nus\\.edu'}}]"),
@@ -189,7 +181,7 @@ async def test_a_passing_registration_is_one_pending_entrant_and_writes_nothing_
         "not-yet",
         "closed",
         "no-way",
-        "staff",
+        "organisers",
         "invite-only",
         "wrong-code",
         "no-code",
@@ -231,11 +223,12 @@ async def test_a_person_meeting_every_condition_of_a_way_keeps_what_let_them_in(
     await write_contest(
         people.fake,
         settings(
-            ways="[{signup: {name: Students, code: sesame, domains: [u.nus.edu]}}]", capacity="1"
+            ways="[{signup: {name: Students, code: opensesame, domains: [u.nus.edu]}}]",
+            capacity="1",
         ),
     )
 
-    registered = await _register(setup, people, 20, code="sesame")
+    registered = await _register(setup, people, 20, code="opensesame")
 
     assert registered.status is Status.PENDING
     assert [(member.way_kind, member.way_name) for member in registered.members] == [
@@ -279,7 +272,7 @@ async def test_a_domain_written_under_star_lets_in_an_address_at_any_domain_belo
         await _register(setup, people, 21)
 
 
-async def test_an_address_the_forge_never_confirmed_does_not_let_anyone_in(
+async def test_an_address_the_git_host_never_confirmed_does_not_let_anyone_in(
     setup: Setup, people: Acme, spring: str
 ) -> None:
     await write_contest(people.fake, settings(ways="[{signup: {domains: [u.nus.edu]}}]"))
@@ -318,8 +311,8 @@ async def test_two_registrations_for_the_last_place_leave_one_entrant_and_one_re
     bob, cyd = await signed_in(setup, people.fake, 8), await signed_in(setup, people.fake, 20)
 
     outcomes = await asyncio.gather(
-        entrants.register(setup, bob, SPRING),
-        entrants.register(setup, cyd, SPRING),
+        entrants.register(setup, await release.seen(setup, bob, SPRING)),
+        entrants.register(setup, await release.seen(setup, cyd, SPRING)),
         return_exceptions=True,
     )
 
@@ -391,7 +384,7 @@ async def test_a_role_cannot_be_given_to_someone_who_registered(
     await write_contest(people.fake, settings())
     await _register(setup, people, 8)
 
-    with pytest.raises(ContestantConflict):
+    with pytest.raises(EntrantConflict):
         await roles.grant(setup, manager, Scope("acme", "spring"), "bob", Role.OBSERVER)
 
 
@@ -447,7 +440,7 @@ async def test_a_rejection_is_taken_back_and_the_entrant_is_pending_again(
         await entrants.reopen(setup, manager, SPRING, registered.id)
 
 
-async def test_a_rejection_is_not_taken_back_into_a_full_contest_or_for_staff(
+async def test_a_rejection_is_not_taken_back_into_a_full_contest_or_for_an_organiser(
     setup: Setup, people: Acme, spring: str, manager: Organiser
 ) -> None:
     await write_contest(people.fake, settings(capacity="1"))
@@ -458,7 +451,7 @@ async def test_a_rejection_is_not_taken_back_into_a_full_contest_or_for_staff(
     await roles.grant(setup, manager, Scope("acme", "spring"), "bob", Role.OBSERVER)
     await _register(setup, people, 21)
 
-    with pytest.raises(IsStaff):
+    with pytest.raises(IsOrganiser):
         await entrants.reopen(setup, manager, SPRING, bob.id)
     with pytest.raises(ContestFull):
         await entrants.reopen(setup, manager, SPRING, cyd.id)
@@ -503,6 +496,40 @@ async def test_removing_is_for_an_approved_entrant_and_takes_its_members_access_
         await _register(setup, people, 8)
 
 
+@pytest.mark.parametrize("change", ["reject", "remove", "delete"])
+async def test_a_change_whose_commit_fails_gives_the_members_their_access_back(
+    setup: Setup,
+    people: Acme,
+    spring: str,
+    manager: Organiser,
+    change: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await write_contest(people.fake, settings())
+    registered = await _register(setup, people, 8)
+    if change == "remove":
+        await entrants.approve(setup, manager, SPRING, registered.id)
+    owner = EntrantOwner(registered.id)
+    await people.fake.workspaces.open_submission_place(
+        WorkspaceId(f"acme/spring/@{owner.segment}"), TaskId("acme/spring/sum"), [8]
+    )
+
+    async def refuse(_self: AsyncSession) -> None:
+        raise RuntimeError("the commit failed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AsyncSession, "commit", refuse)
+        with pytest.raises(RuntimeError, match="the commit failed"):
+            if change == "reject":
+                await entrants.reject(setup, manager, SPRING, registered.id, "Not a student.")
+            else:
+                await getattr(entrants, change)(setup, manager, SPRING, registered.id)
+
+    assert people.fake.calls_to("close_workspace")
+    place = people.fake.state.repos[("acme", f"spring.sum.{owner.segment}.sub")]
+    assert place.writers == {8}
+
+
 async def test_an_extension_is_set_on_the_entrant_and_replaces_the_last_one(
     setup: Setup, people: Acme, spring: str, manager: Organiser
 ) -> None:
@@ -537,8 +564,7 @@ async def _submit_sum(setup: Setup, acme: Acme, entered: Entered, key: str) -> i
     made = await upload(setup, acme.fake, entered.session, entered.task, b"print(3)\n")
     submitted = await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -589,6 +615,67 @@ async def test_an_extension_is_refused_on_a_task_whose_reveal_has_passed(
     other = await entrants.extend(setup, manager, SPRING, bob, timedelta(hours=1), tasks=["other"])
 
     assert other.extension_tasks == ("other",)
+
+
+async def _reveal(setup: Setup) -> datetime | None:
+    async with setup.unit_of_work() as ctx:
+        settings = await entrant_view.contest(ctx, SPRING)
+        return await timelines.reveal(ctx, SPRING, settings, "sum")
+
+
+async def _pending_with_an_hour(setup: Setup, acme: Acme, manager: Organiser) -> uuid.UUID:
+    """Cyd's entrant, pending, given an hour on `sum` before its close."""
+    acme.fake.add_user(20, "cyd")
+    cyd = await entrants.register(
+        setup, await release.seen(setup, await signed_in(setup, acme.fake, 20), SPRING)
+    )
+    await entrants.extend(setup, manager, SPRING, cyd.id, timedelta(hours=1), tasks=["sum"])
+    return cyd.id
+
+
+async def test_approving_an_entrant_whose_extension_outlasts_a_passed_reveal_asks_first(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await write_contest(acme.fake, TIMED.format(times="closes: 2026-09-26T13:00:00Z"))
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
+    cyd = await _pending_with_an_hour(setup, acme, manager)
+    clock.advance(timedelta(hours=1, minutes=30))
+    shown = datetime(2026, 9, 26, 13, tzinfo=UTC)
+    assert await _reveal(setup) == shown
+
+    with pytest.raises(ConfirmationRequired) as asked:
+        await entrants.approve(setup, manager, SPRING, cyd)
+
+    assert "sum's hidden results were shown" in asked.value.hiding[0]
+    assert await _reveal(setup) == shown
+    approved = await entrants.approve(setup, manager, SPRING, cyd, confirm=True)
+    assert approved.status is Status.APPROVED
+    assert await _reveal(setup) == datetime(2026, 9, 26, 14, tzinfo=UTC)
+
+
+async def test_an_entrant_approved_on_its_own_past_a_passed_reveal_waits_for_an_organiser(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
+) -> None:
+    await write_contest(acme.fake, TIMED.format(times="closes: 2026-09-26T13:00:00Z"))
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
+    cyd = await _pending_with_an_hour(setup, acme, manager)
+    clock.advance(timedelta(hours=1, minutes=30))
+
+    # Cyd's way now approves on its own, as when the member holding the
+    # entrant back leaves, but nobody is there to be asked.
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(
+            update(EntrantMember)
+            .where(EntrantMember.entrant_id == cyd)
+            .values(approval=Approval.AUTO)
+        )
+        row = await ctx.db.get(Entrant, cyd)
+        assert row is not None
+        await entrant_rows._approve_if_due(ctx, row, await entrant_view.contest(ctx, SPRING))
+
+    (row,) = [found for found in await _rows(setup) if found.id == cyd]
+    assert row.status == Status.PENDING
+    assert await _reveal(setup) == datetime(2026, 9, 26, 13, tzinfo=UTC)
 
 
 async def test_shortening_an_extension_is_refused_when_it_would_make_a_submission_late(
@@ -719,6 +806,19 @@ async def test_a_person_in_no_entrant_is_told_they_may_register(
     assert (panel.most, panel.fewest) == (1, 1)
 
 
+async def test_registration_is_not_open_at_a_contest_archived_within_its_dates(
+    setup: Setup, people: Acme, spring: str
+) -> None:
+    await write_contest(people.fake, settings())
+    await _register(setup, people, 8)
+    session = await signed_in(setup, people.fake, 8)
+    assert (await entrants.mine(setup, session, SPRING)).registration_open
+
+    await write_contest(people.fake, settings(state="archived"))
+
+    assert not (await entrants.mine(setup, session, SPRING)).registration_open
+
+
 @pytest.mark.parametrize(
     ("contest", "user_id", "code"),
     [
@@ -726,9 +826,9 @@ async def test_a_person_in_no_entrant_is_told_they_may_register(
         (settings(ways="[]"), 8, "registration_closed"),
         (settings(ways="[{invite: {}}]"), 8, "invite_required"),
         (settings(ways="[{signup: {domains: [u.nus.edu]}}]"), 21, "domain_not_allowed"),
-        (settings(), 7, "is_staff"),
+        (settings(), 7, "is_organiser"),
     ],
-    ids=["window", "no-way", "invite-only", "address", "staff"],
+    ids=["window", "no-way", "invite-only", "address", "organiser"],
 )
 async def test_the_panel_says_why_the_person_cannot_register(
     setup: Setup, people: Acme, spring: str, contest: str, user_id: int, code: str
@@ -747,14 +847,16 @@ async def test_the_panel_asks_for_a_code_only_when_a_code_would_let_the_person_i
 ) -> None:
     await write_contest(
         people.fake,
-        settings(ways="[{signup: {domains: [u.nus.edu], approval: auto}}, {signup: {code: s}}]"),
+        settings(
+            ways="[{signup: {domains: [u.nus.edu], approval: auto}}, {signup: {code: opensesame}}]"
+        ),
     )
 
     student = await entrants.mine(setup, await signed_in(setup, people.fake, 20), SPRING)
-    guest = await entrants.mine(setup, await signed_in(setup, people.fake, 21), SPRING)
+    other = await entrants.mine(setup, await signed_in(setup, people.fake, 21), SPRING)
 
     assert (student.can_register, student.asks_code) == (True, False)
-    assert (guest.can_register, guest.asks_code, guest.refused) == (True, True, None)
+    assert (other.can_register, other.asks_code, other.refused) == (True, True, None)
 
 
 async def test_capacity_counts_entrants_and_not_their_members(

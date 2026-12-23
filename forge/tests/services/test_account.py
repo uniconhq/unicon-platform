@@ -1,7 +1,5 @@
-"""Create makes an account with a first password that is handed back once
-and never logged. Deactivate and delete both need a fresh session, deactivate
-is reversible at the forge, and delete refuses to orphan a scope or a shared
-workflow.
+"""Creating, deactivating and deleting an account: the first password, the
+fresh session both need, and what delete refuses to orphan.
 """
 
 import logging
@@ -9,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.domain.errors import (
     FreshSignInRequired,
     InvalidName,
@@ -30,7 +28,7 @@ from forge.services import account, sessions
 from forge.testing import FakeClock
 
 
-async def _signed_in(ctx: Context, fake: FakeForge) -> Session:
+async def _signed_in(ctx: Context, fake: FakeAdapters) -> Session:
     session = await sessions.create(
         ctx, user=fake.users[7], credential=fake.mint(7), ip=None, user_agent=None
     )
@@ -39,7 +37,7 @@ async def _signed_in(ctx: Context, fake: FakeForge) -> Session:
 
 
 async def test_deactivating_signs_out_everywhere_and_turns_the_account_off(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     session = await _signed_in(ctx, fake)
 
@@ -51,7 +49,7 @@ async def test_deactivating_signs_out_everywhere_and_turns_the_account_off(
 
 
 async def test_both_actions_need_a_session_under_five_minutes_old(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=6))
@@ -64,7 +62,7 @@ async def test_both_actions_need_a_session_under_five_minutes_old(
 
 
 async def test_a_delete_that_would_orphan_a_scope_is_refused_naming_it(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme", "spring"), Role.ADMIN)
@@ -77,7 +75,7 @@ async def test_a_delete_that_would_orphan_a_scope_is_refused_naming_it(
 
 
 async def test_an_admin_inherited_from_the_org_keeps_the_scope_covered(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme", "spring"), Role.ADMIN)
@@ -91,7 +89,7 @@ async def test_an_admin_inherited_from_the_org_keeps_the_scope_covered(
 
 
 async def test_a_delete_while_owning_any_workflow_is_refused_naming_them(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     ada = AsUser(7, fake.mint(7))
     await fake.workflows.create_workflow(ada, "ada", "classic", {})
@@ -104,7 +102,9 @@ async def test_a_delete_while_owning_any_workflow_is_refused_naming_them(
     assert 7 in fake.users
 
 
-async def test_a_delete_removes_roles_first_then_the_account(ctx: Context, fake: FakeForge) -> None:
+async def test_a_delete_removes_roles_first_then_the_account(
+    ctx: Context, fake: FakeAdapters
+) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.MANAGER)
     session = await _signed_in(ctx, fake)
@@ -118,7 +118,7 @@ async def test_a_delete_removes_roles_first_then_the_account(ctx: Context, fake:
 
 
 async def test_an_account_is_created_with_a_first_password_shown_once(
-    ctx: Context, fake: FakeForge, caplog: pytest.LogCaptureFixture
+    ctx: Context, fake: FakeAdapters, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
 
@@ -141,15 +141,15 @@ async def test_a_blank_name_is_refused(ctx: Context) -> None:
         await account.create(ctx, " ", email="x@example.test")
 
 
-async def test_a_delete_the_forge_refuses_gives_the_roles_back(
-    ctx: Context, setup: Setup, fake: FakeForge, monkeypatch: pytest.MonkeyPatch
+async def test_a_delete_the_git_host_refuses_gives_the_roles_back(
+    ctx: Context, setup: Setup, fake: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.MANAGER)
     session = await _signed_in(ctx, fake)
 
     async def refused(*args: object, **kwargs: object) -> None:
-        raise Unavailable("the forge is away")
+        raise Unavailable("the git host is away")
 
     monkeypatch.setattr(fake.identity, "delete_user", refused)
 

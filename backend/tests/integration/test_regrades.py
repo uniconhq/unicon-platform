@@ -1,10 +1,6 @@
-"""What a regrade of many changed, over HTTP (#448). A rejudge answers with
-the regrade it is kept as; the contest's regrades read each task's latest
-one summed up by what it did to each submission, the feed read by it gives
-its gradings each with the earlier and new attempt side by side, narrowed
-to one change, and a manager dismisses it from the contest's page. A
-regrade is read by each value it changed, as a save that changes how the
-task grades shows once its runs end otherwise.
+"""What a regrade of many changed, over HTTP: the contest's regrades read each
+task's latest one summed up by what it did to each submission, and the feed
+read by it gives its gradings each with the earlier and new attempt.
 """
 
 import uuid
@@ -14,8 +10,9 @@ from typing import Any
 import httpx
 import pytest
 from forge.api import leaderboards, regrades
+from forge.api.leaderboards import EntrantOwner
 from forge.api.types import PublicationId, Role, Scope, TaskId
-from forge.testing import FakeForge, Setup
+from forge.testing import FakeAdapters, Setup
 
 from tests.integration.conftest import (
     CONTEST,
@@ -34,9 +31,9 @@ REGRADES = f"{CONTEST}/gradings/regrades"
 FEED = f"{CONTEST}/gradings"
 
 
-async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> str:
+async def _submit(client: httpx.AsyncClient, fake: FakeAdapters, key: str) -> str:
     """A submission of acme/spring/sum by whoever is signed in; its grading."""
-    made = await upload(client, forge, SOURCE)
+    made = await upload(client, fake, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -59,14 +56,14 @@ async def _report(client: httpx.AsyncClient, verdict: str) -> None:
 
 
 async def test_a_rejudge_is_summed_up_and_its_gradings_read_with_what_it_changed(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _submit(client, entered, "key-0001-aaaa")
     await _report(client, "accepted")
     await sign_in_as(client, entered, 7)
 
     rejudged = await client.post(f"{TASK}/rejudge", headers=ORIGIN)
-    # #625: the new attempt reuses nothing, so it runs every step.
+    # The new attempt reuses nothing, so it runs every step.
     await run_pipelines(client)
     summed = await client.get(REGRADES)
     regrade = rejudged.json()["regrade"]
@@ -108,7 +105,7 @@ async def test_a_rejudge_is_summed_up_and_its_gradings_read_with_what_it_changed
 
 
 async def test_an_observer_reads_only_their_tasks_regrades_and_dismisses_none(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _submit(client, entered, "key-0001-aaaa")
     await _report(client, "accepted")
@@ -137,13 +134,11 @@ async def test_an_observer_reads_only_their_tasks_regrades_and_dismisses_none(
 
 
 async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
-    client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     regrade = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
     grading = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c32")
     handed: list[tuple[str, uuid.UUID]] = []
-    # The route serves no workspace, so any will do.
-    workspace: Any = "acme/spring/@entrant.x"
     # A manager of the contest is given each leaderboard reading the task, every
     # row's place and cells before and after, what still regrades and what
     # the cell after waits on, and a leaderboard it cannot compare as unread;
@@ -190,9 +185,9 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             changed=(
                 regrades.SubmissionChange(
                     grading=grading,
-                    submission="acme/spring/@entrant.x/sum#3",
+                    owner=EntrantOwner(entrant),
+                    name="carol",
                     number=3,
-                    workspace=workspace,
                     values=(
                         regrades.ValueChange("st2", Fraction(1), Fraction(1, 3)),
                         regrades.ValueChange(
@@ -206,9 +201,9 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
                 ),
                 regrades.SubmissionChange(
                     grading=grading,
-                    submission="acme/spring/@entrant.x/sum#4",
+                    owner=EntrantOwner(entrant),
+                    name="carol",
                     number=4,
-                    workspace=workspace,
                     values=(),
                 ),
             ),
@@ -233,6 +228,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
         "changed": [
             {
                 "grading": str(grading),
+                "entrant": {"id": str(entrant), "name": "carol"},
                 "number": 3,
                 "values": [
                     {
@@ -257,7 +253,12 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
                     },
                 ],
             },
-            {"grading": str(grading), "number": 4, "values": []},
+            {
+                "grading": str(grading),
+                "entrant": {"id": str(entrant), "name": "carol"},
+                "number": 4,
+                "values": [],
+            },
         ],
         "more_changed": 5,
         "leaderboards": None,
@@ -285,7 +286,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             "sort": [{"column": "total", "way": "desc"}],
             "rows": [
                 {
-                    "row": {"entrant": str(entrant), "name": "carol"},
+                    "entrant": {"id": str(entrant), "name": "carol"},
                     "place_before": 1,
                     "place_after": 2,
                     "cells": [
@@ -328,7 +329,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
 
 
 async def test_a_saves_regrade_is_read_by_the_value_it_changed(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await _submit(client, entered, "key-0001-aaaa")
     await _report(client, "accepted")

@@ -28,7 +28,7 @@ function setVisibility(state: 'visible' | 'hidden') {
     value: state,
     configurable: true,
   });
-  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
 }
 
 export function fakeLiveStream() {
@@ -43,6 +43,11 @@ export function realLiveStream() {
 
 export function openStream() {
   act(() => FakeSource.last?.onopen?.());
+}
+
+/** The stream drops, and the browser goes on trying to open it again. */
+export function dropStream() {
+  act(() => FakeSource.last?.onerror?.());
 }
 
 export function nudge(kind: string) {

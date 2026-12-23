@@ -1,15 +1,6 @@
-"""The inputs a task's `show` shows over HTTP, and the staff preview of a
-draft `show` (#566). The task's page lists the runs whose inputs are shown
-at a moment that has come, by the entry's `of` and the run's place there,
-and the settings shown then; an input that is a file is fetched by its
-address at the download door, saved under its own name, and a folder by
-the address of each file it holds, by whoever reads the page, a visitor
-included where the statement is public, and anything not shown now is not
-found. The owner of a submission fetches the input of a run its result
-shows them, and nobody else does. The preview answers what an entrant would
-read at a moment of a made-up graded submission under the draft, with the
-runs it hides counted, for an observer of the task alone, and needs nothing
-published.
+"""The inputs a task's `show` shows over HTTP and their downloads,
+and the organisers' preview of a draft `show`, which answers what an entrant would
+read of a made-up graded submission under the draft.
 """
 
 import base64
@@ -17,8 +8,7 @@ from typing import Any
 
 import httpx
 import yaml
-from forge.api.uploads import Door
-from forge.testing import FakeForge, Setup, request_text
+from forge.testing import FakeAdapters, Setup, request_text
 
 from tests.integration.conftest import (
     ORIGIN,
@@ -26,14 +16,15 @@ from tests.integration.conftest import (
     add_task,
     edit_task,
     enter,
+    opened,
     prepared,
     read,
     run_pipelines,
     sign_in_as,
+    turned_away,
     upload,
 )
 
-DOOR = "/-/downloads/door"
 DOWNLOADS = "/-/downloads/acme/spring/sum"
 SOURCE = b"print(sum(map(int, input().split())))\n"
 STARTER_RUNS = "      runs:\n      - of: all\n        fields:\n        - verdict\n        - score\n"
@@ -89,17 +80,17 @@ CHECKER = {
 }
 
 
-async def _showing(client: httpx.AsyncClient, forge: FakeForge, runs: str) -> None:
+async def _showing(client: httpx.AsyncClient, fake: FakeAdapters, runs: str) -> None:
     """acme/spring/sum with `runs` in place of the starter's run entry,
     saved by ada, with carol signed in again."""
-    await sign_in_as(client, forge, 7)
+    await sign_in_as(client, fake, 7)
     await edit_task(client, STARTER_RUNS, runs)
-    await sign_in_as(client, forge, 20)
+    await sign_in_as(client, fake, 20)
 
 
-async def _submitted(client: httpx.AsyncClient, forge: FakeForge) -> None:
+async def _submitted(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
     """carol's first submission of acme/spring/sum, graded."""
-    made = await upload(client, forge, SOURCE)
+    made = await upload(client, fake, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -112,18 +103,8 @@ async def _submitted(client: httpx.AsyncClient, forge: FakeForge) -> None:
     await run_pipelines(client)
 
 
-async def _opened(client: httpx.AsyncClient, address: str) -> httpx.Response:
-    """What the proxy asks for a download, with the header it sends."""
-    return await client.get(DOOR, headers={"X-Original-URI": address})
-
-
-def _door(opened: httpx.Response) -> Door:
-    assert opened.status_code == 204, opened.text
-    return Door(opened.headers["X-Forge-Path"], opened.headers["X-Forge-Authorization"])
-
-
 async def test_the_task_page_lists_the_runs_and_settings_shown_and_serves_their_files(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _showing(client, entered, INPUTS_SHOWN)
 
@@ -141,14 +122,12 @@ async def test_the_task_page_lists_the_runs_and_settings_shown_and_serves_their_
     address = f"{DOWNLOADS}/runs/all/1/inputs/input"
     assert listed.status_code == 200, listed.text
     assert listed.json() == {"files": [{"path": None, "download": address}]}
-    opened = await _opened(client, address)
-    assert await entered.content.fetch(_door(opened)) == b"1 2\n"
     # Saved under the file's own name, which the run's key already shows.
-    assert opened.headers["X-Download-Disposition"] == 'attachment; filename="1.in"'
+    assert await entered.content.fetch(await opened(client, address, "1.in")) == b"1 2\n"
 
 
 async def test_an_input_not_shown_now_is_not_found_and_its_file_not_served(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _showing(client, entered, INPUTS_SHOWN)
 
@@ -164,10 +143,8 @@ async def test_an_input_not_shown_now_is_not_found_and_its_file_not_served(
     ):
         found = await client.get(f"{TASK}/{path}")
         assert (found.status_code, found.json()["code"]) == (404, "not_found"), path
-        refused = await _opened(client, f"{DOWNLOADS}/{path}")
-        assert refused.status_code == 403, path
-        assert "X-Forge-Path" not in refused.headers
-    # An address of no file's shape is refused at the door the same way:
+        assert await turned_away(client, f"{DOWNLOADS}/{path}") == 404, path
+    # An address of no file's shape is refused too:
     # no place, a place that is none, a path below a file, an empty segment.
     for path in (
         "runs/all/inputs/input",
@@ -176,12 +153,11 @@ async def test_an_input_not_shown_now_is_not_found_and_its_file_not_served(
         "runs/all/1/inputs/input/",
         "runs/all/1/inputs/%2E%2E%2Ftask.yaml",
     ):
-        refused = await _opened(client, f"{DOWNLOADS}/{path}")
-        assert refused.status_code == 403, path
+        assert await turned_away(client, f"{DOWNLOADS}/{path}") in (404, 422), path
 
 
 async def test_a_visitor_fetches_a_shown_input_where_the_statement_is_public(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _showing(client, entered, INPUTS_SHOWN)
     client.cookies.clear()
@@ -189,17 +165,17 @@ async def test_a_visitor_fetches_a_shown_input_where_the_statement_is_public(
     statement = (await client.get("/api/v1/public/contests/acme/spring/tasks/sum")).json()
     listed = await client.get(f"{TASK}/runs/all/1/inputs/input")
     hidden = await client.get(f"{TASK}/runs/all/1/inputs/answer")
-    opened = await _opened(client, f"{DOWNLOADS}/runs/all/1/inputs/input")
+    door = await opened(client, f"{DOWNLOADS}/runs/all/1/inputs/input")
 
     assert statement["shown_inputs"] == {"time_limit": 2}
     assert [(run["group"], run["place"]) for run in statement["runs"]] == [("all", 1)]
     assert listed.status_code == 200, listed.text
     assert hidden.status_code == 404
-    assert await entered.content.fetch(_door(opened)) == b"1 2\n"
+    assert await entered.content.fetch(door) == b"1 2\n"
 
 
 async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows_them(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await _showing(client, entered, INPUTS_SHOWN)
     await _submitted(client, entered)
@@ -211,17 +187,17 @@ async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows_them(
     assert (run["group"], run["place"], run["key"]) == ("all", 1, {"input": {"file": "1.in"}})
     address = f"{DOWNLOADS}/1/runs/all/1/inputs/input"
     assert listed.json() == {"files": [{"path": None, "download": address}]}
-    assert await entered.content.fetch(_door(await _opened(client, address))) == b"1 2\n"
+    assert await entered.content.fetch(await opened(client, address)) == b"1 2\n"
     assert answer.status_code == 404
     # Nobody else fetches it: another entrant has no such submission, and
-    # with no session the door asks for one.
+    # with no session the route asks for one.
     entered.add_user(30, "dave")
     await enter(client, entered, held_setup, 30)
     theirs = await client.get(f"{TASK}/submissions/1/runs/all/1/inputs/input")
     assert (theirs.status_code, theirs.json()["code"]) == (404, "not_found")
-    assert (await _opened(client, address)).status_code == 403
+    assert await turned_away(client, address) == 404
     client.cookies.clear()
-    assert (await _opened(client, address)).status_code == 401
+    assert await turned_away(client, address) == 401
 
 
 async def _preview(client: httpx.AsyncClient, **body: Any) -> httpx.Response:
@@ -229,7 +205,7 @@ async def _preview(client: httpx.AsyncClient, **body: Any) -> httpx.Response:
 
 
 async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submission(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     refused = await _preview(client, show={}, moment="always")
     await sign_in_as(client, entered, 7)
@@ -253,7 +229,6 @@ async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submi
     assert after.json()["hidden"] == 0
     assert (run["group"], run["place"], run["reports"], run["texts"]) == ("all", 1, [], {})
     assert run["key"] == {"input": {"file": "1.in"}}
-    # An outcome is its first word, in its colour.
     assert run["outcomes"] == [{"word": "accepted", "colour": "green", "title": "verdict"}]
     # The made-up result of each run, by output name.
     [sample] = before.json()["sample"]
@@ -265,7 +240,7 @@ async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submi
 
 
 async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
 
@@ -291,7 +266,7 @@ async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
 
 
 async def test_the_grid_asks_what_a_draft_hides_of_what_entrants_are_shown_now(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
     same = {
@@ -319,11 +294,11 @@ async def test_the_grid_asks_what_a_draft_hides_of_what_entrants_are_shown_now(
     assert (wrong.status_code, wrong.json()["code"]) == (422, "invalid_definition")
 
 
-async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
+async def _checked(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
     """acme/spring/sum on acme/checked@v1, its checker the folder `checker/`
     and shown always among its settings, saved by ada, with carol signed in
     again."""
-    await sign_in_as(client, forge, 7)
+    await sign_in_as(client, fake, 7)
     made = await client.post(
         "/api/v1/workflows", json={"owner": "acme", "name": "checked"}, headers=ORIGIN
     )
@@ -375,11 +350,11 @@ async def _checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
     saved = await prepared(client, await client.post(f"{TASK}/save", json=asked, headers=ORIGIN))
     assert saved.status_code == 200 and "number" in saved.json(), saved.text
     await run_pipelines(client, pipelines=("save",))
-    await sign_in_as(client, forge, 20)
+    await sign_in_as(client, fake, 20)
 
 
 async def test_a_shown_folder_lists_its_files_and_serves_each_and_nothing_else(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _checked(client, entered)
 
@@ -397,12 +372,9 @@ async def test_a_shown_folder_lists_its_files_and_serves_each_and_nothing_else(
             {"path": "program.yaml", "download": f"{address}/program.yaml"},
         ]
     }
-    opened = await _opened(client, f"{address}/data/words.txt")
-    assert await entered.content.fetch(_door(opened)) == b"one\n"
-    assert opened.headers["X-Download-Disposition"] == 'attachment; filename="words.txt"'
+    door = await opened(client, f"{address}/data/words.txt", "words.txt")
+    assert await entered.content.fetch(door) == b"one\n"
     # The folder asked for whole, a file it does not hold, and a path out of
     # it are each refused as one that is not there.
     for path in ("", "/nothing.py", "/..%2F..%2Ftask.yaml", "/../task.yaml", "/%2E%2E/task.yaml"):
-        refused = await _opened(client, f"{address}{path}")
-        assert refused.status_code == 403, path
-        assert "X-Forge-Path" not in refused.headers
+        assert await turned_away(client, f"{address}{path}") == 404, path

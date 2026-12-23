@@ -1,8 +1,6 @@
 """The package's fixtures come from `forge.testing`, loaded through the
 pytest configuration. The tests import `forge.api` and `forge.testing` and
-nothing else of the package, as the app does. `served_routes` is every route
-the app serves, with the whole path it is served at, since the app holds each
-included router as one entry of its own.
+nothing else of the package, as the app does.
 """
 
 import asyncio
@@ -24,7 +22,9 @@ def pytest_asyncio_loop_factories(
 
 
 def served_routes(app: FastAPI) -> list[tuple[str, APIRoute]]:
-    """Each API route the app serves, with the path it is served at."""
+    """Each API route the app serves, with the whole path it is served at, since
+    the app holds each included router as one entry of its own.
+    """
     return [
         (context.path, context.original_route)
         for context in iter_route_contexts(app.routes)

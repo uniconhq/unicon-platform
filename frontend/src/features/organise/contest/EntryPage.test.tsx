@@ -2,12 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { WriteSettings } from '@/api/types';
+import type { WriteSettings } from '@/api/schema';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
 import { invite } from '@/test/invites';
 import { CONTEST_API, contestSettings, repoFiles, taskList } from '@/test/organiser';
-import { localOf } from '../forms/times';
+import { isoOf, localOf } from '../shared/times';
 
 const PAGE = '/orgs/acme/contests/spring/entry';
 const SETTINGS = `${CONTEST_API}/settings`;
@@ -27,7 +28,6 @@ function settings(current: Record<string, unknown>) {
   return backend.sent;
 }
 
-/** The registration a save sent. */
 function registrationOf(sent: WriteSettings | undefined) {
   return sent?.values['registration'] as Record<string, unknown> | undefined;
 }
@@ -70,7 +70,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
           invite({
             id: 'a',
             username: 'cal',
-            grants: 'contestant',
+            grants: 'entrant',
             where: { org: 'acme', contest: 'spring', task: null },
           }),
         ]),
@@ -80,7 +80,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
       ...BASE,
       registration: {
         capacity: 200,
-        ways: [{ invite: {} }, { signup: { name: 'Guests', code: 'guest-2026' } }],
+        ways: [{ invite: {} }, { signup: { name: 'Visitors', code: 'visitors-2026' } }],
       },
     });
     const form = await openForm();
@@ -90,18 +90,18 @@ describe('how people enter', { timeout: 20_000 }, () => {
       'cal',
     );
     expect(invited.getByRole('form', { name: 'Invite someone' })).toBeVisible();
-    const guests = way(form, 'Sign-up: Guests');
-    // What the name names, and everyone who reads it (M42).
-    const name = guests.getByRole('textbox', { name: 'Name of this sign-up' });
-    expect(name).toHaveValue('Guests');
+    const visitors = way(form, 'Sign-up: Visitors');
+    // What the name names, and everyone who reads it.
+    const name = visitors.getByRole('textbox', { name: 'Name of this sign-up' });
+    expect(name).toHaveValue('Visitors');
     expect(name).toHaveAttribute('placeholder', 'Such as NUS students');
     expect(name).toHaveAccessibleDescription(
       'Optional. Shown beside each person who came in this way: to you on the Entrants page, and to their teammates.',
     );
-    expect(guests.getByRole('checkbox', { name: 'Needs a code' })).toBeChecked();
-    expect(guests.getByLabelText('Code')).toHaveValue('guest-2026');
+    expect(visitors.getByRole('checkbox', { name: 'Needs a code' })).toBeChecked();
+    expect(visitors.getByLabelText('Code')).toHaveValue('visitors-2026');
     expect(
-      guests.getByRole('radio', { name: 'An organiser approves each one' }),
+      visitors.getByRole('radio', { name: 'A manager approves each one' }),
     ).toBeChecked();
   });
 
@@ -167,6 +167,43 @@ describe('how people enter', { timeout: 20_000 }, () => {
     );
   });
 
+  it('says at a code’s name what the server refuses it for, and opens it', async () => {
+    server.use(signedIn);
+    const sent = settings({
+      ...BASE,
+      registration: { ways: [{ signup: { code: 'visitors-2026' } }] },
+    });
+    const message =
+      'A code needs at least 8 characters, so nobody can guess it. Make it longer.';
+    server.use(
+      http.put(SETTINGS, async ({ request }) => {
+        sent.push((await request.json()) as WriteSettings);
+        return problem(422, 'invalid_definition', {
+          errors: [{ path: ['registration', 'ways', 0, 'signup', 'code'], message }],
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const form = await openForm();
+
+    fireEvent.change(way(form, 'Sign-up').getByLabelText('Code'), {
+      target: { value: 'nus' },
+    });
+    await user.click(
+      within(form).getByRole('button', { name: 'Save how people enter' }),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(sent).toHaveLength(1);
+    expect(alert).toHaveTextContent(message);
+    await user.click(
+      within(alert).getByRole('link', { name: 'How people enter, way 1: Code' }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Needs a code' })).toHaveFocus(),
+    );
+  });
+
   it('removes a way once asked, adds invites, and says when nobody can register', async () => {
     server.use(signedIn);
     const sent = settings({ ...BASE, registration: { ways: [{ signup: {} }] } });
@@ -222,6 +259,77 @@ describe('how people enter', { timeout: 20_000 }, () => {
     );
   });
 
+  it('says at its box that a limit is no whole number, and saves none meanwhile', async () => {
+    server.use(signedIn);
+    const sent = settings(BASE);
+    const user = userEvent.setup();
+    const form = await openForm();
+    const limit = within(form).getByLabelText('Max number of entrants');
+    const save = within(form).getByRole('button', { name: 'Save how people enter' });
+
+    for (const typed of ['1,000', '100 teams', '2.5']) {
+      fireEvent.change(limit, { target: { value: typed } });
+      expect(limit).toHaveAccessibleDescription('Enter a whole number, such as 1000.');
+      expect(save).toBeDisabled();
+    }
+
+    fireEvent.change(limit, { target: { value: '1000' } });
+    expect(limit).not.toBeInvalid();
+    await user.click(save);
+    await screen.findByText('Saved.');
+    expect(registrationOf(sent[0])).toEqual({ capacity: 1000 });
+  });
+
+  it.each([
+    ['Registration opens', /^Opens at/, 'opens'],
+    ['Registration closes', /^Closes at/, 'closes'],
+  ])('%s at a time only once the time is chosen', async (choice, field, key) => {
+    server.use(signedIn);
+    const sent = settings({ ...BASE, registration: { capacity: 5 } });
+    const user = userEvent.setup();
+    const form = await openForm();
+    const save = within(form).getByRole('button', { name: 'Save how people enter' });
+
+    fireEvent.change(within(form).getByLabelText('Max number of entrants'), {
+      target: { value: '6' },
+    });
+    const radios = within(within(form).getByRole('radiogroup', { name: choice }));
+    await user.click(radios.getByRole('radio', { name: 'At a time' }));
+    const time = within(form).getByLabelText(field);
+    fireEvent.change(time, { target: { value: '' } });
+
+    expect(time).toBeInvalid();
+    expect(
+      within(form).getByText('Choose a time, or pick another option.'),
+    ).toBeVisible();
+    expect(save).toBeDisabled();
+
+    fireEvent.change(time, { target: { value: '2026-05-20T09:00' } });
+    await user.click(save);
+    await screen.findByText('Saved.');
+    expect(registrationOf(sent[0])).toEqual({
+      capacity: 6,
+      [key]: isoOf('2026-05-20T09:00'),
+    });
+  });
+
+  it('asks before leaving with changes not saved, and leaves at once after the save', async () => {
+    server.use(signedIn);
+    settings({ ...BASE, registration: { ways: [{ signup: {} }] } });
+    const { router } = renderApp(PAGE);
+    const add = await screen.findByRole('button', { name: 'Add invites' });
+    await userEvent.click(add);
+
+    await expectAskedToLeave(router, 'Your changes to how people enter');
+    expect(screen.getByRole('group', { name: 'People you invite' })).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Save how people enter' }),
+    );
+    await screen.findByText('Saved.');
+    await expectLeavesAtOnce(router);
+  });
+
   it('warns that nobody finds a contest only its entrants see to sign up', async () => {
     server.use(signedIn);
     settings({ ...BASE, visibility: 'hidden' });
@@ -246,7 +354,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
     await waitFor(() =>
       expect(
         way(form, 'Sign-up: Students').getByRole('radio', {
-          name: 'An organiser approves each one',
+          name: 'A manager approves each one',
         }),
       ).toHaveFocus(),
     );

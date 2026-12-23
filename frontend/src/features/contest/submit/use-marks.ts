@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import { toApiError, type ApiError } from '@/api/problem';
-import type { Marks } from '@/api/types';
+import type { Marks } from '@/api/schema';
 import { serverNow } from '@/lib/time';
 
 type TaskPath = { org: string; contest: string; task: string };
@@ -11,7 +11,7 @@ const MARKS = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/marks';
 const MARK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/marks/{number}';
 
 // Polled so a teammate's mark shows, and marks turn final at the close.
-const MEANWHILE_MS = 30_000;
+const MEANWHILE_MS = 60_000;
 
 /** Refusals no wait changes, so polling stops. */
 const NOTHING_TO_MARK = new Set(['marks_off', 'not_approved']);
@@ -25,7 +25,7 @@ function readAgainIn(marks: Marks | undefined, error: unknown): number | false {
 }
 
 export type MarkState =
-  /** No board counts marks on this task, or the reader holds no row. */
+  /** No leaderboard counts marks on this task, or the reader is no entrant. */
   | { kind: 'none' }
   | {
       kind: 'held';
@@ -35,7 +35,7 @@ export type MarkState =
       toggle: (number: number, marked: boolean) => void;
     };
 
-/** The reader's row's marks on a task, read only when the page says `marked`. */
+/** The marks the reader's entrant put on a task's submissions, read only when the page says `marked`. */
 export function useMarks(path: TaskPath, marked: boolean): MarkState {
   const queryClient = useQueryClient();
   const [refusal, setRefusal] = useState<ApiError | null>(null);

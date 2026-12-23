@@ -1,12 +1,5 @@
-"""The HTTP client retries a server that is busy, raises `Unavailable` once
-the retries are used up, never sends a create twice once it reached the
-server, turns every refusal into one of the five errors, and signs each
-identity its own way. Over a real connection pool it keeps eight calls in
-flight, the ninth waiting its turn and `Unavailable` once the pool timeout
-passes, and every response, a stream's included, gives its connection back.
-A prefix read asks for a range and stops at it, whether the server answers
-the range or the whole body. What an adapter's refusal says is for the log:
-a person is told its code's fixed sentence.
+"""The HTTP client: retries, refusals, signing each identity, its connection
+pool and prefix reads.
 """
 
 import asyncio
@@ -30,6 +23,10 @@ from forge.domain.errors import (
 )
 from forge.domain.identity import PLATFORM, AsUser, Credential
 
+PUSH_REJECTED = "PushRejected Error: exit status 1 - remote:"
+"""How Forgejo 17.0.1's 403 to a write its git refused starts."""
+STOPPING = "Forgejo: Internal Server Connection Error"
+
 
 def _client(answers: list[httpx.Response | Exception], seen: list[httpx.Request]) -> Http:
     def handle(request: httpx.Request) -> httpx.Response:
@@ -41,7 +38,7 @@ def _client(answers: list[httpx.Response | Exception], seen: list[httpx.Request]
 
     transport = httpx.MockTransport(handle)
     return Http(
-        httpx.AsyncClient(base_url="http://forge.test", transport=transport),
+        httpx.AsyncClient(base_url="http://forgejo.test", transport=transport),
         ForgejoAuth("admin"),
         backoff_seconds=0,
     )
@@ -55,6 +52,25 @@ async def test_a_busy_server_is_retried_and_succeeds() -> None:
 
     assert response.json() == {"ok": True}
     assert len(seen) == 2
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_a_call_told_it_came_too_soon_is_sent_again(method: str) -> None:
+    seen: list[httpx.Request] = []
+    http = _client([httpx.Response(429), httpx.Response(200, json={})], seen)
+
+    await http.call(PLATFORM, method, "/api/v1/orgs")
+
+    assert len(seen) == 2
+
+
+async def test_a_server_that_keeps_saying_too_soon_is_unavailable() -> None:
+    seen: list[httpx.Request] = []
+    http = _client([httpx.Response(429)] * 4, seen)
+
+    with pytest.raises(Unavailable):
+        await http.call(PLATFORM, "GET", "/api/v1/orgs")
+    assert len(seen) == 4
 
 
 async def test_a_server_that_stays_down_is_unavailable() -> None:
@@ -126,6 +142,8 @@ async def test_a_call_that_found_no_free_connection_is_not_asked_again(method: s
         (404, {"message": "no"}, NotFound),
         (401, {"message": "no"}, Forbidden),
         (403, {"message": "no"}, Forbidden),
+        (403, {"message": f"{PUSH_REJECTED} \nremote: {STOPPING}  \n"}, Unavailable),
+        (403, {"message": f"{PUSH_REJECTED} error: cannot lock ref 'refs/heads/main'"}, Conflict),
         (409, {"message": "no"}, Conflict),
         (422, {"message": "user already exists [name: x]"}, Conflict),
         (422, {"message": "no"}, Rejected),
@@ -178,7 +196,14 @@ async def test_a_prefix_read_asks_for_a_range_and_takes_the_range_or_the_whole_b
 
 
 @pytest.mark.parametrize(
-    ("status", "error"), [(404, NotFound), (403, Forbidden), (416, Rejected), (502, Unavailable)]
+    ("status", "error"),
+    [
+        (404, NotFound),
+        (403, Forbidden),
+        (416, Rejected),
+        (429, Unavailable),
+        (502, Unavailable),
+    ],
 )
 async def test_a_refused_prefix_read_is_one_of_the_five_errors(
     status: int, error: type[Exception]

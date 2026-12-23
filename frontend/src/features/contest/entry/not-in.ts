@@ -1,4 +1,4 @@
-import type { ContestHome } from '@/api/types';
+import type { ContestHome } from '@/api/schema';
 
 /** Why a person who is not an approved entrant cannot submit or ask yet. */
 export type NotIn = 'organises' | 'waiting' | 'may_register' | 'out';

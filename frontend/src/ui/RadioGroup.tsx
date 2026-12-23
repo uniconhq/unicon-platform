@@ -5,7 +5,7 @@ import classes from './RadioGroup.module.css';
 export type RadioOption = {
   value: string;
   label: string;
-  description?: string;
+  description?: ReactNode;
   disabled?: boolean;
   beside?: ReactNode;
   /** Why a greyed option cannot be chosen, shown under it, not under the group. */

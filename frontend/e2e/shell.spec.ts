@@ -20,11 +20,11 @@ async function stubApi(page: Page, options: { signedIn?: boolean } = {}) {
       body: JSON.stringify({ url: null }),
     }),
   );
-  await page.route('**/api/v1/auth/forge-url', (route) =>
+  await page.route('**/api/v1/auth/forgejo-url', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ url: 'http://forge.localhost:8080' }),
+      body: JSON.stringify({ url: 'http://forgejo.localhost:8080' }),
     }),
   );
   await page.route('**/api/v1/me', (route) =>
@@ -73,6 +73,28 @@ test('the shell and the landing page render', async ({ page }) => {
   await expect(page.getByText(/Deadlines and countdowns follow Unicon/)).toBeVisible();
 });
 
+test('the organisers’ pages are fetched only once one is opened, and a fetch that finds them gone says to reload', async ({
+  page,
+}) => {
+  await stubApi(page, { signedIn: true });
+  const asked: string[] = [];
+  // As after a deploy, which takes away the files an open tab still names.
+  await page.route('**/src/features/organise/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto('/account');
+  await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+  expect(asked).toEqual([]);
+
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('link', { name: 'Workflows' }).click();
+  await expect(page.getByText('Reload the page and try again.')).toBeVisible();
+  expect(asked).not.toEqual([]);
+  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Account menu' })).toBeVisible();
+});
+
 test('an unknown address renders the 404 inside the shell', async ({ page }) => {
   await stubApi(page);
   await page.goto('/no-such-page');
@@ -118,6 +140,8 @@ test('a list card is as tall as its rows, fades while more are below, and lets t
           name: `flow-${String(at + 1)}`,
           versions: ['v1'],
           editable: true,
+          description: '',
+          yanked: {},
         })),
       ),
     }),

@@ -99,6 +99,21 @@ export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError;
 }
 
+/**
+ * Whether a read failed in a way the next read may not: no answer, one that
+ * took too long, or a busy server.
+ */
+export function isTransient(error: unknown): boolean {
+  return (
+    isApiError(error) && (error.status >= 500 || [0, 408, 429].includes(error.status))
+  );
+}
+
+/** Whether the server says the reader may not have it, or that it is not there. */
+export function isRefusal(error: unknown): boolean {
+  return isApiError(error) && [403, 404].includes(error.status);
+}
+
 export function toApiError(error: unknown): ApiError {
   if (isApiError(error)) return error;
   return new ApiError({

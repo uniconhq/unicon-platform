@@ -1,9 +1,9 @@
 import { ApiError, toApiError } from '@/api/problem';
-import type { Upload } from '@/api/types';
+import type { Upload } from '@/api/schema';
 import { digestOf } from './digest';
-import { sendToForge } from './transfer';
+import { sendToForgejo } from './transfer';
 
-// Shared by contestant and organiser uploads; each brings its own slot and complete routes.
+// Shared by entrant and organiser uploads; each brings its own slot and complete routes.
 
 type Status = Upload['status'];
 
@@ -23,14 +23,14 @@ export async function hashOf(
   }
 }
 
-/** A slot with no URL is a file the forge already holds; nothing is sent. */
+/** A slot with no URL is a file Forgejo already holds; nothing is sent. */
 export async function sendAndComplete(
   slot: { url: string | null },
   file: File,
   onShare: (share: number) => void,
   complete: () => Promise<Upload>,
 ): Promise<Status> {
-  if (slot.url !== null) await sendToForge(slot.url, file, onShare);
+  if (slot.url !== null) await sendToForgejo(slot.url, file, onShare);
   onShare(1);
   return (await complete()).status;
 }

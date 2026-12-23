@@ -4,7 +4,7 @@ import { isApiError } from '@/api/problem';
 import { server } from '@/test/server';
 import { passTime, withFakeTimers } from '@/test/timers';
 import { digestOf } from './digest';
-import { sendPartToStore, sendToForge, wasCut } from './transfer';
+import { sendPartToStore, sendToForgejo, wasCut } from './transfer';
 
 const DOOR = '/-/uploads/abc';
 
@@ -20,7 +20,7 @@ describe('sending a file through the door', () => {
     );
     const shares: number[] = [];
 
-    await sendToForge(DOOR, new File(['123456'], 'model.bin'), (share) =>
+    await sendToForgejo(DOOR, new File(['123456'], 'model.bin'), (share) =>
       shares.push(share),
     );
 
@@ -28,11 +28,11 @@ describe('sending a file through the door', () => {
     expect(shares.at(-1)).toBe(1);
   });
 
-  it('fails whatever the forge says, since none of it is the sender’s to act on', async () => {
+  it('fails whatever Forgejo says, since none of it is the sender’s to act on', async () => {
     for (const status of [403, 422, 500]) {
       server.use(http.put(DOOR, () => new HttpResponse('<Error/>', { status })));
 
-      const sent = sendToForge(DOOR, new File(['12'], 'model.bin'), () => {});
+      const sent = sendToForgejo(DOOR, new File(['12'], 'model.bin'), () => {});
 
       await expect(sent).rejects.toSatisfy(
         (error) =>
@@ -44,7 +44,7 @@ describe('sending a file through the door', () => {
   it('fails as cut when the connection breaks, so it can be sent again', async () => {
     server.use(http.put(DOOR, () => HttpResponse.error()));
 
-    const sent = sendToForge(DOOR, new File(['12'], 'model.bin'), () => {});
+    const sent = sendToForgejo(DOOR, new File(['12'], 'model.bin'), () => {});
 
     await expect(sent).rejects.toSatisfy(wasCut);
   });
@@ -56,7 +56,7 @@ describe('a stalled upload', () => {
   it('is given up as cut after half a minute of sending nothing', async () => {
     server.use(http.put(DOOR, () => new Promise<never>(() => {})));
 
-    const sent = sendToForge(DOOR, new File(['1'], 'main.py'), () => {});
+    const sent = sendToForgejo(DOOR, new File(['1'], 'main.py'), () => {});
     const outcome = sent.catch((error: unknown) => error);
     await passTime(30_000);
 
@@ -66,7 +66,7 @@ describe('a stalled upload', () => {
   });
 
   it.each([
-    { name: 'entrant', send: sendToForge, limit: 300_000 },
+    { name: 'entrant', send: sendToForgejo, limit: 300_000 },
     { name: 'multipart', send: sendPartToStore, limit: 30_000 },
   ])(
     'waits $limit ms for the $name answer after the last byte',

@@ -45,7 +45,7 @@ def test_workspace_names_carry_the_owner_between_the_second_dot_and_the_word() -
     assert entrant.submission_repo("sum") == f"spring.sum.{SEGMENT}.sub"
 
 
-def test_the_longest_name_a_workspace_makes_fits_the_forge() -> None:
+def test_the_longest_name_a_workspace_makes_fits_the_git_host() -> None:
     key = "a" * 26
     longest = WorkspaceRef("acme", key, EntrantOwner(uuid.UUID(int=2**128 - 1)))
 

@@ -1,107 +1,124 @@
 import { Stack } from '@mantine/core';
-import type { components } from '@/api/schema';
+import type { Counted, Header, Leaderboard } from '@/api/schema';
 import { formatExact } from '@/lib/exact';
 import { formatDateTime } from '@/lib/time';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
 import { ShownValue } from '@/ui/number/ShownValue';
-import { MISSING, PARTIAL_ORDER, gradingCount, heldCount } from '@/ui/number/words';
+import { MISSING } from '@/ui/number/words';
+import tableClasses from '../table.module.css';
 import classes from './table.module.css';
-
-type Leaderboard = components['schemas']['Leaderboard'];
-type Header = components['schemas']['Header'];
-type Counted = components['schemas']['Counted'];
 
 /**
  * One leaderboard as the caller is shown it. Places are the server's,
- * shared by ties. A dropped sort key leaves the order partial and shows
- * no place. Bounds and a self-reported mark sit on the header. A cell
+ * shared by ties. Bounds and a self-reported mark sit on the header. A cell
  * links the submissions it counted, and those still being checked, when
  * the caller is given them.
  */
 export function LeaderboardTable({
-  board,
+  leaderboard,
   submissionTo,
   titleTo,
 }: {
-  board: Leaderboard;
+  leaderboard: Leaderboard;
   titleTo?: string;
   /** The address of one counted submission of a row's entrant, when the caller can open it. */
   submissionTo?: (task: string, number: number, entrant: string) => string;
 }) {
-  const partial = board.dropped.length > 0;
+  const partial = isPartial(leaderboard);
   return (
     <Stack gap={8}>
-      <table className={classes.table} aria-label={board.title || board.key}>
-        <caption className={classes.caption}>
-          {titleTo === undefined ? (
-            board.title || board.key
-          ) : (
-            <PageLink to={titleTo}>{board.title || board.key}</PageLink>
-          )}
-        </caption>
-        <thead>
-          <tr>
-            <th>Place</th>
-            <th>Entrant</th>
-            {board.headers.map((header) => (
-              <th key={header.name}>
-                {header.name}
-                <HeaderNotes header={header} />
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {board.rows.map((row) => (
-            <tr key={row.row.entrant}>
-              <td>{partial || row.place === null ? MISSING : String(row.place)}</td>
-              <td>
-                {row.row.name === '' ? MISSING : row.row.name}
-                {row.held > 0 ? ` ${heldCount(row.held)}` : ''}
-                {row.grading !== null && row.grading > 0
-                  ? ` ${gradingCount(row.grading)}`
-                  : ''}
-              </td>
-              {board.headers.map((header) => {
-                const cell = row.cells.find((item) => item.column === header.name);
-                return (
-                  <td key={header.name}>
-                    <ShownValue
-                      number={cell?.number ?? null}
-                      text={cell?.text}
-                      outcome={cell?.outcome}
-                      hidden={cell?.hidden ?? false}
-                      decimals={header.decimals ?? undefined}
-                    />
-                    <CountedLinks
-                      counted={cell?.counted ?? null}
-                      entrant={row.row.entrant}
-                      submissionTo={submissionTo}
-                    />
-                    <CountedLinks
-                      counted={cell?.waiting ?? null}
-                      entrant={row.row.entrant}
-                      submissionTo={submissionTo}
-                      waiting
-                    />
-                  </td>
-                );
-              })}
+      <div className={tableClasses.scroll}>
+        <table
+          className={classes.table}
+          aria-label={leaderboard.title || leaderboard.key}
+        >
+          <caption className={classes.caption}>
+            {titleTo === undefined ? (
+              leaderboard.title || leaderboard.key
+            ) : (
+              <PageLink to={titleTo}>{leaderboard.title || leaderboard.key}</PageLink>
+            )}
+          </caption>
+          <thead>
+            <tr>
+              <th>Place</th>
+              <th>Entrant</th>
+              {leaderboard.headers.map((header) => (
+                <th key={header.name}>
+                  {header.name}
+                  <HeaderNotes header={header} />
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {partial && <BodyText>{PARTIAL_ORDER}</BodyText>}
-      {board.held_from !== null && (
-        <BodyText>Held from {formatDateTime(new Date(board.held_from))}.</BodyText>
+          </thead>
+          <tbody>
+            {leaderboard.rows.map((row) => (
+              <tr key={row.entrant.id}>
+                <td>{row.place === null ? MISSING : String(row.place)}</td>
+                <td>
+                  {row.entrant.name === '' ? MISSING : row.entrant.name}
+                  {row.frozen > 0 ? ` ${String(row.frozen)} since the freeze` : ''}
+                  {row.grading !== null && row.grading > 0
+                    ? ` ${String(row.grading)} grading`
+                    : ''}
+                </td>
+                {leaderboard.headers.map((header) => {
+                  const cell = row.cells.find((item) => item.column === header.name);
+                  return (
+                    <td key={header.name}>
+                      <ShownValue
+                        number={cell?.number ?? null}
+                        text={cell?.text}
+                        outcome={cell?.outcome}
+                        hidden={cell?.hidden ?? false}
+                        decimals={header.decimals ?? undefined}
+                      />
+                      <CountedLinks
+                        counted={cell?.counted ?? null}
+                        entrant={row.entrant.id}
+                        submissionTo={submissionTo}
+                      />
+                      <CountedLinks
+                        counted={cell?.waiting ?? null}
+                        entrant={row.entrant.id}
+                        submissionTo={submissionTo}
+                        waiting
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {partial && <BodyText>The order is partial.</BodyText>}
+      {leaderboard.frozen_from !== null && (
+        <BodyText>Frozen since {formatDateTime(leaderboard.frozen_from)}.</BodyText>
       )}
-      {board.rows.length === 0 && <BodyText tone="secondary">No rows.</BodyText>}
+      {leaderboard.rows.length === 0 && <BodyText tone="secondary">No rows.</BodyText>}
     </Stack>
   );
 }
 
-/** Bounds, which the server tells staff alone, and a self-reported mark. */
+/**
+ * Whether the rows are ordered without a sort key the caller is not given.
+ * The server gives no places then, and may not say which key it is. A row with
+ * no number to sort by has no place either, nor has the caller's own row alone.
+ */
+function isPartial({ audience, as_organiser, dropped, rows, sort }: Leaderboard) {
+  if (dropped.length > 0) return true;
+  if (audience.rows === 'own' && !as_organiser) return false;
+  const keys = new Set(sort.map((key) => key.column));
+  return rows.some(
+    (row) =>
+      row.place === null &&
+      row.cells.some((cell) => keys.has(cell.column) && cell.number !== null),
+  );
+}
+
+/** Bounds, which the server tells organisers alone, and a self-reported mark. */
 function HeaderNotes({ header }: { header: Header }) {
   const bounds = [
     header.at_least === null ? null : `at least ${formatExact(header.at_least)}`,

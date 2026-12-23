@@ -7,7 +7,7 @@ from forge.domain.ids import OrgId
 from forge.domain.names import OrgProfile
 from forge.domain.roles import Role, RoleGrant, Scope
 
-LABELS = ("announcement", "clarification", "answered")
+LABELS = ("announcement", "question", "answered")
 
 
 class FakeOrgs:
@@ -39,16 +39,8 @@ class FakeOrgs:
         self._state.check_up()
         self._state.org(name).labels.update(LABELS)
 
-    async def create_event_push(self, name: OrgId, *, url: str, secret: str) -> None:
-        self._state.record("create_event_push", PLATFORM, name=name, url=url)
-        self._state.check_up()
-        org = self._state.org(name)
-        if org.event_push is not None and org.event_push[0] == url:
-            return
-        org.event_push = (url, secret)
-
     async def delete_org(self, name: OrgId) -> None:
-        """Refused while a place is still in the org, as a real forge refuses
+        """Refused while a place is still in the org, as a real git host refuses
         an org that owns anything.
         """
         self._state.record("delete_org", PLATFORM, name=name)
@@ -73,7 +65,7 @@ class FakeOrgs:
         self._state.record("read_org", PLATFORM, name=name)
         self._state.check_up()
         org = self._state.org(name)
-        return OrgProfile(display_name=org.display_name, description=org.description)
+        return OrgProfile(display_name=org.display_name or None, description=org.description)
 
     async def grant_role(self, user_id: int, scope: Scope, role: Role) -> None:
         self._state.record("grant_role", PLATFORM, user_id=user_id, scope=scope, role=role)

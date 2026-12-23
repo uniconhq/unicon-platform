@@ -1,9 +1,6 @@
 """The two cookies' contents: a signed session id that authenticates, and is
-refused when altered, signed under another key or too old, each refusal
-logged with its reason; one signed a second in the future reads, and one
-signed further ahead does not; the sign-in attempt round-trips; a cookie
-signed before the signing moved into the package still reads; and the
-policy follows the settings.
+refused when altered, signed under another key or too old; the sign-in
+attempt round-trips; and the policy follows the settings.
 """
 
 import logging
@@ -20,8 +17,7 @@ from forge.domain.sessions import Session
 from forge.runtime.setup import Setup
 from forge.services import cookies
 from forge.services.sign_in import SignInAttempt
-from forge.settings import Settings
-from forge.testing import CALLBACK_PATH, logged
+from forge.testing import CALLBACK_PATH, logged, settings_for_tests
 
 OTHER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"
 
@@ -36,7 +32,7 @@ async def setup_of() -> AsyncIterator[MakeSetup]:
     built: list[Setup] = []
 
     def make(**overrides: Any) -> Setup:
-        made = Setup.build(Settings.for_tests(**overrides), callback_path=CALLBACK_PATH)
+        made = Setup.build(settings_for_tests(**overrides), callback_path=CALLBACK_PATH)
         built.append(made)
         return made
 
@@ -130,7 +126,7 @@ def test_a_refused_cookie_is_logged_with_its_reason_and_not_its_value(
 def test_a_cookie_signed_before_the_signing_moved_here_still_reads(setup_of: MakeSetup) -> None:
     session_id = uuid.uuid7()
     earlier = URLSafeTimedSerializer(
-        Settings.for_tests().session_signing_key_bytes, salt="unicon-session"
+        settings_for_tests().session_signing_key_bytes, salt="unicon-session"
     )
 
     assert cookies.session_id(earlier.dumps(session_id.hex), setup=setup_of()) == session_id

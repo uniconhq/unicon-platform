@@ -1,8 +1,8 @@
-"""What the org routes take. Forge checks the org's name; these models say
-what shape the body has, and hold an org's description to the 255
-characters the forge takes.
+"""What the org routes take. Forge checks the org's name; an org's
+description is held to the 255 characters Forgejo takes.
 """
 
+from forge.api.orgs import OrgProfile
 from pydantic import BaseModel, Field
 
 DESCRIPTION_MAX = 255
@@ -14,7 +14,11 @@ class CreateOrg(BaseModel):
 
 
 class UpdateOrg(BaseModel):
-    """The org's description, and its display name when given."""
+    """The org's description, and its display name when given. `seen` is what
+    the caller was shown of both when the change began, as the org's read gives
+    them: when either has changed since, nothing is written.
+    """
 
     description: str = Field(max_length=DESCRIPTION_MAX)
     display_name: str | None = None
+    seen: OrgProfile

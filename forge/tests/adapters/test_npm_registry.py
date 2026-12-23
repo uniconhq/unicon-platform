@@ -1,13 +1,15 @@
-"""npm resolves only from its public registry, through a proxy that reaches
-nothing else, with scripts and git off; each tarball
-is downloaded and hashed here, and each platform keeps only its own optional
-packages."""
+"""npm resolves only from its public registry, reaching nothing else, with
+scripts, git, files and folders off; each tarball is downloaded and hashed
+here, and each platform keeps only its own optional packages."""
 
 import asyncio
 import base64
+import gzip
 import hashlib
+import io
 import json
 import os
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,7 @@ import httpx
 import pytest
 
 from forge.adapters.registries import EnvironmentResolver, watch
-from forge.adapters.registries.npm import MOST_LOCKED, Held, NpmResolver, _confined, _runs_on
+from forge.adapters.registries.npm import MOST_LOCKED, Held, NpmResolver, _runs_on
 from forge.domain.environment import PLATFORMS, TASK_SET, Environment
 from forge.domain.errors import Rejected, TooLarge, Unavailable
 from tests.adapters.test_package_resolver import Registry, archive
@@ -65,7 +67,14 @@ def named(path: str, entry: dict[str, Any]) -> str:
 
 
 def tarball(path: str, entry: dict[str, Any]) -> bytes:
-    return f"tarball of {named(path, entry)}@{entry['version']}".encode()
+    """A package of one file, of `unpacks` bytes when the entry has it."""
+    content = f"{named(path, entry)}@{entry['version']}".encode().ljust(entry.get("unpacks", 0))
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode="w") as tar:
+        file = tarfile.TarInfo("package/index.js")
+        file.size = len(content)
+        tar.addfile(file, io.BytesIO(content))
+    return gzip.compress(output.getvalue(), mtime=0)
 
 
 def url(path: str, entry: dict[str, Any]) -> str:
@@ -91,7 +100,7 @@ class Install:
     """npm as it ran: its version, then `install --package-lock-only`, which
     writes the lock and, when it fails, says so on standard error."""
 
-    def __init__(self, lock: dict[str, Any] | None = None, version: str = "11.11.0") -> None:
+    def __init__(self, lock: dict[str, Any] | None = None, version: str = "11.20.0") -> None:
         self.lock = lock or locked()
         self.version = version
         self.args: tuple[str, ...] = ()
@@ -159,11 +168,15 @@ async def test_each_platform_keeps_its_own_optional_packages_and_every_install_s
 
     assert install.asked["dependencies"] == {"jest": "30", "chai": "*"}
     assert install.args[:4] == ("npm", "install", "--package-lock-only", "--ignore-scripts")
-    assert {"--allow-git=none", "--registry=https://registry.npmjs.org/", "--noproxy="} <= set(
-        install.args
-    )
-    proxies = {each.split("=", 1)[1] for each in install.args if "proxy=http" in each}
-    assert len(proxies) == 1 and next(iter(proxies)).startswith("http://127.0.0.1:")
+    assert {
+        "--allow-git=none",
+        "--allow-file=none",
+        "--allow-directory=none",
+        "--registry=https://registry.npmjs.org/",
+        "--https-proxy=none://none",
+        "--proxy=none://none",
+        "--noproxy=registry.npmjs.org",
+    } <= set(install.args)
     env = install.kwargs["env"]
     assert env.keys() == {"PATH", "HOME"}
     assert Path(env["HOME"]).is_dir() and not any(Path(env["HOME"]).iterdir())
@@ -263,7 +276,7 @@ async def test_a_lock_of_too_many_packages_downloads_nothing(
 
 
 GROWING = """#!/bin/sh
-if [ "$1" = "--version" ]; then echo 11.11.0; exit 0; fi
+if [ "$1" = "--version" ]; then echo 11.20.0; exit 0; fi
 echo $$ > "$PIDS"
 for arg; do case "$arg" in --cache=*) cache="${arg#--cache=}";; esac; done
 mkdir -p "$cache"
@@ -313,20 +326,37 @@ async def test_a_failed_resolve_names_npm_s_error_but_not_its_words(
     assert "internal.test" not in str(refused.value)
 
 
-async def test_an_archive_from_another_host_is_named_and_a_registry_out_of_reach_unavailable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("code", "words"),
+    [
+        ("EALLOWGIT", "depends on a git repository"),
+        ("EALLOWFILE", "depends on a file"),
+        ("EALLOWDIRECTORY", "depends on a folder"),
+        ("EINVALIDPROXY", "somewhere other than the npm registry"),
+    ],
+)
+async def test_a_package_from_anywhere_but_the_registry_is_refused_in_words(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str, words: str
 ) -> None:
     install = Install()
     install.returncode = 1
-    install.said = b"npm error code E403\nnpm error 403 Forbidden - GET https://example.com/a.tgz"
+    install.said = f"npm error code {code}\nnpm error from https://example.com/a.tgz".encode()
     monkeypatch.setattr(asyncio, "create_subprocess_exec", install)
-    with pytest.raises(Rejected, match="somewhere other than the npm registry") as refused:
+    with pytest.raises(Rejected, match=words) as refused:
         await resolve(tmp_path, ["jest"])
     assert "example.com" not in str(refused.value)
-    for code in ("ECONNRESET", "ETIMEDOUT", "EAI_AGAIN"):
-        install.said = f"npm error code {code}\nnpm error network to 127.0.0.1:1".encode()
-        with pytest.raises(Unavailable, match=f"could not be reached .*{code}"):
-            await resolve(tmp_path, ["jest"])
+
+
+@pytest.mark.parametrize("code", ["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN"])
+async def test_a_registry_out_of_reach_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
+    install = Install()
+    install.returncode = 1
+    install.said = f"npm error code {code}\nnpm error network to 127.0.0.1:1".encode()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", install)
+    with pytest.raises(Unavailable, match=f"could not be reached .*{code}"):
+        await resolve(tmp_path, ["jest"])
 
 
 @pytest.mark.parametrize(
@@ -357,12 +387,12 @@ async def test_a_legacy_name_with_capitals_is_placed_as_exec_reads_it(
     assert "node_modules/JSONStream" in {package.path for package in trees["linux-64"]}
 
 
-async def test_an_npm_too_old_to_refuse_git_dependencies_is_not_run(
+async def test_an_npm_too_old_to_refuse_files_and_folders_is_not_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    install = Install(version="11.9.4")
+    install = Install(version="11.14.0")
     monkeypatch.setattr(asyncio, "create_subprocess_exec", install)
-    with pytest.raises(Unavailable, match=r"11\.10"):
+    with pytest.raises(Unavailable, match=r"11\.15"):
         await resolve(tmp_path, ["jest"])
     assert install.calls == 1
 
@@ -387,99 +417,6 @@ async def test_a_dependency_from_git_a_remote_url_or_a_file_is_refused_before_an
     assert served == []
 
 
-async def ask(proxy: str, head: bytes) -> bytes:
-    host, port = proxy.removeprefix("http://").split(":")
-    reader, writer = await asyncio.open_connection(host, int(port))
-    writer.write(head)
-    await writer.drain()
-    answer = await reader.read()
-    writer.close()
-    return answer
-
-
-@pytest.mark.parametrize(
-    "head",
-    [
-        b"CONNECT evil.test:443 HTTP/1.1\r\nHost: evil.test:443\r\n\r\n",
-        b"CONNECT registry.npmjs.org:80 HTTP/1.1\r\n\r\n",
-        b"CONNECT 169.254.169.254:443 HTTP/1.1\r\n\r\n",
-        b"GET http://registry.npmjs.org/jest HTTP/1.1\r\nHost: registry.npmjs.org\r\n\r\n",
-    ],
-)
-async def test_npm_s_proxy_refuses_every_other_host_without_connecting(
-    monkeypatch: pytest.MonkeyPatch, head: bytes
-) -> None:
-    connected: list[str] = []
-    real = asyncio.open_connection
-
-    async def connect(host: str, port: int, **kwargs: Any) -> Any:
-        if host != "127.0.0.1":
-            connected.append(f"{host}:{port}")
-        return await real(host, port, **kwargs)
-
-    monkeypatch.setattr(asyncio, "open_connection", connect)
-    async with _confined() as proxy:
-        answer = await ask(proxy, head)
-    assert answer.startswith(b"HTTP/1.1 403")
-    assert connected == []
-
-
-async def test_npm_s_proxy_tunnels_to_the_registry(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def echo(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        writer.write(b"registry says " + await reader.readexactly(5))
-        await writer.drain()
-        writer.close()
-
-    registry = await asyncio.start_server(echo, "127.0.0.1", 0)
-    port = registry.sockets[0].getsockname()[1]
-    connected: list[str] = []
-    real = asyncio.open_connection
-
-    async def connect(host: str, to: int, **kwargs: Any) -> Any:
-        if host == "registry.npmjs.org":
-            connected.append(f"{host}:{to}")
-            return await real("127.0.0.1", port, **kwargs)
-        return await real(host, to, **kwargs)
-
-    monkeypatch.setattr(asyncio, "open_connection", connect)
-    async with _confined() as proxy:
-        answer = await ask(proxy, b"CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\nhello")
-    registry.close()
-    assert answer == b"HTTP/1.1 200 Connection Established\r\n\r\nregistry says hello"
-    assert connected == ["registry.npmjs.org:443"]
-
-
-async def test_npm_s_proxy_closes_a_tunnel_still_open_when_it_stops(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def silent(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        await reader.read()
-
-    registry = await asyncio.start_server(silent, "127.0.0.1", 0)
-    port = registry.sockets[0].getsockname()[1]
-    real = asyncio.open_connection
-
-    async def connect(host: str, to: int, **kwargs: Any) -> Any:
-        if host == "registry.npmjs.org":
-            return await real("127.0.0.1", port, **kwargs)
-        return await real(host, to, **kwargs)
-
-    monkeypatch.setattr(asyncio, "open_connection", connect)
-
-    async def opened() -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        async with _confined() as proxy:
-            reader, writer = await real(*proxy.removeprefix("http://").split(":"))
-            writer.write(b"CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n")
-            await writer.drain()
-            await reader.readuntil(b"\r\n\r\n")
-        return reader, writer
-
-    reader, writer = await asyncio.wait_for(opened(), 10)
-    assert await asyncio.wait_for(reader.read(), 5) == b""
-    writer.close()
-    registry.close()
-
-
 async def test_a_typescript_lock_gives_each_platform_its_tree_in_its_fingerprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, served: list[str]
 ) -> None:
@@ -502,6 +439,36 @@ async def test_a_typescript_lock_gives_each_platform_its_tree_in_its_fingerprint
         again = second.lock.sets[TASK_SET][PLATFORMS[0]]["typescript"]
         assert {each.sha256 for each in again.npm} == {each.sha256 for each in locks[0].npm}
         assert again.fingerprint != locks[0].fingerprint
+
+
+@pytest.mark.parametrize(
+    ("each_most", "said"),
+    [
+        (2 * 1024**2, "chai unpacks to more than 2 MB, the most an npm package may."),
+        (
+            300 * 1024**2,
+            "The typescript packages unpack to 4 MB, more than 3 MB. The largest is chai, 4 MB.",
+        ),
+    ],
+)
+async def test_npm_packages_that_unpack_to_too_much_are_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    each_most: int,
+    said: str,
+) -> None:
+    monkeypatch.setattr("forge.adapters.registries.NPM_UNPACKED_MOST", each_most, raising=False)
+    monkeypatch.setitem(RECORDED["node_modules/chai"], "unpacks", 4 * 1024**2)
+    request.getfixturevalue("served")
+    monkeypatch.setattr("forge.adapters.registries._check_scripts", lambda *args: None)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", Install())
+    asked = Environment.model_validate({"typescript": {"packages": ["jest@30", "chai"]}})
+    resolver = EnvironmentResolver(tmp_path, registry=Registry(tool="typescript"))
+    with pytest.raises(TooLarge) as refused:
+        async with resolver.prepare({TASK_SET: asked}, cap=1024**2):
+            pytest.fail("a small tarball may not fill the machine")
+    assert str(refused.value) == said
 
 
 def toolchain(version: str | None = "5.9.3") -> dict[str, dict[str, Held]]:

@@ -1,60 +1,32 @@
 """uv resolution of wheels for both grading platforms, with no project
-configuration, and a package with no wheel taken by its source, which only
-exec's box ever builds: its dependencies and what builds it are read from
-its archive, never worked out by running it."""
+configuration, beside the Python packages conda already installs."""
 
 import asyncio
 import email.parser
-import hashlib
-import io
 import os
 import re
-import tarfile
 import tomllib
 import zipfile
-from collections.abc import Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping
+from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import httpx
 import uv
 from packaging.requirements import InvalidRequirement, Requirement
-from packaging.specifiers import InvalidSpecifier, SpecifierSet
-from packaging.version import InvalidVersion, Version
+from packaging.utils import canonicalize_name
 
-from forge.domain.environment import Sdist, Wheel
-from forge.domain.errors import Rejected, TooLarge, Unavailable
-from forge.domain.yaml_models import size_in_words
+from forge.adapters.registries.npm import Held
+from forge.domain.environment import PackagesRefused, Wheel
+from forge.domain.errors import Rejected, Unavailable
+from forge.domain.yaml_models import Problem
 
 TARGETS = {"linux-64": "x86_64-manylinux_2_28", "linux-aarch64": "aarch64-manylinux_2_28"}
 MACHINES = {"linux-64": "x86_64", "linux-aarch64": "aarch64"}
-SDIST_NAME = re.compile(r"[A-Za-z0-9_.+!-]+\.(?:tar\.gz|zip)")
-LEGACY_BUILD = ["setuptools>=40.8.0"]
-"""What builds a source that names nothing (PEP 517)."""
-METADATA_MOST = 1024 * 1024
-"""The most of a source's `PKG-INFO` or `pyproject.toml` read."""
-C_SUFFIXES = (".c", ".pyx")
-"""The files of a source that hold C code, or Cython's, which builds to C."""
-
-
-@dataclass(frozen=True, slots=True)
-class Python:
-    """A platform's locked Python packages: the wheels installed, the
-    sources built on the machine, the wheels those are built with, and
-    whether any source holds C code, which the lock then holds a C compiler
-    for."""
-
-    wheels: list[Wheel] = field(default_factory=list)
-    sdists: list[Sdist] = field(default_factory=list)
-    build: list[Wheel] = field(default_factory=list)
-    needs_c: bool = False
-
-
-ROUNDS = 8
-"""How many times the sources taken are worked out again before giving up."""
-NO_WHEEL = re.compile(r"Wheels are required for `([^`]+)`")
-"""How uv names a package it found no wheel of."""
+NO_WHEEL = re.compile(r"(?:Wheels are required|only found wheels) for `([^`]+)`")
+"""How uv names a package it found no wheel of that would install."""
 
 
 class Unresolved(Rejected):
@@ -68,315 +40,249 @@ class Unresolved(Rejected):
 
 
 @dataclass(frozen=True, slots=True)
-class _Source:
-    sdist: Sdist
-    needs: list[str]
-    builds: list[str]
-    needs_c: bool
+class Ask:
+    """A requirement on a package: `index` is the place among the packages
+    asked for that leads to it, and `by` the package whose wheel names it,
+    none for one asked for there itself."""
+
+    index: int
+    by: str | None
+    need: Requirement
+
+    @property
+    def name(self) -> str:
+        return canonicalize_name(self.need.name)
 
 
+@dataclass(frozen=True, slots=True)
+class Missing:
+    """A package with no wheel that would install, though `asks` need one.
+    `newest` is the newest version that has one, none when none does."""
+
+    name: str
+    asks: list[Ask]
+    newest: str | None
+
+
+class NoWheels(Exception):
+    """`other` is uv's error about the rest of the packages, when they could
+    not be resolved for another reason."""
+
+    def __init__(self, missing: list[Missing], other: Unresolved | None) -> None:
+        super().__init__(", ".join(each.name for each in missing))
+        self.missing = missing
+        self.other = other
+
+
+@dataclass(frozen=True, slots=True)
 class PypiResolver:
-    async def resolve(
-        self,
-        packages: list[str],
-        python_version: str,
-        platform: str,
-        root: Path,
-        client: httpx.AsyncClient,
-        *,
-        cap: int,
-    ) -> tuple[Python, dict[str, Path]]:
-        files: dict[str, Path] = {}
-        target = TARGETS[platform]
-        sources: dict[str, _Source] = {}
-        for _ in range(ROUNDS):
-            needs = [need for each in sources.values() for need in each.needs]
-            try:
-                wheels = await _wheels(
-                    [*packages, *needs],
-                    "run",
-                    python_version,
-                    platform,
-                    root,
-                    client,
-                    files,
-                    dropped=list(sources),
-                )
-            except Unresolved as refused:
-                # A package uv found no wheel of, and that has none alone, is taken by its source.
-                named = [
-                    name
-                    for name in dict.fromkeys(NO_WHEEL.findall(refused.said))
-                    if _key(name) not in sources
-                    and not await _compiles([name], python_version, target, root)
-                ]
-                if not named:
-                    raise
-                limits = _limits([*packages, *needs], python_version, platform)
-                for name in named:
-                    sources[_key(name)] = await _sdist(
-                        name, limits.get(_key(name)), python_version, platform, root, client
-                    )
-                continue
-            if not sources:
-                break
-            # Every package's own limits on a source's version, the wheels' among them.
-            asks = [*packages, *needs, *[r for w in wheels for r in _wheel_needs(files[w.sha256])]]
-            limits = _limits(asks, python_version, platform)
-            stale = [
-                name
-                for name, each in sources.items()
-                if name in limits and not limits[name].specifier.contains(each.sdist.version)
-            ]
-            if not stale:
-                break
-            for name in stale:
-                sources[name] = await _sdist(
-                    name, limits[name], python_version, platform, root, client
-                )
-        else:
-            raise Rejected("The Python packages' sources did not settle on one version each.")
-        builds = [build for each in sources.values() for build in each.builds]
-        tools = await _wheels(builds, "build", python_version, platform, root, client, files)
-        for each in sources.values():
-            files[each.sdist.sha256] = root / each.sdist.sha256
-        found = Python(
-            wheels,
-            [each.sdist for each in sources.values()],
-            tools,
-            any(each.needs_c for each in sources.values()),
-        )
-        total = sum(each.size for each in (*found.wheels, *found.build)) + sum(
-            each.size for each in found.sdists
-        )
-        if total > cap:
-            raise TooLarge(f"The Python packages come to more than {size_in_words(cap)}.")
-        return found, files
+    """Resolves for one Python version and platform. `held` names the Python
+    packages conda installs there: uv leaves them out, so conda's copy is the
+    one every package gets."""
 
+    python_version: str
+    platform: str
+    root: Path
+    client: httpx.AsyncClient
+    held: Mapping[str, Held]
 
-def _key(name: str) -> str:
-    """A package's name as PyPI compares names (PEP 503)."""
-    return re.sub(r"[-_.]+", "-", name).lower()
+    async def resolve(self, packages: list[str]) -> tuple[dict[str, Wheel], list[Ask]]:
+        """The wheels `packages` need, by their links, and what asks for each. `NoWheels` when a
+        package they need has none, and `PackagesRefused` when a version conda
+        installs does not fit."""
+        try:
+            wheels = await self._compiled(packages)
+        except Unresolved as refused:
+            missing, other = await self._missing(packages, refused)
+            if missing:
+                raise NoWheels(missing, other) from refused
+            raise
+        asks = await self._asks(packages, wheels)
+        check_held(asks, self.held)
+        return wheels, asks
 
-
-def _limits(asks: list[str], python_version: str, platform: str) -> dict[str, Requirement]:
-    """What every ask that applies here says of each package: its versions
-    and extras together."""
-    here = _environment(python_version, platform)
-    found: dict[str, Requirement] = {}
-    for text in asks:
-        asked = Requirement(text)
-        if asked.marker is not None and not asked.marker.evaluate(here):
-            continue
-        key = _key(asked.name)
-        if key in found:
-            found[key].specifier &= asked.specifier
-            found[key].extras |= asked.extras
-        else:
-            asked.marker = None
-            found[key] = asked
-    return found
-
-
-def _wheel_needs(path: Path) -> list[str]:
-    """The `Requires-Dist` of the wheel at `path`, from its own METADATA."""
-    with zipfile.ZipFile(path) as archive:
-        name = next(
-            each
-            for each in archive.namelist()
-            if each.count("/") == 1 and each.endswith(".dist-info/METADATA")
-        )
-        message = email.parser.BytesParser().parse(io.BytesIO(archive.read(name)), headersonly=True)
-    return message.get_all("Requires-Dist", [])
-
-
-async def _wheels(
-    packages: list[str],
-    name: str,
-    python_version: str,
-    platform: str,
-    root: Path,
-    client: httpx.AsyncClient,
-    files: dict[str, Path],
-    *,
-    dropped: Sequence[str] = (),
-) -> list[Wheel]:
-    """The wheels `packages` resolve to, downloaded into `root`, leaving out
-    the packages `dropped`, which are taken by their sources."""
-    if not packages:
-        return []
-    requirements = _written(root, f"{name}.in", packages)
-    output = root / f"pylock.{name}-{platform}.toml"
-    await _compile(requirements, output, TARGETS[platform], python_version, dropped)
-    resolved = tomllib.loads(output.read_text())
-    wheels: list[Wheel] = []
-    for package in resolved.get("packages", []):
-        candidates = package.get("wheels", [])
-        if not candidates:
-            raise Rejected(
-                f"{package['name']} has no ready-built wheel for Python "
-                f"{python_version} on {platform}."
+    async def _missing(
+        self, packages: list[str], refused: Unresolved
+    ) -> tuple[list[Missing], Unresolved | None]:
+        """The packages with no wheel that uv `refused`, and its error about the
+        rest when that is about something else. It names only the first it
+        meets, so each is left out until the rest resolves."""
+        absent: list[str] = []
+        wheels = None
+        while wheels is None:
+            named = dict.fromkeys(
+                canonicalize_name(name) for name in NO_WHEEL.findall(refused.said)
             )
-        piece = candidates[0]
-        name_of = _pypi_file(piece["url"])
-        if not name_of.endswith(".whl"):
-            raise Rejected("The package registry did not name a wheel.")
-        wheel = Wheel(
-            name=package["name"],
-            version=package["version"],
-            file_name=name_of,
-            sha256=piece["hashes"]["sha256"],
-            size=piece["size"],
-        )
-        wheels.append(wheel)
-        path = root / wheel.sha256
-        if not path.exists():
-            await _download(client, piece["url"], path, wheel)
-        files[wheel.sha256] = path
-    return wheels
+            if not named.keys() - set(absent):
+                # With no wheels to read, only what `packages` asks for itself is known.
+                return await self._told(absent, await self._asks(packages, {})), refused
+            absent += [name for name in named if name not in absent]
+            try:
+                wheels = await self._compiled(packages, without=absent)
+            except Unresolved as again:
+                refused = again
+        asked = {canonicalize_name(Requirement(each).name) for each in packages}
+        for name in sorted(absent, key=lambda name: name not in asked):
+            # uv also names a package whose older releases have no wheel, when
+            # its newest has one but needs a package that has none.
+            rest = [each for each in absent if each != name]
+            if rest:
+                with suppress(Unresolved):
+                    wheels, absent = await self._compiled(packages, without=rest), rest
+        return await self._told(absent, await self._asks(packages, wheels)), None
+
+    async def _told(self, absent: list[str], asks: list[Ask]) -> list[Missing]:
+        """Those of `absent` that `asks` name."""
+        return [
+            Missing(name, needed, await self._newest(name))
+            for name in absent
+            if (needed := [ask for ask in asks if ask.name == name])
+        ]
+
+    async def _newest(self, name: str) -> str | None:
+        try:
+            wheels = await self._compiled([name])
+        except Unresolved:
+            return None
+        return next((each.version for each in wheels.values() if each.name == name), None)
+
+    async def _asks(self, packages: list[str], wheels: Mapping[str, Wheel]) -> list[Ask]:
+        needs = await asyncio.gather(*(self._needs(link, each) for link, each in wheels.items()))
+        needed = {wheel.name: need for wheel, need in zip(wheels.values(), needs, strict=True)}
+        return asks_of(packages, needed, self.python_version, self.platform)
+
+    async def _needs(self, link: str, wheel: Wheel) -> list[str]:
+        """The `Requires-Dist` of a wheel, from the METADATA PyPI keeps beside it."""
+        try:
+            answer = await self.client.get(f"{link}.metadata")
+            answer.raise_for_status()
+        except httpx.HTTPError as error:
+            raise Unavailable(f"Could not read what {wheel.name} needs from PyPI.") from error
+        metadata = email.parser.BytesParser().parsebytes(answer.content, headersonly=True)
+        return metadata.get_all("Requires-Dist", [])
+
+    async def _compiled(
+        self, packages: list[str], *, without: Collection[str] = ()
+    ) -> dict[str, Wheel]:
+        """The wheels uv picks for `packages`, by their links, with what conda
+        holds and the packages `without` left out."""
+        requirements = _written(self.root / "packages.in", packages)
+        excludes = _written(self.root / "packages.excludes", [*self.held, *without])
+        output = self.root / f"pylock.{self.platform}.toml"
+        # uv keeps to the versions of an output file that is already there.
+        output.unlink(missing_ok=True)
+        await _compile(requirements, excludes, output, TARGETS[self.platform], self.python_version)
+        wheels = {}
+        for package in tomllib.loads(output.read_text()).get("packages", []):
+            piece = package["wheels"][0]
+            wheels[piece["url"]] = Wheel(
+                name=package["name"],
+                version=package["version"],
+                file_name=_wheel_name(piece["url"]),
+                sha256=piece["hashes"]["sha256"],
+                size=piece["size"],
+            )
+        return wheels
 
 
-def _pypi_file(link: str) -> str:
-    """The file name of a link into PyPI's store, refusing any other."""
+def asks_of(
+    packages: list[str], needed: Mapping[str, list[str]], python_version: str, platform: str
+) -> list[Ask]:
+    """Every requirement that applies on `platform`: those of `packages`, then
+    what each wheel they lead to says it needs, given by name in `needed`, with
+    the extras asked of it."""
+    here = _environment(python_version, platform)
+    asks = [Ask(index, None, Requirement(each)) for index, each in enumerate(packages)]
+    seen = {ask.need for ask in asks}
+    # The list grows as it is read, until no wheel names anything new.
+    for ask in asks:
+        for text in needed.get(ask.name, ()):
+            try:
+                need = Requirement(text)
+            except InvalidRequirement:
+                # uv reads some that the standard does not allow.
+                continue
+            marker, need.marker = need.marker, None
+            applies = marker is None or any(
+                marker.evaluate(here | {"extra": extra}) for extra in ("", *ask.need.extras)
+            )
+            if applies and need not in seen:
+                seen.add(need)
+                asks.append(Ask(ask.index, ask.need.name, need))
+    return asks
+
+
+def check_held(asks: list[Ask], held: Mapping[str, Held]) -> None:
+    """Refuse a version conda installs that an ask does not allow, and an ask
+    for its extras, which conda does not install."""
+    problems = []
+    for ask in asks:
+        found = held.get(ask.name)
+        if found is None:
+            continue
+        fits = ask.need.specifier.contains(found.version or "", prereleases=True)
+        if fits and not ask.need.extras:
+            continue
+        named, installs = found.piece, f"conda installs {ask.need.name} {found.version}"
+        if fits and ask.by is None:
+            said = (
+                f"packages asks for {ask.need}, but {installs} without what its extras add. Ask "
+                f"for {ask.need.name} alone, and for each package its extras need by name."
+            )
+        elif fits:
+            said = (
+                f"{ask.by} needs {ask.need}, but {installs} without what its extras add. Take "
+                f"{named}, or whatever needs it, out of conda packages, or ask for {ask.by} "
+                "there instead."
+            )
+        elif ask.by is None:
+            said = (
+                f"packages asks for {ask.need}, but {installs}. Take it out of packages, or ask "
+                f"for {named} at the version you want under conda packages."
+            )
+        else:
+            said = (
+                f"{ask.by} needs {ask.need}, but {installs}. Ask for another version of {named} "
+                f"under conda packages, or of {ask.by} under packages."
+            )
+        problems.append(Problem(path=("python", "packages", ask.index), message=said))
+    if problems:
+        raise PackagesRefused(problems)
+
+
+def check_files(asks: list[Ask], wheels: Mapping[str, Path], conda: Mapping[str, str]) -> None:
+    """Refuse a wheel holding a file conda installs too, which exec will not
+    install. `conda` is the conda package of each file under `site-packages`."""
+    problems = []
+    for name, path in wheels.items():
+        with zipfile.ZipFile(path) as archive:
+            shared = next((file for file in archive.namelist() if file in conda), None)
+        if shared is not None:
+            ask = next(ask for ask in asks if ask.name == canonicalize_name(name))
+            needed = f", which {ask.by} needs," if ask.by is not None else ""
+            said = (
+                f"{name} from PyPI{needed} and {conda[shared]} from conda-forge both install "
+                f"{shared}. Keep only one of them."
+            )
+            problems.append(Problem(path=("python", "packages", ask.index), message=said))
+    if problems:
+        raise PackagesRefused(problems)
+
+
+def _wheel_name(link: str) -> str:
+    """The file name of a link to a wheel in PyPI's store, refusing any other."""
     url = urlsplit(link)
-    if (
-        url.scheme != "https"
-        or url.hostname != "files.pythonhosted.org"
-        or url.username
-        or url.password
-    ):
-        raise Rejected("The package did not come from PyPI's store.")
     name = unquote(url.path.rsplit("/", 1)[-1])
-    if "/" in name or "\\" in name:
-        raise Rejected("The package registry did not name a file.")
+    if url.scheme != "https" or url.netloc != "files.pythonhosted.org":
+        raise Rejected("The package did not come from PyPI's store.")
+    if "/" in name or "\\" in name or not name.endswith(".whl"):
+        raise Rejected("The package registry did not name a wheel.")
     return name
 
 
-async def _compiles(packages: list[str], python_version: str, target: str, root: Path) -> bool:
-    try:
-        await _compile(
-            _written(root, "alone.in", packages), root / "pylock.alone.toml", target, python_version
-        )
-    except Unresolved:
-        return False
-    return True
-
-
-def _written(root: Path, name: str, packages: list[str]) -> Path:
-    path = root / name
-    path.write_text("\n".join(packages) + "\n")
+def _written(path: Path, lines: Collection[str]) -> Path:
+    path.write_text("".join(f"{line}\n" for line in lines))
     return path
-
-
-async def _sdist(
-    name: str,
-    limit: Requirement | None,
-    python_version: str,
-    platform: str,
-    root: Path,
-    client: httpx.AsyncClient,
-) -> _Source:
-    """The newest source of `name` within `limit` for `python_version`,
-    downloaded into `root`, with what it needs to run and to build, as its
-    archive says them: its `PKG-INFO`'s `Requires-Dist` for this platform
-    and the extras asked, and its `pyproject.toml`'s build requirements, or
-    setuptools."""
-    asked = limit or Requirement(name)
-    try:
-        answer = await client.get(f"https://pypi.org/pypi/{asked.name}/json")
-        answer.raise_for_status()
-        releases = answer.json().get("releases", {})
-    except (httpx.HTTPError, ValueError) as error:
-        raise Unavailable(f"Could not read {asked.name} from PyPI.") from error
-    picked = None
-    for text in sorted(releases, key=lambda each: _version_key(each) or Version("0"), reverse=True):
-        version = _version_key(text)
-        if version is None or not asked.specifier.contains(version):
-            continue
-        for each in releases[text]:
-            if (
-                each.get("packagetype") == "sdist"
-                and not each.get("yanked")
-                and _runs_on(asked.name, text, each.get("requires_python"), python_version)
-            ):
-                picked = (text, each)
-                break
-        if picked is not None:
-            break
-    if picked is None:
-        raise Rejected(
-            f"{asked.name} has no wheel, and no source within {asked.specifier or 'any version'} "
-            f"for Python {python_version} on {platform}."
-        )
-    version_text, piece = picked
-    file_name = _pypi_file(piece["url"])
-    if not SDIST_NAME.fullmatch(file_name):
-        raise Rejected(f"{asked.name}'s source is not a .tar.gz or .zip archive.")
-    sdist = Sdist(
-        name=asked.name,
-        version=version_text,
-        file_name=file_name,
-        sha256=piece["digests"]["sha256"],
-        size=piece["size"],
-    )
-    path = root / sdist.sha256
-    if not path.exists():
-        await _download(client, piece["url"], path, sdist)
-    pkg_info, pyproject, needs_c = await asyncio.to_thread(_metadata, path, file_name)
-    needs = _needs(asked.name, pkg_info, python_version, platform, asked.extras)
-    return _Source(sdist, needs, _builds(pyproject), needs_c)
-
-
-def _runs_on(name: str, version: str, needs: str | None, python_version: str) -> bool:
-    """Whether a release's source says it runs on `python_version`."""
-    if not needs:
-        return True
-    try:
-        return SpecifierSet(needs).contains(python_version)
-    except InvalidSpecifier as error:
-        raise Rejected(
-            f"PyPI gives the Python versions {name} {version} runs on as {needs!r}, "
-            "which cannot be read."
-        ) from error
-
-
-def _version_key(text: str) -> Version | None:
-    try:
-        return Version(text)
-    except InvalidVersion:
-        return None
-
-
-def _metadata(path: Path, name: str) -> tuple[bytes, bytes | None, bool]:
-    """The source's own `PKG-INFO` and `pyproject.toml`, at its top folder,
-    and whether it holds C code (`C_SUFFIXES`)."""
-    found: dict[str, bytes] = {}
-    wanted = ("PKG-INFO", "pyproject.toml")
-    needs_c = False
-    try:
-        if name.endswith(".zip"):
-            with zipfile.ZipFile(path) as archive:
-                for info in archive.infolist():
-                    parts = info.filename.split("/")
-                    needs_c = needs_c or info.filename.endswith(C_SUFFIXES)
-                    if len(parts) == 2 and parts[1] in wanted and info.file_size <= METADATA_MOST:
-                        found[parts[1]] = archive.read(info)
-        else:
-            with tarfile.open(path) as archive:
-                for member in archive:
-                    parts = member.name.split("/")
-                    needs_c = needs_c or (member.isfile() and member.name.endswith(C_SUFFIXES))
-                    if len(parts) == 2 and parts[1] in wanted and member.isfile():
-                        if member.size > METADATA_MOST:
-                            continue
-                        stream = archive.extractfile(member)
-                        if stream is not None:
-                            found[parts[1]] = stream.read()
-    except (OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as error:
-        raise Rejected(f"{name} could not be read as a source archive.") from error
-    if "PKG-INFO" not in found:
-        raise Rejected(f"{name} has no PKG-INFO, so what it needs cannot be read.")
-    return found["PKG-INFO"], found.get("pyproject.toml"), needs_c
 
 
 def _environment(python_version: str, platform: str) -> dict[str, str]:
@@ -394,73 +300,11 @@ def _environment(python_version: str, platform: str) -> dict[str, str]:
     }
 
 
-def _needs(
-    name: str, pkg_info: bytes, python_version: str, platform: str, extras: set[str]
-) -> list[str]:
-    """The packages the source's `PKG-INFO` says it needs on `platform` with
-    `extras`, refusing one whose needs are worked out only by building it."""
-    message = email.parser.BytesParser().parse(io.BytesIO(pkg_info), headersonly=True)
-    dynamic = {each.strip().lower() for each in message.get_all("Dynamic", [])}
-    if "requires-dist" in dynamic:
-        raise Rejected(
-            f"{name} works out what it needs only by building it, which forge does not do. "
-            "Name its packages instead."
-        )
-    here = _environment(python_version, platform)
-    found = []
-    for line in message.get_all("Requires-Dist", []):
-        try:
-            requirement = Requirement(line)
-        except InvalidRequirement as error:
-            raise Rejected(
-                f"{name}'s source names a package it needs as {line!r}, which cannot be read."
-            ) from error
-        marker = requirement.marker
-        if marker is None or any(
-            marker.evaluate(here | {"extra": extra}) for extra in ("", *sorted(extras))
-        ):
-            requirement.marker = None
-            found.append(str(requirement))
-    return found
-
-
-def _builds(pyproject: bytes | None) -> list[str]:
-    """The packages that build the source, as its `pyproject.toml` names them."""
-    if pyproject is None:
-        return list(LEGACY_BUILD)
-    try:
-        system = tomllib.loads(pyproject.decode()).get("build-system", {})
-    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise Rejected("A source's pyproject.toml could not be read.") from error
-    requires = system.get("requires", LEGACY_BUILD)
-    if not isinstance(requires, list) or not all(isinstance(each, str) for each in requires):
-        raise Rejected("A source's build requirements are not a list of packages.")
-    return list(requires)
-
-
 async def _compile(
-    requirements: Path,
-    output: Path,
-    target: str,
-    python_version: str,
-    dropped: Sequence[str] = (),
+    requirements: Path, excludes: Path, output: Path, target: str, python_version: str
 ) -> None:
-    """Resolve `requirements` to wheels into the pylock file `output`, with
-    every package `dropped` left out."""
-    overrides = (
-        [
-            "--override",
-            str(
-                _written(
-                    requirements.parent,
-                    f"{requirements.stem}.overrides",
-                    [f"{each}; sys_platform == 'never'" for each in dropped],
-                )
-            ),
-        ]
-        if dropped
-        else []
-    )
+    """Resolve `requirements` to wheels into the pylock file `output`, leaving
+    out every package `excludes` lists, and whatever only it needs."""
     # Configuration and environment variables cannot add a registry or a source.
     env = {
         key: value
@@ -471,9 +315,12 @@ async def _compile(
     process = await asyncio.create_subprocess_exec(
         uv.find_uv_bin(),
         "--no-config",
+        "--quiet",
         "pip",
         "compile",
         str(requirements),
+        "--excludes",
+        str(excludes),
         "--only-binary",
         ":all:",
         "--generate-hashes",
@@ -483,7 +330,6 @@ async def _compile(
         target,
         "--index-url",
         "https://pypi.org/simple",
-        *overrides,
         "--format",
         "pylock.toml",
         "--output-file",
@@ -501,22 +347,3 @@ async def _compile(
         raise
     if process.returncode:
         raise Unresolved(python_version, error.decode(errors="replace")[-4000:])
-
-
-async def _download(client: httpx.AsyncClient, url: str, path: Path, wheel: Wheel | Sdist) -> None:
-    digest = hashlib.sha256()
-    size = 0
-    try:
-        async with client.stream("GET", url) as response:
-            response.raise_for_status()
-            with path.open("wb") as output:
-                async for chunk in response.aiter_bytes(1024 * 1024):
-                    size += len(chunk)
-                    if size > wheel.size:
-                        raise Rejected(f"{wheel.file_name} was larger than its lock says.")
-                    digest.update(chunk)
-                    output.write(chunk)
-    except httpx.HTTPError as error:
-        raise Unavailable(f"Could not download {wheel.file_name} from PyPI.") from error
-    if size != wheel.size or digest.hexdigest() != wheel.sha256:
-        raise Rejected(f"{wheel.file_name} did not match its locked size and SHA-256.")

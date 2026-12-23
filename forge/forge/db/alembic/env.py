@@ -1,6 +1,5 @@
-"""Alembic's entry point. Migrations run on the synchronous driver, with the
-URL from Alembic's configuration or from `UNICON_DATABASE_URL`, against the
-metadata of `forge.db.tables`, which carries every table the package owns.
+"""Alembic's entry point. Migrations run on the synchronous driver, against
+the metadata of `forge.db.tables`, which carries every table the package owns.
 """
 
 import os

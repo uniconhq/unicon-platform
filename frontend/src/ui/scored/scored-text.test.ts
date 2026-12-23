@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  overLimitSentence,
-  reportLabel,
-  shownPath,
-  submissionsWords,
-  keyLine,
-} from './scored-text';
+import { overLimitSentence, reportLabel, shownPath, keyLine } from './scored-text';
 
-describe('a run’s test', () => {
+describe('what sets a run apart', () => {
   it('shows its inputs, a number by its name and a file by its name', () => {
     expect(keyLine({ route: 'hidden/route.txt', seed: 2 })).toBe('route.txt · seed 2');
   });
@@ -28,12 +22,7 @@ describe('a shown output', () => {
   });
 });
 
-describe('a submission over the task’s limit (#445)', () => {
-  it('counts the limit in submissions, one or many', () => {
-    expect(submissionsWords(1)).toBe('1 submission');
-    expect(submissionsWords(10)).toBe('10 submissions');
-  });
-
+describe('a submission over the task’s limit', () => {
   it('says one sentence, to the entrant or of them, with the limit or without it', () => {
     expect(overLimitSentence('you', 10)).toBe(
       'Not graded: you had reached the limit of 10 submissions for this task.',

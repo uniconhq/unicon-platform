@@ -8,30 +8,30 @@ from forge.domain.yaml_models import AwareTime, Line, Model, Problems, already_l
 
 
 class Locks(StrEnum):
-    """When an entrant's roster locks: at the contest's start, or at the
-    entrant's first submission.
-    """
+    """When an entrant's roster locks."""
 
     START = "start"
     FIRST_SUBMISSION = "first_submission"
 
 
 class InviteWay(Model):
-    """`invite`: the people an organiser invited to the contest, who type
-    nothing. Approved straight away unless `approval` says an organiser
-    approves them, since an organiser who invited someone chose them.
+    """`invite`: the people an organiser invited to the contest. Approved
+    straight away unless `approval` says otherwise, since an organiser who
+    invited someone chose them.
     """
 
     approval: Approval = Approval.AUTO
 
 
+CODE_LEAST = 8
+"""The fewest characters of a sign-up's code, since nothing limits how many
+wrong ones a person tries."""
+
+
 class SignupWay(Model):
     """`signup`: people who register themselves, under every condition it
-    gives: the `code`, and one confirmed address that is at one of the
-    `domains` and matches `email_pattern`. One with no condition admits
-    anyone with an account. `name` is shown to organisers beside each person
-    who came in by it. An organiser approves each one unless `approval` says
-    otherwise.
+    gives. One with no condition admits anyone with an account. `name` is
+    shown to organisers beside each person who came in by it.
     """
 
     name: Line | None = None
@@ -43,6 +43,12 @@ class SignupWay(Model):
     @model_validator(mode="after")
     def _check(self) -> SignupWay:
         problems = Problems()
+        if self.code is not None and len(self.code) < CODE_LEAST:
+            problems.add(
+                ("code",),
+                f"A code needs at least {CODE_LEAST} characters, so nobody can guess it. Make it "
+                "longer.",
+            )
         domains = list(self.domains or ())
         for index, domain in enumerate(domains):
             if domain in domains[:index]:
@@ -52,13 +58,10 @@ class SignupWay(Model):
 
     @property
     def asks_address(self) -> bool:
-        """Whether it takes only some addresses."""
         return self.domains is not None or self.email_pattern is not None
 
 
 class Way(Model):
-    """One way into the contest: exactly one of `invite` and `signup`."""
-
     invite: InviteWay | None = None
     signup: SignupWay | None = None
 
@@ -96,12 +99,9 @@ and an organiser approves each one."""
 
 
 class Registration(Model):
-    """Who may enter and how: when the window is open, from `opens` until
-    `closes`, always without them; at most `capacity` entrants pending or
-    approved, no cap without it; and the `ways` someone qualifies by, any one
-    enough, by default one sign-up that admits anyone with an account and
-    waits for an organiser's approval. With no ways at all nobody may
-    register.
+    """Who may enter and how. `capacity` counts entrants pending or
+    approved. Any one of the `ways` is enough; with no ways at all nobody
+    may register.
     """
 
     opens: AwareTime | None = None
@@ -133,14 +133,12 @@ class Registration(Model):
 
     @property
     def invite_way(self) -> int | None:
-        """The index of the contest's invite way, or none."""
         return next((index for index, way in enumerate(self.ways) if way.invite is not None), None)
 
 
 class Entrants(Model):
     """Who an entrant is: from `fewest` to `most` people, one and one by
-    default, so everyone enters alone; and when its roster `locks`, at the
-    contest's start by default.
+    default, so everyone enters alone.
     """
 
     most: Count = 1

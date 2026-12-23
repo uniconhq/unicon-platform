@@ -17,13 +17,13 @@ from forge.domain.workflow_definition import RunWorkflow, run_workflow_of
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
 from forge.runtime.setup import Setup
 from forge.services import sessions, workflows
-from forge.services.workflow_boxes import Expanded, expand
+from forge.services.publications.workflow_boxes import Expanded, WorkflowReader
 from forge.services.workflows import Box, BoxInput, BoxOutput
 from forge.testing import workflow_files
-from tests.conftest import sibling
+from tests.conftest import RUN_WORKFLOWS
 from tests.services.conftest import Acme, signed_in
 
-CLASSIC = sibling("deploy", "devseed/workflows/judgekit/classic/v1")
+CLASSIC = RUN_WORKFLOWS["unicon/classic@v6"]
 
 BUILD = """\
 inputs:
@@ -225,7 +225,7 @@ async def _own(setup: Setup, acme: Acme) -> Session:
 async def _expanded(setup: Setup, bob: Session, text: str) -> Expanded:
     async with setup.unit_of_work() as ctx:
         reader = AsUser(bob.user_id, await sessions.credential_for(ctx, bob.id))
-        return await expand(ctx, reader, _run(text), own=None)
+        return await WorkflowReader(ctx, reader).expand(_run(text), own=None)
 
 
 async def _version(
@@ -643,7 +643,6 @@ async def test_a_run_workflow_version_is_a_box_with_its_inputs_and_outputs(
     later = await workflows.box(setup, bob, "bob/timed@v2")
 
     assert face == Box(
-        True,
         (
             BoxInput("code", "folder", None, False, "Solution", None, ("file", "folder")),
             BoxInput("language", "enum", ("python",), False, "Language", None, ("enum",)),

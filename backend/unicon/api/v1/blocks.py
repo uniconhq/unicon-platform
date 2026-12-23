@@ -1,7 +1,6 @@
 """The catalogue of blocks a task's values and a leaderboard's columns are
-built from, the one list the editor offers and the forge runs
-(SIMPLER-CORE.md 10.1 and 14), with the leaves and facts a tree may read.
-It holds nothing of any task, so it needs no session.
+built from, the one list the editor offers and forge runs. It holds
+nothing of any task, so it needs no session.
 """
 
 from fastapi import APIRouter
@@ -23,5 +22,5 @@ async def list_blocks() -> Catalogue:
         leaderboard_leaves=list(blocks.LEADERBOARD_LEAVES),
         leaderboard_facts=list(blocks.FACTS),
         skip=blocks.SKIP,
-        languages=[Language(id=each, name=blocks.language_name(each)) for each in blocks.LANGUAGES],
+        languages=[Language(id=each, name=held.name) for each, held in blocks.languages().items()],
     )

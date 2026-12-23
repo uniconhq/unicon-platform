@@ -1,5 +1,5 @@
-"""The two probes, outside `/api/v1`. `/healthz` says the process is up;
-`/readyz` says the database answered, on a connection of its own.
+"""The two probes, outside `/api/v1`. `/readyz` asks the database on a
+connection of its own.
 """
 
 import forge.api

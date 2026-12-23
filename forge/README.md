@@ -6,7 +6,7 @@ adapters for Forgejo, S3, package registries and mail. It knows
 nothing about HTTP.
 
 The backend is a thin FastAPI app over this package. It pins one release and
-imports only `forge.api`. The other repos are frontend, runner,
+imports only `forge.api`. The other repos are frontend,
 primitive-exec and deploy. Gradings run as Forgejo Actions runs.
 
 ## Layout
@@ -48,9 +48,10 @@ uv build
 The service and migration tests need a Postgres server they may create
 databases on. Without `UNICON_TEST_DATABASE_URL` they skip.
 
-Some tests compare copies in this package with their originals in the
-runner, deploy and primitive-exec repos. Clone those beside this repo to run
-them. Locally they skip when a repo is missing. In CI (`CI` set) they fail.
+Clone the primitive-exec repo beside this one: every test reads exec's
+`primitive.yaml` there, and some hold forge to the other things that repo's
+README lists for others to use. exec reads nothing here, so a change to both
+goes into exec first. No test reads the deploy repo.
 
 To migrate a database:
 
@@ -58,16 +59,17 @@ To migrate a database:
 UNICON_DATABASE_URL=postgresql+psycopg://... uv run unicon-forge migrate
 ```
 
-The live tests in `tests/live/` need a real Forgejo and Garage. CI here
-and deploy's CI run them against deploy's dev stack:
+The live tests in `tests/live/` need a real Forgejo and Garage. Deploy's CI
+runs them against its dev stack, and CI here does not. To try them before a
+merge, start that stack and run:
 
 ```sh
 uv run pytest -m live -rs tests/live
 ```
 
 Each test skips unless its variables are set. The main ones are
-`UNICON_LIVE_FORGE_URL`, `UNICON_LIVE_FORGE_ADMIN_TOKEN`,
-`UNICON_LIVE_FORGE_PUBLIC_URL`, `UNICON_LIVE_S3_ENDPOINT`, `UNICON_LIVE_S3_ACCESS_KEY`,
+`UNICON_LIVE_FORGEJO_URL`, `UNICON_LIVE_FORGEJO_ADMIN_TOKEN`,
+`UNICON_LIVE_FORGEJO_PUBLIC_URL`, `UNICON_LIVE_S3_ENDPOINT`, `UNICON_LIVE_S3_ACCESS_KEY`,
 `UNICON_LIVE_S3_SECRET_KEY`, and `UNICON_LIVE_REGISTRIES` for the registry
 tests. See `tests/live/` for the rest.
 
@@ -78,6 +80,10 @@ a tag `vX.Y.Z` on `main`. The `release` workflow runs all of CI on the tagged
 commit, checks the tag is on `main` and matches both versions, then
 attaches the wheel and sdist to a GitHub release. There is no image.
 
+CI here does not meet a real Forgejo. After a change to an adapter, see
+deploy's CI pass on a branch of the same name, or run the live tests, before
+the tag.
+
 ## Do not break
 
 - Layer rules live in `pyproject.toml` and `lint-imports` enforces them. For
@@ -85,9 +91,12 @@ attaches the wheel and sdist to a GitHub release. There is no image.
 - `forge.api` is the public surface. Anything the backend needs goes there.
 - Log through `forge.log.get_logger` with an event name and fields. Never
   print.
-- `forge/domain/schemas/`, `forge/domain/exec.yaml` and `forge/testing_data/`
-  are copies from runner, exec and deploy's dev seed. Change them with their
-  originals. `exec.yaml` is the `primitive.yaml` of the exec deploy runs.
+- `forge/domain/schemas/` holds the contract files. What they say of
+  `outputs.json` is exec's to change first; a test compares the two.
+- Forge holds no list of languages. It reads exec's own `primitive.yaml` at
+  start, from the path `UNICON_EXEC_DECLARATION` gives, and does not start
+  without it. Deploy mounts it from the exec image it grades with, and the
+  tests read it from the primitive-exec checkout beside this one.
 - What each adapter must provide is in
   [forge/adapters/README.md](forge/adapters/README.md).
 

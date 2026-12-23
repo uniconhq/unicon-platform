@@ -1,19 +1,11 @@
 """Every error the API answers with, as an RFC 9457 problem document. The
-package's typed errors are mapped to a status code here and nowhere else, and
-the error's stable code goes into the body so a client switches on it rather
-than on prose. A typed error with no mapping is a fault in this table and is
-answered as one.
+typed errors are mapped to a status code here and nowhere else.
 
-What of the error reaches the client is decided per code. A refusal carries
-its detail, because the detail is the reason the person can act on. A forge
-that is down or wrongly registered, and an error this table does not know,
-are answered with a fixed sentence: their detail names hosts, paths and the
-forge's own words, which belong in the log and not in a browser. So is a
-refusal one of the forge's adapters raised, in its code's own sentence
-(`said`). A member of an error's refusal never replaces a field of the
-document itself, such as its `status`; one that would is left out and
-logged. A refusal that says when to try again, `rate_limited`, says it in a
-`Retry-After` header too.
+A refusal carries its detail, because the detail is the reason the person
+can act on. A Forgejo that is down or wrongly registered, and an error this
+table does not know, are answered with a fixed sentence: their detail names
+hosts, paths and Forgejo's own words, which belong in the log and not in a
+browser.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -38,8 +30,9 @@ STATUS = {
     "forbidden": 403,
     "conflict": 409,
     "rejected": 422,
-    "forge_misconfigured": 502,
-    "forge_unavailable": 503,
+    "forgejo_misconfigured": 502,
+    "forgejo_unavailable": 503,
+    "not_ready": 503,
     "invalid_name": 422,
     "unauthenticated": 401,
     "session_expired": 401,
@@ -47,9 +40,10 @@ STATUS = {
     "sign_in_invalid": 400,
     "sign_in_denied": 400,
     "sole_admin": 409,
-    "contestant_conflict": 409,
+    "entrant_conflict": 409,
     "workflow_owner": 409,
     "origin_mismatch": 403,
+    "user_changed": 409,
     "payload_too_large": 413,
     "admin_only": 403,
     "reserved_path": 403,
@@ -57,7 +51,7 @@ STATUS = {
     "invalid_definition": 422,
     "invalid_path": 422,
     "registration_closed": 403,
-    "is_staff": 403,
+    "is_organiser": 403,
     "invite_required": 403,
     "wrong_invite_code": 403,
     "domain_not_allowed": 403,
@@ -77,6 +71,9 @@ STATUS = {
     "entrant_incomplete": 409,
     "entrant_has_submissions": 409,
     "entrant_changed": 409,
+    "mark_changed": 409,
+    "announcement_changed": 409,
+    "org_changed": 409,
     "invite_limit": 429,
     "wrong_status": 409,
     "invalid_message": 422,
@@ -89,6 +86,7 @@ STATUS = {
     "archived": 403,
     "not_approved": 403,
     "submission_limit": 409,
+    "submission_unanswered": 503,
     "rate_limited": 429,
     "too_large": 413,
     "upload_not_yours": 404,
@@ -112,8 +110,8 @@ HTTP_DETAILS = {
 }
 
 WITHHELD_DETAIL = {
-    "forge_unavailable": "The server did not answer. Try again in a moment.",
-    "forge_misconfigured": "Unicon is not set up right, so this cannot be done. Tell whoever "
+    "forgejo_unavailable": "The server did not answer. Try again in a moment.",
+    "forgejo_misconfigured": "Unicon is not set up right, so this cannot be done. Tell whoever "
     "runs it.",
 }
 UNMAPPED_DETAIL = (
@@ -146,9 +144,6 @@ def problem_response(problem: Problem) -> JSONResponse:
 
 
 def problem_for(error: UniconError) -> JSONResponse:
-    """The response for a typed error: its status, its code, and as much of
-    its detail as the client should see.
-    """
     status = status_of(error)
     if error.code not in STATUS:
         log.error("errors.unmapped", code=error.code, detail=error.detail)
@@ -156,7 +151,7 @@ def problem_for(error: UniconError) -> JSONResponse:
             Problem.of(code=error.code, status=status, title=_title(status), detail=UNMAPPED_DETAIL)
         )
     if error.code in WITHHELD_DETAIL:
-        log.warning("errors.forge", code=error.code, detail=error.detail, extra=error.extra)
+        log.warning("errors.forgejo", code=error.code, detail=error.detail, extra=error.extra)
         return problem_response(
             Problem.of(
                 code=error.code,
@@ -185,10 +180,8 @@ def problem_for(error: UniconError) -> JSONResponse:
 
 
 def _retry_after(error: UniconError) -> str | None:
-    """When a refusal that says when to try again may be tried again, as the
-    HTTP date of `retry_at`, rounded up to the second so a client that waits
-    for it is not early. None for any other refusal, or a `retry_at` that
-    does not read as a time with its zone.
+    """`retry_at` as an HTTP date, rounded up to the second so a client that
+    waits for it is not early.
     """
     if error.code not in RETRY_AFTER:
         return None
@@ -208,7 +201,7 @@ def _title(status: int) -> str:
     return HTTPStatus(status).phrase
 
 
-async def _typed_error(request: Request, exc: Exception) -> Response:
+async def _typed_error(_request: Request, exc: Exception) -> Response:
     error = cast(UniconError, exc)
     response = problem_for(error)
     if error.code in CLEARS_SESSION:
@@ -216,7 +209,7 @@ async def _typed_error(request: Request, exc: Exception) -> Response:
     return response
 
 
-async def _invalid_request(request: Request, exc: Exception) -> Response:
+async def _invalid_request(_request: Request, exc: Exception) -> Response:
     error = cast(RequestValidationError, exc)
     return problem_response(
         Problem.of(
@@ -229,7 +222,7 @@ async def _invalid_request(request: Request, exc: Exception) -> Response:
     )
 
 
-async def _http_error(request: Request, exc: Exception) -> Response:
+async def _http_error(_request: Request, exc: Exception) -> Response:
     error = cast(HTTPException, exc)
     return problem_response(
         Problem.of(
@@ -242,17 +235,13 @@ async def _http_error(request: Request, exc: Exception) -> Response:
 
 
 def _http_detail(error: HTTPException) -> str:
-    """The sentence for a refusal the framework made itself: its own detail
-    when it gave one, and when it gave only the status's name, a sentence
-    saying what happened.
-    """
     said = str(error.detail)
     if said == _title(error.status_code):
         return HTTP_DETAILS.get(error.status_code, said)
     return said
 
 
-async def _unexpected_error(request: Request, exc: Exception) -> Response:
+async def _unexpected_error(_request: Request, _exc: Exception) -> Response:
     return problem_response(
         Problem.of(
             code="internal_error",

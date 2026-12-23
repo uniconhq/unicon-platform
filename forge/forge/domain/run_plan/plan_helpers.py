@@ -3,6 +3,7 @@ from typing import Any
 
 from forge.domain.primitives import Port, PrimitiveDeclaration
 from forge.domain.run_plan.records import _READS, ONCE, PAGE_KB, StepClass
+from forge.domain.run_plan.values import TaskFile, WorkflowFile
 from forge.domain.workflow_definition import BadReference, Reference, RunStep, whole_reference
 from forge.domain.yaml_models import is_number
 
@@ -17,14 +18,12 @@ def _declared(declaration: PrimitiveDeclaration) -> dict[str, str]:
 
 
 def _outcome_words(outputs: Mapping[str, Port]) -> dict[str, tuple[str, ...]] | None:
-    """The words of each outcome output, as a plan's step lists them."""
     return {
         name: tuple(port.outcomes) for name, port in outputs.items() if port.outcomes is not None
     } or None
 
 
 def _references_in(values: Iterable[object]) -> list[Reference]:
-    """Every reference in `values`, inside mappings and lists too."""
     found: list[Reference] = []
     for value in values:
         if isinstance(value, str):
@@ -63,31 +62,12 @@ def step_class(
 
 
 def once_steps(steps: Iterable[RunStep], repeated: Collection[str]) -> set[str]:
-    """The ids of the workflow's `steps`, in their order, done once for
-    every run rather than for each, as the planner classes them for a task
-    whose inputs `repeated` differ per run (`step_class`)."""
+    """The ids of the workflow's `steps` done once for every run rather than
+    for each."""
     classes: dict[str, StepClass] = {}
     for step in steps:
         classes[step.id] = step_class(step.with_, (), repeated, classes)[0]
     return {name for name, kind in classes.items() if kind in ONCE}
-
-
-def _leaves(values: Iterable[object]) -> Iterable[dict[str, Any]]:
-    """Every plain value among `values`: inside named files, a list of
-    items and programs too.
-    """
-    for value in values:
-        if not isinstance(value, dict):
-            continue
-        if "files" in value:
-            yield from _leaves(value["files"].values())
-        elif "items" in value:
-            yield from _leaves(value["items"])
-        elif "programs" in value:
-            for inputs in value["programs"].values():
-                yield from _leaves(inputs.values())
-        else:
-            yield value
 
 
 def _pages(size: int) -> int:
@@ -98,7 +78,7 @@ def _number(value: object) -> bool:
     return is_number(value) and not isinstance(value, bool)
 
 
-def _words(value: Mapping[str, object]) -> str:
-    if "workflow" in value:
-        return f"the workflow's `{value['workflow']}`"
-    return f"`{value['task']}`"
+def _words(file: TaskFile | WorkflowFile) -> str:
+    if isinstance(file, WorkflowFile):
+        return f"the workflow's `{file.path}`"
+    return f"`{file.path}`"

@@ -1,8 +1,8 @@
 import { Menu } from '@mantine/core';
 import { Link } from 'react-router';
-import { $api, isRefused, queryView, type QueryView } from '@/api/query';
+import { $api, queryView, type QueryView } from '@/api/query';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useNamedContests, useNamedTasks, useSession } from '@/session';
+import { useSession } from '@/session';
 import { taskPagePath } from '@/lib/contest-paths';
 import { contestPath, orgPath, taskPath, workflowPath } from '@/lib/organiser-paths';
 import {
@@ -95,13 +95,10 @@ function OrgEntries({ org }: { org: string }) {
   const listed = queryView(
     $api.useQuery('get', '/api/v1/orgs/{org}/contests', { params: { path: { org } } }),
   );
-  const named = useNamedContests(org);
   const contests: QueryView<string[]> =
     listed.state === 'ready'
       ? { state: 'ready', data: listed.data.map(({ name }) => name) }
-      : isRefused(listed)
-        ? { state: 'ready', data: named }
-        : listed;
+      : listed;
   return (
     <>
       <ReadGroup
@@ -128,7 +125,6 @@ function ContestEntries({ org, contest }: { org: string; contest: string }) {
       params: { path: { org, contest } },
     }),
   );
-  const named = useNamedTasks(org, contest);
   const tasks: QueryView<Entry[]> =
     listed.state === 'ready'
       ? {
@@ -141,15 +137,7 @@ function ContestEntries({ org, contest }: { org: string; contest: string }) {
             };
           }),
         }
-      : isRefused(listed)
-        ? {
-            state: 'ready',
-            data: named.map((name) => ({
-              label: name,
-              to: taskPath(org, contest, name),
-            })),
-          }
-        : listed;
+      : listed;
   return (
     <>
       <ReadGroup heading="Tasks" view={tasks} entries={(entries) => entries} />

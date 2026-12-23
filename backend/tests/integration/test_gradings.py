@@ -1,18 +1,6 @@
 """An organiser's view of and controls over a task's gradings, over HTTP:
-the list, newest first with each one's reason, who submitted it and whether
-it is its submission's latest attempt, to an observer; cancelling a grading
-the sweep settled as a system error with a sentence its contestant then reads, and
-refusing one that is not, a sentence that is not one and an earlier
-attempt; retrying a finished one as a new attempt, which runs every step
-again (#625), and refusing one still being graded, an
-earlier attempt and a submission staff cancelled; a failed or cancelled
-later attempt leaving the submission at its last result, one with none
-read as delayed, and a contest that says otherwise refused; a rejudge
-queuing a new attempt of every submission's latest grading, and a save
-that changes how the task grades doing so once its check passes. A
-contestant is refused all four, a grading named under another task's prefix
-is no such grading, whatever the caller may do at either task, and the
-manager role itself is held to the guard's table.
+the list, cancel, retry and rejudge, and a failed later attempt leaving the
+submission at its last result.
 """
 
 import uuid
@@ -20,10 +8,11 @@ import uuid
 import httpx
 import pytest
 from forge.api.types import Role, Scope
-from forge.testing import FakeClock, FakeForge, Setup, name_places
+from forge.testing import FakeAdapters, FakeClock, Setup, name_places
 
 from tests.integration.conftest import (
     CONTEST,
+    MACHINES,
     ORIGIN,
     TASK,
     edit_task,
@@ -38,9 +27,9 @@ SOURCE = b"print(sum(map(int, input().split())))\n"
 REASON = {"reason": "The checker crashed on this one; it is not counted."}
 
 
-async def _grading(client: httpx.AsyncClient, forge: FakeForge) -> str:
-    """carol's first submission of acme/spring/sum, queued; its grading's id."""
-    made = await upload(client, forge, SOURCE)
+async def _grading(client: httpx.AsyncClient, fake: FakeAdapters) -> str:
+    """carol's first submission, queued; its grading's id."""
+    made = await upload(client, fake, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -52,12 +41,13 @@ async def _grading(client: httpx.AsyncClient, forge: FakeForge) -> str:
         },
         headers=ORIGIN,
     )
+    await MACHINES[client].setup.settle()
     grading: str = submitted.json()["grading"]["id"]
     return grading
 
 
 async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     grading = await _grading(client, entered)
     await sign_in_as(client, entered, 7)
@@ -101,8 +91,8 @@ async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
     assert mine.json()["grading"]["reason"] == REASON["reason"]
 
 
-async def test_a_grading_being_run_tells_its_contestant_no_reason(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_a_grading_being_run_tells_its_entrant_no_reason(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _grading(client, entered)
 
@@ -115,7 +105,7 @@ async def test_a_grading_being_run_tells_its_contestant_no_reason(
 
 
 async def test_a_manager_retries_a_stuck_grading_and_acts_only_on_the_latest_attempt(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     grading = await _grading(client, entered)
     await sign_in_as(client, entered, 7)
@@ -125,6 +115,7 @@ async def test_a_manager_retries_a_stuck_grading_and_acts_only_on_the_latest_att
     retried = await client.post(f"{TASK}/gradings/{grading}/retry", headers=ORIGIN)
     earlier = await client.post(f"{TASK}/gradings/{grading}/cancel", json=REASON, headers=ORIGIN)
     retried_earlier = await client.post(f"{TASK}/gradings/{grading}/retry", headers=ORIGIN)
+    await MACHINES[client].setup.settle()
     await sign_in_as(client, entered, 20)
     mine = await client.get(f"{TASK}/submissions/1")
 
@@ -140,22 +131,19 @@ async def test_a_manager_retries_a_stuck_grading_and_acts_only_on_the_latest_att
     assert (latest["attempt"], latest["status"]) == (2, "grading")
 
 
-async def _graded(client: httpx.AsyncClient, forge: FakeForge) -> str:
-    """carol's first submission of acme/spring/sum, its run finished with a
-    result; its grading's id.
-    """
-    grading = await _grading(client, forge)
+async def _graded(client: httpx.AsyncClient, fake: FakeAdapters) -> str:
+    """carol's first submission, its run finished with a result; its grading's id."""
+    grading = await _grading(client, fake)
     await run_pipelines(client)
     return grading
 
 
-async def _regrading(client: httpx.AsyncClient, forge: FakeForge, setup: Setup) -> str:
+async def _regrading(client: httpx.AsyncClient, fake: FakeAdapters, setup: Setup) -> str:
     """carol's first submission graded, and then graded again by ada's save
     of a shorter time limit, its second attempt not yet run; ada signed in.
-    Its id.
     """
-    await _graded(client, forge)
-    await sign_in_as(client, forge, 7)
+    await _graded(client, fake)
+    await sign_in_as(client, fake, 7)
     await edit_task(client, "time_limit: 2", "time_limit: 1")
     await setup.settle()
     second: str = (await client.get(f"{TASK}/gradings")).json()[0]["grading"]["id"]
@@ -163,10 +151,10 @@ async def _regrading(client: httpx.AsyncClient, forge: FakeForge, setup: Setup) 
 
 
 async def test_a_retry_of_a_graded_submission_runs_every_step_again(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    # #625: no grading reuses another's outputs, so the retry is queued
-    # and runs every step before it is done.
+    # No grading reuses another's outputs, so the retry is queued and runs
+    # every step before it is done.
     first = await _graded(client, entered)
     await sign_in_as(client, entered, 7)
 
@@ -184,7 +172,7 @@ async def test_a_retry_of_a_graded_submission_runs_every_step_again(
 
 
 async def test_a_failed_later_attempt_leaves_the_submission_at_its_last_result_and_says_which(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock, held_setup: Setup
 ) -> None:
     second = await _regrading(client, entered, held_setup)
     await stuck(client, clock)
@@ -204,7 +192,7 @@ async def test_a_failed_later_attempt_leaves_the_submission_at_its_last_result_a
 
 
 async def test_a_submission_with_no_result_whose_grading_failed_reads_as_delayed(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     await _grading(client, entered)
     await stuck(client, clock)
@@ -218,7 +206,7 @@ async def test_a_submission_with_no_result_whose_grading_failed_reads_as_delayed
 
 
 async def test_a_cancel_after_a_result_keeps_the_result(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock, held_setup: Setup
 ) -> None:
     second = await _regrading(client, entered, held_setup)
     await stuck(client, clock)
@@ -233,12 +221,13 @@ async def test_a_cancel_after_a_result_keeps_the_result(
 
 
 async def test_an_observer_lists_the_tasks_gradings_newest_first_with_their_reasons(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     grading = await _grading(client, entered)
     await sign_in_as(client, entered, 7)
     await stuck(client, clock)
     retried = await client.post(f"{TASK}/gradings/{grading}/retry", headers=ORIGIN)
+    await MACHINES[client].setup.settle()
 
     listed = await client.get(f"{TASK}/gradings")
     one = await client.get(f"{TASK}/gradings", params={"limit": 1})
@@ -260,7 +249,7 @@ async def test_an_observer_lists_the_tasks_gradings_newest_first_with_their_reas
 
 
 async def test_a_rejudge_grades_every_submission_again(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     grading = await _grading(client, entered)
     await sign_in_as(client, entered, 7)
@@ -279,7 +268,7 @@ async def test_a_rejudge_grades_every_submission_again(
 
 
 async def test_a_rejudge_leaves_a_grading_against_the_current_publication_to_finish(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _grading(client, entered)
     await sign_in_as(client, entered, 7)
@@ -292,7 +281,7 @@ async def test_a_rejudge_leaves_a_grading_against_the_current_publication_to_fin
 
 
 async def test_a_save_that_changes_how_the_task_grades_regrades_once_its_check_passes(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await _grading(client, entered)
     await sign_in_as(client, entered, 7)
@@ -335,8 +324,8 @@ async def test_a_save_that_changes_how_the_task_grades_regrades_once_its_check_p
     ]
 
 
-async def test_a_contestant_is_refused_every_control(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_an_entrant_is_refused_every_control(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     grading = await _grading(client, entered)
 
@@ -359,7 +348,7 @@ async def test_a_contestant_is_refused_every_control(
 )
 @pytest.mark.parametrize("control", ["cancel", "retry"])
 async def test_a_grading_named_under_another_task_is_no_such_grading(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup, scope: Scope, control: str
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup, scope: Scope, control: str
 ) -> None:
     await name_places(held_setup, "acme/spring/product")
     grading = await _grading(client, entered)
@@ -381,7 +370,9 @@ async def test_a_grading_named_under_another_task_is_no_such_grading(
     assert mine.json()["grading"]["status"] == "grading"
 
 
-async def test_the_controls_need_a_session(client: httpx.AsyncClient, entered: FakeForge) -> None:
+async def test_the_controls_need_a_session(
+    client: httpx.AsyncClient, entered: FakeAdapters
+) -> None:
     grading = await _grading(client, entered)
     client.cookies.clear()
 

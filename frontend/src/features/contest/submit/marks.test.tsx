@@ -2,14 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { Marks } from '@/api/types';
-import {
-  gradedSamples,
-  grading,
-  submission,
-  TASK_API,
-  taskPage,
-} from '@/test/contestant';
+import type { Marks } from '@/api/schema';
+import { gradedSamples, grading, submission, TASK_API, taskPage } from '@/test/entrant';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { passTime, withFakeTimers } from '@/test/timers';
@@ -23,7 +17,7 @@ const listed = [
 ];
 
 /**
- * The marks routes over one set the row holds, refusing a mark past `most`
+ * The marks routes over the one set of marks the entrant has, refusing a mark past `most`
  * with its limit, and any change once `frozen`, as the server does.
  */
 function marksHeld(start: Partial<Marks> = {}) {
@@ -60,7 +54,7 @@ function marksHeld(start: Partial<Marks> = {}) {
   ];
 }
 
-describe("a contestant's marks", () => {
+describe("an entrant's marks", () => {
   it('marks up to the most the task counts, a grading one alike, and refuses one more', async () => {
     server.use(signedIn, ...marksHeld());
     const user = userEvent.setup();
@@ -101,7 +95,7 @@ describe("a contestant's marks", () => {
     expect(within(list).getByText('Marked')).toBeVisible();
   });
 
-  it('offers no mark on a task no board counts marks on', async () => {
+  it('offers no mark on a task no leaderboard counts marks on', async () => {
     server.use(
       signedIn,
       http.get(`${TASK_API}/page`, () => HttpResponse.json(taskPage)),
@@ -115,7 +109,7 @@ describe("a contestant's marks", () => {
   });
 });
 
-describe('marks on a task no board counts them on', () => {
+describe('how often marks are read', () => {
   withFakeTimers();
 
   function readsOfMarks(page: typeof taskPage) {
@@ -139,6 +133,30 @@ describe('marks on a task no board counts them on', () => {
     await screen.findByRole('table', { name: 'Your submissions' });
     await passTime(120_000);
     expect(seen.reads).toBe(0);
+  });
+
+  it('are read every minute, so a teammate’s mark shows', async () => {
+    let reads = 0;
+    server.use(
+      signedIn,
+      http.get(`${TASK_API}/page`, () => HttpResponse.json({ ...taskPage, marks: 1 })),
+      http.get(`${TASK_API}/submissions`, () => HttpResponse.json(listed)),
+      http.get(`${TASK_API}/marks`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          numbers: [],
+          most: 1,
+          closes_at: '2099-01-01T00:00:00Z',
+          frozen: false,
+        });
+      }),
+    );
+    renderApp(PAGE);
+    await waitFor(() => expect(reads).toBe(1));
+    await passTime(50_000);
+    expect(reads).toBe(1);
+    await passTime(10_000);
+    expect(reads).toBe(2);
   });
 
   it('are asked for once, not again, where the settings changed under the page', async () => {

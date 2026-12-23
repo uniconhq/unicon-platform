@@ -1,9 +1,9 @@
 """The git host in memory, for tests. It implements every area with no
 network, records every call with the identity it was made under, and refuses
-the three things a real forge refuses: a write whose conflict check is stale,
+the three things a real git host refuses: a write whose conflict check is stale,
 a protected version created by anything but the platform, and a read the
-user has no access to. `adapters.fakes.FakeForge` joins it with the other
-fakes into the `Forge` tests use.
+user has no access to. `adapters.fakes.FakeAdapters` joins it with the other
+fakes into the `Adapters` tests use.
 """
 
 from typing import Any
@@ -19,14 +19,12 @@ from forge.adapters.git.fake.workflows import FakeWorkflows
 from forge.adapters.git.fake.workspaces import FakeWorkspaces
 from forge.domain.identity import Credential, User
 
-__all__ = ["Call", "FakeGitHost", "State"]
-
 
 class FakeGitHost:
     def __init__(
         self,
         *,
-        public_url: str = "http://forge.test",
+        public_url: str = "http://forgejo.test",
         sign_in_redirect_uri: str = "http://app.test/api/v1/auth/callback",
         world: FakeWorld | None = None,
     ) -> None:
@@ -35,7 +33,7 @@ class FakeGitHost:
             self.state, public_url=public_url, redirect_uri=sign_in_redirect_uri
         )
         self.orgs = FakeOrgs(self.state)
-        self.uploads = FakeUploads()
+        self.uploads = FakeUploads(self.state)
         self.content = FakeContent(self.state, self.uploads)
         self.workspaces = FakeWorkspaces(self.state, self.uploads)
         self.threads = FakeThreads(self.state)

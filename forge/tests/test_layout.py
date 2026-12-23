@@ -5,8 +5,8 @@ satisfy the port.
 import importlib
 
 import forge
-from forge.adapters.fakes import FakeForge
-from forge.port import Forge
+from forge.adapters.fakes import FakeAdapters
+from forge.port import Adapters
 
 LAYERS = [
     "forge.domain",
@@ -35,6 +35,6 @@ def test_the_version_is_a_release_number() -> None:
     assert all(part.isdigit() for part in (major, minor, patch))
 
 
-def test_the_fake_is_a_forge() -> None:
-    assert isinstance(FakeForge(), Forge)
-    assert FakeForge().name == "fake"
+def test_the_fake_has_every_adapter() -> None:
+    assert isinstance(FakeAdapters(), Adapters)
+    assert FakeAdapters().name == "fake"

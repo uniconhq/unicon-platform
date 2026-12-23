@@ -2,13 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import userEvent from '@/test/user-event';
-import {
-  CONTEST_API,
-  TASK_API,
-  home,
-  publicContest,
-  taskPage,
-} from '@/test/contestant';
+import { CONTEST_API, TASK_API, home, publicContest, taskPage } from '@/test/entrant';
 import { onlyAtSum, standingList } from '@/test/organiser';
 import { renderApp } from '@/test/render';
 import { server, signedIn } from '@/test/server';
@@ -66,7 +60,7 @@ describe('the breadcrumb', () => {
 
   it("names the org's open questions as their card does", async () => {
     server.use(signedIn);
-    renderApp('/orgs/acme/clarifications');
+    renderApp('/orgs/acme/questions');
 
     expect((await trail()).map((step) => step.label)).toEqual([
       'Home',
@@ -88,7 +82,7 @@ describe('the breadcrumb', () => {
 
   it('says an address that is no page is not found', async () => {
     server.use(signedIn);
-    renderApp('/orgs/acme/contests/spring/boards');
+    renderApp('/orgs/acme/contests/spring/nowhere');
 
     expect(await trail()).toEqual([
       { label: 'Home', to: '/', current: false },
@@ -262,10 +256,10 @@ describe("the breadcrumb's menus", () => {
     ]);
   });
 
-  it('leads someone with a role only at a task to it from what me names, both lists refused', async () => {
+  it('leads someone with a role only at a task to it, each list holding what they hold a role in', async () => {
     server.use(...onlyAtSum);
     const user = userEvent.setup();
-    renderApp('/orgs/acme/clarifications');
+    renderApp('/orgs/acme/questions');
 
     expect((await menuOf('acme')).slice(0, 2)).toEqual([
       'Contests',
@@ -274,9 +268,9 @@ describe("the breadcrumb's menus", () => {
     await user.click(screen.getByRole('menuitem', { name: 'spring' }));
     expect((await menuOf('spring')).slice(0, 2)).toEqual([
       'Tasks',
-      ['sum', '/orgs/acme/contests/spring/tasks/sum'],
+      ['B · sum', '/orgs/acme/contests/spring/tasks/sum'],
     ]);
-    await user.click(screen.getByRole('menuitem', { name: 'sum' }));
+    await user.click(screen.getByRole('menuitem', { name: 'B · sum' }));
     await waitFor(async () =>
       expect((await trail()).at(-1)).toEqual({
         label: 'sum',

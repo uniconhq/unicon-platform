@@ -1,0 +1,20 @@
+.barActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ref {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--unicon-text-meta);
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 10px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

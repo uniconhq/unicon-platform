@@ -1,14 +1,6 @@
-"""A task's public files, the ones under `public/`, which need no `show`
-entry, served one by one by their path in the task with its statement, from
-before any submission, to whoever may read it: a visitor, for a
-released task of a contest for everyone; a signed-in person, for a task
-whose page they read; and whoever holds a role reaching the task, whether
-or not it is released. Each is read as the task's latest publication holds
-it, never a draft saved after it, except by whoever holds a role reaching
-the task, who reads it as the task's head holds it, the draft the
-statement's preview draws; an upload by its bytes; a path outside
-`public/`, or one not there, is no such file, and a file larger than a page is
-served is refused with a refusal of its own.
+"""A task's public files, the ones under `public/`, served one by one with its
+statement to whoever may read it, as the latest publication holds them, or as the head
+holds them for whoever holds a role reaching the task.
 """
 
 import hashlib
@@ -24,8 +16,9 @@ from forge.domain.ids import TaskId
 from forge.domain.roles import Role, Scope
 from forge.domain.uploads import pointer_text
 from forge.runtime.setup import Setup
-from forge.services import contest_home, contests, landing, task_save, uploads
-from forge.services.entrant_view import PUBLIC_MOST
+from forge.services import contest_home, contests, landing
+from forge.services.publications.entrant_view import PUBLIC_MOST
+from forge.services.tasks import save as task_save
 from forge.testing import prepared, register_entrant, save_task
 from tests.services.conftest import (
     ACME,
@@ -36,6 +29,7 @@ from tests.services.conftest import (
     make_task,
     organiser,
     signed_in,
+    task_file,
     write_contest,
 )
 
@@ -155,7 +149,7 @@ async def test_a_signed_in_person_reads_what_they_read_the_page_of(
         await contest_home.public_file(setup, bob, TaskId("acme/spring/later"), "public/figure.png")
 
 
-async def test_a_hidden_contests_files_are_its_contestants_and_nobody_elses(
+async def test_a_hidden_contests_files_are_its_entrants_and_nobody_elses(
     setup: Setup, acme: Acme, public: TaskId
 ) -> None:
     await write_contest(acme.fake, LATER.format(visibility="hidden"))
@@ -310,19 +304,13 @@ async def test_an_upload_under_public_is_served_by_its_bytes(
     setup: Setup, acme: Acme, public: TaskId
 ) -> None:
     digest = hashlib.sha256(DATA).hexdigest()
-    slot = await uploads.task_file_slot(
-        setup, acme.ada, public, path="public/data.bin", size=len(DATA), sha256=digest
-    )
-    ada = await signed_in(setup, acme.fake, 7)
-    door = await uploads.door(setup, ada, slot.id, length=len(DATA))
-    acme.fake.uploads.send(door.path, door.authorization, DATA)
-    await uploads.complete(setup, ada, public, slot.id)
+    upload = await task_file(setup, acme, public, "public/data.bin", DATA)
     head = await acme.fake.content.list_files(PLATFORM, public)
     result = await save_task(
         setup,
         acme.ada,
         public,
-        {"public/data.bin": Edit(Uploaded(slot.id), head.tokens.get("public/data.bin"))},
+        {"public/data.bin": Edit(Uploaded(upload), head.tokens.get("public/data.bin"))},
         confirm=True,
     )
     result = await prepared(setup, acme.ada, public, result)

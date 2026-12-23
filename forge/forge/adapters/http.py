@@ -6,17 +6,21 @@ errors.
 
 A retry never makes something twice. Every method but POST sets a state, so
 reading, putting, patching and deleting are retried on a busy server or a
-lost answer alike. A POST creates something, so it is retried only when it
-never reached the server, the connection failing before anything was sent;
-a POST the server answered with an error, or whose answer was lost, is
+lost answer alike. A POST creates something, so it is retried only when
+nothing was done with it: the connection failed before anything was sent, or
+the server answered 429, too many requests, which turns a call away unread;
+a POST the server answered with a 5xx, or whose answer was lost, is
 `Unavailable` at once, and the step that sent it finds on its next run
 whether the thing was made.
 
 Each client keeps at most `CONCURRENT_CALLS` connections, so at most that
-many calls are in flight to one service from a process; a call waits for a
-free one in order, for the pool timeout at most, and is `Unavailable` after
-that without being asked again, since asking again would put it behind every
-call that came after it. A connection is free again once its response is
+many calls are in flight to one service from a process, and each kind of
+big transfer, a large file's upload and an artifact's download, which hold
+a connection for minutes, has a client keeping `BULK_CALLS` of its own, so
+they never take the connections every small call needs, nor each other's;
+a call waits for a free one in order, for the pool timeout at most, and is
+`Unavailable` after that without being asked again, since asking again
+would put it behind every call that came after it. A connection is free again once its response is
 closed: a plain request reads its body whole and closes it, and a stream
 closes when its block ends.
 """
@@ -35,8 +39,9 @@ from forge.log import get_logger
 log = get_logger(__name__)
 
 CONCURRENT_CALLS = 8
-LIMITS = httpx.Limits(max_connections=CONCURRENT_CALLS, max_keepalive_connections=CONCURRENT_CALLS)
+BULK_CALLS = 4
 TIMEOUT = httpx.Timeout(10.0, connect=5.0, pool=30.0)
+BULK_TIMEOUT = httpx.Timeout(60.0, connect=5.0, pool=30.0)
 RETRIES = 3
 BACKOFF_SECONDS = 0.2
 PAGE_SIZE = 50
@@ -45,12 +50,22 @@ MAX_PAGES = 200
 SERVER_ERROR = 500
 CREATES = frozenset({"POST"})
 NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout)
+TOO_MANY = 429
 NOT_FOUND = 404
 FORBIDDEN = (401, 403)
 CONFLICT = 409
 ALREADY_EXISTS = "already exists"
+LOST_PUSH = "cannot lock ref"
+"""In Forgejo's 403 to the later of two writes to one branch at once."""
+STOPPING = "Internal Server Connection Error"
+"""In Forgejo's 403 to a write it cannot finish, as while it stops."""
 
 Params = Mapping[str, str | int]
+
+
+class Endless(Unavailable):
+    """A list of more than `MAX_PAGES` pages."""
+
 
 DOT_SEGMENTS = frozenset({"", ".", ".."})
 
@@ -193,12 +208,7 @@ class Http[C]:
     ) -> None:
         """A one-shot upload; a streamed body is never silently replayed."""
         try:
-            response = await self._client.put(
-                path,
-                content=content,
-                headers=headers,
-                timeout=httpx.Timeout(60, connect=5, pool=30),
-            )
+            response = await self._client.put(path, content=content, headers=headers)
         except httpx.HTTPError as exc:
             raise Unavailable(
                 f"the large-file transfer did not complete: {type(exc).__name__}"
@@ -219,7 +229,7 @@ class Http[C]:
             collected.extend(batch)
             if len(batch) < PAGE_SIZE:
                 return collected
-        raise Unavailable(f"{path} did not end within {MAX_PAGES} pages")
+        raise Endless(f"{path} did not end within {MAX_PAGES} pages")
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -246,9 +256,10 @@ class Http[C]:
                     raise Unavailable(f"no answer from {path}: {type(exc).__name__}") from exc
                 await self.pause(attempt)
                 continue
-            if response.status_code < SERVER_ERROR:
+            turned_away = response.status_code == TOO_MANY
+            if response.status_code < SERVER_ERROR and not turned_away:
                 return response
-            if attempt == self._retries or method in CREATES:
+            if attempt == self._retries or (method in CREATES and not turned_away):
                 raise Unavailable(f"{path} answered {response.status_code}: {message_of(response)}")
             await self.pause(attempt)
         raise Unavailable(f"no answer from {path}")
@@ -266,8 +277,11 @@ def _may_resend(method: str, failure: httpx.HTTPError) -> bool:
     return method not in CREATES or isinstance(failure, NOT_SENT)
 
 
-def new_client(base_url: str, *, timeout: httpx.Timeout = TIMEOUT) -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout, limits=LIMITS)
+def new_client(
+    base_url: str, *, timeout: httpx.Timeout = TIMEOUT, calls: int = CONCURRENT_CALLS
+) -> httpx.AsyncClient:
+    limits = httpx.Limits(max_connections=calls, max_keepalive_connections=calls)
+    return httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout, limits=limits)
 
 
 def message_of(response: httpx.Response) -> str:
@@ -286,8 +300,14 @@ def refusal(response: httpx.Response) -> Exception:
     detail = message_of(response)
     if response.status_code == NOT_FOUND:
         return NotFound(detail or "not found")
+    if STOPPING in detail:
+        return Unavailable(detail)
+    if LOST_PUSH in detail:
+        return Conflict(detail)
     if response.status_code in FORBIDDEN:
         return Forbidden(detail or "refused for this identity")
+    if response.status_code == TOO_MANY:
+        return Unavailable(detail or "too many requests")
     if response.status_code == CONFLICT or ALREADY_EXISTS in detail:
         return Conflict(detail or "conflict")
     return Rejected(detail or f"answered {response.status_code}", **_oauth_members(response))

@@ -1,8 +1,6 @@
 """The two cookies as HTTP: their names, their flags and the `Set-Cookie`
-header. What goes into them, and the key that signs it, are forge's; this
-module puts forge's string into a header and hands back the one a request
-carries. Both are `HttpOnly` and `SameSite=Lax`, `Secure` as forge's policy
-says, and first-party because the app and the API share one origin.
+header. What goes into them, and the key that signs it, are forge's. They
+are first-party because the app and the API share one origin.
 """
 
 import uuid
@@ -32,9 +30,6 @@ def clear_session(response: Response) -> None:
 
 
 def read_session_id(request: Request) -> uuid.UUID | None:
-    """The session id the request carries, or none when there is no cookie or
-    it does not hold.
-    """
     return session_id(request.cookies.get(SESSION_COOKIE))
 
 

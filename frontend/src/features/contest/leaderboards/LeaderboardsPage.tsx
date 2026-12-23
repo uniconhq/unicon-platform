@@ -1,6 +1,6 @@
 import { useParams } from 'react-router';
 import { $api, queryView, type QueryView } from '@/api/query';
-import type { components } from '@/api/schema';
+import type { Leaderboard } from '@/api/schema';
 import { useContestParams } from '@/lib/route-params';
 import { BodyText } from '@/ui/BodyText';
 import { Page, PageHeader } from '@/ui/Page';
@@ -9,36 +9,32 @@ import { LeaderboardTable } from '@/ui/leaderboards/table';
 import { BySession } from '../BySession';
 import { countedSubmissionTo } from '../submit/submission-param';
 
-type Leaderboard = components['schemas']['Leaderboard'];
-
 const POLL_MS = 30_000;
 
 /**
- * The contest's leaderboards as this caller is shown them. A visitor reads
- * the public list; a signed-in person reads their own, which already
- * follows the audience, the hold and a dropped sort key. Their own grading
- * or a release reads them again through the live stream, which tells no one
- * of another entrant's grading, so they are also read again every thirty
+ * A signed-in person reads their own list, which already follows the
+ * audience, the freeze and a dropped sort key. The live stream tells no one of
+ * another entrant's grading, so the leaderboards are also read again every thirty
  * seconds, stream or not.
  */
 export function LeaderboardsPage() {
   const { org, contest } = useContestParams();
   const { leaderboard } = useParams();
-  const boards = (signedIn: boolean) =>
+  const leaderboards = (signedIn: boolean) =>
     leaderboard === undefined ? (
-      <AllBoards org={org} contest={contest} signedIn={signedIn} />
+      <AllLeaderboards org={org} contest={contest} signedIn={signedIn} />
     ) : (
-      <OneBoard
+      <OneLeaderboard
         org={org}
         contest={contest}
         leaderboard={leaderboard}
         signedIn={signedIn}
       />
     );
-  return <BySession signedIn={boards(true)} visitor={boards(false)} />;
+  return <BySession signedIn={leaderboards(true)} visitor={leaderboards(false)} />;
 }
 
-function OneBoard({
+function OneLeaderboard({
   org,
   contest,
   leaderboard,
@@ -59,7 +55,7 @@ function OneBoard({
   );
   const view = queryView(query);
   return (
-    <Boards
+    <Leaderboards
       view={view.state === 'ready' ? { ...view, data: [view.data] } : view}
       org={org}
       contest={contest}
@@ -67,7 +63,7 @@ function OneBoard({
   );
 }
 
-function AllBoards({
+function AllLeaderboards({
   org,
   contest,
   signedIn,
@@ -84,10 +80,10 @@ function AllBoards({
     { params: { path: { org, contest } } },
     { refetchInterval: POLL_MS },
   );
-  return <Boards view={queryView(query)} org={org} contest={contest} />;
+  return <Leaderboards view={queryView(query)} org={org} contest={contest} />;
 }
 
-function Boards({
+function Leaderboards({
   view,
   org,
   contest,
@@ -98,17 +94,21 @@ function Boards({
 }) {
   return (
     <Loaded view={view}>
-      {(boards) => (
+      {(leaderboards) => (
         <Page>
           <PageHeader title="Leaderboards" />
-          {boards.length === 0 ? (
+          {leaderboards.length === 0 ? (
             <BodyText tone="secondary">Nothing is on a leaderboard yet.</BodyText>
           ) : (
-            boards.map((board) => (
+            leaderboards.map((leaderboard) => (
               <LeaderboardTable
-                key={board.key}
-                board={board}
-                submissionTo={countedSubmissionTo(org, contest, board.staff)}
+                key={leaderboard.key}
+                leaderboard={leaderboard}
+                submissionTo={countedSubmissionTo(
+                  org,
+                  contest,
+                  leaderboard.as_organiser,
+                )}
               />
             ))
           )}

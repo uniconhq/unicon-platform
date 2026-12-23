@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/uniconhq/runner/main/schemas/submission.schema.json",
+  "$id": "https://raw.githubusercontent.com/uniconhq/forge/main/forge/domain/schemas/submission.schema.json",
   "title": "Unicon submission",
   "description": "submission.json at the root of a submission commit, for a task on a run workflow. A submit writes one commit to the entrant's submission repo, as the entrant: the files of every file and folder input under files/<input id>/, and this file naming them. An entrant input given once is its files or its value, and one given in parts is given per part, its number from 1, its files under files/<input id>/<part>/; a run whose part is not given is skipped.",
   "type": "object",

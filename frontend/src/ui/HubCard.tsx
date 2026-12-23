@@ -15,7 +15,6 @@ export function HubCard({
 }: {
   title: string;
   to: string;
-  /** The status line, or a few short lines. */
   children: ReactNode;
   action?: ReactNode;
 }) {

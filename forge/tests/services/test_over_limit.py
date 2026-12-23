@@ -1,17 +1,10 @@
 """The first `submissions.max` of an entrant's submissions to get a result
-are the ones that count (#445, TASK-FORMAT.md sections 1.2 and 3.5). A
-delayed submission uses up none while it waits, so the entrant may submit
-meanwhile; but it is graded again, by its own retry, by staff's or by a
-rejudge, only while the entrant's submissions with a result and those
-waiting that are not delayed, with the delayed ones made before it, are
-fewer than the most. Otherwise its new attempt ends over the limit at once,
-run by nothing: its contestant reads "over_limit" with the most they had
-reached, and it counts on no leaderboard and against nothing. The organisers'
-list says beforehand when a retry would end so, a staff retry is held to the
-same rule, and room that opens, the most raised, lets a staff retry grade
-it.
+are the ones that count. A delayed submission uses up none while it waits,
+and a new attempt of it with no room left ends over the limit at once.
 """
 
+import asyncio
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any
 
@@ -19,20 +12,41 @@ import pytest
 from sqlalchemy import select, update
 
 from forge.db.tables import Grading
+from forge.db.tables import Submission as SubmissionRow
 from forge.domain.content import Edit
 from forge.domain.errors import ConfirmationRequired, SubmissionLimit
-from forge.domain.grading import GRADE_FILE, MACHINE_WAIT, GradingStatus
+from forge.domain.grading import GRADE_FILE, GradingStatus
 from forge.domain.identity import PLATFORM
+from forge.domain.ids import PipelineId
 from forge.domain.roles import Role, Scope
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.submission_state import SubmissionState
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import load_mapping
 from forge.runtime.setup import Setup
-from forge.services import gradings, submissions, task_save
+from forge.services import grading, submissions
+from forge.services.grading import submission_limit
+from forge.services.tasks import save as task_save
 from forge.settings import Settings
-from forge.testing import APP_URL, FORGE_URL, FakeClock, head_request, request_text, save_task
-from tests.services.conftest import SPRING, Acme, Entered, checked, organiser, upload
+from forge.testing import (
+    APP_URL,
+    FORGEJO_URL,
+    FakeClock,
+    head_request,
+    request_text,
+    save_task,
+    settings_for_tests,
+)
+from tests.services.conftest import (
+    SPRING,
+    Acme,
+    Entered,
+    checked,
+    organiser,
+    reached,
+    released,
+    upload,
+)
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 SUM = Scope("acme", "spring", "sum")
@@ -60,8 +74,7 @@ async def _submit(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, 
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -72,7 +85,6 @@ async def _submit(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, 
 
 
 async def _with_most(setup: Setup, entered: Entered, most: int) -> bytes:
-    """The task's request with `submissions.max` set to `most`."""
     request = load_mapping("task.yaml", await head_request(setup, entered.task))
     request["submissions"] = {"max": most}
     return request_text(request)
@@ -100,22 +112,22 @@ async def _rows(setup: Setup) -> list[Grading]:
             (
                 await ctx.db.execute(
                     select(Grading)
+                    .join(Grading.submission)
                     .where(Grading.pipeline != "save")
-                    .order_by(Grading.submission_number, Grading.attempt)
+                    .order_by(SubmissionRow.number, Grading.attempt)
                 )
             ).scalars()
         )
 
 
 def _started(acme: Acme) -> int:
-    """How many submissions' runs were started, saves' left out."""
     return sum(call.arguments["workflow"] == GRADE_FILE for call in acme.fake.calls_to("start"))
 
 
 async def _stands(setup: Setup, number: int, **values: Any) -> None:
     """Submission `number`'s latest attempt written as `values`, finished now."""
     latest = max(
-        (row for row in await _rows(setup) if row.submission_number == number),
+        (row for row in await _rows(setup) if row.submission.number == number),
         key=lambda row: row.attempt,
     )
     async with setup.unit_of_work() as ctx:
@@ -126,17 +138,28 @@ async def _stands(setup: Setup, number: int, **values: Any) -> None:
 
 def _latest(rows: list[Grading], number: int) -> Grading:
     return max(
-        (row for row in rows if row.submission_number == number), key=lambda row: row.attempt
+        (row for row in rows if row.submission.number == number), key=lambda row: row.attempt
     )
 
 
+async def _lost(setup: Setup, acme: Acme, number: int) -> None:
+    """Forgejo gave up on the pipeline of submission `number`'s latest
+    attempt, and the sweep found it so."""
+    pipeline = _latest(await _rows(setup), number).pipeline_id
+    assert pipeline is not None
+    acme.fake.ci.end(PipelineId(pipeline), "cancelled")
+    await _swept(setup)
+
+
 async def _swept(setup: Setup) -> None:
-    await gradings.sweep(setup)
+    await grading.sweep(setup)
     await setup.settle()
 
 
 async def _told(setup: Setup, entered: Entered, number: int) -> submissions.Result:
-    found = (await submissions.one(setup, entered.session, entered.task, number)).grading
+    found = (
+        await submissions.one(setup, await released(setup, entered.session, entered.task), number)
+    ).grading
     await setup.settle()
     assert found is not None
     return found
@@ -145,21 +168,20 @@ async def _told(setup: Setup, entered: Entered, number: int) -> submissions.Resu
 class TestItsOwnRetry:
     @pytest.fixture
     def settings(self, migrated_database_url: str) -> Settings:
-        return Settings.for_tests(
+        return settings_for_tests(
             database_url=migrated_database_url,
             public_url=APP_URL,
-            forge_public_url=FORGE_URL,
+            forgejo_public_url=FORGEJO_URL,
             retry_failed=True,
         )
 
-    async def test_with_room_a_delayed_submission_is_graded_again(
+    async def test_with_room_a_failure_is_graded_again(
         self, setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
     ) -> None:
-        await _most(setup, acme, entered, 2)
+        await _most(setup, acme, entered, 1)
         await _submit(setup, acme, entered, clock, "key-0001-aaaa")
-        await _stands(setup, 1, **FAILED)
 
-        await _swept(setup)
+        await _lost(setup, acme, 1)
 
         retried = _latest(await _rows(setup), 1)
         assert (retried.attempt, retried.status, retried.automatic) == (
@@ -167,19 +189,20 @@ class TestItsOwnRetry:
             GradingStatus.DISPATCHED,
             True,
         )
+        # The retry was added with the failure, so its place was never free.
+        with pytest.raises(SubmissionLimit):
+            await _submit(setup, acme, entered, clock, "key-0002-bbbb")
 
     async def test_without_room_it_ends_over_the_limit_and_counts_for_nothing(
         self, setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
     ) -> None:
-        await _most(setup, acme, entered, 1)
+        await _most(setup, acme, entered, 2)
         await _submit(setup, acme, entered, clock, "key-0001-aaaa")
-        await _stands(setup, 1, **FAILED)
-        # Delayed, the first uses up nothing, so a second is taken, and waits.
         await _submit(setup, acme, entered, clock, "key-0002-bbbb")
+        await _most(setup, acme, entered, 1)
 
-        # The sweep starts its retry, which finds no room.
-        assert (await _told(setup, entered, 1)).status is SubmissionState.DELAYED
-        await _swept(setup)
+        # The second holds the one place there is now.
+        await _lost(setup, acme, 1)
         told = await _told(setup, entered, 1)
 
         assert (told.status, told.limit, told.runs) == (SubmissionState.OVER_LIMIT, 1, ())
@@ -190,13 +213,13 @@ class TestItsOwnRetry:
             True,
             1,
         )
-        assert over.run_id is None and over.finished_at is not None
+        assert over.pipeline_id is None and over.finished_at is not None
         assert _started(acme) == 2
         # Nothing more is started by sweeping again, and it waits for no one.
         await _swept(setup)
         assert len(await _rows(setup)) == 3
         observer = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.OBSERVER)
-        assert (await gradings.queue_depth(setup, observer, SPRING)).failed == 0
+        assert (await grading.queue_depth(setup, observer, SPRING)).failed == 0
         # The second holds the one place, graded or not.
         with pytest.raises(SubmissionLimit):
             await _submit(setup, acme, entered, clock, "key-0003-cccc")
@@ -204,8 +227,45 @@ class TestItsOwnRetry:
         with pytest.raises(SubmissionLimit):
             await _submit(setup, acme, entered, clock, "key-0003-cccc")
 
+    async def test_of_two_failures_that_end_together_one_takes_the_room_there_is(
+        self,
+        setup: Setup,
+        acme: Acme,
+        entered: Entered,
+        clock: FakeClock,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        await _most(setup, acme, entered, 2)
+        await _submit(setup, acme, entered, clock, "key-0001-aaaa")
+        await _submit(setup, acme, entered, clock, "key-0002-bbbb")
+        await _most(setup, acme, entered, 1)
+        for row in await _rows(setup):
+            acme.fake.ci.end(PipelineId(str(row.pipeline_id)), "cancelled")
+        counted, both = 0, asyncio.Event()
+        real = submission_limit.over_limit
 
-async def test_a_staff_retry_is_told_beforehand_and_held_to_the_same_rule(
+        async def counting(*given: Any) -> int | None:
+            """Each has counted before either is done, where nothing stops it."""
+            nonlocal counted
+            found = await real(*given)
+            counted += 1
+            if counted == 2:
+                both.set()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(both.wait(), timeout=1)
+            return found
+
+        monkeypatch.setattr("forge.services.grading.ending.over_limit", counting)
+        await _swept(setup)
+
+        latest = [_latest(await _rows(setup), number) for number in (1, 2)]
+        assert sorted(row.status for row in latest) == [
+            GradingStatus.DISPATCHED,
+            GradingStatus.OVER_LIMIT,
+        ]
+
+
+async def test_a_managers_retry_is_told_beforehand_and_held_to_the_same_rule(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
@@ -216,12 +276,12 @@ async def test_a_staff_retry_is_told_beforehand_and_held_to_the_same_rule(
 
     listed = {
         entry.grading.submission_number: entry.grading
-        for entry in await gradings.list_gradings(setup, manager, entered.task)
+        for entry in await grading.list_gradings(setup, manager, entered.task)
     }
     assert (listed[1].retry_limit, listed[2].retry_limit) == (1, None)
     first = listed[1].id
 
-    retried = await gradings.retry(setup, manager, first)
+    retried = await grading.retry(setup, manager, first)
 
     assert (retried.attempt, retried.status, retried.limit, retried.latest) == (
         2,
@@ -233,18 +293,18 @@ async def test_a_staff_retry_is_told_beforehand_and_held_to_the_same_rule(
     told = await _told(setup, entered, 1)
     assert (told.status, told.limit) == (SubmissionState.OVER_LIMIT, 1)
     # Retried again with no room, it ends over the limit again.
-    again = await gradings.retry(setup, manager, retried.id)
+    again = await grading.retry(setup, manager, retried.id)
     assert (again.attempt, again.status) == (3, GradingStatus.OVER_LIMIT)
 
     # The most raised, there is room, and the list says a retry grades it.
     await _most(setup, acme, entered, 2)
     (latest,) = [
         entry.grading
-        for entry in await gradings.list_gradings(setup, manager, entered.task)
+        for entry in await grading.list_gradings(setup, manager, entered.task)
         if entry.grading.submission_number == 1 and entry.grading.latest
     ]
     assert (latest.status, latest.limit, latest.retry_limit) == (GradingStatus.OVER_LIMIT, 1, None)
-    graded = await gradings.retry(setup, manager, again.id)
+    graded = await grading.retry(setup, manager, again.id)
     assert (graded.attempt, graded.status, graded.limit) == (4, GradingStatus.QUEUED, None)
 
 
@@ -262,8 +322,8 @@ async def test_the_earliest_delayed_submissions_are_the_ones_graded(
     rows = await _rows(setup)
 
     # One place is left: the later one, retried first, leaves it to the earlier.
-    later = await gradings.retry(setup, manager, _latest(rows, 3).id)
-    earlier = await gradings.retry(setup, manager, _latest(rows, 2).id)
+    later = await grading.retry(setup, manager, _latest(rows, 3).id)
+    earlier = await grading.retry(setup, manager, _latest(rows, 2).id)
 
     assert (later.status, earlier.status) == (GradingStatus.OVER_LIMIT, GradingStatus.QUEUED)
 
@@ -292,7 +352,7 @@ async def test_a_save_that_lowers_the_most_regrades_under_the_most_it_saves(
     assert isinstance(saved, task_save.Published)
     assert asked.value.extra["regrades"] == 2
     over = [
-        (row.submission_number, row.status == GradingStatus.OVER_LIMIT)
+        (row.submission.number, row.status == GradingStatus.OVER_LIMIT)
         for row in await _rows(setup)
         if row.attempt == 2
     ]
@@ -312,13 +372,13 @@ async def test_a_saves_question_counts_a_run_the_sweep_settled_as_its_regrade_do
     await _submit(setup, acme, entered, clock, "key-0002-bbbb")
     await _most(setup, acme, entered, 1)
     second = _latest(await _rows(setup), 2)
-    assert second.run_id is not None
-    clock.advance(MACHINE_WAIT)
+    assert second.pipeline_id is not None
+    acme.fake.ci.abandon()
     await _swept(setup)
 
     async with setup.unit_of_work() as ctx:
-        asked, _ = await gradings.to_regrade(ctx, entered.task)
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+        asked, _ = await grading.to_regrade(ctx, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
 
     assert (rejudged.queued, rejudged.over_limit) == (1, 1)
     assert asked == rejudged.queued
@@ -337,14 +397,15 @@ async def test_a_rejudge_grades_the_earliest_delayed_and_ends_the_rest_over_the_
     await _stands(setup, 3, **FAILED)
     async with setup.unit_of_work() as ctx:
         # What a save's confirmation would say runs again: not the third.
-        assert await gradings.to_regrade(ctx, entered.task) == (2, 0)
-        assert await gradings.to_regrade(ctx, entered.task, limit=3) == (3, 0)
+        assert await grading.to_regrade(ctx, entered.task) == (2, 0)
+        assert await grading.to_regrade(ctx, entered.task, limit=3) == (3, 0)
 
-    rejudged = await gradings.rejudge(setup, manager, entered.task)
+    rejudged = await grading.rejudge(setup, manager, entered.task)
+    await setup.settle()
 
     assert (rejudged.queued, rejudged.over_limit) == (2, 1)
     rows = await _rows(setup)
-    assert [(row.submission_number, row.attempt, row.status) for row in rows] == [
+    assert [(row.submission.number, row.attempt, row.status) for row in rows] == [
         (1, 1, GradingStatus.DONE),
         (1, 2, GradingStatus.DISPATCHED),
         (2, 1, GradingStatus.SYSTEM_ERROR),
@@ -353,6 +414,6 @@ async def test_a_rejudge_grades_the_earliest_delayed_and_ends_the_rest_over_the_
         (3, 2, GradingStatus.OVER_LIMIT),
     ]
     # Again: the one over the limit, still without room, is left as it is.
-    again = await gradings.rejudge(setup, manager, entered.task)
+    again = await grading.rejudge(setup, manager, entered.task)
     assert (again.queued, again.left_running, again.over_limit) == (0, 2, 0)
     assert len(await _rows(setup)) == 6

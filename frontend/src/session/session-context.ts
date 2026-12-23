@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { ApiError } from '@/api/problem';
-import type { Me } from '@/api/types';
+import type { Me } from '@/api/schema';
 
 /** `unavailable` keeps a backend hiccup from telling a signed-in person to sign in. */
 export type Session =

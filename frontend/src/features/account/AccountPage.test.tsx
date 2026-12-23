@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { renderApp } from '@/test/render';
-import { FORGE, server, sessionList, signedIn, signedInAs } from '@/test/server';
+import { FORGEJO, server, sessionList, signedIn, signedInAs } from '@/test/server';
 
 describe('AccountPage', () => {
   it('shows the Forgejo-owned profile read-only, with a way to change it', async () => {
@@ -13,7 +13,7 @@ describe('AccountPage', () => {
     await waitFor(() =>
       expect(screen.getByText('Change in Forgejo').closest('a')).toHaveAttribute(
         'href',
-        `${FORGE}/user/settings`,
+        `${FORGEJO}/user/settings`,
       ),
     );
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
@@ -35,7 +35,7 @@ describe('AccountPage', () => {
     ]) {
       expect(screen.getByRole('link', { name })).toHaveAttribute(
         'href',
-        `${FORGE}${path}`,
+        `${FORGEJO}${path}`,
       );
     }
     expect(screen.queryByRole('link', { name: 'SSH keys' })).not.toBeInTheDocument();

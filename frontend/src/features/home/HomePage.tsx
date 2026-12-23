@@ -5,6 +5,7 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { CardGrid, HubCard } from '@/ui/HubCard';
 import { PageLink } from '@/ui/PageLink';
+import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
 import { Stack } from '@/ui/layout';
@@ -72,7 +73,6 @@ function SignedInHome() {
   );
 }
 
-/** Signed out it is the door and the public contests; signed in, your orgs, workflows and contests. */
 export function HomePage() {
   const session = useSession();
   const location = useLocation();
@@ -86,6 +86,10 @@ export function HomePage() {
       </BodyText>
 
       {session.status === 'loading' && <PageSkeleton rows={1} />}
+
+      {session.status === 'unavailable' && (
+        <ErrorBlock error={session.error} onRetry={session.retry} />
+      )}
 
       {session.status === 'signed-out' && (
         <>

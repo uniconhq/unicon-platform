@@ -1,26 +1,18 @@
 """One run over its memory limit, graded on the running compose stack in
-the same exec step as runs that pass, through a pipeline the forge builds,
-on a grading machine.
-
-An organiser makes an org, a contest and a task on its own copy of
-`judgekit/classic@v1` through the API: four runs of an entrant's C
-program, each reading two numbers to add and how many megabytes to hold
-first. Three hold nothing; one holds 512 MB under the task's 64 MB. The
-entrant submits the program.
-The run over its memory ends `memory_limit`, and the other three are still
-compared with their answers and accepted: the kernel killing a process in
-one box neither fails the step nor stops the runs beside it.
+the same exec step as runs that pass, on a grading machine. The kernel
+killing a process in one box neither fails the step nor stops the runs
+beside it.
 
 That holds on a grading machine whose cgroup tree counts a kill only in
 the group it happened in (`memory_localevents`, which the setup script
 mounts it with). Without it, the step container's own `memory.events`
 counts the box's kill and Docker marks the container OOM-killed. The test
-needs a grading machine with
-exec's shape, so, like the escape test, it is skipped unless
-`UNICON_E2E_ESCAPE` is set, besides `UNICON_E2E_URL`. It is skipped too
-when `UNICON_E2E_SHARED_KILLS` says the machine counts kills up the tree,
-as the stand-in grading machine in a container does: its cgroup namespace
-is private, so it cannot remount the tree with `memory_localevents`.
+needs a grading machine with exec's shape, so, like the escape test, it is
+skipped unless `UNICON_E2E_ESCAPE` or `UNICON_E2E_STANDARD` is set. It is
+skipped too when `UNICON_E2E_SHARED_KILLS` says the machine counts kills up
+the tree, as the stand-in grading machine in a container does: its cgroup
+namespace is private, so it cannot remount the tree with
+`memory_localevents`.
 """
 
 from __future__ import annotations
@@ -46,11 +38,12 @@ from tests.e2e.api import (
     write_contest,
 )
 from tests.e2e.stack import needs_stack
+from tests.e2e.standard import ASKED
 
 pytestmark = [
     needs_stack,
     pytest.mark.skipif(
-        not os.environ.get("UNICON_E2E_ESCAPE"),
+        not (os.environ.get("UNICON_E2E_ESCAPE") or ASKED),
         reason="UNICON_E2E_ESCAPE says no grading machine with exec's shape is up",
     ),
     pytest.mark.skipif(
@@ -81,12 +74,10 @@ int main(void) {
     return 0;
 }
 """
-"""Adds two numbers after holding as many megabytes as it is told, each
-written to so the memory is really taken."""
+"""Each megabyte is written to so the memory is really taken."""
 
 RUNS = {"1": (1, 2, 0), "2": (3, 4, 0), "3": (5, 6, 512), "4": (7, 8, 0)}
-"""Each run's two numbers and the megabytes it holds; run 3 holds eight
-times the task's memory limit."""
+"""Each run's two numbers and the megabytes it holds."""
 
 TASK = """\
 name: Sum

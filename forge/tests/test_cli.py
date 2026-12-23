@@ -1,7 +1,4 @@
-"""`unicon-forge migrate` reads the database URL itself and brings an empty
-database to the latest migration, and `unicon-forge reconcile` runs the
-reconcile pass once over the settings it reads and logs what it did.
-"""
+"""The `unicon-forge` commands: `migrate` and `reconcile`."""
 
 import json
 import logging
@@ -10,8 +7,8 @@ import pytest
 from sqlalchemy import create_engine, inspect
 
 from forge.cli import main
-from forge.settings import TEST_KEY
-from forge.testing import EXEC_IMAGE
+from forge.services.submissions.recovering import Reconciled
+from forge.testing import EXEC_IMAGE, STANDARD_IMAGE, TEST_KEY
 
 
 def test_migrate_brings_an_empty_database_to_the_latest_migration(
@@ -37,9 +34,11 @@ def test_reconcile_runs_the_pass_once_and_logs_what_it_did(
         "UNICON_DATABASE_URL": migrated_database_url,
         "UNICON_TOKEN_ENCRYPTION_KEY": TEST_KEY,
         "UNICON_SESSION_SIGNING_KEY": TEST_KEY,
-        "UNICON_FORGE": "fake",
-        "UNICON_FORGE_PUBLIC_URL": "http://forge.test",
+        "UNICON_EVENT_SECRET": TEST_KEY,
+        "UNICON_GIT_HOST": "fake",
+        "UNICON_FORGEJO_PUBLIC_URL": "http://forgejo.test",
         "UNICON_EXEC_IMAGE": EXEC_IMAGE,
+        "UNICON_STANDARD_IMAGE": STANDARD_IMAGE,
     }.items():
         monkeypatch.setenv(name, value)
     root = logging.getLogger()
@@ -56,9 +55,29 @@ def test_reconcile_runs_the_pass_once_and_logs_what_it_did(
         if '"reconcile.done"' in line
     ]
     assert (done["contests"], done["submissions"], done["inserted"]) == (0, 0, 0)
+    assert done["unread"] == []
 
 
-def test_describe_workflows_runs_against_the_configured_forge(
+@pytest.mark.parametrize(
+    "left",
+    [
+        Reconciled(1, 3, 1, unread=("acme/spring",)),
+        Reconciled(1, 3, 1, clashing=("submission 2",)),
+    ],
+)
+def test_a_reconcile_that_left_something_fails_the_command(
+    monkeypatch: pytest.MonkeyPatch, left: Reconciled
+) -> None:
+    async def one_left() -> Reconciled:
+        return left
+
+    monkeypatch.setattr("forge.cli._reconcile", one_left)
+    monkeypatch.setattr("forge.log.setup", lambda: None)
+
+    assert main(["reconcile"]) == 1
+
+
+def test_describe_workflows_runs_against_the_configured_git_host(
     migrated_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name, value in {
@@ -66,9 +85,11 @@ def test_describe_workflows_runs_against_the_configured_forge(
         "UNICON_DATABASE_URL": migrated_database_url,
         "UNICON_TOKEN_ENCRYPTION_KEY": TEST_KEY,
         "UNICON_SESSION_SIGNING_KEY": TEST_KEY,
-        "UNICON_FORGE": "fake",
-        "UNICON_FORGE_PUBLIC_URL": "http://forge.test",
+        "UNICON_EVENT_SECRET": TEST_KEY,
+        "UNICON_GIT_HOST": "fake",
+        "UNICON_FORGEJO_PUBLIC_URL": "http://forgejo.test",
         "UNICON_EXEC_IMAGE": EXEC_IMAGE,
+        "UNICON_STANDARD_IMAGE": STANDARD_IMAGE,
     }.items():
         monkeypatch.setenv(name, value)
     root = logging.getLogger()

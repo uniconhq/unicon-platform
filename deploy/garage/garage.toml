@@ -1,12 +1,10 @@
 # Garage, the S3-compatible store behind Forgejo LFS and every large Unicon
-# object. One node, one replica: this is a single-machine deployment, and a
-# second replica on the same disk buys nothing.
+# object. One node, one replica: a second replica on the same disk buys
+# nothing.
 #
-# rpc_secret and the admin token are not here. They come from GARAGE_RPC_SECRET
-# and GARAGE_ADMIN_TOKEN in deploy/.env, because this file is committed.
-#
-# A fresh node has no cluster layout and answers nothing until one is applied.
-# bootstrap does that (garage.py), then creates the buckets and the two keys.
+# rpc_secret and the admin token come from deploy/.env, because this file is
+# committed. A fresh node answers nothing until a cluster layout is applied,
+# which bootstrap does.
 
 replication_factor = 1
 consistency_mode = "consistent"

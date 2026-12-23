@@ -1,10 +1,6 @@
 """Who holds a role at an org, a contest or a task, and adding, moving and
-removing them. The same three routes are served under each kind of scope,
-made by `router_at`, so each kind gets its own operation names in the
-document. Listing needs the observer role at the scope and changing needs
-manager; forge refuses a manager granting or removing admin, removing the
-last admin, and giving a role to a contestant of the contest, and each
-refusal comes back with its code.
+removing them. The same routes are served under each kind of scope, made by
+`router_at`, so each kind gets its own operation names in the document.
 """
 
 from typing import Annotated
@@ -14,14 +10,32 @@ from forge.api import roles
 from forge.api.access import Organiser
 from forge.api.types import Role, ScopeKind
 
+from unicon.api.deps import CurrentSession
 from unicon.api.guard import PREFIX, require
-from unicon.schemas.roles import GrantRequest, Holder
+from unicon.schemas.roles import Abilities, GrantRequest, Holder
 
 NO_CONTENT = status.HTTP_204_NO_CONTENT
 
+abilities = APIRouter(prefix="/roles", tags=["roles"])
+
+
+@abilities.get(
+    "/abilities",
+    operation_id="getRoleAbilities",
+    summary="What each role lets its holder do at each kind of place",
+    response_model=Abilities,
+)
+async def get_role_abilities(_session: CurrentSession) -> dict[str, dict[str, roles.Abilities]]:
+    """Each role at an org, a contest and a task, the lowest first: the role
+    below it, whose abilities it has too, and what it adds.
+    """
+    return {
+        kind.value: {role.value: told for role, told in held.items()}
+        for kind, held in roles.abilities().items()
+    }
+
 
 def router_at(kind: ScopeKind) -> APIRouter:
-    """The role routes under the prefix of `kind`."""
     name = kind.value.capitalize()
     router = APIRouter(prefix=PREFIX[kind], tags=["roles"])
     Observer = Annotated[Organiser, Depends(require(Role.OBSERVER, kind))]

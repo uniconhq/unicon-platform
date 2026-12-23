@@ -15,6 +15,7 @@ export function Textarea({
   rows = 4,
   description,
   placeholder,
+  error,
   onCommit,
 }: {
   label: string;
@@ -27,6 +28,7 @@ export function Textarea({
   rows?: number;
   description?: string;
   placeholder?: string;
+  error?: string;
   onCommit?: () => void;
 }) {
   return (
@@ -37,6 +39,7 @@ export function Textarea({
       onBlur={onCommit}
       description={description}
       placeholder={placeholder}
+      error={error}
       readOnly={readOnly}
       autoFocus={autoFocus}
       required={required}

@@ -4,11 +4,7 @@ import { Button } from './Button';
 import { Modal } from './Modal';
 import { ErrorBlock } from './feedback/ErrorBlock';
 
-/**
- * A dialog that asks before something is done: its text, the refusal under
- * the `refused` heading if the last try failed, then the confirm button and
- * the cancel button, which closes it.
- */
+/** Stays open while its change is sent, which closing it would not call off. */
 export function ConfirmDialog({
   opened,
   onClose,
@@ -37,7 +33,7 @@ export function ConfirmDialog({
   refused?: string;
 }) {
   return (
-    <Modal opened={opened} onClose={onClose} title={title}>
+    <Modal opened={opened} onClose={onClose} title={title} dismissable={!loading}>
       <Stack gap="sm">
         {children}
         {error !== null && error !== undefined && (
@@ -52,7 +48,7 @@ export function ConfirmDialog({
           >
             {confirm}
           </Button>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={loading} onClick={onClose}>
             {cancel}
           </Button>
         </Group>

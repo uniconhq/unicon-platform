@@ -5,10 +5,20 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { FormulaCard } from './FormulaCard';
 import { specCatalogue } from '@/test/catalogue';
-import type { FormulaScope } from './parse';
+import { checked } from '@/test/formulas';
+import type { FormulaAnswer } from './check';
+import type { FormulaScope } from './pieces';
 
 const scope: FormulaScope = { where: 'task', names: ['late'], sets: [], each: [] };
 const names = new Map([['late', { kind: 'fact', description: 'Seconds late' }]]);
+/** The server's answer for `text`: a line that does not read has no tree. */
+function answer(text: string): FormulaAnswer {
+  return {
+    ...checked(text, text.trim().endsWith('+') ? { tree: null, names: [] } : {}),
+    text,
+    at: '',
+  };
+}
 function card(value: string, disabled = false) {
   return (
     <FormulaCard
@@ -16,7 +26,9 @@ function card(value: string, disabled = false) {
       head={<h3>Points</h3>}
       label="points"
       name="points"
+      kind="number"
       value={value}
+      answer={answer(value)}
       onChange={() => undefined}
       scope={scope}
       catalogue={specCatalogue()}
@@ -54,7 +66,9 @@ it('shows a card’s problem in place of the formula’s words', () => {
       head={<h3>Points</h3>}
       label="points"
       name="points"
+      kind="number"
       value="1"
+      answer={answer('1')}
       onChange={() => undefined}
       scope={scope}
       catalogue={specCatalogue()}
@@ -94,4 +108,65 @@ it('closes existing completion and refuses document edits after being disabled',
   expect(view.state.doc.toString()).toBe('la');
   rendered.rerender(card('late', true));
   expect(view.state.doc.toString()).toBe('late');
+});
+
+it('names the line’s problem as its description, said as it changes', () => {
+  const wrong = {
+    ...answer('late +'),
+    problems: [{ at: [5, 6] as [number, number], text: 'Something goes here.' }],
+  };
+  renderWithProviders(
+    <FormulaCard
+      head={<h3>Points</h3>}
+      label="points"
+      name="points"
+      kind="number"
+      value="late +"
+      answer={wrong}
+      onChange={() => undefined}
+      scope={scope}
+      catalogue={specCatalogue()}
+      names={names}
+    />,
+  );
+  const line = screen.getByRole('textbox', { name: 'points' });
+  expect(line).toHaveAttribute('aria-invalid', 'true');
+  expect(line).toHaveAccessibleDescription('Something goes here.');
+  expect(screen.getByText('Something goes here.')).toHaveAttribute(
+    'aria-live',
+    'polite',
+  );
+});
+
+it('shows no words of an older text while the line is written', () => {
+  const rendered = renderWithProviders(
+    <FormulaCard
+      head={<h3>Points</h3>}
+      label="points"
+      name="points"
+      kind="number"
+      value="late"
+      answer={{ ...answer('late'), words: 'How late it was.' }}
+      onChange={() => undefined}
+      scope={scope}
+      catalogue={specCatalogue()}
+      names={names}
+    />,
+  );
+  expect(screen.getByText('How late it was.')).toBeVisible();
+  rendered.rerender(
+    <FormulaCard
+      head={<h3>Points</h3>}
+      label="points"
+      name="points"
+      kind="number"
+      value="late * 2"
+      answer={{ ...answer('late'), words: 'How late it was.' }}
+      onChange={() => undefined}
+      scope={scope}
+      catalogue={specCatalogue()}
+      names={names}
+    />,
+  );
+  expect(screen.queryByText('How late it was.')).toBeNull();
 });

@@ -1,10 +1,6 @@
-"""The blocks a task's values are built from (SIMPLER-CORE.md 9.3 and 14,
-#511): every block in the catalogue works out exactly; a fold reads a
-group's runs with `where`, `weights` and `missing`, a missing report
-counting as its column's worst bound; a fault waits for staff and spreads
-but through an `if` branch not taken; 14.1's formulas give the fractions
-written; one name per block, its form told from what it is given; and a
-tree is kept small at the save and walked without recursion.
+"""The blocks a task's values are built from: every block in the catalogue
+works out exactly, and a tree is kept small at the save and walked without
+recursion.
 """
 
 import re
@@ -43,6 +39,7 @@ from forge.domain.blocks.formula_words import UNREADABLE
 from forge.domain.blocks.numbers import Better, decimal_of, exact, written
 from forge.domain.checks import check_checks
 from forge.domain.definitions import Check, Scoring
+from forge.domain.environment.tools import languages
 from forge.domain.run_results import check_failing
 from forge.domain.run_task import Run
 
@@ -736,7 +733,7 @@ def test_min_given_inputs_that_fit_no_form_is_refused_naming_its_forms(tree: obj
     ]
 
 
-def test_the_stage_4_fold_names_are_gone() -> None:
+def test_the_old_fold_names_are_gone() -> None:
     for name in ("min_runs", "max_runs", "sum_runs", "count_runs"):
         assert name not in CATALOGUE
         assert problems({"v": fold(name, "st1", "score")})
@@ -981,11 +978,10 @@ def test_an_exec_blocks_inputs_are_a_folder_a_language_and_limits_above_0() -> N
     )
     for bad in ("mean", "/mean/", "a/../b/", "a//b/", 3):
         assert problems({"v": program(program=bad)}) == [(("values", "v", "program"), folder)]
-    assert problems({"v": program(language="go")}) == [
+    assert problems({"v": program(language="cobol")}) == [
         (
             ("values", "v", "language"),
-            "Give the program's language, one of c, cpp, java, python, javascript, "
-            "typescript, kotlin, csharp, rust, r, ruby, ipynb.",
+            f"Give the program's language, one of {', '.join(languages())}.",
         )
     ]
     assert problems({"v": program(time_limit=0, memory_limit=-1)}) == [
@@ -1063,3 +1059,9 @@ def test_a_blocks_words_name_each_of_its_inputs_in_backticks() -> None:
         named = set(re.findall(r"`([^`]*)`", block.words))
         inputs = {name for form in block.forms for name in form.inputs}
         assert named == inputs, block.name
+
+
+def test_a_block_for_a_leaderboards_column_only_is_named_so_in_a_tasks_value() -> None:
+    found = problems({"v": {"block": "sum_best", "of": [1, 2]}})
+
+    assert found == [(("values", "v"), "sum_best is for a leaderboard's column only.")]

@@ -1,5 +1,5 @@
 import { Group } from '@mantine/core';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type SubmitEvent, type ReactNode } from 'react';
 import { Button } from './Button';
 import { TextInput } from './TextInput';
 
@@ -8,9 +8,7 @@ export type Target = { username: string } | { email: string };
 
 /**
  * A form that invites someone by username or email address, in one field: a
- * Forgejo username has no `@`, so what has one is an address. `onInvite`
- * sends it and says whether it went, which clears the field. `children` sit
- * between the field and Invite; `outcome` after it.
+ * Forgejo username has no `@`, so what has one is an address.
  */
 export function InviteForm({
   name,
@@ -46,7 +44,7 @@ export function InviteForm({
 }) {
   const [typed, setTyped] = useState('');
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     const target = typed.trim();
     if (target === '') return;
@@ -66,6 +64,7 @@ export function InviteForm({
         value={typed}
         onChange={setTyped}
         disabled={disabled}
+        readOnly={loading}
         required={required}
       />
       {children}

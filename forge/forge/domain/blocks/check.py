@@ -1,32 +1,13 @@
-"""The structural check of a task's values against the catalogue (the
-leaderboards note's 6.1, SIMPLER-CORE.md 9.5): every node a block the
-catalogue has or a leaf, each input of the kind its block takes, every name
-a leaf reads existing, a run's column read only inside a fold over its
-group, and no value reading itself through others. Group and value names
-are one set, none named like a fact, and `all` is every run's. A block with
-more than one form is checked against the one its node fits, by the inputs
-it is given and whether each is a group's runs; a node fitting none is
-refused naming the forms. A form or a leaf only a leaderboard's column may use
-(`Scope.LEADERBOARD`, `LEADERBOARD_LEAVES`) is refused in a task's value, naming
-where it belongs. A tree is at most `MOST_NODES` nodes and
-`MOST_DEPTH` deep, and a task has at most `MOST_VALUES` values and
-`MOST_GROUPS` groups, each measured before anything is walked, since every
-read of a leaderboard works every value of every submission out.
-
-A value holds one `entered` block at most, its bounds numbers written
-out, the lower first, and one `exec` block at most, its program a folder,
-its language one `unicon/exec` takes and its limits numbers more
-than 0; the save checks the folder and its `program.yaml`
-(`run_task`).
-
-What each value reads directly is recorded (`Reads`), so the save can tell
-which runs a value shown during the contest reads, and whether it reads a
-fact, through other values too (`ValuesCheck.through`).
+"""The structural check of a task's values against the catalogue. Limits on a
+tree's size and a task's values and groups are measured before anything is
+walked, since every read of a leaderboard works every value of every
+submission out.
 """
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import Any, Protocol
 
 from forge.domain.blocks.catalogue import (
     ALL,
@@ -34,7 +15,6 @@ from forge.domain.blocks.catalogue import (
     ENTERED,
     EXEC,
     FACTS,
-    LANGUAGES,
     LEAVES,
     NUMBERS,
     PICKS,
@@ -47,13 +27,16 @@ from forge.domain.blocks.catalogue import (
     Kind,
     Scope,
 )
-from forge.domain.blocks.formula_words import unreadable_problem
+from forge.domain.blocks.formula_words import NO_FORMULA, unreadable_problem
 from forge.domain.blocks.tree_reads import reached
 from forge.domain.definitions import VALUE_NAME, Part
+from forge.domain.environment.tools import languages
 from forge.domain.yaml_models import Path, is_number
 
 Found = list[tuple[Path, str]]
 
+# These bound every walk of a stored tree, a live task's included, so lowering
+# one stops the live tasks past it from being graded.
 MOST_NODES = 1000
 """The most nodes a value's tree holds, every number, leaf and block."""
 MOST_DEPTH = 64
@@ -62,7 +45,6 @@ MOST_VALUES = 200
 """The most values a task has, so the trees a submission is worked out
 from hold at most `MOST_VALUES` times `MOST_NODES` nodes."""
 MOST_GROUPS = 200
-"""The most groups a task has, besides `all`."""
 
 _LEAF_WORDS = (
     "Give a number, a block such as {block: add, of: [...]}, or what it reads: "
@@ -72,11 +54,6 @@ _LEAF_WORDS = (
 
 @dataclass(frozen=True, slots=True)
 class Reads:
-    """What one value's tree reads directly: groups, through a fold's
-    `over` or a run's column; other values; facts; each run column, by its
-    group; and the blocks it uses that read beyond its runs (`READING`).
-    """
-
     groups: frozenset[str] = frozenset()
     values: frozenset[str] = frozenset()
     facts: frozenset[str] = frozenset()
@@ -87,8 +64,7 @@ class Reads:
 @dataclass(frozen=True, slots=True)
 class ValuesCheck:
     """Every problem with a task's values, each at its path below
-    `scoring`, what each value that is there reads directly, what it gives,
-    and the words of each that gives an outcome column's word as it is.
+    `scoring`, and what each value reads directly and gives.
     """
 
     problems: Found
@@ -98,8 +74,7 @@ class ValuesCheck:
 
     def through(self, name: str) -> Reads:
         """What the value `name` reads, directly or through the values it
-        reads, itself among them.
-        """
+        reads, itself among them."""
         groups: set[str] = set()
         facts: set[str] = set()
         columns: set[tuple[str, str]] = set()
@@ -123,7 +98,7 @@ class ValuesCheck:
 def same_value(first: object, second: object) -> bool:
     """Whether two values of a task's file are the same value: true or false
     only ever equal to themselves, and a number equal to another of the same
-    amount, never to text; a run's part the same as its number.
+    amount, never to text.
     """
     first = first.number if isinstance(first, Part) else first
     second = second.number if isinstance(second, Part) else second
@@ -135,17 +110,12 @@ def same_value(first: object, second: object) -> bool:
 
 
 def check_names(groups: Iterable[str], values: Iterable[str]) -> Found:
-    """Group and value names: each written as a value's name is, none
-    `all`, which `show` picks runs by, none named like
-    a fact, none a word a formula reads as an
-    operator or a constant, and none both a group and a value.
-    """
     found: Found = []
     taken = set(groups)
     for kind, names in (("groups", taken), ("values", values)):
         for name in names:
             at: Path = (kind, name)
-            if not isinstance(name, str) or not VALUE_NAME.match(name):
+            if not VALUE_NAME.match(name):
                 found.append(
                     (
                         at,
@@ -185,13 +155,10 @@ def check_values(
     texts: Collection[str] = (),
     words: Mapping[str, Sequence[str]] | None = None,
 ) -> ValuesCheck:
-    """Check each of a task's values, `groups` the task's groups besides
-    `all`, `columns` each column of a run, with none for a number a fold may
-    read and the reason for any other, `texts` the columns that are text a
-    formula may read (the text of an input set for each run and an
-    outcome's word; a step's text output is not among them), `words` each
-    outcome column's words, and `keys` each task's own value set for each
-    run, with the values its runs take, which `weights` may name.
+    """Check each of a task's values. `columns` maps each column of a run to
+    none for a number a fold may read and the reason for any other; `texts`
+    are the columns that are text a formula may read (a step's text output
+    is not among them).
     """
     too_many: Found = [
         (
@@ -255,7 +222,7 @@ def check_values(
 
 def column_given(name: str, values: Mapping[str, object]) -> str | None:
     """The run column a value gives as it is, a picked run's or through
-    another such value, followed without loops; none otherwise."""
+    another such value; none otherwise."""
     seen: set[str] = set()
     while name not in seen:
         seen.add(name)
@@ -283,7 +250,7 @@ class _Reading:
 
 READING = (ENTERED, EXEC)
 """The blocks that read beyond a submission's runs and facts, each once in
-a value at most, which `Reads.blocks` records."""
+a value at most."""
 _ONE_WHY = {
     ENTERED: "a mark entered for it is the value's own",
     EXEC: "its program's steps are named after it",
@@ -320,8 +287,8 @@ class _Checker:
 
     def node(self, at: Path, node: object, wanted: BlockInput, over: str | None) -> None:
         """Check one node given to an input that takes `wanted`, `over` the
-        group whose runs the innermost fold around it reads them once for
-        each of, when the input is read per run.
+        group the innermost fold around it reads, when the input is read per
+        run.
         """
         if wanted.plain:
             if isinstance(node, bool) or not is_number(node):
@@ -341,7 +308,7 @@ class _Checker:
         match wanted.kind:
             case Kind.RUNS:
                 self._runs(at, node)
-            case Kind.RESULTS | Kind.NAME | Kind.DIRECTIONS:
+            case Kind.RESULTS | Kind.NAME | Kind.DIRECTIONS | Kind.SUBMISSION:
                 self.refuse(at, ONLY_LEADERBOARDS)
             case Kind.WEIGHTS:
                 self._weights(at, node)
@@ -372,14 +339,19 @@ class _Checker:
                         "program.yaml, such as programs/mean/.",
                     )
             case Kind.LANGUAGE:
-                if node not in LANGUAGES:
-                    self.refuse(at, f"Give the program's language, one of {', '.join(LANGUAGES)}.")
+                if node not in languages():
+                    self.refuse(
+                        at, f"Give the program's language, one of {', '.join(languages())}."
+                    )
 
     def _number(self, at: Path, node: object, over: str | None, *, text: bool = False) -> None:
         if isinstance(node, bool):
             self.refuse(at, "Give a number, 1 or 0, not true or false.")
             return
         if is_number(node):
+            return
+        if not node:
+            self.refuse(at, NO_FORMULA)
             return
         if not isinstance(node, dict):
             self.refuse(at, _LEAF_WORDS)
@@ -436,33 +408,16 @@ class _Checker:
                         f"There is no fact called {named}. A value may read "
                         f"{', '.join(TASK_FACTS)}.",
                     )
+            case _:
+                pass
 
     def _block(self, at: Path, node: Mapping[str, object], over: str | None) -> None:
-        name = node["block"]
-        block = CATALOGUE.get(name) if isinstance(name, str) else None
-        if block is None:
-            self.refuse(
-                (*at, "block"),
-                f"{name} is not a block Unicon has. The blocks are {', '.join(CATALOGUE)}.",
-            )
+        found = block_given(
+            at, node, Scope.LEADERBOARD, f"a leaderboard's column. {ONLY_LEADERBOARDS}", self.refuse
+        )
+        if found is None:
             return
-        form = form_of(block, node, Scope.LEADERBOARD)
-        if form is None:
-            self.refuse(at, forms_words(block, Scope.LEADERBOARD))
-            return
-        if form.scope is Scope.LEADERBOARD:
-            self.refuse(
-                at,
-                f"{block.name} given {form.given} is for a leaderboard's column. "
-                f"{ONLY_LEADERBOARDS}",
-            )
-            return
-        for key in node:
-            if key != "block" and key not in form.inputs:
-                self.refuse(
-                    (*at, str(key)),
-                    f"{block.name} has no input called {key}. It takes {', '.join(form.inputs)}.",
-                )
+        block, form = found
         if block.name in READING:
             self.reading.blocks[block.name] = self.reading.blocks.get(block.name, 0) + 1
         if block.name == ENTERED:
@@ -488,7 +443,10 @@ class _Checker:
                 if not wanted.optional:
                     self.refuse((*at, key), f"{block.name} needs its input {key}.")
                 continue
-            self._given(block, (*at, key), node[key], wanted, inner if wanted.per_run else over)
+            scope = inner if wanted.per_run else over
+            nodes, _ = nodes_given((*at, key), block, node[key], wanted, self.refuse)
+            for each_at, each in nodes:
+                self.node(each_at, each, wanted, scope)
         self.missing = outer
 
     def _unlisted(self, at: Path, given: object) -> None:
@@ -506,7 +464,6 @@ class _Checker:
             )
 
     def _outcome_column(self, node: object) -> str | None:
-        """The outcome column `node` reads as it is, none otherwise."""
         leaf = leaf_of(node) if isinstance(node, dict) else None
         column: str | None = None
         if (
@@ -519,23 +476,6 @@ class _Checker:
         elif leaf is not None and leaf[0] == "value" and isinstance(leaf[1], str):
             column = column_given(leaf[1], self.values)
         return column if column in self.words else None
-
-    def _given(
-        self, block: Block, at: Path, given: object, wanted: BlockInput, over: str | None
-    ) -> None:
-        if wanted.least is None:
-            if isinstance(given, list):
-                self.refuse(at, f"This input of {block.name} takes one node, not a list.")
-                return
-            self.node(at, given, wanted, over)
-            return
-        if not isinstance(given, list):
-            self.refuse(at, f"This input of {block.name} takes a list of {_count(wanted)}.")
-            return
-        if len(given) < wanted.least or (wanted.most is not None and len(given) > wanted.most):
-            self.refuse(at, f"{block.name} takes {_count(wanted)} here, not {len(given)}.")
-        for index, each in enumerate(given):
-            self.node((*at, index), each, wanted, over)
 
     def _bounds(self, at: Path, node: Mapping[str, object]) -> None:
         least, most = node.get("at_least"), node.get("at_most")
@@ -569,7 +509,6 @@ class _Checker:
         self.reading.groups.add(named)
 
     def _mixed(self, at: Path, form: Form, node: Mapping[str, object]) -> None:
-        """Refuse `==`, `!=`, `if` or `otherwise` given a number and a text."""
         kinds: list[Kind] = []
         for key, wanted in form.inputs.items():
             if wanted.kind is not Kind.NUMBER_OR_TEXT or key not in node:
@@ -661,8 +600,6 @@ class _Checker:
         return True
 
     def _tree_gives(self, node: object, seen: set[str]) -> Kind:
-        """What `node` gives, from the form and its children: a number when
-        it is not a tree that gives text or a run."""
         if isinstance(node, bool) or not isinstance(node, dict):
             return Kind.NUMBER
         if set(node) == {"text"} and isinstance(node.get("text"), str):
@@ -757,17 +694,70 @@ _FACT_WHY = {
 def form_of(
     block: Block, node: Mapping[str, object], leaving_out: Scope | None = None
 ) -> Form | None:
-    """The form of `block` a node means: the one its inputs fit, by name and
-    by whether each is a group's runs or a task's results; else the only
-    form usable where the block is, those whose scope is not `leaving_out`,
-    so its inputs are checked one by one; none when they fit no form of
-    several.
+    """The form of `block` a node means: the one its inputs fit; else the
+    only form whose scope is not `leaving_out`, so its inputs are checked one
+    by one; none when they fit no form of several.
     """
     for form in block.forms:
         if _fits(form, node):
             return form
     usable = [form for form in block.forms if form.scope is not leaving_out]
     return usable[0] if len(usable) == 1 else None
+
+
+def block_given(
+    at: Path,
+    node: Mapping[str, object],
+    elsewhere: Scope,
+    whose: str,
+    refuse: Callable[[Path, str], None],
+) -> tuple[Block, Form] | None:
+    """The block and the form of it that `node` gives, none once refused. A
+    form of the scope `elsewhere` is for `whose` and refused here."""
+    name = node["block"]
+    block = CATALOGUE.get(name) if isinstance(name, str) else None
+    if block is None:
+        blocks = ", ".join(CATALOGUE)
+        refuse((*at, "block"), f"{name} is not a block Unicon has. The blocks are {blocks}.")
+        return None
+    form = form_of(block, node, elsewhere)
+    if form is None:
+        refuse(at, forms_words(block, elsewhere))
+        return None
+    if form.scope is elsewhere:
+        refuse(at, f"{block.name} given {form.given} is for {whose}")
+        return None
+    for key in node:
+        if key != "block" and key not in form.inputs:
+            refuse(
+                (*at, str(key)),
+                f"{block.name} has no input called {key}. It takes {', '.join(form.inputs)}.",
+            )
+    return block, form
+
+
+def nodes_given(
+    at: Path,
+    block: Block,
+    given: object,
+    wanted: BlockInput,
+    refuse: Callable[[Path, str], None],
+) -> tuple[list[tuple[Path, object]], bool]:
+    """Each node of a block's input at its place, and whether there are as
+    many as the input takes."""
+    if wanted.least is None:
+        if isinstance(given, list):
+            refuse(at, f"This input of {block.name} takes one node, not a list.")
+            return [], False
+        return [(at, given)], True
+    count = f"{'exactly' if wanted.most == wanted.least else 'at least'} {wanted.least} inputs"
+    if not isinstance(given, list):
+        refuse(at, f"This input of {block.name} takes a list of {count}.")
+        return [], False
+    fits = wanted.least <= len(given) and (wanted.most is None or len(given) <= wanted.most)
+    if not fits:
+        refuse(at, f"{block.name} takes {count} here, not {len(given)}.")
+    return [((*at, index), each) for index, each in enumerate(given)], fits
 
 
 def _fits(form: Form, node: Mapping[str, object]) -> bool:
@@ -795,14 +785,12 @@ def _fits(form: Form, node: Mapping[str, object]) -> bool:
 
 
 _GATHERED = ("runs", "results")
-"""The leaves that give many, which tell a fold's forms apart."""
 _GATHERED_BY = {Kind.RUNS: "runs", Kind.RESULTS: "results"}
 _SUBMISSION_BLOCKS = frozenset((*PICKS, "best_each"))
 
 
 def _hint(node: object) -> str | None:
-    """What a child is, when that chooses `otherwise`'s form: text written
-    out, or a block that gives a submission's results."""
+    """What a child is, when that chooses `otherwise`'s form."""
     if not isinstance(node, dict):
         return None
     if set(node) == {"text"}:
@@ -813,8 +801,6 @@ def _hint(node: object) -> str | None:
 
 
 def _kind_message(node: object, got: Kind, columns: Mapping[str, str | None]) -> str:
-    """Why `node`, which gives `got`, is refused where a different kind is
-    read: a run column's own reason when it reads one."""
     if got is Kind.TEXT:
         named = node.get("value") if isinstance(node, dict) else None
         if isinstance(node, dict) and isinstance(node.get("run"), list):
@@ -831,8 +817,6 @@ def _kind_message(node: object, got: Kind, columns: Mapping[str, str | None]) ->
 
 
 def _fits_kind(wanted: Kind, got: Kind) -> bool:
-    """Whether an input that takes `wanted` may be given something that
-    gives `got`."""
     if wanted is Kind.NUMBER:
         return got is Kind.NUMBER
     if wanted is Kind.TEXT:
@@ -847,11 +831,11 @@ def _fits_kind(wanted: Kind, got: Kind) -> bool:
 
 
 def forms_words(block: Block, leaving_out: Scope) -> str:
-    """What `block` takes, naming only the forms usable where the block is:
-    those whose scope is not `leaving_out`."""
+    """What `block` takes, naming only the forms whose scope is not
+    `leaving_out`."""
     forms = [form for form in block.forms if form.scope is not leaving_out]
     if not forms:
-        where = "a leaderboard's column" if leaving_out is Scope.TASK else "a task's value"
+        where = "a task's value" if leaving_out is Scope.TASK else "a leaderboard's column"
         return f"{block.name} is for {where} only."
     takes = "; ".join(
         f"given {form.given}, "
@@ -872,12 +856,9 @@ def values_given(
     declared: Mapping[str, str],
     words: Mapping[str, Sequence[str]],
 ) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
-    """The names of a task's values that give text, in the file's order, as
-    a save's check reads them: a text, a value that gives text, a run's
-    input set for each run that `declared` calls text, or an outcome column
-    of `words`; and the words of each value that gives an outcome column's
-    word as it is, which a check may expect. Any other workflow output stays
-    a number. None of them when the document names no values.
+    """The names of a task's values that give text, in the file's order, and
+    the words of each value that gives an outcome column's word as it is.
+    Any other workflow output stays a number.
     """
     scoring = document.get("scoring")
     if not isinstance(scoring, Mapping):
@@ -903,8 +884,7 @@ def values_given(
 
 def tree_size(tree: object) -> tuple[int, int]:
     """How many nodes a value's tree holds and how deep it is, walked
-    without recursion: every number, leaf and block a block's inputs give,
-    and nothing inside a leaf or a `weights` mapping.
+    without recursion; nothing inside a leaf or a `weights` mapping counts.
     """
     nodes = deepest = 0
     waiting: list[tuple[object, int]] = [(tree, 1)]
@@ -920,22 +900,13 @@ def tree_size(tree: object) -> tuple[int, int]:
     return nodes, deepest
 
 
-def _count(wanted: BlockInput) -> str:
-    if wanted.most == wanted.least:
-        return f"exactly {wanted.least} inputs"
-    return f"at least {wanted.least} inputs"
-
-
 def _folder(node: object) -> bool:
-    """Whether `node` names a folder of the task: a relative path ending in
-    `/`, no segment empty, `.` or `..`."""
     if not isinstance(node, str) or not node.endswith("/") or node.startswith("/"):
         return False
     return all(segment not in ("", ".", "..") for segment in node[:-1].split("/"))
 
 
 def leaf_of(node: Mapping[object, object]) -> tuple[str, object] | None:
-    """A leaf's kind and what it names, when `node` is one."""
     if len(node) != 1:
         return None
     [(key, named)] = node.items()
@@ -947,9 +918,7 @@ def leaf_of(node: Mapping[object, object]) -> tuple[str, object] | None:
 def direct_reads(tree: object) -> tuple[set[str], str | None]:
     """The values a task's value's tree reads directly, and the first thing
     it reads directly that is not another value or a number, in words, if
-    any: a fact, a group's runs, a program, a mark or a fallback. A leaderboard's
-    `best_each` works out again only a tree with none (the leaderboards
-    note's 5.4), which the save checks and a read follows alike."""
+    any. A leaderboard's `best_each` works out again only a tree with none."""
     found: set[str] = set()
     waiting = [tree]
     while waiting:
@@ -974,7 +943,7 @@ def direct_reads(tree: object) -> tuple[set[str], str | None]:
         if name == EXEC:
             return found, "a program's number, through exec"
         if name == ENTERED:
-            return found, "a mark staff enter, through entered"
+            return found, "a mark a manager enters, through entered"
         if name == "otherwise":
             return found, "a fallback for a missing number, through otherwise"
         if form is None or form.given != NUMBERS:
@@ -984,10 +953,10 @@ def direct_reads(tree: object) -> tuple[set[str], str | None]:
 
 
 def _loops(reads: Mapping[str, Reads]) -> Found:
-    """A problem at each value that reads itself through others."""
     found: Found = []
+    values = {name: read.values for name, read in reads.items()}
     for start in reads:
-        path = _cycle(start, reads)
+        path = loop_from(start, values)
         if path is not None:
             found.append(
                 (
@@ -999,37 +968,23 @@ def _loops(reads: Mapping[str, Reads]) -> Found:
     return found
 
 
-def _cycle(start: str, reads: Mapping[str, Reads]) -> list[str] | None:
-    """The values from `start` back to itself, when it reads itself."""
-    waiting: list[list[str]] = [[start]]
-    seen: set[str] = set()
+class _Sortable(Protocol):
+    def __lt__(self, other: Any, /) -> bool: ...
+
+
+def loop_from[T: _Sortable](start: T, reads: Mapping[T, Collection[T]]) -> list[T] | None:
+    """What `start` reads, from it back to itself, when it reads itself. An
+    organiser reads this path in a message, so it is found the same way each
+    time. Each value in a loop gets its own path, which is why this is not
+    `graphlib`'s, which names one loop."""
+    waiting: list[list[T]] = [[start]]
+    seen: set[T] = set()
     while waiting:
         path = waiting.pop()
-        for name in sorted(reads.get(path[-1], Reads()).values):
+        for name in sorted(reads.get(path[-1], ())):
             if name == start:
                 return [*path, name]
             if name not in seen:
                 seen.add(name)
                 waiting.append([*path, name])
     return None
-
-
-__all__ = [
-    "MOST_DEPTH",
-    "MOST_EXEC_NAME",
-    "MOST_GROUPS",
-    "MOST_NODES",
-    "MOST_VALUES",
-    "READING",
-    "Reads",
-    "ValuesCheck",
-    "check_names",
-    "check_values",
-    "column_given",
-    "direct_reads",
-    "form_of",
-    "forms_words",
-    "leaf_of",
-    "same_value",
-    "tree_size",
-]

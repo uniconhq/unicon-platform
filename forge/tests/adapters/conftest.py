@@ -11,18 +11,28 @@ import pytest
 
 from forge.adapters import http
 from forge.adapters.forgejo_http import ForgejoAuth
-from forge.adapters.git.forgejo import ForgejoConfig, ForgejoForge
+from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.settings import ForgejoSettings
 
-CONFIG = ForgejoConfig(
-    public_url="http://forge.test",
-    internal_url="http://forge.internal",
+CONFIG = ForgejoSettings(
+    internal_url="http://forgejo.internal",
     admin_token="admin",
     platform_account="platform-account",
     oauth_client_id="client",
     oauth_client_secret="secret",
-    sign_in_redirect_uri="http://app.test/api/v1/auth/callback",
-    sign_ups_open=True,
+    registration_open=True,
 )
+
+
+def forgejo_of(
+    config: ForgejoSettings = CONFIG, client: http.Http[Any] | None = None
+) -> ForgejoGitHost:
+    return ForgejoGitHost(
+        config,
+        public_url="http://forgejo.test",
+        sign_in_redirect_uri="http://app.test/api/v1/auth/callback",
+        client=client,
+    )
 
 
 @dataclass
@@ -68,14 +78,14 @@ def recorder() -> Recorder:
 
 
 @pytest.fixture
-def forgejo(recorder: Recorder) -> ForgejoForge:
+def forgejo(recorder: Recorder) -> ForgejoGitHost:
     transport = httpx.MockTransport(recorder.handle)
     client = http.Http(
-        httpx.AsyncClient(base_url=CONFIG.internal_url, transport=transport),
-        ForgejoAuth(CONFIG.admin_token),
+        httpx.AsyncClient(base_url=str(CONFIG.internal_url), transport=transport),
+        ForgejoAuth(CONFIG.admin_token.get_secret_value()),
         backoff_seconds=0,
     )
-    return ForgejoForge(CONFIG, client=client)
+    return forgejo_of(client=client)
 
 
 def ok(payload: Any, status: int = 200) -> httpx.Response:

@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { TaskStanding } from '@/api/types';
+import type { Blocker, TaskStanding } from '@/api/schema';
 import { formatDateTime } from '@/lib/time';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
@@ -17,9 +17,37 @@ const ready: TaskStanding[] = standings.map((standing) => ({
   state: { ...standing.state, draft: false, errors: [] },
 }));
 
-/** The settings as given, with each save taken; each save's body. */
-function settingsAt(values: Record<string, unknown>) {
-  const backend = contestSettings({ current: values });
+/** What keeps the draft from opening, as the server says it. */
+const OPENING: Blocker[] = [
+  {
+    text: "race is not one of this contest's tasks. Remove it here, or make a task called race first.",
+    task: null,
+    card: null,
+  },
+  {
+    text: 'The contest has no tasks yet, so entrants would find nothing in it. Add one from its Tasks card.',
+    task: null,
+    card: 'tasks',
+  },
+  {
+    text: 'The contest has no way in, so nobody could register. Add one from its How people enter card.',
+    task: null,
+    card: 'entry',
+  },
+  { text: 'A · sort: it is not published yet.', task: 'sort', card: null },
+  {
+    text: 'B · sum: its statement is not written yet.',
+    task: 'sum',
+    card: 'statement',
+  },
+];
+
+/**
+ * The settings as given, with `opening` keeping a draft from opening, and
+ * each save taken; each save's body.
+ */
+function settingsAt(values: Record<string, unknown>, opening: Blocker[] = []) {
+  const backend = contestSettings({ current: values, opening });
   server.use(...backend.handlers);
   return backend.sent;
 }
@@ -41,13 +69,9 @@ async function status(): Promise<HTMLElement> {
 }
 
 describe("the contest's status", () => {
-  it('lists what opening a draft needs, leaving its state to the badge', async () => {
-    server.use(
-      signedIn,
-      ...repoFiles,
-      http.get(`${CONTEST_API}/organise/tasks`, () => HttpResponse.json(standings)),
-    );
-    settingsAt({ ...DRAFT, leaderboards: undefined });
+  it('lists what the server says keeps a draft from opening, each linking to where it is fixed, and greys Open with it', async () => {
+    server.use(signedIn, ...repoFiles);
+    settingsAt(DRAFT, OPENING);
     renderApp(CONTEST);
 
     const card = await status();
@@ -57,117 +81,64 @@ describe("the contest's status", () => {
       within(list)
         .getAllByRole('listitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      '✓Name and times set',
-      '✓At least one task',
-      '✓A · sort: published',
-      '!B · sum: its last save has problems, so entrants get the publication before it. The contest can open with it.',
-      '✓Anyone with an account can register from when the contest opens until the contest ends. An organiser approves each one.',
-      '!No leaderboard yet, so nobody sees a ranking. The contest can open without one.',
-    ]);
-    expect(within(list).getByRole('link', { name: /B · sum/ })).toHaveAttribute(
+    ).toEqual(OPENING.map((blocker) => `✗${blocker.text}`));
+    expect(within(list).getByRole('link', { name: /A · sort/ })).toHaveAttribute(
       'href',
-      '/orgs/acme/contests/spring/tasks/sum',
-    );
-    expect(
-      within(card).getByRole('button', { name: 'Open the contest' }),
-    ).toBeEnabled();
-  });
-
-  it('stops the contest opening while a task whose last save has problems has nothing published', async () => {
-    const [sort, sum] = standings;
-    if (sort === undefined || sum === undefined) throw new Error('two tasks');
-    server.use(
-      signedIn,
-      ...repoFiles,
-      http.get(`${CONTEST_API}/organise/tasks`, () =>
-        HttpResponse.json([
-          { ...sort, state: { ...sort.state, draft: false, errors: [] } },
-          { ...sum, state: { ...sum.state, latest: null } },
-        ]),
-      ),
-    );
-    settingsAt(DRAFT);
-    renderApp(CONTEST);
-
-    const card = await status();
-    const list = await within(card).findByRole('list', { name: 'Before it opens' });
-    await waitFor(() =>
-      expect(within(list).getByRole('link', { name: /B · sum/ })).toHaveTextContent(
-        /^B · sum: its last save has problems$/,
-      ),
-    );
-    expect(
-      within(card).getByRole('button', { name: 'Open the contest' }),
-    ).toBeDisabled();
-  });
-
-  it('counts only the tasks not withdrawn, so a withdrawn one with problems does not hold it back', async () => {
-    const [sort, sum] = standings;
-    if (sort === undefined || sum === undefined) throw new Error('two tasks');
-    server.use(
-      signedIn,
-      ...repoFiles,
-      http.get(`${CONTEST_API}/organise/tasks`, () =>
-        HttpResponse.json([
-          { ...sort, state: { ...sort.state, draft: false, errors: [] } },
-          { ...sum, withdrawn: true, submissions: 3, take_out: null },
-        ]),
-      ),
-    );
-    settingsAt(DRAFT);
-    renderApp(CONTEST);
-
-    const card = await status();
-    const list = await within(card).findByRole('list', { name: 'Before it opens' });
-    await waitFor(() =>
-      expect(
-        within(list)
-          .getAllByRole('listitem')
-          .map((item) => item.textContent),
-      ).toEqual([
-        '✓Name and times set',
-        '✓At least one task',
-        '✓A · sort: published',
-        '✓Anyone with an account can register from when the contest opens until the contest ends. An organiser approves each one.',
-        '✓A leaderboard',
-      ]),
-    );
-    expect(
-      within(card).getByRole('button', { name: 'Open the contest' }),
-    ).toBeEnabled();
-  });
-
-  it('stops the contest opening while a published statement is not written, linking to the task’s Statement card (M57)', async () => {
-    const [sort, sum] = ready;
-    if (sort === undefined || sum === undefined) throw new Error('two tasks');
-    server.use(
-      signedIn,
-      ...repoFiles,
-      http.get(`${CONTEST_API}/organise/tasks`, () =>
-        HttpResponse.json([
-          sort,
-          { ...sum, state: { ...sum.state, statement_written: false } },
-        ]),
-      ),
-    );
-    settingsAt(DRAFT);
-    renderApp(CONTEST);
-
-    const card = await status();
-    const list = await within(card).findByRole('list', { name: 'Before it opens' });
-    await waitFor(() =>
-      expect(within(list).getByRole('link', { name: /B · sum/ })).toHaveTextContent(
-        'B · sum: statement not written yet',
-      ),
+      '/orgs/acme/contests/spring/tasks/sort',
     );
     expect(within(list).getByRole('link', { name: /B · sum/ })).toHaveAttribute(
       'href',
       '/orgs/acme/contests/spring/tasks/sum?card=statement',
     );
+    expect(within(list).getByRole('link', { name: /^race/ })).toHaveAttribute(
+      'href',
+      '/orgs/acme/contests/spring/settings',
+    );
+    expect(within(list).getByRole('link', { name: /no tasks yet/ })).toHaveAttribute(
+      'href',
+      '/orgs/acme/contests/spring?part=tasks',
+    );
+    expect(within(list).getByRole('link', { name: /no way in/ })).toHaveAttribute(
+      'href',
+      '/orgs/acme/contests/spring/entry',
+    );
+    const open = within(card).getByRole('button', { name: 'Open the contest' });
+    expect(open).toBeDisabled();
+    expect(open).toHaveAttribute(
+      'title',
+      OPENING.map((blocker) => blocker.text).join(' '),
+    );
+  });
+
+  it('says nothing keeps a draft from opening once the server says so', async () => {
+    server.use(signedIn, ...repoFiles);
+    settingsAt(DRAFT);
+    renderApp(CONTEST);
+
+    const card = await status();
+    expect(
+      await within(card).findByText('Nothing keeps it from opening.'),
+    ).toBeVisible();
+    expect(within(card).queryByRole('list', { name: 'Before it opens' })).toBeNull();
     expect(
       within(card).getByRole('button', { name: 'Open the contest' }),
-    ).toBeDisabled();
+    ).toBeEnabled();
+  });
+
+  it('lets a question asked about one contest go as another is opened', async () => {
+    server.use(signedIn, ...repoFiles);
+    const sent = settingsAt(DRAFT);
+    const { router } = renderApp(CONTEST);
+    await userEvent.click(
+      await within(await status()).findByRole('button', { name: 'Open the contest' }),
+    );
+    await screen.findByRole('dialog', { name: 'Open the contest?' });
+
+    await act(() => router.navigate('/orgs/acme/contests/autumn'));
+
+    await screen.findByRole('heading', { name: 'autumn', level: 1, hidden: true });
+    expect(screen.queryByRole('dialog', { name: 'Open the contest?' })).toBeNull();
+    expect(sent).toEqual([]);
   });
 
   it('opens the contest after saying what will happen', async () => {
@@ -188,7 +159,7 @@ describe("the contest's status", () => {
     expect(dialog).toHaveTextContent('Anyone signed in can see it.');
     expect(dialog).toHaveTextContent('Registration opens now.');
     expect(dialog).toHaveTextContent(
-      `It starts ${formatDateTime(new Date('2030-10-01T09:00:00Z'))}.`,
+      `It starts ${formatDateTime('2030-10-01T09:00:00Z')}.`,
     );
     await user.click(within(dialog).getByRole('button', { name: 'Open the contest' }));
 
@@ -226,7 +197,7 @@ describe("the contest's status", () => {
     expect(sent[0]?.values['state']).toBe('draft');
   });
 
-  it('offers a started contest Back to draft too, and says why not when the forge refuses', async () => {
+  it('offers a started contest Back to draft too, and says why not when the server refuses', async () => {
     server.use(
       signedIn,
       ...repoFiles,
@@ -289,10 +260,33 @@ describe("the contest's status", () => {
     const card = await status();
     await user.click(await within(card).findByRole('button', { name: 'Archive' }));
     const dialog = await screen.findByRole('dialog', { name: 'Archive the contest?' });
+    expect(dialog).toHaveTextContent(
+      'To undo it, open the contest’s Settings page, press Every change, and restore the settings as they were before.',
+    );
     await user.click(within(dialog).getByRole('button', { name: 'Archive' }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.values['state']).toBe('archived');
+  });
+
+  it('offers Archive as the contest ends', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-09-12T10:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    server.use(signedIn, ...repoFiles);
+    settingsAt({
+      ...DRAFT,
+      start: '2026-09-01T09:00:00Z',
+      end: '2026-09-12T10:30:00Z',
+      state: 'published',
+    });
+    renderApp(CONTEST);
+
+    const card = await status();
+    expect(
+      await within(card).findByRole('button', { name: 'Back to draft' }),
+    ).toBeVisible();
+    vi.setSystemTime(Date.parse('2026-09-12T10:30:00Z'));
+    expect(await within(card).findByRole('button', { name: 'Archive' })).toBeVisible();
   });
 
   it('makes a change once more on the settings someone else saved first', async () => {

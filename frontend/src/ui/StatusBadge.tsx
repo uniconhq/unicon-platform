@@ -1,5 +1,5 @@
 import { Badge, useMantineTheme, useComputedColorScheme } from '@mantine/core';
-import type { Outcome } from '@/api/types';
+import type { Outcome } from '@/api/schema';
 import { lookOf, type Status } from './statuses';
 
 /**
@@ -19,7 +19,13 @@ export function StatusBadge(props: { status: Status } | { outcome: Outcome }) {
     <Badge
       radius="xs"
       styles={{
-        root: { backgroundColor: bg, color: fg, textTransform: 'none' },
+        root: {
+          backgroundColor: bg,
+          color: fg,
+          textTransform: 'none',
+          // Cut short, one word reads as another: "GRAD…" is graded or grading.
+          minWidth: 'max-content',
+        },
         label: {
           fontFamily: theme.fontFamilyMonospace,
           fontSize: 11,

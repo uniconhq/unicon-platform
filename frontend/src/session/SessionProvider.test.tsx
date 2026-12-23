@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
@@ -73,5 +74,34 @@ describe('when /me will not answer', () => {
     await screen.findByRole('link', { name: 'Sign in with Forgejo' });
     expect(router.state.location.pathname).toBe('/login');
     expect(router.state.location.search).toBe('?next=%2Faccount');
+  });
+});
+
+describe('who is signed in, once known', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is read again when the window comes back, so roles someone else changed show', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+    let reads = 0;
+    server.use(
+      http.get('/api/v1/me', () => {
+        reads += 1;
+        return HttpResponse.json(someone);
+      }),
+      sessionList,
+    );
+    renderApp('/account');
+    await screen.findByRole('heading', { name: 'Account', level: 1 });
+    const first = reads;
+
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(reads).toBe(first + 1));
+    focusManager.setFocused(undefined);
   });
 });

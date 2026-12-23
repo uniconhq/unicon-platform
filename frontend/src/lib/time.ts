@@ -1,8 +1,6 @@
 /**
- * Server time is the only time. Contestant laptops are wrong by minutes often
- * enough that a countdown driven by Date.now() would tell some people they
- * still have three minutes after the contest closed. The offset is measured
- * once from GET /time and kept here.
+ * Server time is the only time: entrant laptops are wrong by minutes often
+ * enough. The offset is measured once from GET /time and kept here.
  */
 
 let offsetMs = 0;
@@ -46,12 +44,12 @@ export function formatTimeOfDay(date: Date): string {
   }).format(date);
 }
 
-/** Date and time in the viewer's own timezone. */
-export function formatDateTime(date: Date): string {
+/** The date and time of the moment `at` names, in the viewer's own timezone. */
+export function formatDateTime(at: string): string {
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
-  }).format(date);
+  }).format(new Date(at));
 }
 
 /**
@@ -68,9 +66,8 @@ export function formatWhen(date: Date, now: Date = serverNow()): string {
 }
 
 /**
- * A stretch of time as a countdown shows it: days when there are any, then
- * hours, minutes and seconds, two digits each after the first, such as
- * `1d 02h 05m 09s` or `4m 30s`. Nothing left reads as `0s`.
+ * A stretch of time as a countdown shows it, such as `1d 02h 05m 09s` or
+ * `4m 30s`. Nothing left reads as `0s`.
  */
 export function formatDuration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));

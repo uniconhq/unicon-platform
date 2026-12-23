@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { Clarification } from '@/api/types';
+import type { Question } from '@/api/schema';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
+import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import { renderApp } from '@/test/render';
 import {
   announcement,
@@ -17,14 +19,14 @@ import {
   home,
   registration,
   taskPage,
-} from '@/test/contestant';
+} from '@/test/entrant';
 import { passTime, withFakeTimers } from '@/test/timers';
 
 const HOME = '/contests/acme/spring';
 const QUESTIONS = `${HOME}/questions`;
 
 /** A question as its asker reads it, which they may not answer. */
-function question(overrides: Partial<Clarification> = {}): Clarification {
+function question(overrides: Partial<Question> = {}): Question {
   return organisedQuestion({ may_answer: false, ...overrides });
 }
 
@@ -98,7 +100,7 @@ describe('announcements', () => {
 });
 
 describe('questions', () => {
-  it('lets an approved contestant ask and read the answers under each question', async () => {
+  it('lets an approved entrant ask and read the answers under each question', async () => {
     const asked: unknown[] = [];
     let mine = [
       question({
@@ -157,6 +159,126 @@ describe('questions', () => {
     expect(within(answered).getByRole('textbox', { name: 'Follow up' })).toHaveFocus();
   });
 
+  /** Refuses the first of what is posted to `path`, whose answer was lost, and takes the rest. */
+  function losesFirst(path: string) {
+    const keys: string[] = [];
+    server.use(
+      signedIn,
+      approvedHome,
+      http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([question()])),
+      http.post(path, async ({ request }) => {
+        const sent = (await request.json()) as { idempotency_key: string };
+        keys.push(sent.idempotency_key);
+        return keys.length === 1
+          ? HttpResponse.error()
+          : HttpResponse.json(question(), { status: 201 });
+      }),
+    );
+    return keys;
+  }
+
+  it('sends a question again with its key after a lost answer, and with a new one once it was asked', async () => {
+    const keys = losesFirst(`${CONTEST_API}/questions`);
+    renderApp(QUESTIONS);
+    const form = within(await screen.findByRole('form', { name: 'Ask' }));
+    const ask = async () => {
+      await userEvent.type(form.getByLabelText(/Question/), 'Input size?');
+      await userEvent.type(form.getByLabelText(/Details/), 'How big?');
+      await userEvent.click(form.getByRole('button', { name: 'Ask' }));
+    };
+    await ask();
+    expect(await form.findByText('Cannot reach Unicon')).toBeVisible();
+
+    await userEvent.click(form.getByRole('button', { name: 'Ask' }));
+    await waitFor(() => expect(form.getByLabelText(/Question/)).toHaveValue(''));
+    await ask();
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('sends a follow-up whose words changed after a lost answer with a key of its own', async () => {
+    const keys = losesFirst(`${CONTEST_API}/questions/:number/comments`);
+    renderApp(QUESTIONS);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Follow up Input size?' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Follow up' });
+    await userEvent.type(box, 'And m?');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Cannot reach Unicon')).toBeVisible();
+
+    await userEvent.type(box, ' And k?');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Your follow-up was sent.')).toBeVisible();
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+
+  it('takes no more words while a question or a follow-up is being sent', async () => {
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const send = async () => {
+      await held;
+      return HttpResponse.json(question(), { status: 201 });
+    };
+    server.use(
+      signedIn,
+      approvedHome,
+      http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([question()])),
+      http.post(`${CONTEST_API}/questions`, send),
+      http.post(`${CONTEST_API}/questions/:number/comments`, send),
+    );
+    renderApp(QUESTIONS);
+    const ask = within(await screen.findByRole('form', { name: 'Ask' }));
+    await userEvent.type(ask.getByLabelText(/Question/), 'Q');
+    await userEvent.type(ask.getByLabelText(/Details/), 'one');
+    await userEvent.click(ask.getByRole('button', { name: 'Ask' }));
+    await userEvent.type(ask.getByLabelText(/Question/), ' two');
+    await userEvent.type(ask.getByLabelText(/Details/), ' two');
+    expect(ask.getByLabelText(/Question/)).toHaveValue('Q');
+    expect(ask.getByLabelText(/Details/)).toHaveValue('one');
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Follow up Input size?' }),
+    );
+    const more = screen.getByRole('textbox', { name: 'Follow up' });
+    await userEvent.type(more, 'one');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.type(more, ' two');
+    expect(more).toHaveValue('one');
+    answer();
+    await waitFor(() => expect(ask.getByLabelText(/Question/)).toHaveValue(''));
+  });
+
+  it('says a follow-up was sent, and gives the focus back once its form goes', async () => {
+    server.use(
+      signedIn,
+      approvedHome,
+      http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([question()])),
+      http.post(`${CONTEST_API}/questions/:number/comments`, () =>
+        HttpResponse.json(question(), { status: 201 }),
+      ),
+    );
+    renderApp(QUESTIONS);
+    const folded = () => screen.findByRole('button', { name: 'Follow up Input size?' });
+    expect(await folded()).not.toHaveFocus();
+    await userEvent.click(await folded());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await folded()).toHaveFocus();
+    expect(screen.queryByText('Your follow-up was sent.')).toBeNull();
+
+    await userEvent.click(await folded());
+    await userEvent.type(screen.getByRole('textbox', { name: 'Follow up' }), 'And m?');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await folded()).toHaveFocus();
+    expect(screen.getByText('Your follow-up was sent.').parentElement).toHaveRole(
+      'status',
+    );
+  });
+
   const answeredPublicly = http.get(`${CONTEST_API}/questions`, () =>
     HttpResponse.json([
       question({
@@ -174,7 +296,7 @@ describe('questions', () => {
     ]),
   );
 
-  it('shows a public answer on the asker’s question, linking to its announcement on the contest page (M62)', async () => {
+  it('shows a public answer on the asker’s question, linking to its announcement on the contest page', async () => {
     server.use(
       signedIn,
       approvedHome,
@@ -198,7 +320,7 @@ describe('questions', () => {
     );
   });
 
-  it('links the whole of a public answer’s message that was edited at the forge, taking no title from its words', async () => {
+  it('links the whole of a public answer’s message that was edited at Forgejo, taking no title from its words', async () => {
     server.use(
       signedIn,
       approvedHome,
@@ -248,7 +370,7 @@ describe('questions', () => {
     expect(screen.queryByRole('link', { name: '‘On n’' })).toBeNull();
   });
 
-  it('says a public answer’s task was withdrawn where that is why its announcement is gone (#450)', async () => {
+  it('says a public answer’s task was withdrawn where that is why its announcement is gone', async () => {
     const withdrawn = home({ registration: registration({ status: 'approved' }) });
     server.use(
       signedIn,
@@ -271,6 +393,82 @@ describe('questions', () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/organisers have since closed/)).toBeNull();
+  });
+
+  it('asks once before leaving with a question and a follow-up not sent, naming both', async () => {
+    const warned = vi.spyOn(console, 'warn');
+    server.use(
+      signedIn,
+      approvedHome,
+      http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([question()])),
+    );
+    const { router } = renderApp(QUESTIONS);
+    const title = await screen.findByLabelText(/^Question/);
+    await userEvent.type(title, 'Is n even?');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Follow up Input size?' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Follow up' });
+    await userEvent.type(box, 'And m?');
+    await expectAskedToLeave(router, 'The words of your question');
+    await expectAskedToLeave(router, 'The words of your follow-up');
+    await userEvent.clear(box);
+    await expectAskedToLeave(router, 'The words of your question');
+    await act(() => router.navigate('/'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Leave without saving' }),
+    );
+    expect(router.state.location.pathname).toBe('/');
+
+    await act(() => router.navigate(QUESTIONS));
+    const again = await screen.findByLabelText(/^Question/);
+    await userEvent.type(again, 'Is n odd?');
+    await expectAskedToLeave(router, 'The words of your question');
+    await userEvent.clear(again);
+    await expectLeavesAtOnce(router);
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
+  it('asks before leaving with a question or a follow-up not sent', async () => {
+    server.use(
+      signedIn,
+      approvedHome,
+      http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([question()])),
+    );
+    const { router } = renderApp(QUESTIONS);
+    const title = await screen.findByLabelText(/^Question/);
+    await userEvent.type(title, 'Is n even?');
+    await expectAskedToLeave(router, 'The words of your question');
+    await userEvent.clear(title);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Follow up Input size?' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Follow up' });
+    await userEvent.type(box, 'And m?');
+    await expectAskedToLeave(router, 'The words of your follow-up');
+    await userEvent.clear(box);
+    await expectLeavesAtOnce(router);
+  });
+
+  it('starts afresh for another contest, with nothing typed for the last one', async () => {
+    server.use(signedIn, approvedHome);
+    const { router } = renderApp('/contests/acme/autumn/questions');
+    const field = async () =>
+      within(await screen.findByRole('form', { name: 'Ask' })).getByLabelText(
+        /Question/,
+      );
+    await field();
+    await act(() => router.navigate(QUESTIONS));
+    await userEvent.type(await field(), 'for spring');
+
+    await act(() => router.navigate('/contests/acme/autumn/questions'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Leave without saving' }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toContain('autumn'));
+    expect(await field()).toHaveValue('');
   });
 
   it('marks a team’s messages as the team’s', async () => {
@@ -325,6 +523,51 @@ describe('questions', () => {
 
     await waitFor(() => expect(asked).toHaveLength(1));
     expect(asked[0]).toMatchObject({ task: 'sum' });
+  });
+
+  describe('as its task leaves the contest page', () => {
+    beforeEach(fakeLiveStream);
+    afterEach(realLiveStream);
+
+    it('keeps a half-written question, now about the contest', async () => {
+      const user = userEvent.setup();
+      const asked: unknown[] = [];
+      let tasks = home().tasks;
+      server.use(
+        signedIn,
+        http.get(`${CONTEST_API}/home`, () =>
+          HttpResponse.json(
+            home({ registration: registration({ status: 'approved' }), tasks }),
+          ),
+        ),
+        http.get(`${CONTEST_API}/questions`, () => HttpResponse.json([])),
+        http.post(`${CONTEST_API}/questions`, async ({ request }) => {
+          asked.push(await request.json());
+          return HttpResponse.json(question(), { status: 201 });
+        }),
+      );
+      renderApp(`${QUESTIONS}?task=sum`);
+      const title = await screen.findByRole('textbox', { name: /^Question/ });
+      openStream();
+      await user.type(title, 'May n be zero?');
+      expect(screen.getByRole('combobox', { name: 'About the task' })).toHaveValue(
+        'sum',
+      );
+
+      tasks = tasks.map((task) => ({ ...task, name: 'sort', title: 'Sorting' }));
+      comeBackToTab();
+      expect(
+        await screen.findByRole('option', { name: /Sorting/ }),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: /^Question/ })).toHaveValue(
+        'May n be zero?',
+      );
+
+      await user.type(screen.getByRole('textbox', { name: /^Details/ }), 'It says 1.');
+      await user.click(screen.getByRole('button', { name: 'Ask' }));
+      await waitFor(() => expect(asked).toHaveLength(1));
+      expect(asked[0]).toMatchObject({ title: 'May n be zero?', task: null });
+    });
   });
 
   it('says which task a question is about by its letter and title, as the form does', async () => {
@@ -506,10 +749,12 @@ describe('live updates', () => {
       if (first) first.readyState = FakeSource.CLOSED;
       first?.onerror?.();
 
-      // The first reopen is 5 s after the refusal (LiveProvider.tsx).
-      await passTime(5_000);
+      // The first reopen is 5 to 10 s after the refusal, and the reads up to
+      // 5 s after it opens (LiveProvider.tsx).
+      await passTime(10_000);
       await waitFor(() => expect(FakeSource.made).toBe(2));
       FakeSource.last?.onopen?.();
+      await passTime(5_000);
       await waitFor(() => expect(asked.count).toBe(2));
     });
   });

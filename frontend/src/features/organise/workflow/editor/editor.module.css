@@ -1,0 +1,156 @@
+/* The editor fills the width the shell leaves it: the bar, the toolbar, the
+ * problems, then the graph across the whole width, the selected box's
+ * drawer over it on the right. */
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The bar stays at the top of the window as the page scrolls down a tall
+ * graph, so Save is always in reach. */
+.barFrame {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--unicon-canvas);
+}
+
+.switch {
+  min-width: 220px;
+}
+
+.where {
+  margin: 0;
+  color: var(--unicon-text-secondary);
+  font-size: 13px;
+}
+
+/* What stops the draft from becoming a version, each linked to its box. */
+.banner {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--unicon-body);
+}
+
+.banner[data-tone='problem'] {
+  border-left: 3px solid var(--unicon-text-danger);
+}
+
+.banner[data-tone='warn'] {
+  border-left: 3px solid var(--unicon-border-strong);
+}
+
+.problemList {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--unicon-text-body);
+}
+
+.problemLink {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--unicon-text-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.problemLink:hover {
+  text-decoration: underline;
+}
+
+.problemLink:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+.note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--unicon-text-body);
+}
+
+/* The tray over the graph: an input of each type, the primitives, the workflows. */
+.trays {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.trayRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--unicon-body);
+}
+
+.trayTitle {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--unicon-text-primary);
+}
+
+.trayItem {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--unicon-chrome);
+  color: var(--unicon-text-body);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.trayItem:hover {
+  background: var(--unicon-hover);
+}
+
+.trayItem:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+.trayName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--unicon-text-primary);
+}
+
+.trayLine {
+  font-size: 11px;
+  color: var(--unicon-text-secondary);
+}
+
+.trayNote {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 10px;
+  color: var(--unicon-text-meta);
+}

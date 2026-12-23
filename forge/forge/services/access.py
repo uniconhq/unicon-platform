@@ -1,22 +1,22 @@
-"""Who may do what. `organiser` is the one action that reads a person's
-roles: it checks the session, reads the roles once with the person's own
-credential, and either refuses or returns an `Organiser`, which the other
-organiser actions take in place of a session. So a request reads roles once,
-in the host's guard, and the action it then calls reads none: `require`
-checks the `Organiser` against the scope the action acts on.
-
-`organiser_at` is the same check for an address, by the names in it. A
-scope that is not there is refused the way one the person may not reach
-is, `Forbidden`, unless they hold the role at the deepest part of it that
-is there, when it is `NotFound`: so nobody learns which contests or tasks
-exist from a route they may not use.
+"""Who may do what. A request reads a person's roles once, in the host's
+guard (`organiser`); the action it then calls checks the `Organiser` it is
+given (`require`) and reads none.
 """
 
 from dataclasses import dataclass, field
 
 from forge.domain.errors import Forbidden, NotFound, SessionExpired
 from forge.domain.identity import AsUser, User
-from forge.domain.roles import Role, RoleGrant, Scope, holds
+from forge.domain.ids import ContestId, TaskId
+from forge.domain.roles import (
+    Role,
+    RoleGrant,
+    Scope,
+    ScopeKind,
+    contest_scope,
+    holds,
+    task_id_of,
+)
 from forge.domain.sessions import Session
 from forge.log import get_logger
 from forge.runtime.actions import action
@@ -28,10 +28,7 @@ log = get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Organiser:
-    """A person checked to hold at least `role` at `scope`, with every role
-    they hold, and the identity a call for them through the port is made
-    under. The identity carries their credential and is kept out of `repr`.
-    """
+    """The identity carries their credential and is kept out of `repr`."""
 
     user: User
     grants: tuple[RoleGrant, ...]
@@ -42,18 +39,8 @@ class Organiser:
 
 @action
 async def organiser(ctx: Context, session: Session, scope: Scope, role: Role) -> Organiser:
-    """The session's user as an organiser holding at least `role` at
-    `scope`, counting roles inherited from broader scopes and higher roles.
-    `Forbidden`, naming the scope and the role, when they do not.
-    """
-    try:
-        credential = await sessions.credential_for(ctx, session.id)
-        await ctx.let_go()
-        grants = await ctx.forge.orgs.roles_of(AsUser(session.user_id, credential))
-    except Forbidden as exc:
-        log.warning("access.credential_refused", user_id=session.user_id)
-        sessions.revoke_at_end(ctx, session.id)
-        raise SessionExpired("Your session has ended. Sign in again.") from exc
+    """Counts roles inherited from broader scopes and higher roles."""
+    grants, identity = await _roles(ctx, session)
     if not holds(grants, scope, role):
         log.info("access.refused", user_id=session.user_id, scope=scope.path, role=role.value)
         raise Forbidden(
@@ -65,7 +52,65 @@ async def organiser(ctx: Context, session: Session, scope: Scope, role: Role) ->
         grants=grants,
         scope=scope,
         role=role,
-        identity=AsUser(session.user_id, credential),
+        identity=identity,
+    )
+
+
+async def _roles(ctx: Context, session: Session) -> tuple[tuple[RoleGrant, ...], AsUser]:
+    """`SessionExpired` once the git host refuses the credential."""
+    try:
+        credential = await sessions.credential_for(ctx, session.id)
+        await ctx.let_go()
+        identity = AsUser(session.user_id, credential)
+        return await ctx.adapters.orgs.roles_of(identity), identity
+    except Forbidden as exc:
+        log.warning("access.credential_refused", user_id=session.user_id)
+        sessions.revoke_at_end(ctx, session.id)
+        raise SessionExpired("Your session has ended. Sign in again.") from exc
+
+
+@action
+async def holder_at(
+    ctx: Context, session: Session, org: str, contest: str | None = None
+) -> Organiser | None:
+    """The person as an observer there, or of the first place in it where
+    they hold a role, for a list of what they hold a role in. None when they
+    hold none, or when part of the address is missing and they do not observe
+    the part above it (`NotFound` when they do).
+    """
+    found, missing = await names.deepest(ctx, org, contest)
+    grants, identity = await _roles(ctx, session)
+    if missing is not None:
+        if found is not None and holds(grants, found, Role.OBSERVER):
+            raise NotFound(f"There is no {missing}.")
+        return None
+    assert found is not None
+    if holds(grants, found, Role.OBSERVER):
+        scope = found
+    else:
+        held = next((grant.scope for grant in grants if found.covers(grant.scope)), None)
+        if held is None:
+            return None
+        scope = held
+    return Organiser(
+        user=User(id=session.user_id, username=session.username),
+        grants=grants,
+        scope=scope,
+        role=Role.OBSERVER,
+        identity=identity,
+    )
+
+
+def observed_in(organiser: Organiser, contest: ContestId) -> frozenset[TaskId] | None:
+    """None means every task, for an observer of the contest or above."""
+    scope = contest_scope(contest)
+    if holds(organiser.grants, scope, Role.OBSERVER):
+        return None
+    return frozenset(
+        task_id_of(grant.scope)
+        for grant in organiser.grants
+        if grant.scope.kind is ScopeKind.TASK
+        and (grant.scope.org, grant.scope.contest) == (scope.org, scope.contest)
     )
 
 
@@ -78,10 +123,9 @@ async def organiser_at(
     contest: str | None = None,
     task: str | None = None,
 ) -> Organiser:
-    """`organiser` at the scope the names name. `Forbidden` naming the
-    address when the person does not hold `role` there or above, and
-    `NotFound` naming the first missing part when they do and it is not all
-    there.
+    """`organiser` at the scope the names name. A missing part is `NotFound`
+    only to someone holding the role above it, and `Forbidden` otherwise, so
+    nobody learns which contests or tasks exist from a route they may not use.
     """
     found, missing = await names.deepest(ctx, org, contest, task)
     if missing is None:
@@ -101,13 +145,18 @@ async def organiser_at(
 
 
 def require(organiser: Organiser, scope: Scope, role: Role) -> None:
-    """Refuse with `Forbidden`, naming the scope and the role, unless the
-    organiser holds at least `role` at `scope`, counting inherited roles. The
-    scope is named as the organiser's address named it when it is that one.
-    """
-    if not holds(organiser.grants, scope, role):
-        named = organiser.scope if scope == organiser.scope else scope
-        raise Forbidden(
-            f"This needs the {role.value} role at {named.name}. Ask an admin of {named.name} "
-            "if you need it."
-        )
+    """The scope is named as the organiser's address named it when it is that one."""
+    refused = refusal(organiser, scope, role)
+    if refused is not None:
+        raise refused
+
+
+def refusal(organiser: Organiser, scope: Scope, role: Role) -> Forbidden | None:
+    """What `require` refuses with, for a flag that says why a button is off."""
+    if holds(organiser.grants, scope, role):
+        return None
+    named = organiser.scope if scope == organiser.scope else scope
+    return Forbidden(
+        f"This needs the {role.value} role at {named.name}. Ask an admin of {named.name} "
+        "if you need it."
+    )

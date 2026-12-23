@@ -1,10 +1,8 @@
 """The verdict script judgekit/interactive@v1 ships, in the dev seed's
-verdict/: every rule on hand-written facts, as each linked step gives
-them, and the values it writes in its outbox.
+verdict/, on hand-written facts as each linked step gives them.
 
-Its run after the linked steps, chained on exec's image, is in
-primitive-exec's image tests, which read this folder from a deploy
-checkout beside them.
+Its run after the linked steps, on the facts exec writes, is in
+tests/e2e/test_demo_workflows.py.
 """
 
 from __future__ import annotations

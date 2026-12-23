@@ -3,18 +3,15 @@ submission repository per task. The desk is attached to the contest's role
 teams. A submission repository is attached to those and to its task's, so
 the task's organisers can read it. The members are collaborators: read on
 the desk, write on a submission repository, since a submit is recorded
-there as the contestant. Each is
-made on its own, and every part of making one checks before it acts, so a
-try that stopped halfway is finished by the next. Anyone on one who is not
-a member of the entrant now is taken off first, and the members are given
-their access last, so a repository whose members all hold it is finished.
-Making a desk again costs two calls, the repository and who is on it, and
-two a member: their name, and what they may do there. A submission
-repository also gets its task's teams attached. A submission and a
-publication are tags under a reserved prefix that only the platform account
-may create, each pointing at the exact commit the files went in with, or
-for a submission holding pointers, the commit listing them just after. A
-publication is an annotated tag whose message is its note.
+there as the entrant. Each is made on its own, and every part of making
+one checks before it acts, so a try that stopped halfway is finished by the
+next. Anyone on one who is not a member of the entrant now is taken off
+first, and the members are given their access last, so a repository whose
+members all hold it is finished. A submission and a publication are tags
+under a reserved prefix that only the platform account may create, each
+pointing at the exact commit the files went in with, or for a submission
+holding pointers, the commit listing them just after. A publication is an
+annotated tag whose message is its note.
 """
 
 from collections.abc import Sequence
@@ -36,7 +33,7 @@ from forge.adapters.ids import (
     submission_id,
 )
 from forge.domain.content import Files
-from forge.domain.errors import Conflict, NotFound
+from forge.domain.errors import Conflict, Misconfigured, NotFound
 from forge.domain.identity import PLATFORM, Identity
 from forge.domain.ids import (
     ContestId,
@@ -49,7 +46,7 @@ from forge.domain.ids import (
 from forge.domain.names import WorkspaceOwner
 from forge.domain.publication_record import Publication, read_note
 from forge.domain.roles import Scope
-from forge.domain.submissions import Submitted, write_note
+from forge.domain.submissions import Note, Submitted, write_note
 from forge.domain.submissions import read_note as read_submission_note
 from forge.domain.uploads import ATTRIBUTES_FILE, Door, attributes_text, upload_info
 
@@ -216,7 +213,14 @@ class ForgejoWorkspaces:
         return tuple(sorted(found, key=lambda submitted: submitted.number))
 
     async def record_submission(
-        self, as_: Identity, workspace: WorkspaceId, task: TaskId, files: Files, *, key: str
+        self,
+        as_: Identity,
+        workspace: WorkspaceId,
+        task: TaskId,
+        files: Files,
+        note: Note,
+        *,
+        after: int = 0,
     ) -> Submitted:
         ref = parse_workspace(workspace)
         task_name = parse_task(task).task
@@ -236,7 +240,7 @@ class ForgejoWorkspaces:
                 message=ATTRIBUTES_MESSAGE,
             )
         number = await self._next_version(
-            ref.org, repo, SUBMISSION_PREFIX, written, note=write_note(key)
+            ref.org, repo, SUBMISSION_PREFIX, written, note=write_note(note), after=after
         )
         for tag in await self._repos.tags(PLATFORM, ref.org, repo):
             if tag.get("name") == f"{SUBMISSION_PREFIX}{number}":
@@ -249,20 +253,6 @@ class ForgejoWorkspaces:
         ref, task_name, number = parse_submission(submission)
         repo = ref.submission_repo(task_name)
         return await self._repos.read_raw(
-            as_,
-            ref.org,
-            repo,
-            path,
-            at=await self._submitted_at(as_, ref.org, repo, number),
-            max_size=max_size,
-        )
-
-    async def read_submission_blob(
-        self, as_: Identity, submission: SubmissionId, path: str, *, max_size: int
-    ) -> bytes:
-        ref, task_name, number = parse_submission(submission)
-        repo = ref.submission_repo(task_name)
-        return await self._repos.read_blob(
             as_,
             ref.org,
             repo,
@@ -316,18 +306,25 @@ class ForgejoWorkspaces:
         return tuple(sorted(publications, key=lambda publication: publication.number))
 
     async def _next_version(
-        self, org: str, repo: str, prefix: str, target: str | None, *, note: str | None = None
+        self,
+        org: str,
+        repo: str,
+        prefix: str,
+        target: str | None,
+        *,
+        note: str | None = None,
+        after: int = 0,
     ) -> int:
         """Create the next protected version at `target`, the commit the
-        caller just made, numbered after the highest that exists, carrying
-        `note` when one is given. With no commit to name, the head is what
+        caller just made, numbered after the highest that exists and after
+        `after`, carrying `note` when one is given. With no commit to name, the head is what
         there is. Two callers racing for one number collide at the host, and
         the loser takes the next.
         """
         at = target or await self._repos.head(PLATFORM, org, repo)
         for _ in range(NUMBERING_ATTEMPTS):
             numbers = await self._numbers(org, repo, prefix)
-            number = (numbers[-1] if numbers else 0) + 1
+            number = max([after, *numbers]) + 1
             try:
                 await self._repos.create_version(
                     PLATFORM, org, repo, f"{prefix}{number}", at, message=note
@@ -346,7 +343,7 @@ class ForgejoWorkspaces:
         )
 
     async def _workspace_repos(self, ref: WorkspaceRef) -> list[str]:
-        """The workspace's repositories, found through the forge's search for
+        """The workspace's repositories, found through Forgejo's search for
         the owner's part of their names, so closing one costs what it finds
         and not a read of every repository in the org.
         """
@@ -358,14 +355,17 @@ class ForgejoWorkspaces:
 
 
 def _submitted(ref: WorkspaceRef, task: str, tag: dict[str, Any]) -> Submitted:
-    number = int(str(tag["name"]).removeprefix(SUBMISSION_PREFIX))
-    commit = tag.get("commit") or {}
+    name = str(tag["name"])
+    number = int(name.removeprefix(SUBMISSION_PREFIX))
+    try:
+        note = read_submission_note(str(tag.get("message")))
+    except ValueError as exc:
+        raise Misconfigured(f"{ref.submission_repo(task)} at {name}: {exc}") from None
     return Submitted(
         id=submission_id(ref, task, number),
         number=number,
-        version=VersionId(str(commit["sha"])),
-        key=read_submission_note(tag.get("message")),
-        at=datetime.fromisoformat(str(commit["created"])),
+        version=VersionId(str(tag["commit"]["sha"])),
+        note=note,
     )
 
 

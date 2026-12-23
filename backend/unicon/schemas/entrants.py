@@ -1,15 +1,10 @@
-"""What the entrant routes take and answer with: an entrant as its members
-and as the contest's organisers read it, the caller's registration panel,
-what accepting a place in a contest did, and the bodies of registering,
-inviting, renaming, rejecting, moving someone and giving an entrant more
-time.
-"""
+"""What the entrant routes take and answer with."""
 
 import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from forge.api.entrants import Locks, Status, WayKind
+from forge.api.entrants import EntryMay, Locks, Status, WayKind
 from pydantic import BaseModel, Field, PlainSerializer
 
 from unicon.schemas.account import Account, Person
@@ -61,6 +56,14 @@ class NameRequest(BaseModel):
     name: str = Field(max_length=NAME_BOUND)
 
 
+class ApproveRequest(BaseModel):
+    """Approving an entrant whose extension would let it submit after hidden
+    results were shown. Without `confirm` nothing changes, and the answer is
+    `confirmation_required` with `hiding`."""
+
+    confirm: bool = False
+
+
 class RejectRequest(BaseModel):
     """Why, in words the entrant's members read on their own page."""
 
@@ -85,10 +88,7 @@ class MoveRequest(BaseModel):
 
 
 class Member(BaseModel):
-    """Someone in an entrant: their id, who they are, null once their account
-    is gone, the way they came in by, `invite`, `signup` or `organiser`, that
-    way's name, if it has one, and when they joined.
-    """
+    """Someone in an entrant: `user` is null once their account is gone."""
 
     user_id: int
     user: Person | None
@@ -104,10 +104,7 @@ class OrganisedMember(Member):
 
 
 class InvitedIn(BaseModel):
-    """An invite into an entrant still waiting: its id, the username or the
-    address it names, who sent it, whether an organiser sent it, and when it
-    lapses.
-    """
+    """An invite into an entrant still waiting."""
 
     invite: uuid.UUID
     username: str | None
@@ -118,15 +115,12 @@ class InvitedIn(BaseModel):
 
 
 class EntrantFields(BaseModel):
-    """What every reader of an entrant reads: its id, its own name, null for
-    an entrant of one in a contest whose entrants are one person each, and
-    the name it is shown under, its member's username then; where its
-    registration stands, when it was made and the last decision on it, with
-    why for a rejection; the invites into it still waiting; its extension,
-    how long, in seconds, it moves the due and the close of the tasks in
-    `extension_tasks`, or of every task when that is null; whether it has
-    submitted, whether it has as many members as the contest asks, and
-    whether its roster has locked.
+    """What every reader of an entrant reads: its own name, null for an
+    entrant of one in a contest whose entrants are one person each, and the
+    name it is shown under, its member's username then; its extension, how
+    long, in seconds, it moves the due and the close of the tasks in
+    `extension_tasks`, or of every task when that is null; and whether it
+    has as many members as the contest asks (`complete`).
     """
 
     id: uuid.UUID
@@ -159,7 +153,8 @@ class OrganisedEntrant(EntrantFields):
 
 
 class EntrantRef(BaseModel):
-    """An entrant by its id and the name it is shown under."""
+    """An entrant by its id and the name it is shown under, its own or its
+    member's username, empty when Forgejo gives none."""
 
     id: uuid.UUID
     name: str
@@ -167,8 +162,7 @@ class EntrantRef(BaseModel):
 
 class Invitation(BaseModel):
     """One of the caller's own invites into an entrant of the contest, still
-    waiting: the invite, the entrant, whether an organiser sent it, and when
-    it lapses.
+    waiting.
     """
 
     invite: uuid.UUID
@@ -179,35 +173,33 @@ class Invitation(BaseModel):
 
 RefusalCode = Literal[
     "registration_closed",
-    "is_staff",
+    "is_organiser",
     "already_registered",
     "invite_required",
     "wrong_invite_code",
     "domain_not_allowed",
     "contest_full",
-    "forge_unavailable",
+    "forgejo_unavailable",
 ]
-"""Each reason registering is refused for, and `forge_unavailable` when the
+"""Each reason registering is refused for, and `forgejo_unavailable` when the
 caller's confirmed addresses could not be read to say."""
 
 
 class Refusal(BaseModel):
-    """Why the caller cannot register now: the code registering would be
-    refused with, or `forge_unavailable` when their addresses could not be
-    checked just now, and its sentence.
-    """
+    """Why the caller cannot register now, as a code and its sentence."""
 
     code: RefusalCode
     detail: str
 
 
 class MyEntry(BaseModel):
-    """The caller's registration panel: their entrant, if any, their own
-    invites into the contest's entrants, whether the registration window is
-    open, whether they can register and, when they cannot, why; whether to
-    ask them for a code, true only when a code would let them in; and the
-    contest's sizes, the most and the fewest people in an entrant, and when
-    an entrant's roster locks, at the `start` or at its `first_submission`.
+    """The caller's registration panel. `asks_code` is true only when a code
+    would let them in. `may` says whether the caller may rename their
+    entrant, invite someone into it, leave it, and move to another by
+    accepting its invite: null for each they may, and otherwise the sentence
+    the change would be refused with before it looks at what it is given.
+    `leaving_deletes` says whether their leaving would delete the entrant,
+    nobody being left in it and nothing submitted.
     """
 
     entrant: Entrant | None
@@ -219,6 +211,8 @@ class MyEntry(BaseModel):
     most: int
     fewest: int
     locks: Locks
+    may: EntryMay
+    leaving_deletes: bool
 
 
 class Entered(BaseModel):

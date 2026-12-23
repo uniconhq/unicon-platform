@@ -1,20 +1,21 @@
 import { http, HttpResponse } from 'msw';
 import { parse } from 'yaml';
-import type { components } from '@/api/schema';
 import type {
+  BoxInput,
   BoxOutput,
   DeclaredInput,
+  Primitive,
+  PrimitivePort,
   WorkflowBox,
   WorkflowDraft,
   WorkflowItem,
-} from '@/api/types';
-import type { PrimitiveInfo, PortDecl } from '@/features/organise/workflows/primitives';
+} from '@/api/schema';
 import { problem } from './server';
 
 /**
  * Run workflows as the editor's tests draw them, and the platform's one
  * primitive, exec, as the backend lists it: its ports, its title and what it
- * and each port do (#436), as its `primitive.yaml` says them.
+ * and each port do, as its `primitive.yaml` says them.
  *
  * `CLASSIC` is one run of a task judged by comparing output with an answer,
  * in the shape of deploy's unicon/classic@v6 but not a copy of it: its `run`
@@ -26,7 +27,7 @@ import { problem } from './server';
 export const CLASSIC = `# One run of a task judged by comparing output with an answer, in the
 # shape of unicon/classic@v6: compile the submission and run it on the
 # run's input under the task's limits, then compare its output with the
-# run's answer. The format is SIMPLER-CORE.md section 7.
+# run's answer.
 inputs:
   submission: file
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby]}
@@ -78,7 +79,7 @@ export function acceptsOf(type: string): string[] {
   return ['named_files', 'programs', 'links'].includes(type) ? [] : [type];
 }
 
-function port(type: string, more: Partial<PortDecl> = {}): PortDecl {
+function port(type: string, more: Partial<PrimitivePort> = {}): PrimitivePort {
   return {
     type,
     accepts: acceptsOf(type),
@@ -190,7 +191,7 @@ const MEMORY_KB = port('number', {
  * first form holding every port it gives (`declared`), so a step given
  * `program` and `language` alone is drawn as the one form.
  */
-const EXEC: PrimitiveInfo = {
+const EXEC: Primitive = {
   ref: 'unicon/exec',
   name: 'exec',
   title: 'Run programs',
@@ -361,7 +362,7 @@ const EXEC: PrimitiveInfo = {
   },
 };
 
-export const PRIMITIVES: PrimitiveInfo[] = [EXEC];
+export const PRIMITIVES: Primitive[] = [EXEC];
 
 export const WORKFLOW_API = '/api/v1/workflows/kenny/tuned';
 
@@ -378,20 +379,19 @@ export function workflowItem(overrides: Partial<WorkflowItem> = {}): WorkflowIte
   };
 }
 
-/** A run workflow's box as `GET .../versions/<version>/box` answers: no ports, nothing newer. */
+/** A workflow's box as `GET .../versions/<version>/box` answers: no ports, nothing newer. */
 export function workflowBox(overrides: Partial<WorkflowBox> = {}): WorkflowBox {
   return {
     inputs: [],
     outputs: [],
     newer_version: null,
     description: null,
-    run: true,
     ...overrides,
   };
 }
 
 /** A box's port that takes or gives a file, nothing more said of it. */
-export function filePort(name: string): components['schemas']['BoxInput'] & BoxOutput {
+export function filePort(name: string): BoxInput & BoxOutput {
   return {
     name,
     type: 'file',
@@ -470,7 +470,7 @@ export function workflowBackend(
     ),
     http.get('/api/v1/primitives', () => HttpResponse.json(PRIMITIVES)),
     http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
-      HttpResponse.json(workflowBox({ run: false })),
+      HttpResponse.json(workflowBox()),
     ),
     http.post('/api/v1/workflows/check', async ({ request }) => {
       const body = (await request.json()) as { request: Values };

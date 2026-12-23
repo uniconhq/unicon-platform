@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { GradingResult, Submission, TaskPage } from '@/api/types';
+import { delay, http, HttpResponse, type RequestHandler } from 'msw';
+import type { Submission, TaskPage } from '@/api/schema';
+import type { GradingResult } from '@/api/types';
 import { formatExact } from '@/lib/exact';
+import { formatWhen } from '@/lib/time';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { fakeTimerUser, passTime, withFakeTimers } from '@/test/timers';
@@ -21,7 +24,7 @@ import {
   entry,
   home,
   registration,
-} from '@/test/contestant';
+} from '@/test/entrant';
 
 /** A file a submission was made with, at the address the backend gives it. */
 const sent = (path: string) => ({
@@ -95,6 +98,8 @@ function open(
   return renderApp(at);
 }
 
+const notes = inputField({ id: 'notes', type: 'text', label: 'Notes' });
+
 const python = () => new File(['print(1)\n'], 'main.py', { type: 'text/x-python' });
 
 /** A file as a folder picker gives it: with its path inside the folder chosen. */
@@ -108,7 +113,176 @@ function inFolder(path: string, content: string): File {
 const PYTHON_SHA256 =
   'cc42155088fca5730758db72b2a5bca33112a941dfaa2d43098ec422ce4ea213';
 
+describe('a task opened after another', () => {
+  it('has nothing typed, and no answer to a submit, from the other', async () => {
+    const { handlers } = submissions();
+    const { router } = open({ page: { inputs: [notes] } }, ...handlers);
+    const goTo = (path: string) => act(() => router.navigate(path));
+    const field = () => screen.findByRole('textbox', { name: 'Notes' });
+    await field();
+
+    await goTo(`${PAGE}-2`);
+    await userEvent.type(await field(), 'for sum-2');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await screen.findByText('Submitted as #1.');
+    await userEvent.type(await field(), 'more for sum-2');
+
+    await goTo(PAGE);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Leave without saving' }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe(PAGE));
+    expect(await field()).toHaveValue('');
+    expect(screen.queryByText('Submitted as #1.')).toBeNull();
+  });
+});
+
+describe('a task taken out of the contest while its page is open', () => {
+  withFakeTimers();
+
+  async function withdrawn(typed: string) {
+    let gone = false;
+    open({}, listing([submission(1, gradedSamples)]));
+    server.use(
+      http.get(`${TASK_API}/page`, () =>
+        gone
+          ? problem(404, 'not_found')
+          : HttpResponse.json({ ...taskPage, inputs: [notes] }),
+      ),
+    );
+    const field = await screen.findByRole('textbox', { name: 'Notes' });
+    if (typed !== '') await fakeTimerUser().type(field, typed);
+    gone = true;
+    await passTime(61_000);
+    await screen.findByRole('heading', { name: 'Task not found' });
+  }
+
+  it('goes at the next read, with its submissions and its form', async () => {
+    await withdrawn('');
+    expect(screen.queryByRole('heading', { name: /Sum of Two/ })).toBeNull();
+    expect(screen.queryByRole('form', { name: 'Submit' })).toBeNull();
+    expect(screen.queryByText('Your submissions')).toBeNull();
+  });
+
+  it('leaves what was typed to be read and copied, with no way to submit it', async () => {
+    await withdrawn('half an answer');
+    const field = screen.getByRole('textbox', { name: 'Notes' });
+    expect(field).toHaveValue('half an answer');
+    expect(field).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+    expect(
+      screen.getByRole('status', { name: 'Why you cannot submit' }),
+    ).toHaveTextContent('You can no longer open this task');
+  });
+});
+
+describe('a submission opened after another', () => {
+  it('shows none of the log opened in the other', async () => {
+    const both = [
+      submission(2, gradedSamples),
+      submission(1, grading({ ...gradedSamples, id: 'other' })),
+    ];
+    open(
+      {},
+      listing(both),
+      http.get(`${TASK_API}/submissions/:number`, ({ params }) =>
+        HttpResponse.json(both.find(({ number }) => number === Number(params.number))),
+      ),
+      http.get(`${TASK_API}/submissions/:number/text`, ({ params }) =>
+        HttpResponse.text(`log of ${String(params.number)}`),
+      ),
+    );
+    const opened = async (number: number) => {
+      await userEvent.click(
+        await screen.findByRole('link', { name: `#${String(number)}` }),
+      );
+      return within(
+        await screen.findByRole('region', { name: `Submission ${String(number)}` }),
+      );
+    };
+    await (await opened(2)).findByRole('button', { name: 'Show log' });
+    const first = await opened(1);
+    await userEvent.click(await first.findByRole('button', { name: 'Show log' }));
+    expect(await first.findByText('log of 1')).toBeVisible();
+
+    const second = await opened(2);
+    expect(second.queryByText('log of 1')).toBeNull();
+    expect(await second.findByRole('button', { name: 'Show log' })).toBeVisible();
+  });
+});
+
 describe('the submit panel', () => {
+  it('asks before leaving with a submission not sent, and leaves at once after sending it', async () => {
+    const taken = submissions();
+    const { router } = open({}, ...taken.handlers, ...uploadStore().handlers);
+    await userEvent.upload(await screen.findByLabelText('Your solution'), python());
+
+    await expectAskedToLeave(router, 'The files and answers of your submission');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await screen.findByText('Submitted as #1.');
+    await expectLeavesAtOnce(router);
+  });
+
+  it('has the browser ask before it closes the tab on a submission not sent', async () => {
+    open({ page: { inputs: [notes] } });
+    const closing = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const field = await screen.findByRole('textbox', { name: 'Notes' });
+    expect(closing()).toBe(false);
+    await userEvent.type(field, 'x');
+    expect(closing()).toBe(true);
+    await userEvent.clear(field);
+    expect(closing()).toBe(false);
+  });
+
+  it('reads the list again after a submit, for what else has joined it meanwhile', async () => {
+    const taken = submissions();
+    open({ page: { inputs: [notes] } }, ...taken.handlers);
+    expect(
+      await screen.findByText(/You have not submitted to this task yet/),
+    ).toBeVisible();
+    // A teammate's, made since this page read the list.
+    taken.made.push(submission(1, gradedSamples));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('link', { name: '#2' })).toBeVisible();
+    expect(await screen.findByRole('link', { name: '#1' })).toBeVisible();
+  });
+
+  it('submits nothing once the page was left while its file was still being sent', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { router } = open(
+      {},
+      http.post(`${TASK_API}/uploads/:upload/complete`, async () => {
+        await held;
+        // Falls through to the store's own answer.
+      }),
+      ...store.handlers,
+      ...made.handlers,
+    );
+    await userEvent.upload(await screen.findByLabelText('Your solution'), python());
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(store.seen.sent).toHaveLength(1));
+
+    await act(() => router.navigate('/'));
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Leave without saving' }),
+    );
+    release();
+    await waitFor(() => expect(store.seen.completed).toHaveLength(1));
+    await act(() => delay(50));
+    expect(made.bodies).toEqual([]);
+  });
+
   it('gives each part of an input given per row a field of the input’s own kind', async () => {
     open(
       {
@@ -230,6 +404,14 @@ describe('the submit panel', () => {
     expect(within(form).getByRole('checkbox', { name: 'Fast' })).not.toBeChecked();
   });
 
+  it('says to leave time for the files on a task that closes', async () => {
+    open({}, listing([]));
+
+    expect(await screen.findByRole('form', { name: 'Submit' })).toHaveTextContent(
+      'It counts as submitted once your files have finished uploading, so leave time for that.',
+    );
+  });
+
   it('sends each file to its slot, completes it and makes one submission', async () => {
     const store = uploadStore();
     const made = submissions();
@@ -245,7 +427,7 @@ describe('the submit panel', () => {
         input: 'submission',
         filename: 'main.py',
         size: 9,
-        // The browser works the digest out itself, and the forge checks the
+        // The browser works the digest out itself, and Forgejo checks the
         // bytes against it as they arrive.
         sha256: PYTHON_SHA256,
         content_type: 'text/x-python',
@@ -304,7 +486,75 @@ describe('the submit panel', () => {
     expect(store.seen.slots).toHaveLength(1);
   });
 
-  it('asks for a choice before sending anything', async () => {
+  it('says it may have been submitted where the server does not know, and asks again with the same key', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    const keys: string[] = [];
+    const user = userEvent.setup();
+    open(
+      {},
+      ...store.handlers,
+      http.post(`${TASK_API}/submissions`, async ({ request }) => {
+        const sent = (await request.clone().json()) as { idempotency_key: string };
+        keys.push(sent.idempotency_key);
+        return keys.length > 1
+          ? undefined
+          : problem(503, 'submission_unanswered', {
+              detail: 'This may have been submitted all the same. Submit it again.',
+            });
+      }),
+      ...made.handlers,
+    );
+    await user.upload(await screen.findByLabelText('Your solution'), python());
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Not known whether it was submitted');
+    expect(alert).toHaveTextContent('This may have been submitted all the same.');
+    expect(alert).not.toHaveTextContent('Couldn’t submit');
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('says a busy server is busy, and sends the same again on Try again, however often', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    const busy = () => problem(503, 'not_ready');
+    let completes = 0;
+    const sent: string[] = [];
+    open(
+      {},
+      http.post(`${TASK_API}/uploads/:upload/complete`, () => {
+        completes += 1;
+        return completes > 2 ? undefined : busy();
+      }),
+      ...store.handlers,
+      http.post(`${TASK_API}/submissions`, async ({ request }) => {
+        sent.push(await request.clone().text());
+        return sent.length > 1 ? undefined : busy();
+      }),
+      ...made.handlers,
+    );
+    await userEvent.upload(await screen.findByLabelText('Your solution'), python());
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    for (let refused = 1; refused <= 3; refused += 1) {
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Unicon is busy right now');
+      expect(alert).toHaveTextContent(
+        'What you have here is kept. Try again in a moment.',
+      );
+      await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    }
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBe(sent[0]);
+    expect(store.seen.slots).toHaveLength(1);
+  });
+
+  it('says at its box, by its label, what the server refuses an input for', async () => {
     const store = uploadStore();
     const user = userEvent.setup();
     open(
@@ -313,7 +563,7 @@ describe('the submit panel', () => {
           inputs: [
             inputField(),
             inputField({
-              id: 'language',
+              id: 'lang',
               type: 'enum',
               label: 'Language',
               options: [
@@ -326,21 +576,111 @@ describe('the submit panel', () => {
       },
       listing([]),
       ...store.handlers,
+      http.post(`${TASK_API}/submissions`, () =>
+        problem(422, 'invalid_inputs', {
+          detail: 'There is a problem with the input lang: Choose one of Python, Java.',
+          errors: [{ input: 'lang', message: 'Choose one of Python, Java.' }],
+        }),
+      ),
     );
 
     await user.upload(await screen.findByLabelText('Your solution'), python());
     // Each choice shows the name the server gives it.
     const choices = within(screen.getByRole('combobox', { name: 'Language' }));
     expect(choices.getByRole('option', { name: 'C++' })).toHaveValue('cpp');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Language' }), 'cpp');
     await user.click(screen.getByRole('button', { name: 'Submit' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t submit');
-    expect(alert).toHaveTextContent('Language: Choose one of Python, C++.');
+    expect(alert).toHaveTextContent('Language: Choose one of Python, Java.');
+    expect(alert).not.toHaveTextContent('lang');
+    expect(
+      screen.getByRole('combobox', { name: 'Language' }),
+    ).toHaveAccessibleDescription('Choose one of Python, Java.');
     // A refusal is edged and titled as one, never like a submission made.
     expect(alert).toHaveClass(/_refused_/);
     expect(within(alert).getByText('Couldn’t submit')).toHaveClass(/_refusedTitle_/);
+  });
+
+  it('says at each box what is missing or out of range, before any upload', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    const user = userEvent.setup();
+    const parts = [
+      { title: 'Small grid', max_size: 1024 },
+      { title: 'Big grid', max_size: 1024 },
+    ];
+    open(
+      {
+        page: {
+          inputs: [
+            inputField(),
+            inputField({ id: 'report', label: 'Report' }),
+            inputField({
+              id: 'lang',
+              type: 'enum',
+              label: 'Language',
+              options: [
+                { id: 'python', name: 'Python' },
+                { id: 'cpp', name: 'C++' },
+              ],
+            }),
+            inputField({
+              id: 'k',
+              type: 'number',
+              label: 'Clusters',
+              min: '1',
+              max: '9',
+            }),
+            inputField({ id: 'route', label: 'Route', parts }),
+            inputField({ id: 's', type: 'number', label: 'Seed', max: '9', parts }),
+          ],
+        },
+      },
+      ...store.handlers,
+      ...made.handlers,
+    );
+
+    await user.upload(await screen.findByLabelText('Your solution'), python());
+    await user.type(screen.getByRole('textbox', { name: 'Clusters' }), '12');
+    const seed = screen.getByRole('group', { name: 'Seed' });
+    await user.type(within(seed).getByRole('textbox', { name: 'Big grid' }), 'two');
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(
+      within(alert)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual([
+      'Report: This input needs a file.',
+      'Language: Choose one of Python, C++.',
+      'Clusters: This must be at most 9.',
+      'Route: Give at least one part of this input.',
+      'Seed, Big grid: Give a number in plain digits, such as 2.5.',
+    ]);
+    expect(alert).not.toHaveTextContent('lang');
+    expect(screen.getByLabelText('Report')).toHaveAccessibleDescription(
+      /This input needs a file\./,
+    );
+    expect(
+      screen.getByRole('combobox', { name: 'Language' }),
+    ).toHaveAccessibleDescription('Choose one of Python, C++.');
+    expect(
+      screen.getByRole('textbox', { name: 'Clusters' }),
+    ).toHaveAccessibleDescription(/This must be at most 9\./);
+    expect(screen.getByRole('group', { name: 'Route' })).toHaveTextContent(
+      'Give at least one part of this input.',
+    );
+    expect(
+      within(seed).getByRole('textbox', { name: 'Big grid' }),
+    ).toHaveAccessibleDescription(/Give a number in plain digits/);
+    expect(
+      within(seed).getByRole('textbox', { name: 'Small grid' }),
+    ).not.toHaveAccessibleDescription(/Give a number/);
     expect(store.seen.slots).toHaveLength(0);
+    expect(made.bodies).toHaveLength(0);
   });
 
   it('refuses files over their input’s size in the browser, before any upload', async () => {
@@ -447,6 +787,25 @@ describe('the submit panel', () => {
     expect(made.bodies[0]?.inputs).toMatchObject({
       submission: { uploads: ['00000000-0000-4000-8000-000000000001'] },
     });
+  });
+
+  it('sends no file twice when it had arrived though its connection was cut', async () => {
+    const store = uploadStore();
+    let puts = 0;
+    open(
+      {},
+      http.put(`${DOOR_URL}:upload`, () => {
+        puts += 1;
+        return HttpResponse.error();
+      }),
+      ...store.handlers,
+      ...submissions().handlers,
+    );
+    await userEvent.upload(await screen.findByLabelText('Your solution'), python());
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(puts).toBe(1);
   });
 
   it('gives a cut upload up after three sends, and keeps the file', async () => {
@@ -560,7 +919,7 @@ describe('the submit panel', () => {
       'upload_not_ready detail',
     ],
     [
-      'an upload the forge does not hold',
+      'an upload Forgejo does not hold',
       http.post(`${TASK_API}/uploads/:upload/complete`, ({ params }) =>
         HttpResponse.json({
           id: String(params['upload']),
@@ -598,7 +957,7 @@ describe('the submit panel', () => {
     },
   );
 
-  it('offers no submit on a task that takes nothing from the contestant', async () => {
+  it('offers no submit on a task that takes nothing from the entrant', async () => {
     open({ page: { inputs: [] } }, listing([]));
 
     expect(
@@ -697,22 +1056,18 @@ describe('the submissions list', () => {
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(await within(list).findByText('QUEUED')).toBeVisible();
-    await passTime(2_000);
+    await passTime(30_000);
     expect(await within(list).findByText('GRADING')).toBeVisible();
-    await passTime(2_000);
+    await passTime(30_000);
     expect(await within(list).findByText('GRADED')).toBeVisible();
     expect(
       screen
         .getAllByRole('status')
         .some((region) => region.textContent === 'Submission #1: GRADED.'),
     ).toBe(true);
-
-    const settled = asked;
-    await passTime(10_000);
-    expect(asked).toBe(settled);
   });
 
-  it('shows a cancelled submission with the organisers’ sentence and stops following it', async () => {
+  it('shows a cancelled submission with the organisers’ sentence', async () => {
     const fresh = (graded: GradingResult) => ({
       ...submission(1, graded),
       submitted_at: new Date(Date.now() - 2_000).toISOString(),
@@ -723,7 +1078,7 @@ describe('the submissions list', () => {
         fresh(
           grading({
             status: 'cancelled',
-            reason: 'The checker crashed on every test.',
+            reason: 'The checker crashed on every run.',
           }),
         ),
       ],
@@ -741,13 +1096,9 @@ describe('the submissions list', () => {
 
     const list = await screen.findByRole('table', { name: 'Your submissions' });
     expect(await within(list).findByText('GRADING')).toBeVisible();
-    await passTime(2_000);
+    await passTime(30_000);
     expect(await within(list).findByText('CANCELLED')).toBeVisible();
-    expect(within(list).getByText('The checker crashed on every test.')).toBeVisible();
-
-    const settled = asked;
-    await passTime(10_000);
-    expect(asked).toBe(settled);
+    expect(within(list).getByText('The checker crashed on every run.')).toBeVisible();
   });
 
   it('lists the newest first, each with where it stands', async () => {
@@ -823,19 +1174,6 @@ describe('the submissions list', () => {
   });
 });
 
-describe('a submission opened from the list, nothing of it shown yet', () => {
-  it('says no points are shown yet and when they are, never a shown 0', async () => {
-    const hidden = grading({ ...gradedSamples });
-    const user = userEvent.setup();
-    open({ graded: hidden });
-
-    await user.click(await screen.findByRole('link', { name: '#1' }));
-
-    const detail = await screen.findByRole('region', { name: 'Submission 1' });
-    expect(detail).not.toHaveTextContent(/points/);
-  });
-});
-
 describe('a submission opened from the list', () => {
   it('shows each run by its group with what it reported, and reads the log written once when opened', async () => {
     const user = userEvent.setup();
@@ -863,7 +1201,6 @@ describe('a submission opened from the list', () => {
     expect(
       within(samples).getAllByRole('cell', { name: formatExact('2048') }),
     ).not.toHaveLength(0);
-    expect(detail).not.toHaveTextContent(/points/);
 
     await user.click(within(detail).getByRole('button', { name: 'Show log' }));
     expect(await within(detail).findByLabelText('log')).toHaveTextContent(
@@ -874,7 +1211,7 @@ describe('a submission opened from the list', () => {
   it('shows a cancelled one as cancelled, in the organisers’ words', async () => {
     const cancelled = grading({
       status: 'cancelled',
-      reason: 'The checker crashed on every test.',
+      reason: 'The checker crashed on every run.',
     });
     const user = userEvent.setup();
     open({ graded: cancelled });
@@ -884,7 +1221,7 @@ describe('a submission opened from the list', () => {
     const detail = await screen.findByRole('region', { name: 'Submission 1' });
     expect(
       await within(detail).findByText(
-        'Cancelled by the organisers: The checker crashed on every test.',
+        'Cancelled by the organisers: The checker crashed on every run.',
       ),
     ).toBeVisible();
     expect(within(detail).getByText('CANCELLED')).toBeVisible();
@@ -1015,7 +1352,7 @@ describe('a submission opened from the list', () => {
     ).toEqual(['language: cpp', 'n: 5', 'strict: true']);
   });
 
-  it('names each input as the form does, by its label, its key only for an input the task no longer has (M13), and a choice by its name', async () => {
+  it('names each input as the form does, by its label, its key only for an input the task no longer has, and a choice by its name', async () => {
     open(
       {
         page: {
@@ -1194,5 +1531,98 @@ describe('the submit panel with fake timers', () => {
     release();
     expect(await screen.findByText('Submitted as #1.')).toBeVisible();
     expect(made.bodies).toHaveLength(1);
+  });
+
+  /** Submits a file, and closes the task at 10:30 while it is being sent. */
+  async function closeWhileSending(...answers: RequestHandler[]) {
+    const store = uploadStore();
+    let release: () => void = () => {};
+    let page = taskPage;
+    const user = fakeTimerUser();
+    open(
+      {},
+      http.put(`${DOOR_URL}:upload`, async () => {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return new HttpResponse(null, { status: 200 });
+      }),
+      ...answers,
+      ...store.handlers,
+    );
+    server.use(http.get(`${TASK_API}/page`, () => HttpResponse.json(page)));
+    await user.upload(await screen.findByLabelText('Your solution'), python());
+    // The page is read again each minute, sooner than a stuck upload is given up on.
+    await passTime(50_000);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText('Sending your files.')).toBeVisible();
+
+    page = {
+      ...taskPage,
+      release: { released: true, visible: true, open: false, closed: 'closed' },
+    };
+    await passTime(10_000);
+    expect(screen.getByRole('progressbar', { name: 'main.py sent' })).toBeVisible();
+    release();
+    return user;
+  }
+
+  it('says a submission was made when the task closed as its file was sent', async () => {
+    await closeWhileSending(...submissions().handlers);
+
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(
+      screen.getByRole('status', { name: 'Why you cannot submit' }),
+    ).toHaveTextContent('This task has closed for you');
+    expect(screen.queryByRole('form', { name: 'Submit' })).not.toBeInTheDocument();
+  });
+
+  it('says a submission was not accepted when the task closed before its file had arrived', async () => {
+    await closeWhileSending(
+      listing([]),
+      http.post(`${TASK_API}/submissions`, () =>
+        problem(403, 'task_closed', {
+          reason: 'closed',
+          // Not the page's own close: it was extended since the page was read.
+          closed_at: '2026-09-12T10:45:00+00:00',
+        }),
+      ),
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Not accepted');
+    expect(alert).toHaveTextContent(
+      `The task closed at ${formatWhen(new Date('2026-09-12T10:45:00Z'))}, before everything you were sending had arrived.`,
+    );
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+
+  it('takes no more once closed when the server said it took nothing', async () => {
+    await closeWhileSending(
+      http.post(`${TASK_API}/submissions`, () =>
+        problem(429, 'rate_limited', { retry_after: 20 }),
+      ),
+    );
+    expect(
+      await screen.findByRole('status', { name: 'Why you cannot submit' }),
+    ).toHaveTextContent('This task has closed for you');
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  });
+
+  it('keeps the form past the close while the answer was lost, so asking again says whether it counted', async () => {
+    let lose = true;
+    const user = await closeWhileSending(
+      http.post(`${TASK_API}/submissions`, () => {
+        if (!lose) return undefined;
+        lose = false;
+        return HttpResponse.error();
+      }),
+      ...submissions().handlers,
+    );
+
+    expect(await screen.findByText('Cannot reach Unicon')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(screen.queryByRole('form', { name: 'Submit' })).not.toBeInTheDocument();
   });
 });

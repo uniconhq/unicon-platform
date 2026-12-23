@@ -3,13 +3,13 @@ each hashed with SHA-256 here, since neither Coursier's report nor Maven
 Central gives one."""
 
 import asyncio
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
 from tempfile import mkdtemp
 
+from forge.adapters.registries.download import hashed
 from forge.adapters.registries.watch import watched
 from forge.domain.environment import MavenJar
 from forge.domain.errors import Rejected, TooLarge, Unavailable
@@ -39,10 +39,16 @@ class MavenResolver:
     async def resolve(
         self, packages: list[str], root: Path, *, cap: int
     ) -> tuple[list[MavenJar], dict[str, Path]]:
-        work = Path(mkdtemp(prefix="maven-", dir=root)).resolve()
+        work = Path(mkdtemp(prefix="maven-", dir=root))
         cache = work / "cache"
         report = work / "report.json"
         await self._fetch(packages, work, cache, report, cap)
+        return await asyncio.to_thread(self._kept, root, cache.resolve(), report, cap)
+
+    def _kept(
+        self, root: Path, cache: Path, report: Path, cap: int
+    ) -> tuple[list[MavenJar], dict[str, Path]]:
+        """The jars the report names, each moved to `root` under its digest."""
         unreported = Rejected("Coursier did not report the Maven packages it resolved.")
         try:
             found = json.loads(report.read_text())["dependencies"]
@@ -69,7 +75,7 @@ class MavenResolver:
             if parts[-1] in names:
                 raise Rejected(f"Two Maven packages are both named {parts[-1]}.")
             names.add(parts[-1])
-            size, digest = await asyncio.to_thread(_hashed, file)
+            size, digest = file.stat().st_size, hashed(file)
             total += size
             if total > cap:
                 raise TooLarge(f"The Maven packages come to more than {size_in_words(cap)}.")
@@ -120,7 +126,7 @@ class MavenResolver:
         too_large = f"The Maven packages come to more than {size_in_words(cap)}."
         _, said = await watched(process, cache, cap, too_large)
         if process.returncode:
-            # Coursier's words name this forge's folders, so only the log
+            # Coursier's words name forge's own folders, so only the log
             # holds them; the author is told which packages Central lacks.
             words = said.decode(errors="replace")
             log.warning("coursier.failed", said=words[-4000:])
@@ -131,12 +137,3 @@ class MavenResolver:
                 "The Maven packages could not be resolved from Maven Central."
                 + (f" Not found: {', '.join(missing)}." if missing else "")
             )
-
-
-def _hashed(path: Path) -> tuple[int, str]:
-    digest, size = hashlib.sha256(), 0
-    with path.open("rb") as source:
-        while chunk := source.read(1024 * 1024):
-            size += len(chunk)
-            digest.update(chunk)
-    return size, digest.hexdigest()

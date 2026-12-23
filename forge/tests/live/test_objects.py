@@ -1,12 +1,7 @@
 """The grading results store over S3 against a running Garage, named by
 `UNICON_LIVE_S3_ENDPOINT` with the platform's key in
 `UNICON_LIVE_S3_ACCESS_KEY` and `UNICON_LIVE_S3_SECRET_KEY`, and its
-`unicon-results` bucket made. The URL is signed for the endpoint itself,
-where a deployment signs it for the proxy in front of it.
-
-What people upload goes into the forge's own large-file store through the
-upload door, which `findings/upload-door-test.md` measures against a
-running Forgejo.
+`unicon-results` bucket made.
 """
 
 import io
@@ -17,8 +12,9 @@ from datetime import timedelta
 import httpx
 import pytest
 
-from forge.adapters.objects.s3 import S3Objects, StorageConfig
+from forge.adapters.objects.s3 import S3Objects
 from forge.domain.errors import NotFound, Rejected
+from forge.settings import S3Settings
 
 ENDPOINT = os.environ.get("UNICON_LIVE_S3_ENDPOINT")
 ACCESS_KEY = os.environ.get("UNICON_LIVE_S3_ACCESS_KEY")
@@ -36,14 +32,15 @@ pytestmark = [
 def store() -> S3Objects:
     assert ENDPOINT and ACCESS_KEY and SECRET_KEY
     return S3Objects(
-        StorageConfig(
+        S3Settings(
             endpoint=ENDPOINT,
             region="garage",
             access_key=ACCESS_KEY,
             secret_key=SECRET_KEY,
             results_bucket="unicon-results",
-            machine_url=ENDPOINT,
-        )
+        ),
+        public_url=ENDPOINT,
+        machine_url=ENDPOINT,
     )
 
 

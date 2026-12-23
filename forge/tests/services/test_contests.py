@@ -1,12 +1,5 @@
-"""Making a contest is a request a manager of the org makes, done before it
-answers: the place with a starter `contest.yaml` that is valid as written,
-titled by its name when no title is given, and its roles and protection. A
-failure at either step fails the request, removes the contest if the first
-step made it, and leaves the name free for the next try, and so does a
-commit that fails after both; a removal that fails is logged and the step's
-own error is raised; the list is read as the organiser, each contest with
-its state and dates, none of them for one whose settings do not read, and
-one contest reads as the list tells it.
+"""Making a contest: the place with a starter `contest.yaml` and its roles and
+protection, removed when a step or the commit fails; and the list read as the organiser.
 """
 
 import logging
@@ -17,7 +10,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from forge.domain.definitions import State, parse_contest
-from forge.domain.errors import Conflict, Forbidden, InvalidName, Rejected, Unavailable
+from forge.domain.errors import Conflict, Forbidden, InvalidName, NotFound, Rejected, Unavailable
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import ContestId
 from forge.domain.keys import random_key
@@ -32,7 +25,7 @@ from tests.services.conftest import (
     RUNNING,
     SPRING,
     Acme,
-    forge_state,
+    git_host_state,
     organiser,
     write_contest,
 )
@@ -96,14 +89,14 @@ async def test_a_contest_manager_reads_and_writes_it_and_a_stranger_does_not(
     eve_credential = acme.fake.mint(30)
 
     found = await acme.fake.content.read_file(bob.identity, spring, "contest.yaml")
-    # The platform alone writes a contest's files at the forge (#443).
+    # The platform alone writes a contest's files at the git host.
     with pytest.raises(Forbidden, match="protected branch"):
         await acme.fake.content.write_file(
             bob.identity, spring, "notes.md", b"x", message="Notes", expected=None
         )
 
-    assert found.content.startswith(b"# The contest's settings")
-    with pytest.raises(Forbidden):
+    assert parse_contest(found.content).name == "Spring 2026"
+    with pytest.raises(NotFound):
         await acme.fake.content.read_file(AsUser(30, eve_credential), spring, "contest.yaml")
 
 
@@ -158,7 +151,7 @@ async def test_a_failure_fails_the_request_and_the_next_try_makes_the_contest(
 
     async def broken(*args: Any, **kwargs: Any) -> Any:
         await original(*args, **kwargs)
-        raise Unavailable("the forge went away after doing it")
+        raise Unavailable("the git host went away after doing it")
 
     monkeypatch.setattr(acme.fake.content, operation, broken)
     with pytest.raises(Unavailable):
@@ -185,17 +178,17 @@ async def test_a_failure_at_either_step_removes_what_the_first_made_and_the_next
 ) -> None:
     caplog.set_level(logging.INFO)
     original = getattr(acme.fake.content, operation)
-    before = forge_state(acme.fake)
+    before = git_host_state(acme.fake)
 
     async def broken(*args: Any, **kwargs: Any) -> Any:
-        raise Unavailable("the forge went away")
+        raise Unavailable("the git host went away")
 
     monkeypatch.setattr(acme.fake.content, operation, broken)
     with pytest.raises(Unavailable) as failed:
         await contests.create(setup, acme.ada, ACME, "spring")
 
     assert failed.value.detail == making.NO_ANSWER
-    assert forge_state(acme.fake) == before
+    assert git_host_state(acme.fake) == before
     removed = acme.fake.calls_to("delete_place")
     # A failed create may have made the place without its starter files, so
     # it is removed too, which changes nothing when there is none.
@@ -215,10 +208,10 @@ async def test_a_contest_that_cannot_be_removed_is_logged_and_the_steps_error_is
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def refused(*args: Any, **kwargs: Any) -> Any:
-        raise Rejected("the forge said no")
+        raise Rejected("the git host said no")
 
     async def down(*args: Any, **kwargs: Any) -> Any:
-        raise Unavailable("the forge went away")
+        raise Unavailable("the git host went away")
 
     monkeypatch.setattr(acme.fake.content, "secure", refused)
     monkeypatch.setattr(acme.fake.content, "delete_place", down)
@@ -235,7 +228,7 @@ async def test_a_contest_that_cannot_be_removed_is_logged_and_the_steps_error_is
 async def test_a_commit_that_fails_after_both_steps_removes_the_contest(
     setup: Setup, acme: Acme, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    before = forge_state(acme.fake)
+    before = git_host_state(acme.fake)
 
     async def refuse(self: AsyncSession) -> None:
         raise RuntimeError("the database went away at commit")
@@ -246,7 +239,7 @@ async def test_a_commit_that_fails_after_both_steps_removes_the_contest(
     monkeypatch.undo()
 
     assert acme.fake.calls_to("secure")
-    assert forge_state(acme.fake) == before
+    assert git_host_state(acme.fake) == before
 
 
 async def test_a_contest_made_in_full_removes_nothing(

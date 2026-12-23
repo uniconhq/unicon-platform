@@ -48,7 +48,7 @@ Error downloading org.nope:nothing:1.0
   not found: /srv/forge/cache/maven-x1/cache/https/repo1.maven.org/maven2/org/nope/nothing.pom
 """
 """What Coursier 2.1.26 says when two packages are not on Central, with a
-folder of the forge's."""
+folder of forge's."""
 UNREACHED = b"""\
 Resolution error: Error downloading org.opentest4j:opentest4j:1.3.0
   download error: Caught java.net.ConnectException (Connection refused) while downloading \
@@ -206,7 +206,7 @@ async def test_coursier_is_stopped_once_its_cache_passes_the_cap(
         os.kill(int(pids.read_text()), 0)
 
 
-async def test_a_failed_fetch_names_the_packages_central_lacks_and_nothing_of_the_forge(
+async def test_a_failed_fetch_names_the_packages_central_lacks_and_nothing_of_forges_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fetch = Fetch()

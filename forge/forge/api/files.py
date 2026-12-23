@@ -1,10 +1,6 @@
 """A contest's or a task's files, read as the organiser and written as the
-platform with the organiser as the change's author: a file,
-a folder's entries, the history, a write with its conflict check, a
-rollback as a new change, and a file the organiser uploaded put into a task
-by a save, the door a download of a task's file streams through, a contest's
-settings as a form's values and saved from them, the runs a task's draft
-makes, and what they return.
+platform with the organiser as the change's author, and a contest's settings
+as a form's values.
 """
 
 from forge.domain.content import Change, EntryKind, File, TreeEntry, UploadInfo
@@ -16,27 +12,7 @@ from forge.services.files import (
     rollback,
     tree,
     write,
-    write_upload,
 )
-from forge.services.form_values import FormValues
+from forge.services.form_values import Blocker, EntryDefaults, FormValues
 from forge.services.form_values import read as read_values
 from forge.services.form_values import write_contest as write_contest_values
-
-__all__ = [
-    "Change",
-    "EntryKind",
-    "File",
-    "FormValues",
-    "TreeEntry",
-    "UploadInfo",
-    "Written",
-    "download",
-    "history",
-    "read",
-    "read_values",
-    "rollback",
-    "tree",
-    "write",
-    "write_contest_values",
-    "write_upload",
-]

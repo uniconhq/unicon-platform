@@ -52,7 +52,7 @@ export function DangerZone() {
 
   const mutation = action === 'delete' ? remove : deactivate;
   const error = action === null ? null : mutation.error;
-  const apiError = error === null || error === undefined ? null : toApiError(error);
+  const apiError = error === null ? null : toApiError(error);
   const scopes = apiError?.code === 'sole_admin' ? soleAdminScopes(apiError) : [];
   const workflows = apiError?.code === 'workflow_owner' ? ownedWorkflows(apiError) : [];
 
@@ -79,7 +79,12 @@ export function DangerZone() {
       </Group>
 
       {action !== null && (
-        <Modal opened onClose={close} title={QUESTION[action]}>
+        <Modal
+          opened
+          onClose={close}
+          title={QUESTION[action]}
+          dismissable={!mutation.isPending}
+        >
           <Stack gap={14}>
             <BodyText size="md">{EXPLANATION[action]}</BodyText>
 
@@ -125,7 +130,7 @@ export function DangerZone() {
                   {CONFIRM[action]}
                 </Button>
               )}
-              <Button variant="secondary" onClick={close}>
+              <Button variant="secondary" disabled={mutation.isPending} onClick={close}>
                 Cancel
               </Button>
             </Group>

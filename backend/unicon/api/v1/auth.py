@@ -1,6 +1,6 @@
 """Sign-in as HTTP: the redirect to the host, the callback that sets the
-session cookie, sign-out, where a person creates an account, and where the
-forge's own pages are.
+session cookie, sign-out, where a person creates an account, and where
+Forgejo's own pages are.
 """
 
 from urllib.parse import urlencode
@@ -12,7 +12,7 @@ from forge.api.errors import SignInDenied, UniconError
 
 from unicon.api import cookies
 from unicon.api.deps import CurrentSession
-from unicon.schemas.auth import ForgeUrl, RegisterUrl
+from unicon.schemas.auth import ForgejoUrl, RegisterUrl
 
 FOUND = status.HTTP_302_FOUND
 NO_CONTENT = status.HTTP_204_NO_CONTENT
@@ -25,7 +25,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 @router.get(
     "/login",
     operation_id="startLogin",
-    summary="Start a sign-in through the forge",
+    summary="Start a sign-in through Forgejo",
     status_code=FOUND,
     response_class=RedirectResponse,
     response_model=None,
@@ -42,7 +42,7 @@ async def start_login(
 @router.get(
     "/callback",
     operation_id="completeLogin",
-    summary="Land back from the forge",
+    summary="Land back from Forgejo",
     status_code=FOUND,
     response_class=RedirectResponse,
     response_model=None,
@@ -93,21 +93,21 @@ async def logout(session: CurrentSession) -> Response:
 @router.get(
     "/register-url",
     operation_id="getRegisterUrl",
-    summary="Where to create a forge account, when sign-up is open",
+    summary="Where to create a Forgejo account, when sign-up is open",
 )
 async def register_url() -> RegisterUrl:
     return RegisterUrl(url=sign_in.sign_up_url())
 
 
 @router.get(
-    "/forge-url",
-    operation_id="getForgeUrl",
-    summary="Where a browser reaches the forge's own pages",
+    "/forgejo-url",
+    operation_id="getForgejoUrl",
+    summary="Where a browser reaches Forgejo's own pages",
 )
-async def forge_url() -> ForgeUrl:
-    """The account lives at the forge, so the app links there for the
+async def forgejo_url() -> ForgejoUrl:
+    """The account lives at Forgejo, so the app links there for the
     password, the email and two-factor, and signs the browser out there too.
     Served here rather than built into the app, so one image fits every
     deployment.
     """
-    return ForgeUrl(url=sign_in.forge_url())
+    return ForgejoUrl(url=sign_in.forgejo_url())

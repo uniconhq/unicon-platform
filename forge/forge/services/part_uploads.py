@@ -7,7 +7,7 @@ from contextlib import aclosing, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, exists, or_, select, text
+from sqlalchemy import and_, exists, or_, select, update
 from sqlalchemy.sql.elements import ColumnElement
 
 from forge.db.tables import PartUpload, Upload
@@ -24,7 +24,7 @@ from forge.domain.errors import (
     UploadLimit,
 )
 from forge.domain.identity import PLATFORM, AsUser
-from forge.domain.ids import TaskId, WorkflowId, new_id
+from forge.domain.ids import TaskId, new_id
 from forge.domain.roles import Role, task_scope
 from forge.domain.sessions import Session
 from forge.domain.uploads import PartUploadStatus, UploadPurpose, UploadStatus
@@ -33,12 +33,17 @@ from forge.port.objects import Part
 from forge.port.uploads import TaskPlace, WorkflowPlace
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import sessions
+from forge.services import locks, sessions, uploads
 from forge.services.access import Organiser, require
 
 ACTIVE = ("open", "finishing")
+OPEN_FOR = timedelta(days=1)
 SIGN_LIFETIME = timedelta(hours=1)
 FINISH_LIMIT = timedelta(minutes=60)
+FILE_MAX = 20 * 1024**3
+OPEN_AT_ONCE = 4
+PART_SIZE = 16 * 1024**2
+"""The most the proxy passes on in one request to the store."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,9 +72,13 @@ def _unfinished(ctx: Context) -> ColumnElement[bool]:
 
 def _place(row: PartUpload) -> TaskPlace | WorkflowPlace:
     if row.task_id is not None:
-        return TaskPlace(TaskId(row.task_id))
+        return TaskPlace(row.task_id)
     assert row.workflow_id is not None
-    return WorkflowPlace(WorkflowId(row.workflow_id))
+    return WorkflowPlace(row.workflow_id)
+
+
+def _purpose(place: TaskPlace | WorkflowPlace) -> UploadPurpose:
+    return UploadPurpose.TASK_FILE if isinstance(place, TaskPlace) else UploadPurpose.WORKFLOW_FILE
 
 
 def _view(row: PartUpload, parts: Sequence[Part] = ()) -> Transfer:
@@ -88,10 +97,10 @@ def _view(row: PartUpload, parts: Sequence[Part] = ()) -> Transfer:
 
 async def _permission(ctx: Context, as_: AsUser, place: TaskPlace | WorkflowPlace) -> None:
     if isinstance(place, TaskPlace):
-        if not await ctx.forge.content.may_write(place.task, as_.user_id):
+        if not await ctx.adapters.content.may_write(place.task, as_.user_id):
             raise Forbidden("You no longer have write access to this task.")
     else:
-        await ctx.forge.workflows.require_workflow_write(as_, place.workflow)
+        await ctx.adapters.workflows.require_workflow_write(as_, place.workflow)
 
 
 @action
@@ -114,19 +123,20 @@ async def start(
     size: int,
 ) -> Transfer:
     path = check_written_path(path)
-    problem = rules.digest_problem(digest) or rules.size_problem(size)
+    problem = next(
+        (found for part in path.split("/") if (found := rules.filename_problem(part))), None
+    )
+    problem = problem or rules.digest_problem(digest) or rules.size_problem(size)
     if problem:
-        raise InvalidInputs(problem)
-    if size > ctx.settings.organiser_file_max:
+        raise InvalidInputs(problem, errors=[{"input": path, "message": problem}])
+    if size > FILE_MAX:
         raise TooLarge(
-            f"A file is at most {size_in_words(ctx.settings.organiser_file_max)}.",
-            limit=ctx.settings.organiser_file_max,
+            f"A file is at most {size_in_words(FILE_MAX)}.",
+            limit=FILE_MAX,
         )
     await _permission(ctx, as_, place)
-    await ctx.db.execute(
-        text("SELECT pg_advisory_xact_lock(:space, hashtext(:owner))"),
-        {"space": 0x50415254, "owner": str(as_.user_id)},
-    )
+    await locks.hold(ctx, locks.Lock.PART_UPLOADS, str(as_.user_id))
+    await uploads.clear_expired(ctx, as_.user_id, _purpose(place))
     rows = list(
         await ctx.db.scalars(
             select(PartUpload)
@@ -145,10 +155,9 @@ async def start(
             and row.size == size
         ):
             return _view(row, await _parts(ctx, row, as_))
-    if sum(row.status in ACTIVE for row in rows) >= ctx.settings.open_part_uploads:
+    if sum(row.status in ACTIVE for row in rows) >= OPEN_AT_ONCE:
         raise UploadLimit(
-            "Finish or cancel an open upload first; at most "
-            f"{ctx.settings.open_part_uploads} can be open."
+            f"Finish or cancel an open upload first; at most {OPEN_AT_ONCE} can be open."
         )
     row = PartUpload(
         id=new_id(),
@@ -158,17 +167,17 @@ async def start(
         path=path,
         digest=digest,
         size=size,
-        part_size=ctx.settings.upload_part_size,
+        part_size=PART_SIZE,
         status="open",
         upload_id=None,
         reason=None,
-        deadline_at=ctx.now + timedelta(days=1),
+        deadline_at=ctx.now + OPEN_FOR,
     )
     ctx.db.add(row)
-    if await ctx.forge.uploads.holds(place, as_=as_, digest=digest, size=size):
+    if await ctx.adapters.uploads.holds(place, as_=as_, digest=digest, size=size):
         await _stored(ctx, row)
     else:
-        row.upload_id = await ctx.forge.objects.create_multipart(str(row.id))
+        row.upload_id = await ctx.adapters.objects.create_multipart(str(row.id))
     await ctx.db.flush()
     return _view(row)
 
@@ -205,28 +214,27 @@ async def _expire(ctx: Context, row: PartUpload) -> None:
 async def _discard(ctx: Context, row: PartUpload) -> None:
     if row.upload_id:
         with suppress(PortError):
-            await ctx.forge.objects.abort_multipart(str(row.id), row.upload_id)
+            await ctx.adapters.objects.abort_multipart(str(row.id), row.upload_id)
     with suppress(PortError):
-        await ctx.forge.objects.delete_upload(str(row.id))
+        await ctx.adapters.objects.delete_upload(str(row.id))
 
 
 async def _parts(ctx: Context, row: PartUpload, who: AsUser | Session) -> list[Part]:
     if row.status != "open" or row.upload_id is None:
         return []
     try:
-        return await ctx.forge.objects.list_parts(str(row.id), row.upload_id)
+        return await ctx.adapters.objects.list_parts(str(row.id), row.upload_id)
     except NotFound:
         await _gone(ctx, row, who)
         return []
 
 
 async def _gone(ctx: Context, row: PartUpload, who: AsUser | Session) -> None:
-    """The multipart upload is no longer there: joined by a completion whose
-    answer was lost when the temporary object is there at the declared
-    size, so it is stored as any completed one is, and lost otherwise.
+    """The multipart upload is no longer there: a completion whose answer
+    was lost joined it when the temporary object is there at the declared size.
     """
     try:
-        joined = await ctx.forge.objects.head_upload(str(row.id)) == row.size
+        joined = await ctx.adapters.objects.head_upload(str(row.id)) == row.size
     except NotFound:
         joined = False
     if joined:
@@ -250,6 +258,18 @@ def _finishing(ctx: Context, row: PartUpload, as_: AsUser) -> None:
         await _finish(later, upload, as_)
 
     ctx.in_background(store)
+
+
+@action
+async def reopen_finishing(ctx: Context) -> None:
+    """Called as the backend starts, when no process is copying: the next read
+    of a reopened upload finds its whole file in the store and copies it again.
+    """
+    await ctx.db.execute(
+        update(PartUpload)
+        .where(PartUpload.status == "finishing")
+        .values(status="open", deadline_at=ctx.now + OPEN_FOR)
+    )
 
 
 @action
@@ -308,7 +328,7 @@ async def sign(
     ):
         raise InvalidInputs(rules.UNREADABLE_FILE)
     return {
-        number: ctx.forge.objects.part_url(
+        number: ctx.adapters.objects.part_url(
             str(row.id), row.upload_id, number, expires_in=SIGN_LIFETIME
         )
         for number in numbers
@@ -325,12 +345,10 @@ async def finish(
     place: TaskPlace | WorkflowPlace | None = None,
 ) -> Transfer:
     row = await _mine(ctx, session, upload, place)
-    if row.status != "open":
-        return _view(row)
-    assert row.upload_id is not None
     actual = await _parts(ctx, row, session)
     if row.status != "open":
         return _view(row)
+    assert row.upload_id is not None
     count = (row.size + row.part_size - 1) // row.part_size
     valid = [part.number for part in actual] == list(range(1, count + 1))
     valid = valid and sum(part.size for part in actual) == row.size
@@ -350,7 +368,7 @@ async def finish(
         raise Conflict("The parts sent are not the parts the store holds. Read the upload again.")
     as_ = AsUser(row.owner_user_id, await sessions.credential_for(ctx, session.id))
     try:
-        await ctx.forge.objects.complete_multipart(str(row.id), row.upload_id, actual)
+        await ctx.adapters.objects.complete_multipart(str(row.id), row.upload_id, actual)
     except NotFound:
         # A retried completion finds the upload its first attempt joined.
         await _gone(ctx, row, as_)
@@ -369,13 +387,13 @@ async def _finish(ctx: Context, upload: uuid.UUID, as_: AsUser) -> None:
     try:
         async with asyncio.timeout(FINISH_LIMIT.total_seconds()):
             await _permission(ctx, as_, place)
-            async with aclosing(ctx.forge.objects.stream_upload(str(upload))) as content:
-                await ctx.forge.uploads.store(
+            async with aclosing(ctx.adapters.objects.stream_upload(str(upload))) as content:
+                await ctx.adapters.uploads.store(
                     place, as_=as_, digest=row.digest, size=row.size, content=content
                 )
             # Asked as the platform: the person's credential may have expired
             # while a large file streamed.
-            if not await ctx.forge.uploads.holds(
+            if not await ctx.adapters.uploads.holds(
                 place, as_=PLATFORM, digest=row.digest, size=row.size
             ):
                 raise Rejected("Forgejo did not store the declared file.")
@@ -392,7 +410,7 @@ async def _finish(ctx: Context, upload: uuid.UUID, as_: AsUser) -> None:
                 # Forgejo holds the file; the bucket's lifecycle rule clears a
                 # temporary object left behind.
                 with suppress(PortError):
-                    await ctx.forge.objects.delete_upload(str(upload))
+                    await ctx.adapters.objects.delete_upload(str(upload))
     except (PortError, TimeoutError) as error:
         row = await ctx.db.scalar(
             select(PartUpload)
@@ -417,7 +435,7 @@ async def _stored(ctx: Context, row: PartUpload) -> None:
         Upload(
             id=row.id,
             owner_user_id=row.owner_user_id,
-            purpose=UploadPurpose.TASK_FILE if row.task_id else UploadPurpose.WORKFLOW_FILE,
+            purpose=_purpose(_place(row)),
             task_id=row.task_id,
             workflow_id=row.workflow_id,
             input_id=None,
@@ -427,7 +445,6 @@ async def _stored(ctx: Context, row: PartUpload) -> None:
             size=row.size,
             digest=row.digest,
             status=UploadStatus.VERIFIED,
-            consumed_by=None,
             expires_at=ctx.now + rules.LIFETIME,
         )
     )

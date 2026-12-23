@@ -1,15 +1,15 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/uniconhq/runner/main/schemas/primitive.schema.json",
+  "$id": "https://raw.githubusercontent.com/uniconhq/forge/main/forge/domain/schemas/primitive.schema.json",
   "title": "Unicon primitive contract",
-  "description": "What a grading step's primitive writes, and how it declares itself. A step is one job in the primitive's image: its checkouts and downloads put the input files under in/, then the primitive's command, named in its declaration, runs on that folder, given it as its one argument, and lays out its inputs from the job's environment. It writes outputs.json and the output files under out/ there, and the job uploads them. It never sees the forge or the plan. The same file describes primitive.yaml, the declaration the forge reads: a document is exactly one of outputs.json or a declaration.",
+  "description": "What a grading step's primitive writes, and how it declares itself. A step is one job in the primitive's image: its checkouts and downloads put the input files under in/, then the primitive's command, named in its declaration, runs on that folder, given it as its one argument, and lays out its inputs from the job's environment. It writes outputs.json and the output files under out/ there, and the job uploads them. It never sees the git host or the plan. The same file describes primitive.yaml, the declaration forge reads: a document is exactly one of outputs.json or a declaration.",
   "oneOf": [
     { "$ref": "#/$defs/outputs_file" },
     { "$ref": "#/$defs/declaration" }
   ],
   "$defs": {
     "outputs_file": {
-      "description": "outputs.json, written by the primitive before it exits. The forge checks it against this contract and against the outputs the plan declares for the step before any later step sees it. outputs for a single run, batch for a batch, one entry per item in the same order; or error alone when the primitive could not work at all. Numbers are read as the decimals they are written as.",
+      "description": "outputs.json, written by the primitive before it exits. Forge checks it against this contract and against the outputs the plan declares for the step before any later step sees it. outputs for a single run, batch for a batch, one entry per item in the same order; or error alone when the primitive could not work at all. Numbers are read as the decimals they are written as.",
       "type": "object",
       "required": ["schema_version"],
       "additionalProperties": false,
@@ -37,7 +37,7 @@
           }
         },
         "error": {
-          "description": "Set when the primitive could not do its work at all, in one sentence for staff. The forge takes it as a system_error. A failed compile or anything a program does is an outcome, never an error.",
+          "description": "Set when the primitive could not do its work at all, in one sentence for organisers. Forge takes it as a system_error. A failed compile or anything a program does is an outcome, never an error.",
           "type": "string",
           "minLength": 1
         }
@@ -49,9 +49,9 @@
       ]
     },
     "declaration": {
-      "description": "primitive.yaml, what the forge reads for a primitive: forge ships a copy of the one in the release deploy runs. It names neither the primitive nor its image, which deploy picks.",
+      "description": "primitive.yaml, what forge reads for a primitive, from the image deploy runs. It names neither the primitive nor its image, which deploy picks.",
       "type": "object",
-      "required": ["schema_version", "command", "source_builds", "forms"],
+      "required": ["schema_version", "command", "forms"],
       "additionalProperties": false,
       "properties": {
         "title": {
@@ -77,16 +77,10 @@
           "description": "true when the primitive keeps what it builds in the machine's cache, so its job is given the cache at /cache. false when left out.",
           "type": "boolean"
         },
-        "source_builds": {
-          "description": "For a primitive that builds a locked package with no wheel from its source on a machine's first use, one source after another: time_ms, the most one build may take, memory_mb, the memory of the box that builds a source with no C code, and c_memory_mb, that of the box that builds a source holding C code with its lock's C compiler. The forge adds time_ms to a step's time for each source its programs' sets hold, and gives a step whose set has sources memory_mb, or c_memory_mb with a C compiler, beside the primitive's own room.",
+        "languages": {
+          "description": "The languages it compiles and runs, by the name a step gives.",
           "type": "object",
-          "required": ["time_ms", "memory_mb", "c_memory_mb"],
-          "additionalProperties": false,
-          "properties": {
-            "time_ms": { "type": "integer", "minimum": 1 },
-            "memory_mb": { "type": "integer", "minimum": 1 },
-            "c_memory_mb": { "type": "integer", "minimum": 1 }
-          }
+          "additionalProperties": { "$ref": "#/$defs/language" }
         },
         "forms": {
           "description": "One to four ways to use the primitive, each named in lower case, each with its own ports and limits. A workflow step names none: the save picks the one form whose inputs the step gives.",
@@ -126,7 +120,7 @@
           }
         },
         "outputs_from": {
-          "description": "manifest: the primitive's outputs are those listed here and also the values of the program.yaml given on its manifest input, a file input it must declare. It reads them from what the program it runs writes in its outbox, and the forge checks a step's wiring against both. programs: the outputs listed here and also, for each program its programs input gives, <name>.<output> for each output the programs port declares and <name>.<value> for each value of the program.yaml given on that program's manifest input, a file input the programs port must declare; a value is given when the program wrote it and it holds.",
+          "description": "manifest: the primitive's outputs are those listed here and also the values of the program.yaml given on its manifest input, a file input it must declare. It reads them from what the program it runs writes in its outbox, and forge checks a step's wiring against both. programs: the outputs listed here and also, for each program its programs input gives, <name>.<output> for each output the programs port declares and <name>.<value> for each value of the program.yaml given on that program's manifest input, a file input the programs port must declare; a value is given when the program wrote it and it holds.",
           "enum": ["manifest", "programs"]
         },
         "inputs": {
@@ -136,7 +130,7 @@
           "additionalProperties": { "$ref": "#/$defs/input_port" }
         },
         "outputs": {
-          "description": "What the primitive gives back, by name. outcome, of type outcome, is how an item ended, which the forge reads: finished when its program finished cleanly, or with outputs_from programs when every program was started and measured, unfinished when it did not, compile_error when its source did not compile. Every primitive declares it.",
+          "description": "What the primitive gives back, by name. outcome, of type outcome, is how an item ended, which forge reads: finished when its program finished cleanly, or with outputs_from programs when every program was started and measured, unfinished when it did not, compile_error when its source did not compile. Every primitive declares it.",
           "type": "object",
           "required": ["outcome"],
           "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
@@ -207,7 +201,16 @@
         "time_ms": { "type": "integer", "minimum": 1 },
         "memory_mb": { "type": "integer", "minimum": 1 },
         "pids": { "type": "integer", "minimum": 1 },
-        "output_mb": { "type": "integer", "minimum": 1 },
+        "output_mb": {
+          "description": "What the programs of a step may print and leave together, over all its runs.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "program_output_mb": {
+          "description": "The most of it one program may in one run, when an equal share is more. No such limit when left out.",
+          "type": "integer",
+          "minimum": 1
+        },
         "gpus": {
           "description": "The GPUs the container's machine must have, at least; 0 for none.",
           "type": "integer",
@@ -251,10 +254,14 @@
           "$ref": "#/$defs/program_input"
         },
         "values": {
-          "description": "For an enum input, the number each of its options stands for, such as the memory a language's compile needs. check_declaration.py checks that it names exactly the input's options.",
-          "type": "object",
-          "minProperties": 1,
-          "additionalProperties": { "type": "number", "minimum": 0 }
+          "description": "For an enum input, the number each of its options stands for, such as the memory a language's compile needs; languages stands for each language's memory_mb. check_declaration.py checks that it names exactly the input's options.",
+          "if": { "type": "string" },
+          "then": { "const": "languages" },
+          "else": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": { "type": "number", "minimum": 0 }
+          }
         },
         "scale": { "type": "number", "exclusiveMinimum": 0 },
         "add": { "type": "number", "minimum": 0 }
@@ -272,10 +279,33 @@
       "not": { "type": "string", "pattern": "\\n$" }
     },
     "options": {
-      "type": "array",
-      "minItems": 1,
-      "uniqueItems": true,
-      "items": { "type": "string", "minLength": 1 }
+      "description": "The words an enum takes; languages stands for the name of every language the declaration lists.",
+      "if": { "type": "string" },
+      "then": { "const": "languages" },
+      "else": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "language": {
+      "description": "One language the primitive takes: its name for people; its toolchain's conda-forge package, tool, the tool's name for people where name does not say it, and the versions and editions a task may name, newest first, or the language whose toolchain it uses; companion, the language whose toolchain it needs beside its own; packages, where a task's packages for it come from; and memory_mb, what its compile needs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "memory_mb"],
+      "properties": {
+        "name": { "$ref": "#/$defs/line" },
+        "uses": { "type": "string" },
+        "tool": { "type": "string" },
+        "tool_name": { "$ref": "#/$defs/line" },
+        "versions": { "$ref": "#/$defs/options" },
+        "editions": { "$ref": "#/$defs/options" },
+        "companion": { "type": "string" },
+        "packages": { "enum": ["pypi", "r", "maven", "npm"] },
+        "memory_mb": { "type": "integer", "minimum": 1 }
+      },
+      "oneOf": [{ "required": ["uses"] }, { "required": ["tool", "versions"] }]
     },
     "input_port": {
       "description": "One declared input. options on an enum and nowhere else. runs on every file, folder or named_files port and nowhere else: whether the primitive runs what arrives there as a program. inputs and outputs on a programs port and nowhere else. optional: the port may be left without a value. description: what the port takes, for the workflow editor. many on a file or folder port and nowhere else: the port takes a list of one or more, in order, each wired on its own. A programs port takes programs the step names, at most 8, each with the inputs the port declares, program among them, the folder it compiles and runs with runs: true, which the primitive runs side by side; a links port takes the links between them. check_declaration.py allows one programs port, and a links port only beside it.",
@@ -411,7 +441,7 @@
       "not": { "type": "string", "pattern": "\\n$" }
     },
     "outcome_word": {
-      "description": "A word an outcome is, which its port lists; a manifest program writing a word its value does not list gives a values_error. The forge reads finished, unfinished and compile_error of a step's outcome alone.",
+      "description": "A word an outcome is, which its port lists; a manifest program writing a word its value does not list gives a values_error. Forge reads finished, unfinished and compile_error of a step's outcome alone.",
       "type": "string",
       "pattern": "^[a-z][a-z_]*$"
     },

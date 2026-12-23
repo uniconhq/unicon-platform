@@ -11,9 +11,7 @@ import { PageSkeleton } from './PageSkeleton';
 /**
  * The one way a read shows while it loads and when it fails: grey lines
  * shaped like what is coming, then the content; or what went wrong with a
- * way to try again. `rows` is how many lines to hold the place of. `compact`
- * is for a card's one line: a single grey line, and a failure in one line
- * with its retry.
+ * way to try again.
  */
 export function Loaded<T>({
   view,

@@ -1,27 +1,26 @@
-"""The package set up for one process: the settings, the forge behind the
-port picked by `UNICON_FORGE`, the database and the clock. `start` builds
-the one setup the process holds and every action opens its unit of work on
-it; `ready` asks its database; `stop` tears it down; `public_url` is where
-the platform is served. Every piece of work is done by the request that asks
-for it, but for the few a request starts on its way out without waiting
-(`Context.in_background`), which `stop` cuts short, and the sweep of the
-gradings, which the hosting process runs on a timer
-(`forge.api.gradings.sweeping`).
+"""The package set up for one process: the settings, the adapters
+`UNICON_GIT_HOST` picks, the database and the clock. Every piece of
+work is done by the request that asks for it, but for the few a request
+starts on its way out without waiting (`Context.in_background`), which
+`stop` cuts short, and the sweep of the gradings, which the hosting process
+runs on a timer (`forge.api.gradings.sweeping`).
 """
 
 import asyncio
 import uuid
 import weakref
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from datetime import datetime
 
 from pydantic import HttpUrl
 from sqlalchemy import text
+from sqlalchemy.exc import TimeoutError as PoolFull
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from forge import adapters
+from forge.adapters import build
 from forge.db.engine import (
+    POOL_SIZE,
     PoolSize,
     TransactionFactory,
     new_engine,
@@ -34,9 +33,9 @@ from forge.domain.errors import NotReady
 from forge.domain.keys import KeyMaker, random_key
 from forge.domain.live import CHANNEL, Nudge
 from forge.log import get_logger
-from forge.port import Forge
+from forge.port import Adapters
 from forge.runtime.broker import Broker
-from forge.runtime.context import ActionSetup, AfterCommit, AfterRollback, Context, transaction
+from forge.runtime.context import ActionSetup, AfterRollback, Context, Work, transaction
 from forge.runtime.held import held, hold, holding, release, setup_or_held
 from forge.runtime.memo import Memo
 from forge.settings import Settings, load_settings
@@ -47,10 +46,10 @@ READY_TIMEOUT_SECONDS = 2.0
 STOP_GRACE_SECONDS = 10.0
 """How long `stop` lets work in the background finish what it is doing
 before it cancels it."""
-AT_ONCE_AFTER_COMMIT = 8
-"""How many pieces of work left for after a commit run at once, so a rejudge
-of hundreds starts its runs in a fraction of the time and still leaves the
-pool of connections to everyone else."""
+BEHIND_AT_ONCE = 8
+"""How many pieces of the work left `behind` run at once, whoever left them,
+so a rejudge of thousands starts its pipelines and still leaves the pool of
+connections to everyone else."""
 
 
 class Setup:
@@ -58,7 +57,7 @@ class Setup:
         self,
         *,
         settings: Settings,
-        forge: Forge,
+        adapters: Adapters,
         engine: AsyncEngine,
         probe_engine: AsyncEngine,
         transactions: TransactionFactory,
@@ -66,7 +65,7 @@ class Setup:
         keys: KeyMaker = random_key,
     ) -> None:
         self._settings = settings
-        self._forge = forge
+        self._adapters = adapters
         self._engine = engine
         self._probe_engine = probe_engine
         self._transactions = transactions
@@ -78,6 +77,7 @@ class Setup:
             weakref.WeakValueDictionary()
         )
         self._background: set[asyncio.Task[None]] = set()
+        self._line = asyncio.Semaphore(BEHIND_AT_ONCE)
         self._stopping = False
 
     @classmethod
@@ -86,33 +86,25 @@ class Setup:
         settings: Settings,
         *,
         callback_path: str,
-        forge: Forge | None = None,
+        adapters: Adapters | None = None,
         clock: Clock | None = None,
         keys: KeyMaker = random_key,
+        pool: PoolSize = POOL_SIZE,
     ) -> Setup:
         """Assemble the package. `callback_path` is the hosting process's own
         route that the host sends a browser back to after sign-in; it is
-        joined to the public URL. `forge`, when given, is used as it is, in
-        place of the one the settings pick. `keys` makes the key each newly
+        joined to the public URL. `adapters`, when given, are used as they are,
+        in place of those the settings pick. `keys` makes the key each newly
         named org, contest and task is filed under: a random one, unless a
         test files things under their names.
         """
         if not callback_path.startswith("/"):
             raise ValueError(f"callback_path is not a path: {callback_path}")
-        engine = new_engine(
-            str(settings.database_url),
-            PoolSize(
-                kept=settings.database_pool_size,
-                overflow=settings.database_pool_overflow,
-                wait=settings.database_pool_wait,
-            ),
-        )
+        engine = new_engine(str(settings.database_url), pool)
         setup = cls(
             settings=settings,
-            forge=forge
-            or adapters.build(
-                settings, sign_in_redirect_uri=_joined(settings.public_url, callback_path)
-            ),
+            adapters=adapters
+            or build(settings, sign_in_redirect_uri=_joined(settings.public_url, callback_path)),
             engine=engine,
             probe_engine=new_probe_engine(str(settings.database_url)),
             transactions=new_transaction_factory(engine),
@@ -122,8 +114,8 @@ class Setup:
         return setup
 
     @property
-    def forge(self) -> Forge:
-        return self._forge
+    def adapters(self) -> Adapters:
+        return self._adapters
 
     @property
     def settings(self) -> Settings:
@@ -139,73 +131,68 @@ class Setup:
 
     @asynccontextmanager
     async def unit_of_work(self) -> AsyncIterator[Context]:
-        """One transaction and the context over it: committed when the block
-        ends, rolled back when it raises, and closed either way. A commit that
-        fails raises out of the block. Once it has committed, the work the
-        block left for then runs, with the work left for its end, each on a
-        unit of work of its own and up to `AT_ONCE_AFTER_COMMIT` at a time;
-        one that fails is logged, since what the block did has landed. The
-        work it left for the background starts then too, and the block ends
-        without waiting for it. When it rolls back instead, the work left for
-        that runs, the latest first, then the work left for its end, before
-        the error goes on. Either way the block's own connection is back in
-        the pool before any of it runs.
-        The nudges the block left are published just before it commits.
+        """One transaction and the context over it. Once it has committed,
+        the work the block left for the background starts. What it left for
+        its end runs either way, before the unit of work answers, and with
+        the block's own connection back in the pool. `NotReady` when every
+        connection stayed taken for as long as one is waited for.
         """
-        later: list[AfterCommit] = []
-        background: list[AfterCommit] = []
+        background: list[Work] = []
+        behind: list[Work] = []
         undo: list[AfterRollback] = []
-        ended: list[AfterCommit] = []
+        ended: list[Work] = []
         try:
             async with transaction(self._transactions) as db:
                 ctx = Context(
                     db=db,
-                    forge=self._forge,
+                    adapters=self._adapters,
                     settings=self._settings,
                     clock=self._clock,
                     _refresh_lock=self.refresh_lock,
                     memo=self._memo,
                     make_key=self._keys,
-                    committed=later,
                     background=background,
+                    behind=behind,
                     _stopping=lambda: self._stopping,
                     rolled_back=undo,
                     ended=ended,
                 )
                 yield ctx
                 await _publish(db, ctx.nudges)
-        except Exception:
+        except Exception as exc:
             await _after_rollback(undo)
-            await self._run_after(ended)
+            await self._after_end(ended)
+            if isinstance(exc, PoolFull):
+                log.warning("setup.pool_full", detail=str(exc))
+                raise NotReady("The server is busy right now. Try again in a moment.") from exc
             raise
         for work in background:
-            self._start(work)
-        await self._run_after(later + ended)
+            self._start(self._run(work, "setup.background_failed"))
+        for work in behind:
+            self._start(self._run_behind(work))
+        await self._after_end(ended)
 
-    async def _run_after(self, work: list[AfterCommit]) -> None:
-        if work:
-            room = asyncio.Semaphore(AT_ONCE_AFTER_COMMIT)
-            await asyncio.gather(*(self._after_commit(each, room) for each in work))
+    async def _after_end(self, ended: list[Work]) -> None:
+        for work in ended:
+            await self._run(work, "setup.after_end_failed")
 
-    async def _after_commit(self, work: AfterCommit, room: asyncio.Semaphore) -> None:
-        async with room:
-            try:
-                async with self.unit_of_work() as ctx:
-                    await work(ctx)
-            except Exception:
-                log.exception("setup.after_commit_failed")
-
-    def _start(self, work: AfterCommit) -> None:
-        task = asyncio.create_task(self._in_background(work))
+    def _start(self, running: Coroutine[None, None, None]) -> None:
+        task = asyncio.create_task(running)
         self._background.add(task)
         task.add_done_callback(self._background.discard)
 
-    async def _in_background(self, work: AfterCommit) -> None:
+    async def _run_behind(self, work: Work) -> None:
+        async with self._line:
+            await self._run(work, "setup.background_failed")
+
+    async def _run(self, work: Work, failed: str) -> None:
+        """On a unit of work of its own; one that fails is logged as
+        `failed`, since what left it has landed."""
         try:
             async with self.unit_of_work() as ctx:
                 await work(ctx)
         except Exception:
-            log.exception("setup.background_failed")
+            log.exception(failed)
 
     async def settle(self) -> None:
         """Wait until no work started in the background is running, work
@@ -230,7 +217,8 @@ class Setup:
         The cause is logged and kept out of the error.
         """
         try:
-            await ping(self._probe_engine, READY_TIMEOUT_SECONDS)
+            async with asyncio.timeout(READY_TIMEOUT_SECONDS):
+                await ping(self._probe_engine)
         except Exception as exc:
             log.warning("setup.not_ready", error=type(exc).__name__, detail=str(exc))
             raise NotReady("The database did not answer.") from exc
@@ -247,7 +235,7 @@ class Setup:
             task.cancel()
         await asyncio.gather(*self._background, return_exceptions=True)
         await self._broker.stop()
-        await self._forge.aclose()
+        await self._adapters.aclose()
         await self._probe_engine.dispose()
         await self._engine.dispose()
 
@@ -264,9 +252,6 @@ async def _publish(db: AsyncSession, nudges: list[Nudge]) -> None:
 
 
 async def _after_rollback(undo: list[AfterRollback]) -> None:
-    """Each piece of work left for a rollback, the latest first; one that
-    fails is logged and the rest still run.
-    """
     for work in reversed(undo):
         try:
             await work()

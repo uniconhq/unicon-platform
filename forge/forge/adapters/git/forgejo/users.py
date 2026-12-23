@@ -41,7 +41,7 @@ class Users:
         return tuple(str(entry["email"]) for entry in verified)
 
     async def me(self, as_: Identity) -> dict[str, Any]:
-        """The account `as_` acts as, as the forge describes it."""
+        """The account `as_` acts as, as Forgejo describes it."""
         return json_of(await self._http.call(as_, "GET", "/api/v1/user"))
 
     async def orgs_of(self, as_: Identity) -> list[dict[str, Any]]:
@@ -79,20 +79,6 @@ class Users:
                 raise Conflict(exc.detail) from None
             raise
         return user_from(json_of(created))
-
-    async def set_password(self, user_id: int, password: str) -> None:
-        person = await self._record(user_id)
-        await self._http.call(
-            PLATFORM,
-            "PATCH",
-            f"/api/v1/admin/users/{segment(person['login'])}",
-            json={
-                "password": password,
-                "must_change_password": False,
-                "login_name": person.get("login_name") or person["login"],
-                "source_id": person.get("source_id", 0),
-            },
-        )
 
     async def deactivate(self, user_id: int) -> None:
         person = await self._record(user_id)

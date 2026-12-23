@@ -1,40 +1,12 @@
-"""A contest's or a task's files, read through the port as the organiser
-doing it, so the forge's own permission check stays underneath the
-platform's for every read, and written by the platform with the organiser as
-the change's author, so the history of each file is theirs. A contest's and
-a task's files are written by the platform alone at the forge (#443): no
-role there writes them, so everything that changes them comes through the
-package, an organiser's edits through here and `publications.save`, and the
-checks here are the only gate for those. Reading
-needs the observer role at the place and writing the manager role.
+"""A contest's or a task's files, read through the port as the organiser, so
+the git host's own permission check stays underneath the platform's, and written by
+the platform with the organiser as the change's author, so the history is theirs.
 
-Every write carries the token the file was read with, and a file that has
-moved since is `Conflict`, with nothing written. A write to a contest's
-`contest.yaml` is validated first and refused whole when it is not valid,
-or when it moves a task's timeline behind what rows already did, or opens
-the contest while a task it lists is not published or its statement is not
-written (`timelines.check_contest`),
-or when a leaderboard breaks the leaderboard check, reads what a task it reads does not
-give, or chooses by a mark, the hold's `from` leaves the contest or is set
-to a time passed, or a task's marks fall below what a row holds
-(`leaderboards.check_contest`), and a manager's change to one of its
-admin-only keys is refused naming each. One that is written answers with
-what the check notes beside the version (`Written`). A
-write to a task is a save of the task, which publishes it when it is valid
-(`publications.save`). A contest's rollback is not an undo: the file as it
-was at the chosen version is written back as a new change through the same
-write, so the history stays whole.
-
-A file the organiser uploaded is held in the commit as a pointer to its
-bytes in the forge's large-file store, and is read and listed as an upload,
-with the size and digest of what it holds, so it is never opened as text;
-it is changed by uploading it again (`write_upload`). Every read names a
-version holding the file as read, and `download` opens the door to any file
-of a task at such a version, typed or uploaded, for the proxy to stream it
-to the organiser from the forge's store whatever its size.
+No role at the git host writes these files, so the checks here are the only gate
+for an organiser's edits. A contest's rollback is not an undo: the old file is
+written back as a new change, so the history stays whole.
 """
 
-import uuid
 from dataclasses import dataclass, replace
 
 from forge.domain.ci_files.task_file import forge_writes
@@ -46,7 +18,6 @@ from forge.domain.content import (
     EntryKind,
     File,
     TreeEntry,
-    Uploaded,
     check_path,
     check_written_path,
     in_ci_folder,
@@ -75,10 +46,14 @@ from forge.domain.yaml_models import InvalidDefinition, mapping_or_empty
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrant_view, leaderboards, machines, places, task_save, timelines
+from forge.services import locks, machines, names, users
 from forge.services.access import Organiser, require
-from forge.services.task_save import Draft, Published
-from forge.services.task_save.records import Preparing
+from forge.services.entrants import places
+from forge.services.publications import entrant_view, timelines
+from forge.services.results import leaderboards
+from forge.services.tasks import save as task_save
+from forge.services.tasks.save import Draft, Published
+from forge.services.tasks.save.records import Preparing
 
 log = get_logger(__name__)
 
@@ -89,11 +64,8 @@ NO_SUCH_VERSION = "The task has no such version."
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """A contest's file written: the version the change made, and, for
-    `contest.yaml`, each leaderboard's notes on the tasks it covers, such as one
-    that counts nothing from a task, which the organisers' reading of the
-    leaderboards carries beside each, and what its machines do while the org
-    has none.
+    """A contest's file written, with the notes the check makes on
+    `contest.yaml`.
     """
 
     version: VersionId
@@ -104,12 +76,11 @@ class Written:
 async def read(
     ctx: Context, organiser: Organiser, place: Place, path: str, at: VersionId | None = None
 ) -> File:
-    """One file at the latest version, or at `at`, with the token a write
-    presents back, saying so when it is an upload: its content is then the
-    pointer, and the file's own bytes are in the forge's large-file store.
+    """An upload's content is the pointer; its bytes are in the git host's
+    large-file store.
     """
     require(organiser, scope_of_place(place), Role.OBSERVER)
-    found = await ctx.forge.content.read_file(organiser.identity, place, check_path(path), at=at)
+    found = await ctx.adapters.content.read_file(organiser.identity, place, check_path(path), at=at)
     return replace(found, upload=upload_info(found.content))
 
 
@@ -117,20 +88,15 @@ async def read(
 async def download(
     ctx: Context, organiser: Organiser, task: TaskId, path: str, at: VersionId
 ) -> Door:
-    """Where one file of the task is read whole at the version `at`, a
-    commit's id as a file read gives it, and what to present there as the
-    organiser, for the proxy to fetch it and stream it to them: a typed file
-    and an upload alike, an upload as the bytes its pointer names, whatever
-    its size. Any file of the task, forge's included, which an observer
-    reads anyway. Needs the observer role reaching the task; `InvalidPath`
-    for a path that is not plain and `NotFound` for a version that is not a
-    commit's id, which the forge would read as a name. Whether the file is
-    there at that version is the forge's to answer when the proxy asks.
+    """Where the proxy fetches one file of the task whole at the version
+    `at`, to stream it whatever its size. `NotFound` for a version that is
+    not a commit's id, which the git host would read as a name. Whether the file
+    is there is the git host's to answer when the proxy asks.
     """
     require(organiser, task_scope(task), Role.OBSERVER)
     if not is_commit(at):
         raise NotFound(NO_SUCH_VERSION)
-    door = await ctx.forge.content.media_door(organiser.identity, task, check_path(path), at=at)
+    door = await ctx.adapters.content.media_door(organiser.identity, task, check_path(path), at=at)
     log.info("files.download_opened", task=task, user_id=organiser.user.id)
     return door
 
@@ -139,21 +105,15 @@ async def download(
 async def tree(
     ctx: Context, organiser: Organiser, place: Place, path: str = ""
 ) -> tuple[TreeEntry, ...]:
-    """The files and folders directly under `path`, each file that is an
-    upload with the size and digest of what it holds, and each small text
-    file with its `start` (M67), so a folder of a hundred tests is one
-    listing per test and not one read per file. Every file of at most
-    `SMALL_FILE` bytes is read, all of them in one batch (`read_blobs`):
-    that tells a typed file from an upload, whose pointer is never shown as
-    its start, and gives a typed one's start when it is text. A larger file
-    is never read, and nor is a pointer-sized one the batch did not answer
-    for, which is read alone to tell (`uploads.may_be_pointer`). Each
-    entry forge writes itself is marked `forge`, by the rule a write is
-    refused with.
+    """Each small text file comes with its `start`, so a folder of a
+    hundred tests is one listing and not one read per file. Every file of at
+    most `SMALL_FILE` bytes is read in one batch, which also tells a typed
+    file from an upload; a pointer-sized one the batch did not answer for is
+    read alone.
     """
     require(organiser, scope_of_place(place), Role.OBSERVER)
     folder = check_path(path) if path else ""
-    entries = await ctx.forge.content.list_tree(organiser.identity, place, folder)
+    entries = await ctx.adapters.content.list_tree(organiser.identity, place, folder)
     small = {
         ConflictToken(entry.token)
         for entry in entries
@@ -162,7 +122,7 @@ async def tree(
         and entry.size is not None
         and entry.size <= SMALL_FILE
     }
-    blobs = await ctx.forge.content.read_blobs(organiser.identity, place, small) if small else {}
+    blobs = await ctx.adapters.content.read_blobs(organiser.identity, place, small) if small else {}
     ours = forge_writes if scope_of_place(place).kind is ScopeKind.TASK else in_ci_folder
     found: list[TreeEntry] = []
     for listed in entries:
@@ -186,7 +146,7 @@ async def _with_upload(
     if entry.kind is not EntryKind.FILE or not may_be_pointer(entry.size):
         return entry
     try:
-        found = await ctx.forge.content.read_file(organiser.identity, place, entry.path)
+        found = await ctx.adapters.content.read_file(organiser.identity, place, entry.path)
     except NotFound:
         return entry
     return replace(entry, upload=upload_info(found.content))
@@ -196,16 +156,12 @@ async def _with_upload(
 async def history(
     ctx: Context, organiser: Organiser, place: Place, path: str | None = None
 ) -> tuple[Change, ...]:
-    """Every change to the place, or to one file in it, newest first, each
-    with who made it, by id and username, and when. A version's author is
-    named whether or not they still hold a role at the place, since a
-    history that cannot name its authors is no true record; only those who
-    may read the history read the names in it, and no other route names a
-    user by id. The forge names most authors itself, as the history comes;
-    one it gives an id for and no name is looked up once.
+    """A version's author is named whether or not they still hold a role at
+    the place, since a history that cannot name its authors is no true
+    record. One the git host gives an id for and no name is looked up once.
     """
     require(organiser, scope_of_place(place), Role.OBSERVER)
-    changes = await ctx.forge.content.history(
+    changes = await ctx.adapters.content.history(
         organiser.identity, place, check_path(path) if path is not None else None
     )
     unnamed = dict.fromkeys(
@@ -219,7 +175,7 @@ async def history(
     names: dict[int, str | None] = {}
     for author in unnamed:
         try:
-            names[author] = (await ctx.forge.identity.find_user(author)).username
+            names[author] = (await users.find(ctx, author)).username
         except PortError:
             names[author] = None
     return tuple(
@@ -242,10 +198,8 @@ async def write(
     asked: str | None = None,
     keep_as_draft: bool = False,
 ) -> Written | Published | Draft | Preparing:
-    """Write one file, `expected` being the token it was read with or none
-    for a new file. A contest's file comes back as the version written, with
-    its leaderboards' notes; a task's as the save's publication or draft,
-    `confirm`, `asked` and `keep_as_draft` doing what they do for a save.
+    """`expected` is the token it was read with, none for a new file; a
+    file that has moved since is `Conflict`. A write to a task is a save.
     """
     scope = scope_of_place(place)
     require(organiser, scope, Role.MANAGER)
@@ -280,19 +234,20 @@ async def _write_contest(
     scope = scope_of_place(contest)
     refuse_pointer(path, content)
     notes: list[str] = []
+    returned: list[TaskId] = []
     if path == CONTEST_FILE:
         after = parse_contest(content)
-        await timelines.hold_rules(ctx, contest)
+        await locks.hold_rules(ctx, contest)
         try:
-            current = await ctx.forge.content.read_file(organiser.identity, contest, path)
+            current = await ctx.adapters.content.read_file(organiser.identity, contest, path)
         except NotFound:
             current = None
         before = current.content if current is not None else None
         basis = (
             current.version
-            or (await ctx.forge.content.list_files(organiser.identity, contest)).version
+            or (await ctx.adapters.content.list_files(organiser.identity, contest)).version
             if current is not None
-            else (await ctx.forge.content.list_files(organiser.identity, contest)).version
+            else (await ctx.adapters.content.list_files(organiser.identity, contest)).version
         )
         if confirm and asked is not None and asked != basis:
             raise Conflict(
@@ -327,7 +282,12 @@ async def _write_contest(
                     changes=list(changes),
                     asked=str(basis),
                 )
-    version = await ctx.forge.content.write_file(
+        withdrawn = {entry.id for entry in standing.tasks if entry.withdrawn} if standing else set()
+        put_back = [
+            entry.id for entry in after.tasks if entry.id in withdrawn and not entry.withdrawn
+        ]
+        returned = list((await names.task_ids(ctx, contest, put_back)).values())
+    version = await ctx.adapters.content.write_file(
         PLATFORM,
         contest,
         path,
@@ -339,10 +299,8 @@ async def _write_contest(
     if path == CONTEST_FILE:
         entrant_view.forget_contests(ctx)
         # A task put back by hand gets its places as `put_back` makes them.
-        for entry in after.tasks:
-            old = standing.entry(entry.id) if standing is not None else None
-            if old is not None and old.withdrawn and not entry.withdrawn:
-                places.ahead_at(ctx, TaskId(f"{contest}/{entry.id}"))
+        for task in returned:
+            places.ahead_at(ctx, task)
     log.info("files.written", place=contest, path=path, version=version, user_id=organiser.user.id)
     return Written(version, tuple(notes))
 
@@ -360,13 +318,10 @@ async def rollback(
     confirm: bool = False,
     asked: str | None = None,
 ) -> Written:
-    """Write a contest's file as it was at `version` back as a new change,
-    as `write` does, `expected` being the token of the file as it is now.
-    `NotFound` when the file was not there at that version.
-    """
+    """`NotFound` when the file was not there at that version."""
     require(organiser, scope_of_place(contest), Role.MANAGER)
     check_written_path(path)
-    old = await ctx.forge.content.read_file(organiser.identity, contest, path, at=version)
+    old = await ctx.adapters.content.read_file(organiser.identity, contest, path, at=version)
     written = await _write_contest(
         ctx,
         organiser,
@@ -383,26 +338,23 @@ async def rollback(
 
 
 SETTINGS_LOOKED_BACK = 50
-"""How many earlier versions of `contest.yaml` a save looks back through for
-settings that read, when the ones it replaces do not."""
+"""How many earlier versions of `contest.yaml` a save looks back through."""
 
 
 async def _last_read(
     ctx: Context, organiser: Organiser, contest: ContestId, before: bytes | None
 ) -> ContestDefinition | None:
-    """The contest's settings a save is checked against (C2, #438): the
-    ones it replaces, or, when those do not read, the latest earlier
+    """When the ones a save replaces do not read, the latest earlier
     version's that do, since what entrants already have does not depend on
-    whether yesterday's file reads; none for a contest whose settings never
-    read, or a new file.
+    whether yesterday's file reads.
     """
     found = _parsed(before)
     if found is not None or before is None:
         return found
-    changes = await ctx.forge.content.history(organiser.identity, contest, CONTEST_FILE)
+    changes = await ctx.adapters.content.history(organiser.identity, contest, CONTEST_FILE)
     for change in changes[1 : SETTINGS_LOOKED_BACK + 1]:
         try:
-            older = await ctx.forge.content.read_file(
+            older = await ctx.adapters.content.read_file(
                 organiser.identity, contest, CONTEST_FILE, at=change.version
             )
         except NotFound:
@@ -414,47 +366,9 @@ async def _last_read(
 
 
 def _parsed(content: bytes | None) -> ContestDefinition | None:
-    """The contest's settings as they stood, or none when they did not read."""
     if content is None:
         return None
     try:
         return parse_contest(content)
     except InvalidDefinition:
         return None
-
-
-@action
-async def write_upload(
-    ctx: Context,
-    organiser: Organiser,
-    task: TaskId,
-    path: str,
-    upload: uuid.UUID,
-    expected: ConflictToken | None,
-    *,
-    message: str | None = None,
-    confirm: bool = False,
-    asked: str | None = None,
-    keep_as_draft: bool = False,
-) -> Published | Draft | Preparing:
-    """Put a file the organiser uploaded into the task at `path`, as a save
-    like any other: the commit carries the pointer to it beside the
-    organiser's other files and the compiled plans, so a task is never half
-    changed. The bytes went to the forge before this, through the upload
-    door (`services.uploads.task_file_slot`).
-
-    Only a task takes one. A contest's files are the ones people type, and
-    nothing it holds is large enough to need the store.
-    """
-    require(organiser, task_scope(task), Role.MANAGER)
-    check_written_path(path)
-    return await task_save.save(
-        ctx,
-        organiser,
-        task,
-        {path: Edit(Uploaded(upload), expected)},
-        confirm=confirm,
-        asked=asked,
-        keep_as_draft=keep_as_draft,
-        message=message,
-    )

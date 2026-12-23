@@ -1,16 +1,17 @@
 """The invite routes: an organiser makes, lists, sends again and withdraws a
 scope's invites; the person they are for lists, opens, accepts and declines
-their own, and nobody else can; accepting a place in a contest registers
-them and says so. Forge's refusals come back with their codes,
-a lapsed invite and a manager inviting an admin among them.
+their own, and nobody else can.
 """
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
 import httpx
+import pytest
+from fastapi import FastAPI
 from forge.api.types import Role
-from forge.testing import FakeClock, FakeForge, Setup
+from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.integration.conftest import (
     CONTEST,
@@ -21,17 +22,18 @@ from tests.integration.conftest import (
     run_contest,
     sign_in,
     sign_in_as,
+    starting,
 )
 
 CONTEST_INVITES = f"{CONTEST}/invites"
 
 
-def _token(forge: FakeForge) -> str:
-    return forge.mail.sent[-1].text.split("/invites#", 1)[1].split()[0]
+def _token(fake: FakeAdapters) -> str:
+    return fake.mail.sent[-1].text.split("/invites#", 1)[1].split()[0]
 
 
 async def test_an_organiser_invites_by_username_and_the_person_accepts_the_role(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     world.state.users[20] = replace(world.state.users[20], email="carol@example.test")
     made = await client.post(
@@ -66,8 +68,34 @@ async def test_an_organiser_invites_by_username_and_the_person_accepts_the_role(
     assert 20 in world.state.orgs["acme"].roles[(SPRING, Role.OBSERVER)]
 
 
+async def test_a_mail_the_last_process_left_is_failed_as_the_app_starts(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    world: FakeAdapters,
+    held_setup: Setup,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    going = asyncio.Event()
+
+    async def slow(_: object) -> None:
+        await going.wait()
+
+    monkeypatch.setattr(world.mail, "send", slow)
+    made = await client.post(
+        CONTEST_INVITES, json={"grants": "observer", "username": "carol"}, headers=ORIGIN
+    )
+    assert made.json()["mail_status"] == "waiting"
+
+    async with starting(app, monkeypatch):
+        [listed] = (await client.get(CONTEST_INVITES)).json()
+
+    assert listed["mail_status"] == "failed"
+    going.set()
+    await held_setup.settle()
+
+
 async def test_nobody_else_lists_opens_accepts_or_declines_someone_elses_invite(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     made = await client.post(
         CONTEST_INVITES, json={"grants": "manager", "email": "dan@uni.test"}, headers=ORIGIN
@@ -89,7 +117,7 @@ async def test_nobody_else_lists_opens_accepts_or_declines_someone_elses_invite(
 
 
 async def test_accepting_an_email_invite_registers_its_person_for_an_invite_only_contest(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     await run_contest(client, visibility="everyone")
     settings = await client.get(f"{CONTEST}/files/contest.yaml")
@@ -105,7 +133,7 @@ async def test_accepting_an_email_invite_registers_its_person_for_an_invite_only
     )
     assert written.status_code == 200, written.text
     made = await client.post(
-        CONTEST_INVITES, json={"grants": "contestant", "email": "Dan@Uni.test"}, headers=ORIGIN
+        CONTEST_INVITES, json={"grants": "entrant", "email": "Dan@Uni.test"}, headers=ORIGIN
     )
     assert made.status_code == 201, made.text
 
@@ -130,12 +158,12 @@ async def test_accepting_an_email_invite_registers_its_person_for_an_invite_only
 
 
 async def test_a_place_is_offered_only_while_the_contest_takes_people_by_invite(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
 
     refused = await client.post(
-        CONTEST_INVITES, json={"grants": "contestant", "username": "carol"}, headers=ORIGIN
+        CONTEST_INVITES, json={"grants": "entrant", "username": "carol"}, headers=ORIGIN
     )
     member = await client.post(
         CONTEST_INVITES, json={"grants": "member", "username": "carol"}, headers=ORIGIN
@@ -146,7 +174,7 @@ async def test_a_place_is_offered_only_while_the_contest_takes_people_by_invite(
 
 
 async def test_the_refusals_come_back_with_their_codes(
-    client: httpx.AsyncClient, world: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, world: FakeAdapters, clock: FakeClock
 ) -> None:
     await world.orgs.grant_role(20, SPRING, Role.MANAGER)
     await sign_in_as(client, world, 20)
@@ -159,7 +187,7 @@ async def test_the_refusals_come_back_with_their_codes(
     )
     assert at_org.status_code == 403
     at_task = await client.post(
-        f"{TASK}/invites", json={"grants": "contestant", "username": "bob"}, headers=ORIGIN
+        f"{TASK}/invites", json={"grants": "entrant", "username": "bob"}, headers=ORIGIN
     )
     assert (at_task.status_code, at_task.json()["code"]) == (422, "invalid_invite")
     both = await client.post(
@@ -183,12 +211,12 @@ async def test_the_refusals_come_back_with_their_codes(
 
     clock.advance(timedelta(days=1))
     await sign_in_as(client, world, 8)
-    lapsed = await client.post(f"/api/v1/me/invites/{made.json()['id']}/accept", headers=ORIGIN)
-    assert (lapsed.status_code, lapsed.json()["code"]) == (410, "invite_expired")
+    expired = await client.post(f"/api/v1/me/invites/{made.json()['id']}/accept", headers=ORIGIN)
+    assert (expired.status_code, expired.json()["code"]) == (410, "invite_expired")
 
 
 async def test_an_organiser_sends_an_invite_again_and_withdraws_it(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup, clock: FakeClock
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup, clock: FakeClock
 ) -> None:
     await sign_in(client, world)
     made = (
@@ -215,7 +243,7 @@ async def test_an_organiser_sends_an_invite_again_and_withdraws_it(
 
 
 async def test_an_observer_reads_the_list_and_changes_nothing(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     made = (
         await client.post(
@@ -242,7 +270,7 @@ async def test_an_observer_reads_the_list_and_changes_nothing(
 
 
 async def test_the_persons_routes_need_a_session(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     client.cookies.clear()
     assert (await client.get("/api/v1/me/invites")).status_code == 401

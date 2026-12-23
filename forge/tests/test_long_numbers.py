@@ -1,6 +1,6 @@
 """Numbers past Python's limit of 4300 digits on turning text into an int,
 and back, are read, scored and written to the digit, and a value spelled
-into text keeps every digit (TASK-FORMAT.md sections 1.3 and 1.6).
+into text keeps every digit.
 """
 
 from decimal import Decimal

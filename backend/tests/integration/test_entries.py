@@ -1,11 +1,5 @@
-"""Entering a mark for a submission's value, over HTTP: the route hands
-forge the task, the entrant's row, the submission's number, the value and
-the mark as text, and answers the mark as it was kept; a mark forge
-refuses is `invalid_mark` with its words, as is a mark for a value the
-task gives no `entered` block. The grading queue hands forge the task and
-answers each row with its submissions, the cells that counted each and each
-mark, null while missing; a task no leaderboard has counted has an empty
-one.
+"""Entering a mark for a submission's value, and reading the grading queue,
+over HTTP. The route hands forge the mark as text.
 """
 
 import uuid
@@ -16,35 +10,40 @@ from typing import Any
 import httpx
 import pytest
 from forge.api import entries
-from forge.api.errors import InvalidMark
+from forge.api.errors import InvalidMark, MarkChanged
 from forge.api.leaderboards import EntrantOwner
-from forge.testing import FakeForge
+from forge.testing import FakeAdapters
 
 from tests.integration.conftest import ORIGIN, TASK, publish
 
 AT = datetime(2026, 9, 26, 14, 0, tzinfo=UTC)
-ROW = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
+ENTRANT = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
 ENTER = f"{TASK}/organise/submissions/3/entries"
 QUEUE = f"{TASK}/organise/queue"
+LIMITS = {"at_least": "0", "at_most": "10"}
+
+
+def _mark(value: str, mark: Fraction | None = None) -> entries.QueuedMark:
+    return entries.QueuedMark(value, mark, Fraction(0), Fraction(10))
 
 
 async def test_the_route_hands_forge_the_mark_as_text_and_answers_what_was_kept(
-    client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handed: list[tuple[Any, ...]] = []
 
     async def enter(
-        organiser: Any, task: str, owner: Any, number: int, value: str, mark: str
+        organiser: Any, task: str, owner: Any, number: int, value: str, mark: str, *, seen: str
     ) -> entries.Entered:
-        handed.append((task, owner, number, value, mark))
+        handed.append((task, owner, number, value, mark, seen))
         return entries.Entered(value, "7.5", 7, AT)
 
     monkeypatch.setattr(entries, "enter", enter)
 
     answer = await client.post(
         ENTER,
-        params={"entrant": str(ROW)},
-        json={"value": "review", "mark": "7.50"},
+        params={"entrant": str(ENTRANT)},
+        json={"value": "review", "mark": "7.50", "seen": "4"},
         headers=ORIGIN,
     )
 
@@ -55,46 +54,75 @@ async def test_the_route_hands_forge_the_mark_as_text_and_answers_what_was_kept(
         "by": 7,
         "at": "2026-09-26T14:00:00Z",
     }
-    assert handed == [("acme/spring/sum", EntrantOwner(ROW), 3, "review", "7.50")]
+    assert handed == [("acme/spring/sum", EntrantOwner(ENTRANT), 3, "review", "7.50", "4")]
 
 
 async def test_a_mark_forge_refuses_is_invalid_mark_with_its_words(
-    client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def enter(*args: Any) -> entries.Entered:
+    async def enter(*args: Any, seen: str | None) -> entries.Entered:
         raise InvalidMark("Enter a number from 0 to 10 for review, such as 0.")
 
     monkeypatch.setattr(entries, "enter", enter)
 
     answer = await client.post(
-        ENTER, params={"entrant": str(ROW)}, json={"value": "review", "mark": "11"}, headers=ORIGIN
+        ENTER,
+        params={"entrant": str(ENTRANT)},
+        json={"value": "review", "mark": "11", "seen": None},
+        headers=ORIGIN,
     )
 
     assert (answer.status_code, answer.json()["code"]) == (422, "invalid_mark")
     assert answer.json()["detail"] == "Enter a number from 0 to 10 for review, such as 0."
 
 
+async def test_a_mark_changed_since_the_page_was_read_answers_with_what_it_is_now(
+    client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def enter(*args: Any, seen: str | None) -> entries.Entered:
+        raise MarkChanged("Someone set the mark.", mark="7")
+
+    monkeypatch.setattr(entries, "enter", enter)
+
+    answer = await client.post(
+        ENTER,
+        params={"entrant": str(ENTRANT)},
+        json={"value": "review", "mark": "5", "seen": None},
+        headers=ORIGIN,
+    )
+
+    assert (answer.status_code, answer.json()["code"]) == (409, "mark_changed")
+    assert answer.json()["mark"] == "7"
+
+
 @pytest.mark.parametrize("sent", [None, ""])
 async def test_a_null_or_empty_mark_clears_it(
     client: httpx.AsyncClient,
-    sum_task: FakeForge,
+    sum_task: FakeAdapters,
     monkeypatch: pytest.MonkeyPatch,
     sent: str | None,
 ) -> None:
     handed: list[str | None] = []
 
     async def enter(
-        organiser: Any, task: str, owner: Any, number: int, value: str, mark: str | None
+        organiser: Any,
+        task: str,
+        owner: Any,
+        number: int,
+        value: str,
+        mark: str | None,
+        *,
+        seen: None,
     ) -> entries.Entered:
         handed.append(mark)
         return entries.Entered(value, None, 7, AT)
 
     monkeypatch.setattr(entries, "enter", enter)
-    body: dict[str, Any] = {"value": "review"}
+    body: dict[str, Any] = {"value": "review", "seen": None}
     if sent is not None:
         body["mark"] = sent
 
-    answer = await client.post(ENTER, params={"entrant": str(ROW)}, json=body, headers=ORIGIN)
+    answer = await client.post(ENTER, params={"entrant": str(ENTRANT)}, json=body, headers=ORIGIN)
 
     assert answer.status_code == 200, answer.text
     assert answer.json()["mark"] is None
@@ -102,20 +130,29 @@ async def test_a_null_or_empty_mark_clears_it(
 
 
 async def test_a_mark_sent_as_a_number_or_too_long_is_not_read(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
-    for body in ({"value": "review", "mark": 5}, {"value": "review", "mark": "1" * 41}):
-        answer = await client.post(ENTER, params={"entrant": str(ROW)}, json=body, headers=ORIGIN)
+    for body in (
+        {"value": "review", "mark": 5, "seen": None},
+        {"value": "review", "mark": "1" * 41, "seen": None},
+        {"value": "review", "mark": "5"},
+    ):
+        answer = await client.post(
+            ENTER, params={"entrant": str(ENTRANT)}, json=body, headers=ORIGIN
+        )
         assert answer.status_code == 422
 
 
 async def test_a_value_with_no_entered_block_takes_no_mark(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await publish(client)
 
     answer = await client.post(
-        ENTER, params={"entrant": str(ROW)}, json={"value": "review", "mark": "5"}, headers=ORIGIN
+        ENTER,
+        params={"entrant": str(ENTRANT)},
+        json={"value": "review", "mark": "5", "seen": None},
+        headers=ORIGIN,
     )
 
     assert (answer.status_code, answer.json()["code"]) == (422, "invalid_mark")
@@ -124,22 +161,22 @@ async def test_a_value_with_no_entered_block_takes_no_mark(
     )
 
 
-async def test_the_queue_hands_forge_the_task_and_answers_each_rows_counted_submissions(
-    client: httpx.AsyncClient, sum_task: FakeForge, monkeypatch: pytest.MonkeyPatch
+async def test_the_queue_hands_forge_the_task_and_answers_each_entrants_counted_submissions(
+    client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handed: list[str] = []
 
-    async def queue(organiser: Any, task: str) -> tuple[entries.QueueRow, ...]:
+    async def queue(organiser: Any, task: str) -> tuple[entries.QueuedEntrant, ...]:
         handed.append(task)
         counted = (("gradebook", "review"), ("main", "review"))
         return (
-            entries.QueueRow(
-                EntrantOwner(ROW),
+            entries.QueuedEntrant(
+                EntrantOwner(ENTRANT),
                 "alice",
                 AT,
                 (
-                    entries.Queued(1, counted, (("review", Fraction(15, 2)), ("style", None))),
-                    entries.Queued(2, (("main", "best"),), (("review", None), ("style", None))),
+                    entries.Queued(1, counted, (_mark("review", Fraction(15, 2)), _mark("style"))),
+                    entries.Queued(2, (("main", "best"),), (_mark("review"), _mark("style"))),
                 ),
             ),
         )
@@ -151,7 +188,7 @@ async def test_the_queue_hands_forge_the_task_and_answers_each_rows_counted_subm
     assert answer.status_code == 200
     assert answer.json() == [
         {
-            "row": {"entrant": str(ROW), "name": "alice"},
+            "entrant": {"id": str(ENTRANT), "name": "alice"},
             "closed_at": "2026-09-26T14:00:00Z",
             "submissions": [
                 {
@@ -160,12 +197,18 @@ async def test_the_queue_hands_forge_the_task_and_answers_each_rows_counted_subm
                         {"leaderboard": "gradebook", "column": "review"},
                         {"leaderboard": "main", "column": "review"},
                     ],
-                    "marks": [{"value": "review", "mark": "7.5"}, {"value": "style", "mark": None}],
+                    "marks": [
+                        {"value": "review", "mark": "7.5", **LIMITS},
+                        {"value": "style", "mark": None, **LIMITS},
+                    ],
                 },
                 {
                     "number": 2,
                     "counted_by": [{"leaderboard": "main", "column": "best"}],
-                    "marks": [{"value": "review", "mark": None}, {"value": "style", "mark": None}],
+                    "marks": [
+                        {"value": "review", "mark": None, **LIMITS},
+                        {"value": "style", "mark": None, **LIMITS},
+                    ],
                 },
             ],
         }
@@ -174,7 +217,7 @@ async def test_the_queue_hands_forge_the_task_and_answers_each_rows_counted_subm
 
 
 async def test_a_task_nothing_has_counted_has_an_empty_queue(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await publish(client)
 

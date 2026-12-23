@@ -1,15 +1,13 @@
-"""Making a task, listing a contest's tasks, where its files stand against
-its publications, and the contest's tasks each with that and its timeline,
-taking a task out of its contest and putting a withdrawn one back, for an
-organiser the host's guard produced, and the id a task in a contest is
-known by.
+"""Making a task, listing a contest's tasks with where their files stand
+against their publications, and taking a task out of its contest and putting
+a withdrawn one back.
 """
 
 from forge.domain.roles import task_id_of
 from forge.services.may import PlaceMay
-from forge.services.taking_out import PutBack, TakeOut, put_back, take_out
 from forge.services.tasks import (
     ListedTask,
+    Missing,
     TaskStanding,
     TaskState,
     Timeline,
@@ -18,20 +16,11 @@ from forge.services.tasks import (
     standing,
     state,
 )
-
-__all__ = [
-    "ListedTask",
-    "PlaceMay",
-    "PutBack",
-    "TakeOut",
-    "TaskStanding",
-    "TaskState",
-    "Timeline",
-    "create",
-    "list_tasks",
-    "put_back",
-    "standing",
-    "state",
-    "take_out",
-    "task_id_of",
-]
+from forge.services.tasks.withdrawing import (
+    PutBack,
+    TakeOut,
+    UnlistedTask,
+    put_back,
+    take_out,
+    unlisted,
+)

@@ -9,7 +9,6 @@ from forge.domain.blocks.numbers import Better, exact
 from forge.domain.primitives import Outcomes
 from forge.domain.yaml_models import Model, Number
 
-STEP_ID = r"^[a-z0-9][a-z0-9_-]*$"
 # A step's name inside a plan: a written id, or the path of written ids
 # joined by `/` once a workflow holds another as a box; a linked group's
 # ids are joined by `+`.
@@ -28,10 +27,8 @@ class StepLimits(Model):
 
 
 class ReportEntry(Model):
-    """One name a plan reports: the step and output it reads, and, for a
-    number of a task's plan, which way is better and its bounds, so a
-    missing report's worst bound is read from the plan alone; for an
-    outcome, its words and their colours.
+    """One name a plan reports. A number keeps which way is better and its
+    bounds, so a missing report's worst bound is read from the plan alone.
     """
 
     step: Annotated[str, Field(pattern=FLAT_STEP_ID)]
@@ -42,7 +39,4 @@ class ReportEntry(Model):
     outcomes: Outcomes | None = None
 
     def column(self) -> Column:
-        """The entry as the blocks read a report: which way is better and
-        its bounds, exact, or an outcome's words and colours.
-        """
         return Column(self.better, exact(self.at_least), exact(self.at_most), self.outcomes)

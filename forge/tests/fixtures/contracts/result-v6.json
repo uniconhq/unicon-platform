@@ -1,0 +1,61 @@
+{
+  "schema_version": 6,
+  "runs": [
+    {
+      "id": "r1",
+      "key": { "input": "samples/1.in", "answer": "samples/1.ans" },
+      "reports": { "memory_kb": 1520, "score": 1, "time_ms": 120 },
+      "outcomes": { "verdict": "accepted" },
+      "texts": {
+        "feedback": { "output": "0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c33", "name": "judge.feedback" }
+      }
+    },
+    {
+      "id": "r2",
+      "key": { "input": "samples/2.in", "answer": "samples/2.ans" },
+      "state": "system_error",
+      "reports": { "memory_kb": 1490, "time_ms": 15 },
+      "outcomes": {},
+      "texts": {}
+    }
+  ],
+  "once": {
+    "reports": {},
+    "outcomes": {},
+    "texts": { "log": { "output": "0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31", "name": "log" } },
+    "steps": { "solution": "finished", "compare": "finished" }
+  },
+  "error": "The step compare.r2 faulted: outputs.json is not JSON.",
+  "run_log": null,
+  "checks": [
+    {
+      "runs": [
+        {
+          "id": "r1",
+          "key": { "input": "samples/1.in", "answer": "samples/1.ans" },
+          "reports": { "score": 0 },
+          "outcomes": { "verdict": "wrong_answer" },
+          "texts": {}
+        },
+        {
+          "id": "r2",
+          "key": { "input": "samples/2.in", "answer": "samples/2.ans" },
+          "state": "system_error",
+          "reports": {},
+          "outcomes": {},
+          "texts": {}
+        }
+      ],
+      "once": {
+        "reports": {},
+        "outcomes": {},
+        "texts": {},
+        "steps": { "solution": "finished", "compare": "finished" }
+      },
+      "values": { "mean": 0 },
+      "error": "The step c1-compare.r2 gave nothing for the run r2.",
+      "passed": false,
+      "failing": ["Its grading faulted: The step c1-compare.r2 gave nothing for the run r2."]
+    }
+  ]
+}

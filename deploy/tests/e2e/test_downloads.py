@@ -1,23 +1,10 @@
 """Download one of a task's own files through the real proxy on the running
 compose stack, as the organiser who made it, and not as anyone else.
 
-The organiser creates an org, a contest and a task saved as `api.SUM`, and
-on the Runs card replaces the first row's input with bytes that are not text
-and past what the page saves inline (256 KiB), so the file goes into the
-forge's large-file store through the upload door, writes the task's
-statement and opens the contest. The page's own read of the file names the
-version it was read at, and the download address is the one the organiser's
-page builds from it,
-`/-/downloads/<org>/<contest>/<task>/versions/<commit>/<path>`. Through the
-proxy, with the organiser's session, it answers the bytes as uploaded, not
-the pointer the repository holds, as an attachment named after the file,
-typed as bytes, kept by no cache, never sniffed and sandboxed, with nothing
-of Forgejo's own headers; a typed file, the task's `task.yaml`, comes back
-as its read holds it. An approved entrant of the contest, and someone with
-no session, get no such file.
-
-It runs against a stack that is already up with the `app` profile, and is
-skipped unless `UNICON_E2E_URL` names the app; see `stack.py`.
+The first row's input is past what the page saves inline (256 KiB), so the
+file goes into Forgejo's large-file store through the upload door.
+Through the proxy the download answers the bytes as uploaded, not the
+pointer the repository holds.
 """
 
 from __future__ import annotations
@@ -58,10 +45,12 @@ pytestmark = [needs_stack]
 # the page sends it through the upload door rather than inline.
 INPUT = b"2 1\r\n" + bytes(range(256)) * 1100
 FILE = "input"
+STORED = f"runs/1/input/{FILE}"
+"""Where the save puts row 1's input: each run cell's file in a folder of its own."""
 # What Forgejo's media endpoint answers with of its own that the door keeps
 # from the browser: its cookie, and the names it gives the object and the
 # headers its own pages' scripts read.
-FORGES_OWN = (
+FORGEJOS_OWN = (
     "set-cookie",
     "access-control-expose-headers",
     "x-forgejo-object-type",
@@ -70,7 +59,6 @@ FORGES_OWN = (
 
 
 def _read(page: Page, org: str, path: str) -> dict[str, Any]:
-    """The organiser's page's own read of one of the task's files."""
     read = page.request.get(
         f"{APP}/api/v1/orgs/{org}/contests/spring/tasks/sum/files/{path}"
     )
@@ -101,6 +89,21 @@ def _bytes_of(read: dict[str, Any]) -> bytes:
 
 def _headers(response: APIResponse, name: str) -> list[str]:
     return [h["value"] for h in response.headers_array if h["name"].lower() == name]
+
+
+def _is_a_file(got: APIResponse, content: bytes, name: str) -> None:
+    """`got` is `content`, to save as `name`, and says nothing of Forgejo's."""
+    assert got.status == 200, got.text()
+    assert got.body() == content
+    assert _headers(got, "content-type") == ["application/octet-stream"]
+    assert _headers(got, "content-disposition") == [f'attachment; filename="{name}"']
+    assert _headers(got, "cache-control") == ["private, no-store"]
+    assert _headers(got, "x-content-type-options") == ["nosniff"]
+    assert _headers(got, "x-frame-options") == ["DENY"]
+    assert _headers(got, "content-security-policy") == ["default-src 'none'; sandbox"]
+    assert _headers(got, "referrer-policy") == ["same-origin"]
+    for forgejos_own in FORGEJOS_OWN:
+        assert _headers(got, forgejos_own) == [], forgejos_own
 
 
 def test_an_organiser_downloads_a_tasks_file_and_an_entrant_does_not(
@@ -136,31 +139,19 @@ def test_an_organiser_downloads_a_tasks_file_and_an_entrant_does_not(
     upload_run_file(organiser, 1, "input", FILE, INPUT)
     save_task(organiser)
 
-    stored = _read(organiser, org, FILE)
+    stored = _read(organiser, org, STORED)
     assert stored["upload"] is not None, stored
     assert stored["upload"]["size"] == len(INPUT)
-    url = _address(org, stored["version"], FILE)
+    url = _address(org, stored["version"], STORED)
 
     got = _download(organiser, url)
 
-    assert got.status == 200, got.text()
-    assert got.body() == INPUT
-    assert _headers(got, "content-type") == ["application/octet-stream"]
-    assert _headers(got, "content-disposition") == ['attachment; filename="input"']
-    assert _headers(got, "cache-control") == ["private, no-store"]
-    assert _headers(got, "x-content-type-options") == ["nosniff"]
-    assert _headers(got, "x-frame-options") == ["DENY"]
-    assert _headers(got, "content-security-policy") == ["default-src 'none'; sandbox"]
-    assert _headers(got, "referrer-policy") == ["same-origin"]
-    for forges_own in FORGES_OWN:
-        assert _headers(got, forges_own) == [], forges_own
+    _is_a_file(got, INPUT, "input")
 
     typed = _read(organiser, org, "task.yaml")
     assert typed["upload"] is None, typed
     got = _download(organiser, _address(org, typed["version"], "task.yaml"))
-    assert got.status == 200, got.text()
-    assert got.body() == _bytes_of(typed)
-    assert _headers(got, "content-disposition") == ['attachment; filename="task.yaml"']
+    _is_a_file(got, _bytes_of(typed), "task.yaml")
 
     write_statement(organiser, task_page, STATEMENT)
     now = datetime.now(UTC).replace(second=0, microsecond=0)

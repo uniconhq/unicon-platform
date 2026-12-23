@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { taskPlace, taskPlaceOf } from './places';
+import { fileLabel, taskPlace, taskPlaceOf } from './places';
 
 const TITLES = new Map([
   ['time_limit', 'Time limit'],
@@ -72,29 +72,32 @@ describe('where a refused setting or file of the task is changed', () => {
       `${PAGE}?card=environment&field=toolchain-python`,
     ],
     [['statement.md'], 'Statement', `${PAGE}?card=statement`],
-    // A setting's own files, under its folder (M51).
-    [['checker/checker.py'], 'Inputs: Checker', `${PAGE}?card=inputs&field=checker`],
-    [['checker/lib/util.h'], 'Inputs: Checker', `${PAGE}?card=inputs&field=checker`],
+    [['public/diagram.png'], 'Statement', `${PAGE}?card=statement`],
+    // A problem of the whole task.
+    [[], 'The task', PAGE],
   ])('%j is %s', (path, label, to) => {
-    expect(taskPlaceOf('acme', 'spring', 'sum', TITLES)(path, '')).toEqual({
+    expect(taskPlaceOf('acme', 'spring', 'sum', TITLES)(path)).toEqual({
       label,
       to,
     });
   });
 
-  it('places a file in a folder no input is named for as before', () => {
-    expect(taskPlace(['notes/plan.txt'], '', TITLES).card).toBe('settings');
-    expect(taskPlace(['checker/checker.py']).card).toBe('settings');
+  it('places a problem of no one setting on the whole task, guessing no card', () => {
+    expect(taskPlace([]).card).toBe('task');
+    expect(taskPlace(['checker/checker.py'], TITLES).card).toBe('task');
   });
+});
 
-  it('places a problem of the whole file by what its sentence is about', () => {
-    expect(taskPlace([], 'The workflow cannot be read.').card).toBe('workflow');
-    expect(taskPlace([], 'An input is missing.').card).toBe('inputs');
-    expect(taskPlace([], 'It is not a mapping.')).toEqual({
-      card: 'settings',
-      label: 'Settings',
-      field: null,
-      item: null,
-    });
+describe('a file a save writes or takes out, in words', () => {
+  it.each([
+    ['checker/checker.py', 'Inputs: Checker'],
+    ['checker/lib/util.h', 'Inputs: Checker'],
+    ['runs/2/input/1.in', 'Runs, row 2: input'],
+    ['checks/1/code/solution.py', 'Checks: check 1'],
+    ['statement.md', 'Statement'],
+    ['public/diagram.png', 'Statement'],
+    ['notes/plan.txt', 'notes/plan.txt'],
+  ])('%s is %s', (path, label) => {
+    expect(fileLabel(path, TITLES)).toBe(label);
   });
 });

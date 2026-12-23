@@ -11,38 +11,37 @@ from forge.domain.machines import Pool
 from forge.domain.yaml_models import AwareTime, Line, Model, Problems, aware_time, fail
 
 
-def _hold_end(value: object) -> datetime | Literal["staff"]:
-    if value == "staff":
-        return "staff"
+def _freeze_end(value: object) -> datetime | Literal["organisers"]:
+    if value == "organisers":
+        return "organisers"
     try:
         return aware_time(value)
     except ValueError as wrong:
-        raise ValueError(f"{wrong} Or give staff, for a hold staff end themselves.") from None
+        raise ValueError(f"{wrong} Or give organisers, for a freeze a manager ends.") from None
 
 
-class Hold(Model):
-    """The contest's hold, the freeze (SIMPLER-CORE.md 10.2 rule 10): from
-    `from`, a time, until `until`, a time or `staff`, who end it. That
-    `from` lies inside the contest, and is not set to a time passed, is the
-    save's (`forge.domain.leaderboard_checks.hold_problems`)."""
+class Freeze(Model):
+    """The contest's freeze: from `from`, a time, until `until`, a time, or
+    `organisers`, when a manager ends it. That `from` lies inside the contest
+    is the save's to check, and one already passed is its to ask about
+    (`freeze_problems` and `freeze_hiding` in `forge.domain.leaderboard_task_check`)."""
 
     from_: AwareTime = Field(alias="from")
-    until: Annotated[datetime | Literal["staff"], PlainValidator(_hold_end)]
+    until: Annotated[datetime | Literal["organisers"], PlainValidator(_freeze_end)]
 
     @model_validator(mode="after")
-    def _check(self) -> Hold:
+    def _check(self) -> Freeze:
         if not isinstance(self.until, str) and self.until <= self.from_:
-            fail([(("until",), "The hold must end after it starts.")])
+            fail([(("until",), "The freeze must end after it starts.")])
         return self
 
 
 class ContestTask(Model):
-    """A task's whole timeline in the contest: when it is released, falls
-    due and closes, and how many of its submissions a row may mark. Every
-    time but `due` defaults to the contest's own. A `withdrawn` task stays in the list, keeping its
+    """A task's whole timeline in the contest. Every time but `due` defaults
+    to the contest's own. A `withdrawn` task stays in the list, keeping its
     place and so its letter, but entrants no longer see it or submit to it
     and no leaderboard counts it; its submissions stay for the organisers,
-    and taking the key out puts it back as it was (#450).
+    and taking the key out puts it back as it was.
     """
 
     id: TaskHandle
@@ -64,12 +63,8 @@ _TIMES = {
 
 
 class ContestDefinition(Model):
-    """A `contest.yaml`. `registration` defaults to open, anyone signing up
-    and an organiser approving each, `entrants` to one person each,
-    `leaderboards` and `tasks` to none, there is no `hold`, and `machines`,
-    where its gradings run, defaults to the platform's own. Leaderboards are
-    keyed by a name tasks and leaderboards share, so a column reads `a.b`
-    knowing which `a` is.
+    """A `contest.yaml`. Leaderboards are keyed by a name tasks and
+    leaderboards share, so a column reads `a.b` knowing which `a` is.
     """
 
     name: Line
@@ -81,7 +76,7 @@ class ContestDefinition(Model):
     registration: Registration = Registration()
     entrants: Entrants = Entrants()
     leaderboards: dict[TaskHandle, Leaderboard] = Field(default_factory=dict)
-    hold: Hold | None = None
+    freeze: Freeze | None = None
     tasks: tuple[ContestTask, ...] = ()
     machines: Pool = Pool.OURS
 
@@ -109,9 +104,8 @@ class ContestDefinition(Model):
         return self
 
     def _entry_problems(self, entry: ContestTask) -> list[tuple[tuple[str, ...], str]]:
-        """C1 as far as the file alone says: the four times in order. Marks
-        only under a leaderboard reading the task's `marked` is the leaderboard check's
-        (`leaderboard_checks`).
+        """The four times in order. Marks only under a leaderboard reading
+        the task's `marked` is the leaderboard check's (`leaderboard_task_check`).
         """
         found: list[tuple[tuple[str, ...], str]] = []
         # An absent release_at or closes is read at its default and named as
@@ -147,7 +141,6 @@ class ContestDefinition(Model):
         return found
 
     def entry(self, task: str) -> ContestTask | None:
-        """The task's entry in `tasks`, or none when the contest lists it not."""
         return next((entry for entry in self.tasks if entry.id == task), None)
 
     def release_of(self, entry: ContestTask) -> datetime:
@@ -157,9 +150,6 @@ class ContestDefinition(Model):
         return entry.closes if entry.closes is not None else self.end
 
     def label_of(self, task: str) -> str | None:
-        """The task's label, its position as a letter, A, B, ..., Z, AA, ...;
-        none when the contest does not list it.
-        """
         for index, entry in enumerate(self.tasks):
             if entry.id == task:
                 return letters(index)
@@ -167,7 +157,7 @@ class ContestDefinition(Model):
 
 
 def letters(index: int) -> str:
-    """The label of the entry at `index`: A, B, ..., Z, AA, AB, ..."""
+    """A, B, ..., Z, AA, AB, ..."""
     label = ""
     count = index + 1
     while count:

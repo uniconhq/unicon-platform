@@ -3,27 +3,24 @@ import { Card } from '@/ui/Card';
 import { PageLink } from '@/ui/PageLink';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_SECTIONS, orgSectionPath, sectionOf } from '@/lib/sections';
-import { StoredSettings } from '../files/StoredSettings';
-import { ContestSettings } from '../forms/ContestSettings';
+import { StoredSettings } from './settings/StoredSettings';
+import { ContestSettings } from './settings/ContestSettings';
 import { PeopleSection } from '../people/PeopleSection';
-import { STORED, viewFilePath } from './places';
-import { usePlaceMay } from '../may';
-import { SectionPage } from '../SectionPage';
+import { STORED, viewFilePath } from '../shared/contest-places';
+import { usePlaceMay } from '../shared/may';
+import { SectionPage } from '../shared/SectionPage';
 import { AnnouncementsSection } from '../threads/AnnouncementsSection';
-import { ContestClarifications } from '../threads/Clarifications';
+import { ContestQuestions } from '../threads/Questions';
 
 /**
- * The contest's settings as a form in sections, read as the page opens, so
- * the version it saves against is the one the organiser started from; then
- * the settings as they are stored, to read with every change to them, which
- * View file leads to and where an admin fixes them as text when the pages
- * cannot read them. A manager sees the admin's settings and cannot change
- * them.
+ * Read as the page opens, so the version it saves against is the one the
+ * organiser started from. A manager sees the admin's settings and cannot
+ * change them.
  */
 export function ContestSettingsPage() {
   const { org, contest } = useContestParams();
   const may = usePlaceMay({ kind: 'contest', org, contest });
-  // Closed unless a link leads to it, such as one to mend the settings.
+  // Closed unless a link leads to it, such as one to fix the settings.
   const { hash } = useLocation();
   return (
     <SectionPage
@@ -47,7 +44,6 @@ export function ContestSettingsPage() {
   );
 }
 
-/** Every announcement of the contest, and for a manager the form that posts one. */
 export function ContestAnnouncementsPage() {
   const { org, contest } = useContestParams();
   return (
@@ -57,7 +53,6 @@ export function ContestAnnouncementsPage() {
   );
 }
 
-/** Every question of the contest, with the way to the org's open questions. */
 export function ContestQuestionsPage() {
   const { org, contest } = useContestParams();
   return (
@@ -70,13 +65,12 @@ export function ContestQuestionsPage() {
       }
     >
       <Card>
-        <ContestClarifications org={org} contest={contest} />
+        <ContestQuestions org={org} contest={contest} />
       </Card>
     </SectionPage>
   );
 }
 
-/** Everyone who organises the contest, and the invites to join them. */
 export function ContestOrganisersPage() {
   const { org, contest } = useContestParams();
   return (

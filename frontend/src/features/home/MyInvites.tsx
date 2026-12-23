@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { isApiError } from '@/api/problem';
 import { queryView } from '@/api/query';
-import type { Entered, Invite } from '@/api/types';
+import type { Entered, Invite } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { PageLink } from '@/ui/PageLink';
@@ -16,7 +16,7 @@ import { formatDateTime } from '@/lib/time';
 import { useDecide, useMyInvites } from './my-invites';
 import classes from './invites.module.css';
 
-type Role = Exclude<Invite['grants'], 'contestant' | 'member'>;
+type Role = Exclude<Invite['grants'], 'entrant' | 'member'>;
 
 const ROLE: Record<Role, string> = {
   admin: 'The admin role',
@@ -30,22 +30,16 @@ const NOW_HOLDS: Record<Role, string> = {
   observer: 'You are now an observer at',
 };
 
-/** Whether an invite is to a place in a contest, alone or in a team, rather than a role. */
-function isPlace(grants: Invite['grants']): grants is 'contestant' | 'member' {
-  return grants === 'contestant' || grants === 'member';
+function isPlace(grants: Invite['grants']): grants is 'entrant' | 'member' {
+  return grants === 'entrant' || grants === 'member';
 }
 
-/**
- * Where an invite is, as people know it: its contest by its title, a task in
- * it by its name and the contest's title, an org by its name.
- */
 function whereOf(invite: Invite): string {
   const { where, contest_title: title } = invite;
   if (title === null || where.contest === null) return scopeName(where);
   return where.task === null ? title : `${where.task}, a task of ${title}`;
 }
 
-/** What an invite offers and where, in a few words. */
 function offer(invite: Invite): string {
   const where = whereOf(invite);
   if (!isPlace(invite.grants)) return `${ROLE[invite.grants]} at ${where}`;
@@ -54,7 +48,6 @@ function offer(invite: Invite): string {
     : `A place in the team ${invite.entrant.name}, in the contest ${where}`;
 }
 
-/** What accepting a place did, in a sentence, with where the registration stands. */
 function enteredSentence(entered: Entered, where: string): string {
   const { name } = entered.entrant;
   const then =
@@ -80,11 +73,6 @@ function placePath({ where }: Invite): string {
   return taskPath(where.org, where.contest, where.task);
 }
 
-/**
- * What became of an invite that is no longer waiting, with where to go next.
- * An accepted place says what accepting did, from `entered` when this page
- * accepted it, and leads to the contest.
- */
 function Outcome({ invite, entered }: { invite: Invite; entered: Entered | null }) {
   const where = whereOf(invite);
   const { grants } = invite;
@@ -121,27 +109,23 @@ function Outcome({ invite, entered }: { invite: Invite; entered: Entered | null 
 }
 
 /**
- * One invite for the signed-in person: what it offers and where, who sent it
- * and when it lapses, with Accept and Decline while it is open. Accepting a
- * place registers them, or puts them in the team that invited them; a
- * contest that asks for its code, for which accepting is refused, asks for
- * it here and accepts again with it. A lapsed one says to ask for a new
- * one, and one decided here says what came of it. The focus moves to the
- * card once a choice is answered.
+ * A contest that asks for its code refuses the accept without it; the card
+ * then asks for it here and accepts again with it.
  */
-export function InviteCard({
+function AcceptOrDecline({
   invite,
-  highlighted = false,
+  name,
+  pending,
+  error,
+  onDecide,
 }: {
   invite: Invite;
-  highlighted?: boolean;
+  name: string;
+  pending: string | null;
+  error: unknown;
+  onDecide: (choice: 'accept' | 'decline', code?: string) => void;
 }) {
-  const card = useRef<HTMLLIElement>(null);
-  const [entered, setEntered] = useState<Entered | null>(null);
-  const { pending, error, decide } = useDecide(card, setEntered);
   const [code, setCode] = useState('');
-  const name = offer(invite);
-  const open = invite.status === 'pending' && !invite.expired;
   // Once asked for, the code stays asked for, through the next try too.
   const [asksCode, setAsksCode] = useState(false);
   if (
@@ -153,6 +137,53 @@ export function InviteCard({
     setAsksCode(true);
   }
 
+  return (
+    <>
+      {asksCode && (
+        <TextInput
+          label="Contest code"
+          description="This contest asks for the code its organisers gave you."
+          value={code}
+          onChange={setCode}
+          required
+        />
+      )}
+      <Group gap={6} align="stretch">
+        <Button
+          size="xs"
+          label={`Accept: ${name}`}
+          loading={pending === 'accept'}
+          disabled={pending === 'decline' || (asksCode && code.trim() === '')}
+          onClick={() => onDecide('accept', asksCode ? code : undefined)}
+        >
+          {asksCode ? 'Accept with the code' : 'Accept'}
+        </Button>
+        <Button
+          size="xs"
+          variant="secondary"
+          label={`Decline: ${name}`}
+          loading={pending === 'decline'}
+          disabled={pending === 'accept'}
+          onClick={() => onDecide('decline')}
+        >
+          Decline
+        </Button>
+      </Group>
+    </>
+  );
+}
+
+export function InviteCard({
+  invite,
+  highlighted = false,
+}: {
+  invite: Invite;
+  highlighted?: boolean;
+}) {
+  const card = useRef<HTMLLIElement>(null);
+  const [entered, setEntered] = useState<Entered | null>(null);
+  const { pending, error, decide } = useDecide(card, setEntered);
+  const name = offer(invite);
   return (
     <li
       ref={card}
@@ -167,41 +198,18 @@ export function InviteCard({
           : `Sent by ${invite.invited_by.username}.`}{' '}
         {invite.status === 'pending' &&
           (invite.expired
-            ? `It expired on ${formatDateTime(new Date(invite.expires_at))}. Ask the organisers for a new one.`
-            : `It expires on ${formatDateTime(new Date(invite.expires_at))}.`)}
+            ? `It expired on ${formatDateTime(invite.expires_at)}. Ask the organisers for a new one.`
+            : `It expires on ${formatDateTime(invite.expires_at)}.`)}
       </BodyText>
       {invite.status !== 'pending' && <Outcome invite={invite} entered={entered} />}
-      {open && asksCode && (
-        <TextInput
-          label="Contest code"
-          description="This contest asks for the code its organisers gave you."
-          value={code}
-          onChange={setCode}
-          required
+      {invite.status === 'pending' && !invite.expired && (
+        <AcceptOrDecline
+          invite={invite}
+          name={name}
+          pending={pending}
+          error={error}
+          onDecide={(choice, code) => void decide(invite, choice, code)}
         />
-      )}
-      {open && (
-        <Group gap={6} align="stretch">
-          <Button
-            size="xs"
-            label={`Accept: ${name}`}
-            loading={pending === 'accept'}
-            disabled={pending === 'decline' || (asksCode && code.trim() === '')}
-            onClick={() => void decide(invite, 'accept', asksCode ? code : undefined)}
-          >
-            {asksCode ? 'Accept with the code' : 'Accept'}
-          </Button>
-          <Button
-            size="xs"
-            variant="secondary"
-            label={`Decline: ${name}`}
-            loading={pending === 'decline'}
-            disabled={pending === 'accept'}
-            onClick={() => void decide(invite, 'decline')}
-          >
-            Decline
-          </Button>
-        </Group>
       )}
       {error !== null && (
         <ErrorBlock error={error} compact alert heading="Couldn’t answer the invite" />
@@ -221,10 +229,8 @@ export function InviteList({ label, invites }: { label: string; invites: Invite[
 }
 
 /**
- * The home page's invites, shown only while there are some: each waiting
- * invite with Accept and Decline, and those decided here with what came of
- * them. A list that would not load leaves the home page as it was; the
- * invites page says why.
+ * A list that would not load leaves the home page as it was; the invites page
+ * says why.
  */
 export function PendingInvites() {
   const view = queryView(useMyInvites());

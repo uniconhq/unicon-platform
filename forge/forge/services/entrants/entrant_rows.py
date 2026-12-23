@@ -1,7 +1,8 @@
 import uuid
 from collections.abc import Sequence
+from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from forge.db.tables import Entrant as EntrantRow
@@ -11,6 +12,7 @@ from forge.domain import entrants as rules
 from forge.domain.definitions import Approval, ContestDefinition
 from forge.domain.entrants import MemberStatus
 from forge.domain.errors import (
+    ConfirmationRequired,
     EntrantNameRequired,
     EntrantNameTaken,
     EntrantsAlone,
@@ -18,27 +20,28 @@ from forge.domain.errors import (
     NotFound,
 )
 from forge.domain.ids import ContestId, WorkspaceId, new_id
-from forge.domain.invites import InviteStatus
+from forge.domain.invites import Grant, InviteStatus
+from forge.domain.live import Nudge, NudgeKind
 from forge.domain.registration import Qualified, Status
+from forge.domain.release import NONE
 from forge.log import get_logger
 from forge.runtime.context import AfterRollback, Context
-from forge.services import places
+from forge.services.entrants import places
 from forge.services.entrants.queries import submitted, workspace_of
+from forge.services.entrants.records import NO_TEAM_NAME
 from forge.services.member_lookup import member_ids
+from forge.services.publications import timelines
 
 log = get_logger(__name__)
 
 
 def _new_name(settings: ContestDefinition, name: str | None) -> str | None:
-    """The name a new or renamed entrant takes: needed and checked when the
-    contest's entrants may be more than one person, refused when they are
-    one each.
+    """Needed when the contest's entrants may be more than one person,
+    refused when they are one each.
     """
     if settings.entrants.most == 1:
         if name is not None:
-            raise EntrantsAlone(
-                "Everyone enters this contest alone, so there is no team name to give."
-            )
+            raise EntrantsAlone(NO_TEAM_NAME)
         return None
     if name is None:
         raise EntrantNameRequired("Give the team a name.")
@@ -46,9 +49,8 @@ def _new_name(settings: ContestDefinition, name: str | None) -> str | None:
 
 
 async def _free_name(ctx: Context, contest: ContestId, username: str) -> str:
-    """The name an entrant made by an invite takes: the person's username,
-    or that with the first number after it that no entrant of the contest
-    has, ignoring case.
+    """The person's username, or that with the first number after it that
+    no entrant of the contest has, ignoring case.
     """
     taken: set[str | None] = set(
         (
@@ -75,7 +77,6 @@ async def _make(
     *,
     by: int | None,
 ) -> EntrantRow:
-    """A new pending entrant with the person as its only member."""
     if name is not None:
         await _refuse_taken(ctx, contest, name, None)
     row = EntrantRow(
@@ -94,7 +95,7 @@ async def _make(
 
 async def _rename(ctx: Context, row: EntrantRow, name: str | None) -> None:
     if name is not None:
-        await _refuse_taken(ctx, ContestId(row.contest_id), name, row.id)
+        await _refuse_taken(ctx, row.contest_id, name, row.id)
     row.name = name
     await _flush_once(ctx)
 
@@ -114,9 +115,9 @@ async def _refuse_taken(
 
 
 async def _flush_once(ctx: Context) -> None:
-    """Write what is pending; a name another entrant took in the same instant
-    is refused as taken, and a person another change put in an entrant in
-    the same instant as in one already.
+    """A name another entrant took in the same instant is refused as taken,
+    and a person another change put in an entrant in the same instant as in
+    one already.
     """
     try:
         async with ctx.db.begin_nested():
@@ -155,14 +156,13 @@ async def _join(
     user_id: int,
     qualified: Qualified,
 ) -> None:
-    """Put someone in an entrant the caller holds, within the contest's
-    `entrants.most`: access to every part of its workspace first, then the
-    member row, then the approval rule.
+    """Access to every part of its workspace first, then the member row,
+    then the approval rule.
     """
     current = await member_ids(ctx, row.id)
     rules.refuse_full(len(current), settings.entrants.most)
     workspace = workspace_of(ctx, row)
-    await ctx.forge.workspaces.share_workspace(workspace, [*current, user_id])
+    await ctx.adapters.workspaces.share_workspace(workspace, [*current, user_id])
     ctx.after_rollback(_shared_again(ctx, workspace, current))
     _add_member(ctx, row, user_id, qualified)
     await _flush_once(ctx)
@@ -172,12 +172,10 @@ async def _join(
 async def _after_join(
     ctx: Context, row: EntrantRow, settings: ContestDefinition, joined: Approval
 ) -> None:
-    """Once someone joined by a way with `joined` approval: a pending
-    entrant that is complete and whose every member came in by a way that
-    approves straight away is approved, and an approved one that someone
-    joined by a way an organiser approves is pending again.
+    """An approved entrant that someone joined by a way an organiser
+    approves is pending again.
     """
-    status = Status(row.status)
+    status = row.status
     if status is Status.PENDING:
         await _approve_if_due(ctx, row, settings)
     elif status is Status.APPROVED and joined is Approval.MANUAL:
@@ -187,27 +185,61 @@ async def _after_join(
         row.reason = None
         await ctx.db.flush()
         log.info("entrants.pending_again", entrant=str(row.id))
+    elif status is Status.APPROVED:
+        await _let_in(ctx, row)
 
 
 async def _approve_if_due(ctx: Context, row: EntrantRow, settings: ContestDefinition) -> None:
-    """Approve a pending entrant that is complete and whose every member
-    came in by a way that approves straight away, whether someone just
-    joined it or the member who held it back just left.
-    """
+    """Whether someone just joined it or the member who held it back just left."""
     approvals = await ctx.db.scalars(
         select(EntrantMember.approval).where(
             EntrantMember.entrant_id == row.id, EntrantMember.status == MemberStatus.MEMBER
         )
     )
-    if rules.approved_on_its_own(settings, [Approval(found) for found in approvals]):
-        await _approve(ctx, row, decided_by=None)
+    if not rules.approved_on_its_own(settings, list(approvals)):
+        return
+    try:
+        await refuse_unrevealing(ctx, row, settings)
+    except ConfirmationRequired:
+        # Nobody is there to answer, so an organiser approves it, and is asked.
+        log.info("entrants.left_for_an_organiser", entrant=str(row.id))
+        return
+    await _approve(ctx, row, decided_by=None)
+
+
+async def refuse_unrevealing(
+    ctx: Context, row: EntrantRow, settings: ContestDefinition, *, confirm: bool = False
+) -> None:
+    """Ask before a pending entrant is approved with an extension that would
+    let it submit after hidden results were shown: an approved entrant's
+    extension moves the task's reveal back.
+    """
+    extension = timelines.of_entrant(row)
+    if extension.length <= timedelta(0):
+        return
+    await timelines.refuse_extension(
+        ctx,
+        row.contest_id,
+        settings,
+        workspace_of(ctx, row),
+        NONE,
+        extension,
+        confirm=confirm,
+    )
 
 
 async def _approve(ctx: Context, row: EntrantRow, *, decided_by: int | None) -> None:
     _decide(ctx, row, Status.APPROVED, decided_by=decided_by, reason=None)
     await ctx.db.flush()
-    places.ahead_for(ctx, ContestId(row.contest_id), row.id)
+    await _let_in(ctx, row)
+    places.ahead_for(ctx, row.contest_id, row.id)
     log.info("entrants.approved", entrant=str(row.id), by=decided_by)
+
+
+async def _let_in(ctx: Context, row: EntrantRow) -> None:
+    """Its members' open live streams hear of the contest from now on."""
+    for user_id in await member_ids(ctx, row.id):
+        ctx.nudge(Nudge(NudgeKind.RESYNC, "", user=user_id))
 
 
 def _decide(
@@ -222,68 +254,81 @@ def _decide(
 async def _take_out(
     ctx: Context, row: EntrantRow, member: EntrantMember, settings: ContestDefinition
 ) -> bool:
-    """End a membership: the person's access to the entrant's workspace taken
-    away first, then the row `left`, and an entrant left with nobody and no
-    submissions deleted; a pending one that the rest now approve on their
-    own is approved. Whether the entrant is still there.
+    """Access is taken away before the row is marked `left`, and the invites
+    they sent into it are withdrawn; an entrant left with nobody and no
+    submissions is deleted. Whether the entrant is still there. The caller
+    holds the invites into it.
     """
     workspace = workspace_of(ctx, row)
     members = await member_ids(ctx, row.id)
-    await _close(ctx, workspace, [member.user_id])
     ctx.after_rollback(_shared_again(ctx, workspace, members))
+    await _close(ctx, workspace, [member.user_id])
     member.status = MemberStatus.LEFT
     member.left_at = ctx.now
     await ctx.db.flush()
-    if not await member_ids(ctx, row.id) and not await submitted(ctx, row):
+    await _withdraw(
+        ctx,
+        InviteRow.entrant_id == row.id,
+        InviteRow.invited_by_user_id == member.user_id,
+        InviteRow.grants == Grant.MEMBER,
+    )
+    if rules.emptied(len(await member_ids(ctx, row.id)), submitted=await submitted(ctx, row)):
         await _end(ctx, row)
         log.info("entrants.emptied", entrant=str(row.id))
         return False
-    if Status(row.status) is Status.PENDING:
+    if row.status is Status.PENDING:
         await _approve_if_due(ctx, row, settings)
     return True
 
 
 async def _end(ctx: Context, row: EntrantRow) -> None:
-    """Delete an entrant, its members' rows kept `left`, with when, so each
-    person's uploads afterwards are told from its, and the invites into it
-    still waiting withdrawn.
+    """Its members' rows are kept `left`, with when, so each person's
+    uploads afterwards are told from its.
     """
     await ctx.db.execute(
         update(EntrantMember)
         .where(EntrantMember.entrant_id == row.id, EntrantMember.status == MemberStatus.MEMBER)
         .values(status=MemberStatus.LEFT, left_at=ctx.now)
     )
-    await ctx.db.execute(
-        update(InviteRow)
-        .where(InviteRow.entrant_id == row.id, InviteRow.status == InviteStatus.PENDING)
-        .values(status=InviteStatus.WITHDRAWN, decided_at=ctx.now)
-    )
+    await _withdraw(ctx, InviteRow.entrant_id == row.id)
     await ctx.db.delete(row)
     await ctx.db.flush()
 
 
+async def _withdraw(ctx: Context, *which: ColumnElement[bool]) -> None:
+    await ctx.db.execute(
+        update(InviteRow)
+        .where(InviteRow.status == InviteStatus.PENDING, *which)
+        .values(status=InviteStatus.WITHDRAWN, decided_at=ctx.now)
+    )
+
+
 def _shared_again(ctx: Context, workspace: WorkspaceId, user_ids: Sequence[int]) -> AfterRollback:
-    """Work that puts the workspace back to exactly `user_ids`, the members
-    it had before this change, for a change that gave or took access at the
-    forge and then failed, so access follows the membership that stands.
+    """Puts the workspace back to the members it had before a change that
+    gave or took access at the git host and then failed.
     """
     members = list(user_ids)
 
     async def share_again() -> None:
-        await ctx.forge.workspaces.share_workspace(workspace, members)
+        await ctx.adapters.workspaces.share_workspace(workspace, members)
         log.info("entrants.access_restored", workspace=workspace, user_ids=members)
 
     return share_again
 
 
+async def _close_to_all(ctx: Context, row: EntrantRow) -> None:
+    workspace, members = workspace_of(ctx, row), await member_ids(ctx, row.id)
+    if members:
+        ctx.after_rollback(_shared_again(ctx, workspace, members))
+        await _close(ctx, workspace, members)
+
+
 async def _close(ctx: Context, workspace: WorkspaceId, user_ids: Sequence[int]) -> None:
-    """Take the people's access to the workspace away and keep what is in
-    it; someone whose account is gone has no access left to take.
+    """What is in it is kept; someone whose account is gone has no access
+    left to take.
     """
-    if not user_ids:
-        return
     try:
-        await ctx.forge.workspaces.close_workspace(workspace, list(user_ids))
+        await ctx.adapters.workspaces.close_workspace(workspace, list(user_ids))
     except NotFound:
         log.info("entrants.account_gone", workspace=workspace)
         return

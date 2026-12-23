@@ -1,22 +1,21 @@
 import { http, HttpResponse } from 'msw';
-import type { components } from '@/api/schema';
 import type {
   FileContent,
   ListedContest,
   ListedTask,
   Publication,
+  Published,
   SaveEffect,
   Settings,
   TaskRequest,
-  WriteSettings,
   TaskStanding,
   TaskState,
   TreeEntry,
-} from '@/api/types';
+  WriteSettings,
+} from '@/api/schema';
 import { PICTURES, listedContest, listedContests, taskMay } from './may';
 import { problem, signedInAs } from './server';
-
-type Published = components['schemas']['Published'];
+import { columnLines, storedLines } from './formulas';
 
 /**
  * The organiser's world for the tests: the acme org, its contests, the spring
@@ -31,18 +30,10 @@ export const TASK_API = `${CONTEST_API}/tasks/:task`;
 // Lists
 
 /** The org's contests as the list gives them, both drafts in October 2026. */
-export const contests: ListedContest[] = [
-  {
-    ...listedContests()[0]!,
-    start: '2026-10-20T09:00:00Z',
-    end: '2026-10-20T14:00:00Z',
-  },
-  {
-    ...listedContests()[1]!,
-    start: '2026-10-01T09:00:00Z',
-    end: '2026-10-01T14:00:00Z',
-  },
-];
+export const contests: ListedContest[] = listedContests().map((contest, index) => {
+  const day = index === 0 ? '2026-10-20' : '2026-10-01';
+  return { ...contest, start: `${day}T09:00:00Z`, end: `${day}T14:00:00Z` };
+});
 const tasks: ListedTask[] = [
   { name: 'sort', may_manage: true },
   { name: 'sum', may_manage: true },
@@ -56,14 +47,21 @@ export const taskList = http.get(`${CONTEST_API}/tasks`, () =>
 );
 
 /**
- * Signed in as someone holding a role only at spring's sum: refused the
- * org's contests, spring and its tasks, with `me` naming the two.
+ * Signed in as someone holding a role only at spring's sum: the org's
+ * contests and spring's tasks list the ones they hold a role in, and spring
+ * itself is refused.
  */
 export const onlyAtSum = [
-  http.get(`${ORG_API}/contests`, () => problem(403, 'forbidden')),
+  http.get(`${ORG_API}/contests`, () =>
+    HttpResponse.json([listedContest('spring', null)]),
+  ),
   http.get(CONTEST_API, () => problem(403, 'forbidden')),
-  http.get(`${CONTEST_API}/organise/tasks`, () => problem(403, 'forbidden')),
-  http.get(`${CONTEST_API}/tasks`, () => problem(403, 'forbidden')),
+  http.get(`${CONTEST_API}/organise/tasks`, () =>
+    HttpResponse.json(standings.filter((standing) => standing.task.name === 'sum')),
+  ),
+  http.get(`${CONTEST_API}/tasks`, () =>
+    HttpResponse.json([{ name: 'sum', may_manage: true }]),
+  ),
   ...signedInAs(null, {
     roles: [
       { names: { org: 'acme', contest: 'spring', task: 'sum' }, role: 'manager' },
@@ -75,11 +73,13 @@ export const onlyAtSum = [
 ];
 
 /**
- * Signed in as a manager only at spring: refused the org's contests, and
- * told a manager's flags by spring's own read.
+ * Signed in as a manager only at spring: the org's contests list spring
+ * alone, and spring's own read tells a manager's flags.
  */
 export const onlyAtSpring = [
-  http.get(`${ORG_API}/contests`, () => problem(403, 'forbidden')),
+  http.get(`${ORG_API}/contests`, () =>
+    HttpResponse.json([listedContest('spring', 'manager')]),
+  ),
   http.get(CONTEST_API, () => HttpResponse.json(listedContest('spring', 'manager'))),
   ...signedInAs(null, {
     roles: [{ names: { org: 'acme', contest: 'spring', task: null }, role: 'manager' }],
@@ -113,7 +113,7 @@ export function listAndCreate(path: string, existing: { name: string }[]) {
 
 // A task's state and publications
 
-/** What a published save does when it moves nobody's result, in the forge's words. */
+/** What a published save does when it moves nobody's result, in the server's words. */
 export const unchanged: SaveEffect = {
   results_change: false,
   summary: "Nobody's result changes.",
@@ -147,7 +147,6 @@ export const publications: Publication[] = [
     at: '2026-09-20T10:00:00Z',
     check: null,
     failed_checks: [],
-    failed_packages: [],
   },
   {
     number: 2,
@@ -157,7 +156,6 @@ export const publications: Publication[] = [
     at: '2026-09-21T10:00:00Z',
     check: null,
     failed_checks: [],
-    failed_packages: [],
   },
 ];
 
@@ -168,6 +166,7 @@ export const publishedTask: TaskState = {
   errors: [],
   statement_written: true,
   head_statement_written: true,
+  missing: [],
   toolchains: {},
   results: { history: [], released: false },
   may: taskMay('admin'),
@@ -185,6 +184,9 @@ export const draftTask: TaskState = {
   ],
   statement_written: true,
   head_statement_written: true,
+  missing: [
+    { part: 'inputs', text: 'There is no file under data/hidden/ in the task.' },
+  ],
   toolchains: {},
   results: { history: [], released: false },
   may: taskMay('admin'),
@@ -211,6 +213,7 @@ export const standings: TaskStanding[] = [
     withdrawn: false,
     submissions: 0,
     take_out: 'remove',
+    marks: null,
     state: { ...publishedTask, latest: publications[0] ?? null },
     timeline: {
       release_at: '2026-10-01T09:00:00Z',
@@ -224,6 +227,7 @@ export const standings: TaskStanding[] = [
     withdrawn: false,
     submissions: 0,
     take_out: 'remove',
+    marks: null,
     state: draftTask,
     timeline: {
       release_at: '2026-10-01T09:00:00Z',
@@ -367,11 +371,21 @@ function fileAnswer({ params }: { params: Record<string, unknown> }) {
 
 const OURS = [{ id: 'ours', name: 'Our machines (Unicon)' }];
 
-/** Settings as the server answers them for a form, read at `token`, offering `machines`. */
+/** What the server says a contest's entry is where its settings say nothing. */
+const ENTRY_DEFAULTS: Settings['defaults'] = {
+  ways: [{ signup: {} }],
+  approval: { invite: 'auto', signup: 'manual' },
+};
+
+/**
+ * Settings as the server answers them for a form, read at `token`, offering
+ * `machines`, with `opening` keeping a draft from opening.
+ */
 export function settingsOf(
   values: Record<string, unknown> | null,
   token: string | null = 'token-contest-yaml',
   machines: Settings['machines'] = OURS,
+  opening: Settings['opening'] = [],
 ): Settings {
   return {
     values,
@@ -380,15 +394,27 @@ export function settingsOf(
     version: SAVED_AT,
     machines,
     pool: typeof values?.['machines'] === 'string' ? values['machines'] : 'ours',
+    formulas: columnLines(values),
+    opening,
+    defaults: ENTRY_DEFAULTS,
   };
 }
 
-/** A task's request as the server answers it, read at `token`. */
+/**
+ * A task's request as the server answers it, read at `token`, each value
+ * with its line, plainly or as `lines` says by name.
+ */
 export function taskRequestOf(
   request: Record<string, unknown>,
   token = 'token-task-yaml',
+  lines: Readonly<Record<string, string>> = {},
 ): TaskRequest {
-  return { request, token, version: SAVED_AT };
+  return {
+    request,
+    token,
+    version: SAVED_AT,
+    formulas: storedLines(request, lines),
+  };
 }
 
 /** The contest's settings as values: `contest.yaml` above. */
@@ -415,13 +441,16 @@ export function contestSettings({
   conflictWith,
   notes = [],
   machines,
+  opening = [],
 }: {
   current?: Record<string, unknown> | null;
   conflictWith?: Record<string, unknown>;
   notes?: string[];
   machines?: Settings['machines'];
+  /** What keeps the draft from opening, as each read answers it. */
+  opening?: Settings['opening'];
 } = {}) {
-  let settings = settingsOf(current, 'token-1', machines);
+  let settings = settingsOf(current, 'token-1', machines, opening);
   let conflicted = conflictWith === undefined;
   const sent: WriteSettings[] = [];
   const handlers = [
@@ -440,8 +469,9 @@ export function contestSettings({
       return HttpResponse.json({ version: `version-${token}`, notes });
     }),
   ];
+  let times = 0;
   const elsewhere = (values: Record<string, unknown>) => {
-    settings = settingsOf(values, 'token-elsewhere');
+    settings = settingsOf(values, `token-elsewhere-${String(++times)}`);
   };
   return { handlers, sent, elsewhere };
 }

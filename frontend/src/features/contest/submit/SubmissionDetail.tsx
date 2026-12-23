@@ -1,6 +1,6 @@
 import { apiClient } from '@/api/client';
 import { $api, queryView } from '@/api/query';
-import type { InputField } from '@/api/types';
+import type { InputField } from '@/api/schema';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
@@ -14,15 +14,12 @@ import { Group } from '@/ui/layout';
 import { formatDateTime } from '@/lib/time';
 import { readShownFiles } from './download';
 import { nameOf, submittedItems } from '@/lib/submitted';
-import { useLiveConnected, useLiveRefused } from '@/live';
-import { serverNow } from '@/lib/time';
-import { pollEvery } from './grading';
+import { readAgainIn } from './grading';
 import shared from '../contest.module.css';
 import classes from './submit.module.css';
 
 type Where = { org: string; contest: string; task: string; number: number };
 
-/** A text the submission shows, read when its row is opened. */
 function readText(where: Where, ask: TextAsk): Promise<string> {
   return apiClient
     .GET(
@@ -43,11 +40,8 @@ function readText(where: Where, ask: TextAsk): Promise<string> {
 }
 
 /**
- * What the submission was made with, input by input: each file a download of
- * the file as it was submitted, whatever its size, named with its input as
- * the form names it (its label; its key only for an input the task no longer
- * has), and each value given, as it was given; an input given in parts
- * has each part under it.
+ * Each file is named with its input as the form names it (its label; its key
+ * only for an input the task no longer has).
  */
 function Files({ where, inputs: fields }: { where: Where; inputs: InputField[] }) {
   const view = queryView(
@@ -58,7 +52,8 @@ function Files({ where, inputs: fields }: { where: Where; inputs: InputField[] }
     ),
   );
   if (view.state === 'loading') return <PageSkeleton rows={1} />;
-  if (view.state === 'error') return <ErrorBlock error={view.error} compact />;
+  if (view.state === 'error')
+    return <ErrorBlock error={view.error} compact onRetry={view.retry} />;
   const { files, values } = submittedItems(view.data.inputs, fields);
   return (
     <>
@@ -84,11 +79,6 @@ function Files({ where, inputs: fields }: { where: Where; inputs: InputField[] }
   );
 }
 
-/**
- * One of the caller's submissions, opened from the list: when it was made and
- * how late, the files it was made with, and its grading, read again while it
- * is still to finish as the list is (`pollEvery`).
- */
 export function SubmissionDetail({
   org,
   contest,
@@ -102,16 +92,13 @@ export function SubmissionDetail({
   /** The task's inputs as its form names them. */
   inputs: InputField[];
 }) {
-  const live = useLiveConnected();
-  const refused = useLiveRefused();
   const view = queryView(
     $api.useQuery(
       'get',
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/submissions/{number}',
       { params: { path: { org, contest, task, number } } },
       {
-        refetchInterval: (query) =>
-          pollEvery(query.state.data, serverNow(), live, refused),
+        refetchInterval: (query) => readAgainIn(query.state.data),
       },
     ),
   );
@@ -127,7 +114,7 @@ export function SubmissionDetail({
         {(submission) => (
           <>
             <BodyText tone="secondary">
-              Submitted {formatDateTime(new Date(submission.submitted_at))}
+              Submitted {formatDateTime(submission.submitted_at)}
             </BodyText>
             <Files where={where} inputs={inputs} />
             {submission.grading === null ? (

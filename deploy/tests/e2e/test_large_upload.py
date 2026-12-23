@@ -1,12 +1,8 @@
 """An entrant's file past 16 MiB, the most any other request to the proxy may
 carry, sent through the upload door on the running compose stack and graded.
 
-An organiser makes an org, a contest and a task on its own copy of
-`judgekit/classic@v1` through the API, whose solution may be 32 MB. An
-entrant uploads a Python solution just past 16 MiB, nearly all of it one
-comment, through the door the slot names: the proxy puts it through to the
-forge's large-file store, the store holds it, and the submission made of it
-is graded on the dev runners and accepted, so the job had its bytes.
+The proxy puts it through to Forgejo's large-file store, and the
+submission made of it is accepted, so the job had its bytes.
 """
 
 from __future__ import annotations

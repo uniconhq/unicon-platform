@@ -1,7 +1,6 @@
 import { formatDuration, formatWhen } from '@/lib/time';
 import type { CountdownLine } from '@/ui/Countdown';
 
-/** Where a task stands for its reader in time: before its due, late, open with no due, or closed. */
 type TaskPhase = 'before_due' | 'late' | 'open' | 'closed';
 
 function taskPhase(at: number, due: number | null, closes: number | null): TaskPhase {
@@ -11,13 +10,10 @@ function taskPhase(at: number, due: number | null, closes: number | null): TaskP
 }
 
 /**
- * What is left of a task for its reader, a line each: how long until it
- * falls due and until it closes for them, `due` and `closes` being their own,
- * extra time included. Past the due a submission is still taken and is late,
- * and it says so. While the server's time is not known yet (`counting`
- * false) it says only when each falls, and nothing of what has passed, so
- * the line is right whatever this browser's clock says. Nothing for a task
- * with neither.
+ * `due` and `closes` are the reader's own, extra time included. Past the due
+ * a submission is still taken and is late. While the server's time is not
+ * known yet (`counting` false) it says only when each falls, and nothing of
+ * what has passed, so the line is right whatever this browser's clock says.
  */
 export function taskTimeLines(
   due: string | null,
@@ -55,10 +51,6 @@ export function taskTimeLines(
   return lines;
 }
 
-/**
- * A task's countdown at the top of its page: until it falls due for the
- * reader and until it closes for them, `due` and `closes` being their own.
- */
 export function taskCountdown(due: string | null, closes: string | null) {
   const dueAt = due === null ? null : Date.parse(due);
   const closesAt = closes === null ? null : Date.parse(closes);
@@ -70,8 +62,7 @@ export function taskCountdown(due: string | null, closes: string | null) {
 }
 
 /**
- * A contest's countdown: until it starts, or until it ends. Each task closes
- * at its own time, which its row says. Until the count begins it says when
+ * Each task closes at its own time, which its row says. Until the count begins it says when
  * the contest starts or ends by where `now`, the server's time at the read,
  * says it stood; with no `now`, both of its times.
  */

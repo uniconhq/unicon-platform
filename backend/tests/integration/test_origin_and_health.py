@@ -8,16 +8,16 @@ from datetime import datetime
 import httpx
 import pytest
 from forge.api.errors import NotReady
-from forge.testing import FakeClock, FakeForge
+from forge.testing import FakeAdapters, FakeClock
 
 from tests.integration.conftest import ORIGIN, sign_in
 from unicon.api.cookies import SESSION_COOKIE
 
 
 async def test_a_request_from_another_origin_is_refused(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     refused = await client.post("/api/v1/auth/logout", headers={"Origin": "https://evil.test"})
 
@@ -27,9 +27,9 @@ async def test_a_request_from_another_origin_is_refused(
 
 
 async def test_the_referer_origin_counts_when_origin_is_absent(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     accepted = await client.post(
         "/api/v1/auth/logout", headers={"Referer": "http://app.test/account"}
@@ -38,8 +38,8 @@ async def test_the_referer_origin_counts_when_origin_is_absent(
     assert accepted.status_code == 204
 
 
-async def test_a_read_is_not_checked(client: httpx.AsyncClient, forge: FakeForge) -> None:
-    await sign_in(client, forge)
+async def test_a_read_is_not_checked(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
+    await sign_in(client, fake)
 
     assert (
         await client.get("/api/v1/me", headers={"Origin": "https://evil.test"})
@@ -47,9 +47,9 @@ async def test_a_read_is_not_checked(client: httpx.AsyncClient, forge: FakeForge
 
 
 async def test_the_same_request_from_the_app_succeeds(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     assert (await client.post("/api/v1/auth/logout", headers=ORIGIN)).status_code == 204
 
@@ -81,9 +81,9 @@ async def test_the_server_time_is_forges_clock(client: httpx.AsyncClient, clock:
 
 
 async def test_a_request_with_neither_origin_nor_referer_is_refused(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
-    await sign_in(client, forge)
+    await sign_in(client, fake)
 
     refused = await client.post("/api/v1/auth/logout")
 
@@ -92,12 +92,12 @@ async def test_a_request_with_neither_origin_nor_referer_is_refused(
 
 
 async def test_a_malformed_earlier_cookie_does_not_hide_the_session(
-    client: httpx.AsyncClient, forge: FakeForge
+    client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
     """A cookie the standard parser gives up on, placed before the session
     cookie, must not turn the check off for the request.
     """
-    await sign_in(client, forge)
+    await sign_in(client, fake)
     session = client.cookies[SESSION_COOKIE]
     client.cookies.clear()
 
@@ -120,10 +120,9 @@ async def test_a_request_without_a_session_is_checked_too(client: httpx.AsyncCli
 @pytest.mark.parametrize(
     "path",
     [
-        "/api/v1/events/forge",
-        "/api/v1/events/forge/",
-        "/api/v1/events/forge/acme/more",
-        "/api/v1/events/forgery/acme",
+        "/api/v1/events/forgejo/",
+        "/api/v1/events/forgejo/acme",
+        "/api/v1/events/forgejos",
         "/api/v1/orgs",
         "/api/v1/orgs/acme/roles",
         "/api/v1/gradings/0192f4a4-7b7e-7000-8000-000000000001/cancel",

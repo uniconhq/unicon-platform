@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
-import type { RunShown, ShownFile, TaskRun } from '@/api/types';
+import type { RunShown, ShownFile, TaskRun } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
+import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { OutLink } from '@/ui/OutLink';
 import { groupsOf, pathName, runTitle, shownPath, keyLine } from './scored-text';
 import { RunsTable } from './RunsTable';
@@ -34,7 +35,7 @@ function OpenFiles({
   readFiles?: ReadFiles;
 }) {
   const [files, setFiles] = useState<ShownFile[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<unknown>(null);
   const asked = useRef(false);
   const shown = pathName(value);
   if (readFiles === undefined) return <BodyText>{shown}</BodyText>;
@@ -62,18 +63,20 @@ function OpenFiles({
           asked.current = true;
           void readFiles(ask)
             .then((found) => {
-              setFailed(false);
+              setFailed(null);
               setFiles(found);
             })
-            .catch(() => {
+            .catch((error: unknown) => {
               asked.current = false;
-              setFailed(true);
+              setFailed(error);
             });
         }}
       >
         {shown}
       </Button>
-      {failed && <BodyText tone="secondary">These files could not be listed.</BodyText>}
+      {failed !== null && (
+        <ErrorBlock error={failed} compact heading="These files could not be listed" />
+      )}
     </>
   );
 }
@@ -117,7 +120,7 @@ export function ShownInputs({
   );
 }
 
-/** The test a run came from, in a line, and each input it shows as a file or folder. */
+/** What sets a run apart, in a line, and each input it shows as a file or folder. */
 export function RunInputs({
   run,
   readFiles,

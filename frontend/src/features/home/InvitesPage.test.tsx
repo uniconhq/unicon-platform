@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { AcceptedInvite, Entered, Invite } from '@/api/types';
+import type { AcceptedInvite, Entered, Invite } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, sessionList, signedIn, someone } from '@/test/server';
 import { invite } from '@/test/invites';
+import { nth } from '@/test/nth';
 import { forgetInviteToken, readInviteToken } from './invite-token';
 
 const MINE = '/api/v1/me/invites';
@@ -28,7 +29,10 @@ function myInvites(start: Invite[], entered: Entered | null = null) {
   const decide = (request: Request, id: string, status: Invite['status']) => {
     sent.push(new URL(request.url).pathname);
     const decided = {
-      ...invites.find((found) => found.id === id)!,
+      ...nth(
+        invites.filter((found) => found.id === id),
+        0,
+      ),
       status,
       decided_at: '2026-09-12T10:00:00Z',
     };
@@ -40,7 +44,7 @@ function myInvites(start: Invite[], entered: Entered | null = null) {
     http.get(MINE, () => HttpResponse.json(invites)),
     http.post(`${MINE}/:id/accept`, ({ request, params }) => {
       const invite = decide(request, String(params.id), 'accepted');
-      const place = invite.grants === 'contestant' || invite.grants === 'member';
+      const place = invite.grants === 'entrant' || invite.grants === 'member';
       return HttpResponse.json({
         invite,
         entered: place
@@ -83,7 +87,7 @@ describe('invites on the home page', () => {
 
   it('shows each waiting invite with what it offers, who sent it and when it expires', async () => {
     server.use(signedIn);
-    myInvites([invite(), invite({ id: 'b', grants: 'contestant', where: spring })]);
+    myInvites([invite(), invite({ id: 'b', grants: 'entrant', where: spring })]);
     renderApp('/');
 
     const list = await screen.findByRole('list', { name: 'Invites for you' });
@@ -120,7 +124,7 @@ describe('invites on the home page', () => {
 
   it('accepts a place, which registers, and says so with a link to the contest', async () => {
     server.use(signedIn);
-    myInvites([invite({ grants: 'contestant', where: spring })]);
+    myInvites([invite({ grants: 'entrant', where: spring })]);
     const user = userEvent.setup();
     renderApp('/');
 
@@ -282,11 +286,11 @@ describe('the invites page', () => {
       signedIn,
       http.post(OPEN, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json(invite({ grants: 'contestant', where: spring }));
+        return HttpResponse.json(invite({ grants: 'entrant', where: spring }));
       }),
     );
     myInvites([
-      invite({ grants: 'contestant', where: spring }),
+      invite({ grants: 'entrant', where: spring }),
       invite({ id: 'b', grants: 'observer' }),
     ]);
     const { router } = renderApp('/invites#s3cr3t-token');

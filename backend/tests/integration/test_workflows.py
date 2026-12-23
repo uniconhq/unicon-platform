@@ -1,9 +1,5 @@
-"""Making a workflow needs a session and answers 201 with its owner and name:
-under the caller's own username, or under an org where they hold the
-manager role or above. An observer of the org, a person with no role there,
-an org that is not there and another person's name are refused alike as
-`forbidden`; a name that breaks the rules is `invalid_name`, and a name the
-owner has already is `conflict`.
+"""Making a workflow, under the caller's own username or under an org where
+they hold the manager role or above, then editing, versioning and sharing it.
 """
 
 from typing import Any
@@ -11,13 +7,13 @@ from typing import Any
 import httpx
 import pytest
 from forge.api.types import Role
-from forge.testing import CLASSIC_REQUEST, FakeForge
+from forge.testing import CLASSIC_REQUEST, FakeAdapters
 
 from tests.integration.conftest import ACME, BUILT_FILES, ORIGIN, sign_in, sign_in_as
 
 
 async def test_a_person_makes_a_workflow_under_their_own_name(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
 
@@ -33,7 +29,7 @@ async def test_a_person_makes_a_workflow_under_their_own_name(
 
 
 async def test_an_empty_new_workflow_has_no_version_and_one_problem(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     await client.post("/api/v1/workflows", json={"owner": "bob", "name": "empty"}, headers=ORIGIN)
@@ -62,7 +58,7 @@ async def test_an_empty_new_workflow_has_no_version_and_one_problem(
 
 @pytest.mark.parametrize("role", [Role.MANAGER, Role.ADMIN])
 async def test_a_manager_or_admin_of_the_org_makes_one_in_the_org(
-    client: httpx.AsyncClient, acme: FakeForge, role: Role
+    client: httpx.AsyncClient, acme: FakeAdapters, role: Role
 ) -> None:
     await acme.orgs.grant_role(8, ACME, role)
     await sign_in_as(client, acme, 8)
@@ -82,7 +78,7 @@ async def test_a_manager_or_admin_of_the_org_makes_one_in_the_org(
     ids=["observer", "no role", "no such org", "another person"],
 )
 async def test_anyone_else_is_refused_alike(
-    client: httpx.AsyncClient, acme: FakeForge, observer: bool, owner: str
+    client: httpx.AsyncClient, acme: FakeAdapters, observer: bool, owner: str
 ) -> None:
     if observer:
         await acme.orgs.grant_role(8, ACME, Role.OBSERVER)
@@ -101,7 +97,7 @@ async def test_anyone_else_is_refused_alike(
 
 
 async def test_a_name_that_breaks_the_rules_is_invalid(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in(client, acme)
 
@@ -114,7 +110,7 @@ async def test_a_name_that_breaks_the_rules_is_invalid(
 
 
 async def test_a_name_the_owner_has_already_is_a_conflict(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in(client, acme)
     body = {"owner": "acme", "name": "tuned"}
@@ -137,7 +133,7 @@ async def test_making_a_workflow_needs_a_session(client: httpx.AsyncClient) -> N
 
 
 async def test_making_a_workflow_needs_the_apps_origin(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in(client, acme)
 
@@ -155,7 +151,7 @@ async def test_making_a_workflow_needs_the_apps_origin(
 # Editing, versioning and sharing
 
 
-async def _own(client: httpx.AsyncClient, acme: FakeForge) -> None:
+async def _own(client: httpx.AsyncClient, acme: FakeAdapters) -> None:
     await sign_in_as(client, acme, 8)
     made = await client.post(
         "/api/v1/workflows", json={"owner": "bob", "name": "tuned"}, headers=ORIGIN
@@ -168,7 +164,7 @@ async def _own(client: httpx.AsyncClient, acme: FakeForge) -> None:
 
 
 async def test_the_owner_reads_saves_and_versions_a_workflow(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
 
@@ -210,7 +206,7 @@ async def test_the_owner_reads_saves_and_versions_a_workflow(
 
 
 async def test_a_check_takes_the_request_and_answers_each_problem_at_its_path(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     named = {"inputs": {"Bad": {"type": "number"}}, "steps": [{"id": "a", "use": "unicon/exec"}]}
@@ -224,7 +220,7 @@ async def test_a_check_takes_the_request_and_answers_each_problem_at_its_path(
 
 
 async def test_a_check_answers_with_the_pipes_the_links_make(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     exec_ = {"use": "unicon/exec", "with": {}}
@@ -254,7 +250,7 @@ async def test_a_check_answers_with_the_pipes_the_links_make(
 
 
 async def test_a_version_named_other_than_v_and_a_whole_number_is_refused_at_its_name(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
 
@@ -275,7 +271,7 @@ async def test_a_version_named_other_than_v_and_a_whole_number_is_refused_at_its
 
 
 async def test_a_draft_main_yml_cannot_hold_or_a_change_to_values_yaml_is_refused(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
     draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
@@ -304,7 +300,7 @@ async def test_a_draft_main_yml_cannot_hold_or_a_change_to_values_yaml_is_refuse
 
 
 async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
     draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
@@ -332,7 +328,7 @@ async def test_a_version_of_a_draft_with_problems_is_refused_with_each_path(
 
 
 async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     # A workflow's input takes one value, so each program is a plain
@@ -361,7 +357,7 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
 
 
 async def test_anyone_signed_in_reads_a_workflow_and_only_its_owner_changes_it(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
     await client.post(
@@ -381,7 +377,7 @@ async def test_anyone_signed_in_reads_a_workflow_and_only_its_owner_changes_it(
 
 
 async def test_a_person_lists_what_they_may_read(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
 
@@ -393,7 +389,7 @@ async def test_a_person_lists_what_they_may_read(
     ]
 
 
-async def test_a_copy_is_a_new_workflow(client: httpx.AsyncClient, acme: FakeForge) -> None:
+async def test_a_copy_is_a_new_workflow(client: httpx.AsyncClient, acme: FakeAdapters) -> None:
     await sign_in_as(client, acme, 8)
 
     copied = await client.post(
@@ -414,7 +410,7 @@ async def test_a_copy_is_a_new_workflow(client: httpx.AsyncClient, acme: FakeFor
 
 
 async def test_the_primitives_are_listed_with_their_ports(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
 
@@ -424,7 +420,6 @@ async def test_the_primitives_are_listed_with_their_ports(
     by_ref = {item["ref"]: item for item in listed.json()}
     assert sorted(by_ref) == ["unicon/exec"]
     assert "version" not in by_ref["unicon/exec"]
-    # Each form has its ports and limits.
     run = by_ref["unicon/exec"]
     assert (run["name"], run["title"]) == ("exec", "Run programs")
     assert "inputs" not in run and "outputs" not in run
@@ -437,14 +432,13 @@ async def test_the_primitives_are_listed_with_their_ports(
     assert build["inputs"]["program"] == {
         "type": "folder",
         "options": None,
-        "optional": True,
+        "optional": False,
         "runs": True,
         "many": True,
         "reserved": False,
         "description": (
             "The program's code, one file or folder or several, put in one folder, "
-            "where two may not hold the same name; with none, only its language's "
-            "packages are made ready."
+            "where two may not hold the same name."
         ),
         "outcomes": None,
         "better": None,
@@ -461,8 +455,6 @@ async def test_the_primitives_are_listed_with_their_ports(
     assert build["outputs"]["outcome"]["reserved"] is True
     assert run["forms"]["one"]["outputs"]["log"]["reserved"] is False
     assert build["limits"]["memory_mb"] == 64
-    # An outcome lists its words with their colours, in the declaration's
-    # order.
     assert build["outputs"]["outcome"]["outcomes"] == {
         "finished": "green",
         "compile_error": "purple",
@@ -473,7 +465,7 @@ async def test_the_primitives_are_listed_with_their_ports(
     assert one["outputs"]["log"]["type"] == "text"
     assert one["limits_from"]["time_ms"] == [
         {"input": "cpu_time_limit", "sum": None, "max": None, "scale": "2000", "add": "3000"},
-        {"input": "wall_time_limit", "sum": None, "max": None, "scale": "1000", "add": "3000"},
+        {"input": "wall_time_limit", "sum": None, "max": None, "scale": "1000", "add": "2000"},
     ]
     # exec's own room; the compile box comes from the language.
     assert one["limits"]["memory_mb"] == 64
@@ -510,7 +502,7 @@ async def test_every_workflow_route_needs_a_session(
 
 
 async def test_a_version_of_a_save_someone_has_saved_over_is_a_conflict(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
     draft = (await client.get("/api/v1/workflows/bob/tuned/draft")).json()
@@ -550,7 +542,7 @@ async def test_a_version_of_a_save_someone_has_saved_over_is_a_conflict(
     ],
 )
 async def test_someone_else_may_not_change_a_persons_workflow(
-    client: httpx.AsyncClient, acme: FakeForge, method: str, path: str, body: object
+    client: httpx.AsyncClient, acme: FakeAdapters, method: str, path: str, body: object
 ) -> None:
     await _own(client, acme)
     await sign_in_as(client, acme, 7)
@@ -600,7 +592,7 @@ async def _save(
 
 
 async def test_a_box_answers_a_workflow_version_and_one_not_there(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     made = await client.post(
@@ -632,7 +624,6 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
 
     assert face.status_code == 200, face.text
     assert face.json() == {
-        "run": True,
         "inputs": [
             {
                 "name": "code",
@@ -716,7 +707,6 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
         "memory_kb": False,
         "log": True,
     }
-    # A formula reads a number as a number, and an outcome or a text as text.
     assert {each["name"]: each["kind"] for each in classic.json()["outputs"]} == {
         "verdict": "text",
         "score": "number",
@@ -725,7 +715,6 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
         "memory_kb": "number",
         "log": "text",
     }
-    # An outcome lists its words with their colours.
     outcomes = {each["name"]: each["outcomes"] for each in classic.json()["outputs"]}
     assert (outcomes["verdict"], outcomes["score"]) == (
         {"accepted": "green", "wrong_answer": "red"},
@@ -747,7 +736,7 @@ async def test_a_box_answers_a_workflow_version_and_one_not_there(
 
 
 async def test_checking_a_draft_that_holds_its_own_workflow_names_the_step(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     await client.post("/api/v1/workflows", json={"owner": "bob", "name": "held"}, headers=ORIGIN)
@@ -790,7 +779,7 @@ async def test_checking_a_draft_that_holds_its_own_workflow_names_the_step(
 
 
 async def test_search_and_withdrawing_a_version_keep_its_content_readable(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await _own(client, acme)
     made = await client.post(
@@ -837,7 +826,7 @@ async def test_workflow_search_and_withdrawal_require_a_session(
 
 
 async def test_check_uses_the_saved_and_staged_path_list(
-    client: httpx.AsyncClient, acme: FakeForge
+    client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     files = acme.state.repos[("unicon", "classic.workflow")].files
@@ -856,7 +845,7 @@ async def test_check_uses_the_saved_and_staged_path_list(
 
 @pytest.mark.parametrize("paths", [["x" * 1025], ["x"] * 10_001])
 async def test_check_refuses_excessive_path_lists_before_reading_workflows(
-    client: httpx.AsyncClient, acme: FakeForge, paths: list[str]
+    client: httpx.AsyncClient, acme: FakeAdapters, paths: list[str]
 ) -> None:
     await sign_in_as(client, acme, 8)
     response = await client.post(

@@ -3,13 +3,13 @@ history, versions as tags, protected versions and the protected default
 branch, collaborators, topics and stars. Every area of the implementation
 that touches a repository goes through here.
 
-The forge lets nobody but the platform create a repository: people have no
+Forgejo lets nobody but the platform create a repository: people have no
 personal quota and no team may create under an org. So every repository is
 made by the platform account, under an org it owns or, through the
 administrator's endpoint, under the person who asked for it, who owns it
 from then on. What goes into it is written as the caller the service
 names: the platform, with the person who saved as author, for a contest's,
-a task's and a workflow's files, and the contestant for a submission. What
+a task's and a workflow's files, and the entrant for a submission. What
 needs a repository admin, the protection, the mark, the CI's switch and
 collaborators, is done as the platform too, since no organiser's team is
 one.
@@ -165,9 +165,7 @@ class Repos:
         self, as_: Identity, owner: str, name: str, files: Files, author: User | None
     ) -> None:
         """The repository's first commit, which makes its default branch:
-        `Conflict` when the branch is there already, whoever made it. Forgejo
-        refuses the later of two first commits at once as a rejected push,
-        a 403, whose git says the branch's reference already exists.
+        `Conflict` when the branch is there already, whoever made it.
         """
         if await self._existing(as_, owner, name) is not None:
             raise Conflict(f"{owner}/{name} has a first commit already")
@@ -175,23 +173,18 @@ class Repos:
             {"operation": "create", "path": path, "content": _encoded(content)}
             for path, content in sorted(files.items())
         ]
-        try:
-            await self._http.call(
-                as_,
-                "POST",
-                f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents",
-                json={
-                    "branch": DEFAULT_BRANCH,
-                    "new_branch": DEFAULT_BRANCH,
-                    "message": CREATE_MESSAGE,
-                    "files": operations,
-                    **_identity(author, self._no_reply),
-                },
-            )
-        except Forbidden as refused:
-            if "reference already exists" not in refused.detail:
-                raise
-            raise Conflict(f"{owner}/{name} has a first commit already") from None
+        await self._http.call(
+            as_,
+            "POST",
+            f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents",
+            json={
+                "branch": DEFAULT_BRANCH,
+                "new_branch": DEFAULT_BRANCH,
+                "message": CREATE_MESSAGE,
+                "files": operations,
+                **_identity(author, self._no_reply),
+            },
+        )
 
     async def delete(self, owner: str, name: str) -> None:
         """Delete the repository, as the platform, with everything in it. One
@@ -219,7 +212,7 @@ class Repos:
         only when there is still none.
 
         `platform_only` lets the platform's account alone push or merge to
-        the branches, repository admins included (#443): whoever else may
+        the branches, repository admins included: whoever else may
         write the repository, through its git, its pages or its API, is
         refused there. A protection found that lets anyone else is put back.
         """
@@ -596,7 +589,6 @@ class Repos:
         return tuple(_change(commit, self._platform_account) for commit in commits)
 
     async def files_at(self, as_: Identity, owner: str, name: str, at: str) -> Files:
-        """Every file at a version."""
         found = await self._blobs(as_, owner, name, at)
         return {
             path: (await self.read_file(as_, owner, name, path, at=at)).content for path in found
@@ -680,7 +672,7 @@ class Repos:
         return None
 
     async def require_write(self, as_: Identity, owner: str, name: str) -> None:
-        """Refuse as `Forbidden` unless the forge says, to `as_`'s own
+        """Refuse as `Forbidden` unless Forgejo says, to `as_`'s own
         credential, that they may write the repository, for a change the
         platform then makes in their name because it needs a repository
         admin. The platform itself may.
@@ -727,7 +719,7 @@ class Repos:
         return str(record.get("permission"))
 
     async def collaborators(self, owner: str, name: str) -> list[dict[str, Any]]:
-        """Every collaborator on the repository, page by page: the forge
+        """Every collaborator on the repository, page by page: Forgejo
         answers one page of its default size otherwise, and someone past it
         would keep an access they no longer have a right to.
         """
@@ -794,8 +786,8 @@ class Repos:
         self, org: str, part: str, as_: Identity = PLATFORM
     ) -> list[dict[str, Any]]:
         """Every repository the org owns whose name holds `part` and `as_` may
-        see, found through the forge's search, so a listing costs what it
-        finds: an org holds a repository for every contestant at every task,
+        see, found through Forgejo's search, so a listing costs what it
+        finds: an org holds a repository for every entrant at every task,
         and reading them all to find a contest's few tasks grew with each one.
         The caller still checks each name, since the search matches anywhere
         in it.
@@ -822,7 +814,7 @@ class Repos:
         raise Unavailable(f"the search for {part} in {org} did not end within {MAX_PAGES} pages")
 
     async def org_id(self, org: str) -> int:
-        """The forge's number for the org, read once: an org is named by a key
+        """Forgejo's number for the org, read once: an org is named by a key
         that is never reused, so the number never changes under its name.
         """
         known = self._org_ids.get(org)
@@ -839,7 +831,7 @@ class Repos:
         return await self.seen_by(PLATFORM, owner, name)
 
     async def seen_by(self, as_: Identity, owner: str, name: str) -> dict[str, Any]:
-        """The repository's record as `as_` reads it. The forge answers a
+        """The repository's record as `as_` reads it. Forgejo answers a
         private repository `as_` may not read as not there.
         """
         return json_of(
@@ -965,7 +957,7 @@ def _batches(shas: Sequence[str], budget: int) -> list[list[str]]:
 def _version(entry: dict[str, Any], at: str | None = None) -> VersionId | None:
     """The commit holding a file as it was read or listed, whatever the head
     has moved to since: the one that last changed it, or the version it was
-    read at when the forge names none and that is a commit's id; none
+    read at when Forgejo names none and that is a commit's id; none
     otherwise, since a branch's or a tag's name moves.
     """
     found = entry.get("last_commit_sha")

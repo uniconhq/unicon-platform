@@ -1,4 +1,4 @@
-import type { Invite } from '@/api/types';
+import type { Invite } from '@/api/schema';
 
 /**
  * An invite as the backend answers one: pending, to the manager role at the

@@ -1,7 +1,6 @@
 """Numbers as the API serves them: exactly, as a string of plain decimal
-digits, so a score, a key or a reported value reads back as the forge holds
-it, which a JSON number read into a float would not. A number that is not a
-decimal, a third say, is written to 30 significant digits.
+digits, which a JSON number read into a float would not. A number that is
+not a decimal, a third say, is written to 30 significant digits.
 """
 
 import math
@@ -9,6 +8,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Annotated, Any
 
+from forge.api.formulas import MOST_NESTED
 from forge.api.leaderboards import written
 from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer
 
@@ -25,7 +25,8 @@ def _rational(value: Any) -> Fraction | None:
             return Fraction(value) if value.is_finite() else None
         case float():
             return Fraction(repr(value)) if math.isfinite(value) else None
-    return None
+        case _:
+            return None
 
 
 def exactly(value: Any) -> Any:
@@ -42,13 +43,15 @@ Exact = Annotated[
 """An exact number, as its plain decimal digits."""
 
 
-def _decimals(value: Any) -> Any:
+def _decimals(value: Any, nested: int = 1) -> Any:
     if isinstance(value, float):
         return Decimal(repr(value))
+    if isinstance(value, dict | list) and nested > MOST_NESTED:
+        raise ValueError(f"This is nested more than {MOST_NESTED} deep.")
     if isinstance(value, dict):
-        return {key: _decimals(each) for key, each in value.items()}
+        return {key: _decimals(each, nested + 1) for key, each in value.items()}
     if isinstance(value, list):
-        return [_decimals(each) for each in value]
+        return [_decimals(each, nested + 1) for each in value]
     return value
 
 
@@ -70,3 +73,11 @@ Values = Annotated[
 """A mapping forge reads or writes as a file, such as a request: a number
 that is not whole goes in as a decimal, as forge reads a file, and out as a
 JSON number, so it reads back as it was saved."""
+
+Tree = Annotated[
+    Any,
+    AfterValidator(_decimals),
+    PlainSerializer(_numbers, when_used="json"),
+]
+"""A block tree, or any value a request holds, read and served as `Values`
+reads and serves the values it holds."""

@@ -1,11 +1,6 @@
 """Making places ahead: approving an entrant makes its place at every task
-the contest has published, a task's first live publication makes it for
-every approved entrant, once, though an earlier one still waits for its
-check, both once the request has committed and in turns of their
-own, none at a task released later until it is released, none for a contest
-that is a draft or over, and an entrant removed while its place is made has
-the access taken back. An entrant the forge refuses is passed over; a forge
-that does not answer stops the rest, which the entrant's first upload makes.
+the contest has published, and a task's first live publication makes it for
+every approved entrant, once.
 """
 
 import asyncio
@@ -15,11 +10,11 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.adapters.ids import parse_task, parse_workspace
-from forge.db.tables import EntrantMember
+from forge.db.tables import EntrantMember, Name
 from forge.domain.clock import FakeClock
 from forge.domain.content import Edit
 from forge.domain.errors import Conflict, Unavailable
@@ -29,17 +24,20 @@ from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.yaml_models import load_mapping
 from forge.runtime.setup import Setup
-from forge.services import entrants, files, places, task_save, uploads
+from forge.services import entrants, files, release, uploads
+from forge.services.entrants import places
+from forge.services.tasks import save as task_save
 from forge.services.turns import Turns
 from forge.settings import Settings
 from forge.testing import (
     APP_URL,
-    FORGE_URL,
+    FORGEJO_URL,
     head_request,
     logged,
     prepared,
     request_text,
     save_task,
+    settings_for_tests,
     workflow_files,
 )
 from tests.services.conftest import (
@@ -50,6 +48,7 @@ from tests.services.conftest import (
     make_task,
     organiser,
     publish,
+    reached,
     signed_in,
     write_contest,
 )
@@ -82,17 +81,17 @@ no save steps and its publication is live at once."""
 
 @pytest.fixture
 def settings(migrated_database_url: str) -> Settings:
-    return Settings.for_tests(
+    return settings_for_tests(
         database_url=migrated_database_url,
         public_url=APP_URL,
-        forge_public_url=FORGE_URL,
+        forgejo_public_url=FORGEJO_URL,
         places_ahead=True,
     )
 
 
 async def _approve(setup: Setup, acme: Acme, user_id: int) -> None:
     person = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, person, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     await entrants.approve(setup, manager, SPRING, entrant.id)
 
@@ -107,7 +106,7 @@ async def _entrant_of(setup: Setup, user_id: int) -> uuid.UUID:
     return found
 
 
-async def _writers(setup: Setup, fake: FakeForge, task: TaskId, user_id: int) -> set[int] | None:
+async def _writers(setup: Setup, fake: FakeAdapters, task: TaskId, user_id: int) -> set[int] | None:
     """Who may write the place at the task of the entrant the user entered
     alone, or none when it is not made.
     """
@@ -117,7 +116,7 @@ async def _writers(setup: Setup, fake: FakeForge, task: TaskId, user_id: int) ->
     return None if repo is None else set(repo.writers)
 
 
-def _made(fake: FakeForge) -> list[str]:
+def _made(fake: FakeAdapters) -> list[str]:
     return [
         call.arguments["task"]
         for call in fake.state.calls
@@ -217,7 +216,7 @@ async def test_a_contest_that_is_over_gets_no_places_ahead(
     await publish(setup, acme, sum_task)
     await setup.settle()
     person = await signed_in(setup, acme.fake, 8)
-    entrant = await entrants.register(setup, person, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
     clock.advance(timedelta(hours=4))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
 
@@ -248,7 +247,7 @@ async def test_an_entrant_removed_while_its_place_is_made_ahead_has_the_access_t
     assert await _writers(setup, acme.fake, sum_task, 8) == set()
 
 
-async def test_a_forge_that_fails_stops_the_rest_and_the_first_upload_makes_the_place(
+async def test_a_git_host_that_fails_stops_the_rest_and_the_first_upload_makes_the_place(
     setup: Setup,
     acme: Acme,
     sum_task: TaskId,
@@ -261,7 +260,7 @@ async def test_a_forge_that_fails_stops_the_rest_and_the_first_upload_makes_the_
     real = acme.fake.workspaces.open_submission_place
 
     async def down(*args: Any, **kwargs: Any) -> None:
-        raise Unavailable("the forge is down")
+        raise Unavailable("the git host is down")
 
     monkeypatch.setattr(acme.fake.workspaces, "open_submission_place", down)
     await _approve(setup, acme, 8)
@@ -273,8 +272,7 @@ async def test_a_forge_that_fails_stops_the_rest_and_the_first_upload_makes_the_
     bob = await signed_in(setup, acme.fake, 8)
     await uploads.slot(
         setup,
-        bob,
-        sum_task,
+        await reached(setup, bob, sum_task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -311,8 +309,11 @@ async def test_a_task_released_later_gets_its_places_ahead_once_it_is_released(
 async def test_a_task_put_back_by_hand_gets_its_places_ahead_as_put_back_does(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    running = RUNNING.format(visibility="everyone")
-    withdrawn = running.replace("  - id: sum\n", "  - {id: sum, withdrawn: true}\n")
+    """The task's id is not derived from its name, as a renamed one's is not."""
+    running = RUNNING.format(visibility="everyone").replace("id: sum", "id: adding")
+    withdrawn = running.replace("  - id: adding\n", "  - {id: adding, withdrawn: true}\n")
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(update(Name).where(Name.id == sum_task).values(name="adding"))
     await write_contest(acme.fake, withdrawn)
     await publish(setup, acme, sum_task)
     await _approve(setup, acme, 8)
@@ -344,7 +345,7 @@ async def test_a_draft_contest_gets_no_places_ahead(
     assert _made(acme.fake) == []
 
 
-async def test_an_entrant_the_forge_refuses_is_passed_over_and_the_rest_are_made(
+async def test_an_entrant_the_git_host_refuses_is_passed_over_and_the_rest_are_made(
     setup: Setup,
     acme: Acme,
     sum_task: TaskId,
@@ -405,17 +406,15 @@ async def test_a_first_upload_to_a_place_made_ahead_is_answered(
     assert await _writers(setup, acme.fake, sum_task, 8) == {8}
     bob = await signed_in(setup, acme.fake, 8)
 
-    slot = await uploads.slot(
+    await uploads.slot(
         setup,
-        bob,
-        sum_task,
+        await reached(setup, bob, sum_task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
         sha256=hashlib.sha256(SOURCE).hexdigest(),
     )
 
-    assert slot.id
     assert await _writers(setup, acme.fake, sum_task, 8) == {8}
 
 

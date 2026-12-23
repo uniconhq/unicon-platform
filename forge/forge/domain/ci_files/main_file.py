@@ -1,15 +1,9 @@
-"""A workflow version's two files (6.2): `main.yml`, a Forgejo reusable
-workflow with one job per step, and the values file, which holds the
-inputs as declared, the outputs' words and the description. Built from the
+"""A workflow version's two files: `main.yml`, a Forgejo reusable
+workflow with one job per step, and the values file. Built from the
 workflow request, and read back into it.
 
-Every input of `main.yml` is a string holding one JSON text (Decision 22).
-A step job lists each port's value in its own `PORT_<port>` variable: a
-typed value as text (`"2"`), a pointer such as `{"workflow": "/diff/"}`,
-or a whole expression for an input or a nested workflow's output. A file
-or folder port given a list, one that takes several values, has a variable
-per item, `PORT_<port>/<n>` from 0. A step
-that calls a nested workflow is a call by commit, named by its `use:`.
+Every input of `main.yml` is a string holding one JSON text. A file or
+folder port given a list has a variable per item, `PORT_<port>/<n>` from 0.
 """
 
 import re
@@ -38,7 +32,9 @@ from forge.domain.environment import TASK_SET, Environment, own_set
 from forge.domain.errors import InvalidName
 from forge.domain.port_values import scalar_to_text
 from forge.domain.primitives import FILE_NAME, PROGRAM, PROGRAMS, exec_declaration
+from forge.domain.run_plan import values
 from forge.domain.run_plan.records import EXEC_USE
+from forge.domain.run_plan.values import FromStep, LockedSet, WorkflowFile
 from forge.domain.types import FILES, Type
 from forge.domain.workflow_definition import (
     FORGE_INPUTS,
@@ -55,7 +51,7 @@ from forge.domain.workflow_definition import (
     typed_code,
     whole_reference,
 )
-from forge.domain.yaml_models import Problem, dump_yaml, load_yaml
+from forge.domain.yaml_models import Path, Problem, dump_yaml, load_yaml
 
 MAIN_FILE = ".forgejo/workflows/main.yml"
 CALL_INPUTS: dict[str, dict[str, Any]] = {
@@ -63,14 +59,13 @@ CALL_INPUTS: dict[str, dict[str, Any]] = {
     "prefix": {"type": "string", "default": ""},
     "run": {"type": "string", "required": True},
 }
-"""The inputs every `main.yml` takes from its caller (6.2)."""
 ENVIRONMENT = "environment"
 """The port forge gives a program's set of the task's lock, never the author."""
-LOCK_FILE = "lock.json"
 _INPUT = {"type": "string", "default": "null"}
 _STEP_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 _OUTPUT = re.compile(r"(?:needs|jobs)\.([A-Za-z_][A-Za-z0-9_-]*)\.outputs\.(\S+)")
 _FETCHED = (None, Type.FILE, Type.FOLDER)
+MANY_TAKES_A_LIST = "A port that takes several values is given them as a list."
 REFERENCE_IN_LIST = (
     "A reference is a port's whole value, or an item of a port that takes several, never an "
     "entry of another list."
@@ -79,9 +74,7 @@ REFERENCE_IN_LIST = (
 
 @dataclass(frozen=True, slots=True)
 class PrimitiveUse:
-    """What a primitive gives its job: the command it runs on the step
-    folder, whether it takes the cache, and each input port's type, a
-    programs port's by each of its own inputs."""
+    """Each input port's type, a programs port's by each of its own inputs."""
 
     command: tuple[str, ...]
     cache: bool
@@ -90,14 +83,11 @@ class PrimitiveUse:
 
 @dataclass(frozen=True, slots=True)
 class WorkflowUse:
-    """A workflow version a step calls: its repo and the commit its tag names."""
-
     repo: str
     sha: str
 
     @property
     def workflow(self) -> str:
-        """The id of the workflow whose repo it is."""
         return self.repo.removesuffix(REPO_SUFFIX)
 
 
@@ -105,7 +95,6 @@ REPO_SUFFIX = ".workflow"
 
 
 def workflow_repo(workflow: str) -> str:
-    """The repo a workflow's files are in, by the workflow's id."""
     return f"{workflow}{REPO_SUFFIX}"
 
 
@@ -114,17 +103,11 @@ Use = PrimitiveUse | WorkflowUse
 
 @dataclass(frozen=True, slots=True)
 class MainFacts:
-    """What building `main.yml` needs beside the request: the workflow's own
-    repo and what each `use:` resolved to. A use left out did not resolve,
-    and its job is written as a primitive's with no command (a draft)."""
+    """A use left out did not resolve, and its job is written as a
+    primitive's with no command (a draft)."""
 
     repo: str
     uses: Mapping[str, Use] = field(default_factory=dict)
-
-
-def lock_pointer(key: str) -> str:
-    """The value of an `environment` port: the set `key` of the task's lock."""
-    return exact_json.dumps({"task": f"/{LOCK_FILE}", "set": key})
 
 
 def _reference(value: object) -> Reference | None:
@@ -137,11 +120,10 @@ def _reference(value: object) -> Reference | None:
 
 
 def identifier_problems(request: Mapping[str, Any]) -> list[Problem]:
-    """What `main.yml` can't hold even in a draft: an input, step id,
-    `use`, port, file or output name, or what a reference names, not of its
-    pattern; an input named as one of forge's own; any `${{` but a whole
-    reference, and a reference inside a list but as an item of a port that
-    takes several (`many`); and a value over `VALUE_MAX`."""
+    """What `main.yml` can't hold even in a draft: a name not of its
+    pattern, an input named as one of forge's own, any `${{` but a whole
+    reference, a reference inside a list but as an item of a port that
+    takes several, and a value over `VALUE_MAX`."""
     problems = typed_code(request, references=True)
     inputs = request.get("inputs")
     for name in inputs if isinstance(inputs, dict) else {}:
@@ -156,37 +138,9 @@ def identifier_problems(request: Mapping[str, Any]) -> list[Problem]:
                 )
             )
     steps = request.get("steps")
-    for index, raw in enumerate(steps if isinstance(steps, list) else []):
-        if not isinstance(raw, dict):
-            continue
-        step = raw.get("id")
-        if step is not None and not (isinstance(step, str) and _STEP_ID.fullmatch(step)):
-            problems.append(
-                Problem(
-                    path=("steps", index, "id"),
-                    message="A step's id is lowercase letters, digits, - and _, at most 40.",
-                )
-            )
-        use = raw.get("use")
-        if use is not None:
-            try:
-                parse_workflow_ref(use if isinstance(use, str) else "")
-            except InvalidName:
-                problems.append(
-                    Problem(
-                        path=("steps", index, "use"),
-                        message="A step uses unicon/exec, or a workflow as owner/name@version.",
-                    )
-                )
-        given = raw.get("with")
-        for path, each in _leaves(given) if isinstance(given, dict) else ():
-            if len(exact_json.dumps(_plain(each)).encode()) > VALUE_MAX:
-                problems.append(
-                    Problem(path=("steps", index, "with", *path), message=VALUE_TOO_LARGE)
-                )
-        problems += _key_problems(raw.get("with"), ("steps", index, "with"))
-        many = _many_ports() if use == EXEC_USE else frozenset()
-        problems += _reference_problems(raw.get("with"), ("steps", index, "with"), many)
+    for index, step in enumerate(steps if isinstance(steps, list) else []):
+        if isinstance(step, dict):
+            problems += _step_problems(step, ("steps", index))
     outputs = request.get("outputs")
     for name, each in (outputs if isinstance(outputs, dict) else {}).items():
         if not (isinstance(name, str) and REPORT_NAME.fullmatch(name)):
@@ -203,32 +157,82 @@ def identifier_problems(request: Mapping[str, Any]) -> list[Problem]:
     return problems
 
 
-def _many_ports() -> frozenset[str]:
-    """The names of exec's ports that take several values, in any form, a
-    program's of its programs port among them."""
-    found: set[str] = set()
+def _step_problems(step: Mapping[str, Any], at: Path) -> list[Problem]:
+    problems: list[Problem] = []
+    name, use, given = step.get("id"), step.get("use"), step.get("with")
+    if name is not None and not (isinstance(name, str) and _STEP_ID.fullmatch(name)):
+        problems.append(
+            Problem(
+                path=(*at, "id"),
+                message="A step's id is lowercase letters, digits, - and _, at most 40.",
+            )
+        )
+    if use is not None:
+        try:
+            parse_workflow_ref(use if isinstance(use, str) else "")
+        except InvalidName:
+            problems.append(
+                Problem(
+                    path=(*at, "use"),
+                    message="A step uses unicon/exec, or a workflow as owner/name@version.",
+                )
+            )
+    at = (*at, "with")
+    for path, each in _leaves(given) if isinstance(given, dict) else ():
+        if len(exact_json.dumps(_plain(each)).encode()) > VALUE_MAX:
+            problems.append(Problem(path=(*at, *path), message=VALUE_TOO_LARGE))
+    many = _many_ports() if use == EXEC_USE else _NO_MANY
+    return [*problems, *_key_problems(given, at), *_reference_problems(given, at, many)]
+
+
+@dataclass(frozen=True)
+class _Many:
+    """Where a step's ports that take several values sit in its `with`.
+    `inner` is by the port holding programs and then a program's port, so a
+    program named as a port is none."""
+
+    ports: frozenset[str] = frozenset()
+    inner: Mapping[str, frozenset[str]] = field(default_factory=dict)
+
+    def at(self, path: Sequence[Any]) -> bool:
+        if len(path) == 1:
+            return path[0] in self.ports
+        return len(path) == 3 and path[2] in self.inner.get(path[0], frozenset())
+
+
+_NO_MANY = _Many()
+
+
+def _many_ports() -> _Many:
+    ports: set[str] = set()
+    inner: dict[str, frozenset[str]] = {}
     for form in exec_declaration().forms.values():
         for name, port in form.inputs.items():
-            inner = port.inputs or {}
-            found |= {key for key, each in inner.items() if each.many}
+            held = frozenset(key for key, each in (port.inputs or {}).items() if each.many)
+            if held:
+                inner[name] = inner.get(name, frozenset()) | held
             if port.many:
-                found.add(name)
-    return frozenset(found)
+                ports.add(name)
+    return _Many(frozenset(ports), inner)
 
 
 def _reference_problems(
-    given: object, at: tuple[Any, ...], many: frozenset[str] = frozenset()
+    given: object, at: tuple[Any, ...], many: _Many = _NO_MANY, base: int | None = None
 ) -> list[Problem]:
-    """A step's output read by a reference whose step, program or output
-    is not of its pattern, and a reference in a list but as an item of a
-    port in `many`."""
+    """`at` holds the first `base` keys before the step's `with`. A port
+    that takes several given a mapping is a problem: `main.yml` would hold
+    it but never read it back as a list."""
+    base = len(at) if base is None else base
+    takes_many = many.at(at[base:])
+    if isinstance(given, dict) and takes_many:
+        return [Problem(path=at, message=MANY_TAKES_A_LIST)]
     if isinstance(given, dict):
         return [
             found
             for key, each in given.items()
-            for found in _reference_problems(each, (*at, key), many)
+            for found in _reference_problems(each, (*at, key), many, base)
         ]
-    if isinstance(given, list) and at[-1] in many:
+    if isinstance(given, list) and takes_many:
         return [
             found
             for index, each in enumerate(given)
@@ -245,9 +249,7 @@ def _reference_problems(
         return []
     if found.kind == "inputs":
         return [Problem(path=at, message="A reference names an input by its name.")]
-    if found.kind != "steps" or (
-        _STEP_ID.fullmatch(found.name) and REPORT_NAME.fullmatch(found.output or "")
-    ):
+    if _STEP_ID.fullmatch(found.name) and REPORT_NAME.fullmatch(found.output or ""):
         return []
     return [
         Problem(
@@ -261,7 +263,6 @@ def _reference_problems(
 
 
 def _held(given: object, at: tuple[Any, ...]) -> Iterator[tuple[Any, ...]]:
-    """Where `given` holds a reference, at any depth."""
     if isinstance(given, dict):
         for key, each in given.items():
             yield from _held(each, (*at, key))
@@ -289,16 +290,15 @@ def _key_problems(given: object, at: tuple[Any, ...]) -> list[Problem]:
 
 
 def version_problems(request: Mapping[str, Any], boxes: frozenset[str]) -> list[Problem]:
-    """What a workflow version's `main.yml` can't hold: a step id that is
-    not a job's, and a workflow file passed into a called workflow, which
-    checks out only its own. `boxes` are the uses that are workflows."""
+    """A called workflow checks out only its own files, so a workflow
+    file can't be passed into one. `boxes` are the uses that are workflows."""
     problems: list[Problem] = []
     for index, (step, use, given) in enumerate(steps_of(request)):
         if not JOB_KEY.fullmatch(step):
             problems.append(
                 Problem(
                     path=("steps", index, "id"),
-                    message="A step's id starts with a letter or _, as a job's does.",
+                    message="A step's id starts with a lowercase letter.",
                 )
             )
         if use not in boxes:
@@ -329,9 +329,8 @@ def version_problems(request: Mapping[str, Any], boxes: frozenset[str]) -> list[
 def _leaves(
     given: Mapping[str, Any], types: Mapping[str, Any] | None = None, at: tuple[str, ...] = ()
 ) -> Iterator[tuple[tuple[str, ...], Any]]:
-    """Each port value in a step's `with`, by its path: a mapping is a
-    port's keys, each its own value, and a list given a file or folder port
-    by `types`, one that takes several, its items, each by its place."""
+    """Each port value in a step's `with`, by its path. A list given a
+    file or folder port yields its items, each by its place."""
     for key, each in given.items():
         path = (*at, key)
         if isinstance(each, dict) and each:
@@ -344,8 +343,6 @@ def _leaves(
 
 
 def _leaf_type(types: Mapping[str, Any], path: Sequence[str]) -> Any:
-    """The type of the value at `path`, as the primitive's ports give it:
-    a programs port's by each program's own input; none when unknown."""
     found = types.get(path[0])
     if isinstance(found, dict):
         found = found.get(path[2]) if len(path) > 2 else None
@@ -353,9 +350,8 @@ def _leaf_type(types: Mapping[str, Any], path: Sequence[str]) -> Any:
 
 
 def _plain(value: Any, text: bool = True) -> Any:
-    """`value` with each scalar in its one spelling as text, or as it is
-    when not `text`. A reference inside is no value, so it is never written
-    where Forgejo would read it."""
+    """A reference inside is no value, so it is never written where
+    Forgejo would read it."""
     if isinstance(value, dict):
         return {key: _plain(each, text) for key, each in value.items()}
     if isinstance(value, list):
@@ -365,16 +361,11 @@ def _plain(value: Any, text: bool = True) -> Any:
     return scalar_to_text(value) if text else value
 
 
-def _step_pointer(step: str, port: str | None) -> str:
-    return exact_json.dumps({"step": PREFIX + step, "output": port})
-
-
 @dataclass(frozen=True, slots=True)
 class _Writer:
-    """Writes a request's values into `main.yml`. `calls` is the job key of
-    each step that calls a nested workflow, by its id: its outputs reach a
-    later job through `needs`. `own` is the key of the workflow's own set,
-    none for a draft whose `environment` is not valid."""
+    """`calls` is the job key of each step that calls a nested workflow:
+    its outputs reach a later job through `needs`. `own` is none for a draft
+    whose `environment` is not valid."""
 
     facts: MainFacts
     calls: Mapping[str, str]
@@ -382,9 +373,8 @@ class _Writer:
     group_of: Mapping[str, str]
 
     def value(self, raw: Any, needs: list[str], text: bool = True) -> str:
-        """`raw` as one JSON text, or a whole expression, adding to `needs`
-        a nested workflow it reads. A value of no known type, a draft's, is
-        not made text, so it reads back as it was."""
+        """A value of no known type, a draft's, is not made text, so it
+        reads back as it was."""
         found = _reference(raw)
         if found is None:
             return exact_json.dumps(_plain(raw, text))
@@ -396,7 +386,7 @@ class _Writer:
                 return self.pointer(found)
             needs.append(key)
             return f"${{{{ needs.{key}.outputs.{found.port} }}}}"
-        return exact_json.dumps({"workflow": f"/{found.name}"})
+        return values.write(WorkflowFile(found.name))
 
     def step(
         self, step: str, use: str, given: Mapping[str, Any], needs: list[str]
@@ -453,8 +443,8 @@ class _Writer:
         }
 
     def lock(self, program: object) -> str | None:
-        """The `environment` of a program: its workflow's own set when it is
-        only the workflow's files, else the task's; none for a draft's own."""
+        """The workflow's own set when the program is only the workflow's
+        files, else the task's."""
         items = program if isinstance(program, list) else [program]
         own = all(
             isinstance(each, str)
@@ -463,15 +453,15 @@ class _Writer:
             for each in items
         )
         if not own:
-            return lock_pointer(TASK_SET)
-        return lock_pointer(self.own) if self.own is not None else None
+            return values.write(LockedSet(TASK_SET))
+        return values.write(LockedSet(self.own)) if self.own is not None else None
 
     def pointer(self, found: Reference) -> str:
-        """A step's output, a linked step's read from its group's job."""
         group = self.group_of.get(found.name)
-        if group is None:
-            return _step_pointer(found.name, found.port)
-        return _step_pointer(group, f"{found.name}.{found.output}")
+        step, output = (
+            (found.name, found.port) if group is None else (group, f"{found.name}.{found.output}")
+        )
+        return values.write(FromStep(PREFIX + step, str(output)))
 
     def output(self, found: Reference) -> str:
         if found.kind == "inputs":
@@ -483,12 +473,9 @@ class _Writer:
 
 
 NO_USE = PrimitiveUse((), False)
-"""What a `use:` that did not resolve gives its job: a draft's."""
 
 
 def _wired(each: object) -> tuple[Reference | None, Any]:
-    """An output's reference, when it reads an input or a step, and its
-    words; else none and the output as it was given."""
     found = _reference(each.get("from") if isinstance(each, dict) else each)
     if found is None or found.kind == "workflow":
         return None, each
@@ -510,9 +497,8 @@ def _own_set(request: Mapping[str, Any]) -> str | None:
 def _grouped(
     request: Mapping[str, Any],
 ) -> tuple[list[tuple[str, str, dict[str, Any]]], dict[str, str]]:
-    """The request's steps in the order they run, each linked group made
-    one step of exec's programs form, its id the steps' ids joined by `+`,
-    and the group of each linked step. A draft whose step ids are not each
+    """Each linked group is made one step of exec's programs form, its id
+    the steps' ids joined by `+`. A draft whose step ids are not each
     written once stays as written."""
     steps = steps_of(request)
     ids = [step for step, _, _ in steps]
@@ -538,8 +524,7 @@ def _grouped(
 
 
 def build_main(request: Mapping[str, Any], facts: MainFacts) -> bytes:
-    """`main.yml` for the workflow request, as far as it goes: a half-done
-    request builds too (Open question 31). A linked group is one job."""
+    """A half-done request builds too."""
     steps, group_of = _grouped(request)
     keys = job_keys([step for step, _, _ in steps])
     calls: dict[str, str] = {}
@@ -575,15 +560,11 @@ def build_main(request: Mapping[str, Any], facts: MainFacts) -> bytes:
 
 
 KEPT = ("description", "environment", "inputs", "links")
-"""What the values file holds of the request as it was given."""
 ORDER = "order"
 """The steps' ids as written, kept where linked steps run in another order."""
 
 
 def build_values(request: Mapping[str, Any]) -> bytes:
-    """The version's values file: its description, its packages, its inputs
-    as declared, and each output's words, or the output as given where it reads no input
-    or step, in order."""
     kept: dict[str, Any] = {key: request[key] for key in KEPT if key in request}
     written = [step for step, _, _ in steps_of(request)]
     ran = [each for step, _, _ in _grouped(request)[0] for each in step.split("+")]
@@ -599,8 +580,6 @@ def build_values(request: Mapping[str, Any]) -> bytes:
 
 
 def called(main: bytes) -> list[str]:
-    """The `use:` of each step of `main.yml` that calls a nested workflow,
-    whose declared inputs reading it back needs."""
     try:
         jobs = _mapping(main)["jobs"]
         return [job["name"] for job in jobs.values() if "uses" in job]
@@ -611,10 +590,9 @@ def called(main: bytes) -> list[str]:
 def read_request(
     main: bytes, values: bytes, inputs: Mapping[str, Mapping[str, Any]] | None = None
 ) -> dict[str, Any]:
-    """The request a version's `main.yml` and values file were built from.
-    `inputs` is each called workflow's input types by its `use:`, so a value
-    typed into a call reads back as its type; a primitive's ports' types are
-    in its job. `ValueError` for files not of forge's shape."""
+    """`inputs` is each called workflow's input types by its `use:`, so a
+    value typed into a call reads back as its type. `ValueError` for files
+    not of forge's shape."""
     try:
         document = _mapping(main)
         kept = _mapping(values)
@@ -665,7 +643,6 @@ def _job_id(job: Mapping[str, Any]) -> str:
 
 
 def _ports(job: Mapping[str, Any], ids: Mapping[str, str]) -> tuple[str, dict[str, Any]]:
-    """A step job's `use:` and its `with`, from its `PORT_` variables."""
     primitive = next(step for step in job["steps"] if TYPES_ENV in step.get("env", {}))
     env: dict[str, str] = primitive["env"]
     types = exact_json.loads(env[TYPES_ENV])
@@ -679,12 +656,11 @@ def _ports(job: Mapping[str, Any], ids: Mapping[str, str]) -> tuple[str, dict[st
             held = held.setdefault(key, {})
         held[path[-1]] = _read(value, ids, _leaf_type(types, path))
     use = primitive.get("name", "")
-    _listed(given, types, _many_ports() if use == EXEC_USE else frozenset())
+    _listed(given, types, _many_ports() if use == EXEC_USE else _NO_MANY)
     return use, given
 
 
 def _locked(path: list[str]) -> bool:
-    """Whether `path` is an `environment` port forge writes: the step's, or a program's."""
     return path == [ENVIRONMENT] or (
         len(path) == 3 and path[0] == PROGRAMS and path[2] == ENVIRONMENT
     )
@@ -693,16 +669,14 @@ def _locked(path: list[str]) -> bool:
 def _listed(
     given: dict[str, Any],
     types: Mapping[str, Any],
-    many: frozenset[str],
+    many: _Many,
     at: tuple[str, ...] = (),
 ) -> None:
-    """Turn each port in `many` read back as its items, keyed by their
-    places, into the list it was written from."""
     for key, each in given.items():
         path = (*at, key)
         if not isinstance(each, dict) or not each:
             continue
-        if key in many and _leaf_type(types, path) in FILES:
+        if many.at(path) and _leaf_type(types, path) in FILES:
             given[key] = [each[name] for name in sorted(each, key=int)]
         else:
             _listed(each, types, many, path)
@@ -717,24 +691,22 @@ def _step_reference(step: str, port: str) -> str:
 
 
 def _read(text: str, ids: Mapping[str, str], typed: Any) -> Any:
-    """The request's value `text` was written from, a typed value read as
-    `typed`."""
     read = expression(text)
     if read is not None:
         found = _OUTPUT.fullmatch(read)
         if found is not None:
             return _step_reference(ids[found[1]], found[2])
         return f"${{{{ {read} }}}}"
-    value = exact_json.loads(text)
-    if isinstance(value, dict) and "step" in value:
-        return _step_reference(value["step"].removeprefix(PREFIX), value["output"])
-    if isinstance(value, dict) and "workflow" in value:
-        return str(Reference("workflow", value["workflow"].removeprefix("/")))
-    return typed_value(value, typed)
+    match values.read(text):
+        case FromStep(step, output):
+            return _step_reference(step.removeprefix(PREFIX), output)
+        case WorkflowFile(path):
+            return str(Reference("workflow", path))
+        case _:
+            return typed_value(exact_json.loads(text), typed)
 
 
 def typed_value(value: Any, typed: Any) -> Any:
-    """A value read from its text, as its declared type `typed` reads it."""
     if isinstance(value, list):
         return [typed_value(each, typed) for each in value]
     if isinstance(value, dict):
@@ -768,5 +740,4 @@ def _mapping(content: bytes) -> dict[str, Any]:
 
 
 def workflow_files(request: Mapping[str, Any], facts: MainFacts) -> dict[str, bytes]:
-    """A version's `main.yml` and values file, at their paths in its repo."""
     return {MAIN_FILE: build_main(request, facts), VALUES_FILE: build_values(request)}

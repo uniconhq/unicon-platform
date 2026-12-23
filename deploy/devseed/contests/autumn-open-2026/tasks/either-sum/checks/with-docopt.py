@@ -1,4 +1,4 @@
-# Docopt is the task's, built from its source.
+# docopt is the task's, from conda-forge, since PyPI has it only as source.
 from pathlib import Path
 
 from docopt import docopt

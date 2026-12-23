@@ -40,7 +40,7 @@ from forge.port.content import ContentPlace
 from forge.port.uploads import WorkflowPlace
 
 EVERY_BRANCH = "**"
-"""Forgejo globs branch rules with `/` as separator, so `*` misses `x/y` (P30)."""
+"""Forgejo globs branch rules with `/` as separator, so `*` misses `x/y`."""
 
 
 class ForgejoContent:
@@ -200,7 +200,7 @@ class ForgejoContent:
             return None
         user = await self._users.find(user_id)
         if not await self._may_write(place, user):
-            raise Forbidden("You no longer have write access to this task at the forge.")
+            raise Forbidden("You no longer have write access to this task in Forgejo.")
         return user
 
     async def list_files(

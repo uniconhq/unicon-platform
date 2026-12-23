@@ -1,29 +1,28 @@
-import { Fragment, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { Fragment, useEffect, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import type { CheckRun, FileChange, TaskState, WorkflowForm } from '@/api/types';
+import type { CheckRun, Missing, TaskState } from '@/api/schema';
+import type { FileChange } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { HubCard } from '@/ui/HubCard';
 import { Chip } from '@/ui/Chip';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { LogText } from '@/ui/LogText';
 import { StatusBadge } from '@/ui/StatusBadge';
 import { Group } from '@/ui/layout';
-import { taskCardPath, taskSectionPath } from '@/lib/sections';
+import { taskSectionPath } from '@/lib/sections';
 import { formatExact } from '@/lib/exact';
 import { formatDateTime } from '@/lib/time';
-import { DefinitionErrors } from '../DefinitionErrors';
-import { TaskInContest } from '../contest/TaskEntry';
-import { taskRequestQuery, type TaskPlace } from '../files/place';
-import { readTask } from '../forms/task-values';
-import type { Values } from '../forms/values';
-import { inputTitle, taskPath, useWorkflowForm } from './build-data';
-import { runRows } from './scoring-model';
-import type { TaskSave } from './build-save';
+import { DefinitionErrors } from '../shared/DefinitionErrors';
+import { TaskInContest } from './entry/TaskEntry';
+import { taskParams, type TaskPlace } from '../shared/place';
+import { usePlaceMay } from '../shared/may';
+import { preparationQuery } from './preparation';
+import { PackagesRefused } from './TaskSaveAnswer';
+import type { TaskSave } from './use-task-save';
 import { taskPlaceOf } from './places';
 import { publishedLine, savedBy } from './published';
-import { Checklist, StatusBox, Summary } from '../hub/Status';
+import { Checklist, StatusBox, Summary, type Check } from '../shared/Status';
 import classes from './task.module.css';
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
@@ -50,11 +49,24 @@ function CheckRunParts({ run }: { run: CheckRun }) {
   ));
 }
 
+/** Only a draft without problems waits for packages, and only a manager may read how they do. */
+function usePreparation(place: TaskPlace, state: TaskState) {
+  const { manage } = usePlaceMay(place);
+  const waits = manage && state.draft && state.errors.length === 0;
+  const { data, isLoading } = useQuery({
+    ...preparationQuery(place),
+    enabled: waits,
+  });
+  return { preparation: waits ? data : undefined, reading: isLoading };
+}
+
 /** Where the task's files stand, in a word beside its name. */
-function StateChip({ state }: { state: TaskState }) {
+function StateChip({ place, state }: { place: TaskPlace; state: TaskState }) {
+  const { preparation } = usePreparation(place, state);
   if (state.draft && state.errors.length > 0) {
     return <Chip tone="warn">Last save has problems</Chip>;
   }
+  if (preparation?.status === 'preparing') return <Chip>Preparing</Chip>;
   if (state.latest === null) return <Chip>Not published</Chip>;
   if (state.latest.check === 'checking') return <Chip>Checking</Chip>;
   if (state.latest.check === 'refused') return <Chip tone="warn">Refused</Chip>;
@@ -63,80 +75,15 @@ function StateChip({ state }: { state: TaskState }) {
   return <Chip tone="live">Published</Chip>;
 }
 
-type Card = 'workflow' | 'inputs' | 'runs' | 'statement';
-
-type Item = { card: Card; ok: boolean; text: string };
-
-const under = (state: TaskState, top: string) =>
-  state.errors.some((error) => error.path[0] === top);
-
-/**
- * Each part of the task, ticked when it is done or saying what it is
- * missing, in the order its cards build it: its statement, its workflow, its
- * inputs and its runs (M11).
- */
-/** The saved request as the cards read it. */
-function savedTask(form: WorkflowForm | null, request: Values | null) {
-  const declared = form?.problem === null ? form.inputs : null;
-  return request === null ? null : readTask(request, declared);
-}
-
-function readiness(
-  state: TaskState,
-  form: WorkflowForm | null,
-  request: Values | null,
-  runs: number | null,
-): Item[] {
-  // The forge says whether the statement saved is written: not blank, and not
-  // the one a new task starts with (M57).
-  const written = state.head_statement_written;
-  const declared = form?.problem === null ? form.inputs : null;
-  // Read against the inputs declared, so one only a run gives, in `runs`
-  // and not `inputs`, is read as given each run.
-  const values = request === null ? null : readTask(request, declared);
-  const needed = (declared ?? []).filter((input) => !input.optional);
-  // An input the entrant gives, or one each run gives, needs no value here.
-  const missing = needed.find((input) => {
-    const given = values?.inputs.find((found) => found.id === input.id);
-    if (given?.give === 'entrant' || given?.give === 'per-run') return false;
-    return (given?.value.trim() ?? '') === '';
-  });
-  return [
-    {
-      card: 'statement',
-      ok: written,
-      text: written ? 'Statement' : 'Statement: not written yet',
-    },
-    {
-      card: 'workflow',
-      ok: form !== null && form.workflow !== null && form.problem === null,
-      text:
-        form?.workflow == null
-          ? 'Workflow: none chosen'
-          : form.problem !== null
-            ? 'Workflow: cannot be read'
-            : 'Workflow',
-    },
-    {
-      card: 'inputs',
-      ok: missing === undefined && !under(state, 'inputs'),
-      text:
-        missing !== undefined
-          ? `Inputs: ${inputTitle(missing)} needs a value`
-          : under(state, 'inputs')
-            ? 'Inputs: see the problems below'
-            : 'Inputs',
-    },
-    {
-      card: 'runs',
-      ok: !under(state, 'runs'),
-      text: under(state, 'runs')
-        ? 'Runs: see the problems below'
-        : runs === null
-          ? 'Runs'
-          : `Runs: ${String(runs)}`,
-    },
-  ];
+/** Each part the server says the task lacks, going to where it is fixed. */
+function checksOf(place: TaskPlace, missing: Missing[]): Check[] {
+  const placeOf = taskPlaceOf(place.org, place.contest, place.task);
+  return missing.map((part) => ({
+    key: part.part,
+    ok: false,
+    text: part.text,
+    to: placeOf(part.part === 'task' ? [] : [part.part]).to,
+  }));
 }
 
 /**
@@ -154,7 +101,21 @@ function NextStep({
   saving: TaskSave;
   manager: boolean;
 }) {
-  if (!state.draft) return null;
+  const { preparation, reading } = usePreparation(place, state);
+  const queryClient = useQueryClient();
+  const { org, contest, task } = place;
+  // Ready, they were published with. The request is left as the form read it.
+  const ready = preparation?.status === 'ready' ? preparation.id : null;
+  useEffect(() => {
+    if (ready === null) return;
+    for (const path of [TASK, `${TASK}/history`, `${TASK}/publications`])
+      void queryClient.invalidateQueries({
+        queryKey: ['get', path, { params: { path: { org, contest, task } } }],
+      });
+  }, [ready, queryClient, org, contest, task]);
+
+  // Its packages ready, the draft publishes on its own.
+  if (!state.draft || saving.state.stage === 'preparing') return null;
   if (state.errors.length > 0) {
     return (
       <>
@@ -170,40 +131,55 @@ function NextStep({
       </>
     );
   }
-  return (
-    <Group gap="6px 10px">
+  if (reading) return null;
+  if (preparation?.status === 'preparing')
+    return (
       <BodyText>
-        {state.latest === null
-          ? 'The task is saved and has no problems, but it is not published yet.'
-          : 'The last save was kept as a draft, so entrants are graded as before.'}
+        The last save’s packages are being prepared. It is published once they are
+        ready.
       </BodyText>
-      {manager && (
-        <Button
-          size="xs"
-          loading={saving.state.stage !== 'idle'}
-          onClick={() =>
-            saving.again({ changes: [], confirm: false, keep_as_draft: false }, {})
-          }
-        >
-          Publish it
-        </Button>
+    );
+  return (
+    <>
+      {preparation?.status === 'refused' && (
+        <PackagesRefused
+          place={place}
+          said="The last save’s packages could not be prepared"
+          {...preparation}
+        />
       )}
-    </Group>
+      <Group gap="6px 10px">
+        <BodyText>
+          {state.latest === null
+            ? 'The task is saved and has no problems, but it is not published yet.'
+            : 'The last save was kept as a draft, so entrants are graded as before.'}
+        </BodyText>
+        {manager && (
+          <Button
+            size="xs"
+            loading={saving.busy}
+            onClick={() => void saving.send({ planned: [] })}
+          >
+            Publish it
+          </Button>
+        )}
+      </Group>
+    </>
   );
 }
 
 /** Where the task's files stand, and when they were last saved, by whom. */
 export function TaskStateLine({ place }: { place: TaskPlace }) {
-  const path = taskPath(place);
+  const path = taskParams(place);
   const state = $api.useQuery('get', TASK, { params: { path } }).data;
   const last = $api.useQuery('get', `${TASK}/history`, { params: { path } }).data?.[0];
   if (state === undefined) return null;
   return (
     <>
-      <StateChip state={state} />
+      <StateChip place={place} state={state} />
       {last !== undefined && (
         <BodyText tone="secondary">
-          Last saved {formatDateTime(new Date(last.at))}
+          Last saved {formatDateTime(last.at)}
           {last.author === null ? '' : ` by ${last.author}`}
         </BodyText>
       )}
@@ -212,10 +188,9 @@ export function TaskStateLine({ place }: { place: TaskPlace }) {
 }
 
 /**
- * Under a task's title: a box with a tick for each part of the task that is
- * done, or what it lacks, each going to its card, and what to do next when a
- * save is stuck; then its facts at a glance: its timeline in the contest
- * (M68), what entrants are graded on (M21), its results and its toolchains.
+ * Under a task's title: a box with what the server says the task lacks,
+ * each going to where it is fixed, and what to do next when a save is
+ * stuck; then its facts at a glance.
  */
 export function TaskStanding({
   place,
@@ -226,40 +201,25 @@ export function TaskStanding({
   saving: TaskSave;
   manager: boolean;
 }) {
-  const path = taskPath(place);
+  const path = taskParams(place);
   const state = queryView($api.useQuery('get', TASK, { params: { path } }));
   const history = $api.useQuery('get', `${TASK}/history`, { params: { path } });
-  const form = useWorkflowForm(place);
-  const request = useQuery({ ...taskRequestQuery(place), retry: false });
-  const saved = savedTask(
-    form.isError ? null : (form.data ?? null),
-    request.data?.request ?? null,
-  );
   const changes: FileChange[] | undefined = history.data;
 
   return (
     <Loaded view={state} rows={2}>
       {(task) => {
-        const toolchains = Object.entries(task.toolchains ?? {});
+        const toolchains = Object.entries(task.toolchains);
         return (
           <div className={classes.standing} aria-label="Where the task stands">
             <StatusBox>
-              {/* Only once both are read, so it never says what they lack meanwhile. */}
-              {!form.isPending && !request.isPending && (
+              {task.missing.length > 0 ? (
                 <Checklist
-                  label="What the task has"
-                  checks={readiness(
-                    task,
-                    form.isError ? null : (form.data ?? null),
-                    request.data?.request ?? null,
-                    saved === null ? null : runRows(saved.runs, saved.inputs).length,
-                  ).map((item) => ({
-                    key: item.card,
-                    ok: item.ok,
-                    text: item.text,
-                    to: taskCardPath(place.org, place.contest, place.task, item.card),
-                  }))}
+                  label="Before it is ready"
+                  checks={checksOf(place, task.missing)}
                 />
+              ) : (
+                <BodyText>Nothing is missing.</BodyText>
               )}
               {(task.latest?.failed_checks ?? []).length > 0 && (
                 <ul aria-label="Failed checks">
@@ -282,15 +242,6 @@ export function TaskStanding({
                           </li>
                         ))}
                       </ul>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(task.latest?.failed_packages ?? []).length > 0 && (
-                <ul aria-label="Packages that did not build">
-                  {(task.latest?.failed_packages ?? []).map((log, index) => (
-                    <li key={index}>
-                      <LogText title="The packages' build log" text={log} />
                     </li>
                   ))}
                 </ul>
@@ -321,14 +272,10 @@ export function TaskStanding({
                       />
                     ),
                   },
-                  ...(task.results === undefined
-                    ? []
-                    : [
-                        {
-                          term: 'Results',
-                          value: task.results.released ? 'Released' : 'Not released',
-                        },
-                      ]),
+                  {
+                    term: 'Results',
+                    value: task.results.released ? 'Released' : 'Not released',
+                  },
                   ...(toolchains.length === 0
                     ? []
                     : [

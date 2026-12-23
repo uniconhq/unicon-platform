@@ -1,8 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type SubmitEvent } from 'react';
 import { useQueryClient, type Query } from '@tanstack/react-query';
 import { useChange, type Change } from '@/api/change';
 import { $api } from '@/api/query';
-import type { ContestHome, Entrant, Invitation, MyEntry } from '@/api/types';
+import type { ContestHome, Entrant, Invitation, MyEntry } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
@@ -20,6 +20,7 @@ import {
   wayText,
 } from '@/lib/entrants';
 import { formatDateTime } from '@/lib/time';
+import { counted } from '@/lib/counted';
 import classes from './entry.module.css';
 
 type Path = { org: string; contest: string };
@@ -46,7 +47,6 @@ function ofContest(query: Query, { org, contest }: Path): boolean {
 
 type Standing = { title: string; message: string };
 
-/** What an entry that exists says, by where it stands, in a team or alone. */
 function standing(entrant: Entrant, entry: MyEntry): Standing {
   const team = inTeams(entry);
   switch (entrant.status) {
@@ -98,8 +98,8 @@ function standing(entrant: Entrant, entry: MyEntry): Standing {
 }
 
 /**
- * Where something stands, as a status the page reads out. After the person's
- * own change the focus is on the section around it, whose button has gone.
+ * A status the page reads out. After the person's own change the focus is on
+ * the section around it, whose button has gone.
  */
 function Status({ title, message, onRetry }: Standing & { onRetry?: () => void }) {
   return (
@@ -117,7 +117,6 @@ function Status({ title, message, onRetry }: Standing & { onRetry?: () => void }
   );
 }
 
-/** Why the caller cannot register now, in the server's words. */
 function refusedStanding(entry: MyEntry): Standing {
   if (!entry.registration_open) {
     return {
@@ -134,10 +133,6 @@ function refusedStanding(entry: MyEntry): Standing {
   return { title: 'You cannot register', message: entry.refused.detail };
 }
 
-/**
- * The form that registers: a name in a team contest, which the person's team
- * goes by, and the code only when a code is their way in.
- */
 function RegisterForm({
   path,
   entry,
@@ -155,7 +150,7 @@ function RegisterForm({
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     void change.run('register', () =>
       register.mutateAsync({
@@ -200,33 +195,15 @@ function RegisterForm({
 }
 
 /**
- * Why the person cannot leave their entrant for another, or null when they
- * can: it is fixed, has submitted, or was turned away.
- */
-function stuckBecause(entrant: Entrant): string | null {
-  if (entrant.status === 'rejected' || entrant.status === 'removed') {
-    return 'You cannot move to another team, since yours was not accepted.';
-  }
-  if (entrant.locked)
-    return 'You cannot move to another team, since yours is fixed now.';
-  if (entrant.submitted) {
-    return 'You cannot move to another team, since yours has submitted.';
-  }
-  return null;
-}
-
-/**
- * The invites the person holds into other teams of the contest, each with
- * Accept and Decline. For someone in a team already, accepting moves them,
- * which it says, and which is off once their own team can no longer lose
- * them. The code is asked for when a member's invite needs it.
+ * For someone in a team already, accepting moves them, and is off when the
+ * server says their own team can no longer lose them.
  */
 function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
   const accept = $api.useMutation('post', '/api/v1/me/invites/{invite_id}/accept');
   const decline = $api.useMutation('post', '/api/v1/me/invites/{invite_id}/decline');
   const [code, setCode] = useState('');
   const own = entry.entrant;
-  const stuck = own === null ? null : stuckBecause(own);
+  const stuck = entry.may.move;
   const busy = change.pending !== null;
   const needsCode =
     entry.asks_code && entry.invitations.some((one) => !one.by_organiser);
@@ -260,7 +237,7 @@ function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
                   {invitation.by_organiser
                     ? 'The organisers invited you into this team.'
                     : 'A member invited you to join them.'}{' '}
-                  It expires on {formatDateTime(new Date(invitation.expires_at))}.
+                  It expires on {formatDateTime(invitation.expires_at)}.
                 </BodyText>
               </div>
               <Group gap={6}>
@@ -268,7 +245,8 @@ function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
                   size="xs"
                   label={`Join ${into}`}
                   loading={change.pending === `accept:${invitation.invite}`}
-                  disabled={stuck !== null || busy}
+                  disabled={busy}
+                  refused={stuck}
                   onClick={() =>
                     void change.run(`accept:${invitation.invite}`, () =>
                       accept.mutateAsync({
@@ -311,18 +289,16 @@ function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
 }
 
 /**
- * The form a member asks someone into the team with. It is off while the
- * team is full, counting the invites waiting.
+ * Off when the server says no invite can be sent now: the team is full,
+ * counting the invites waiting, or fixed.
  */
 function InviteToTeam({
   path,
-  full,
-  most,
+  refused,
   change,
 }: {
   path: Path;
-  full: boolean;
-  most: number;
+  refused: string | null;
   change: Change;
 }) {
   const invite = $api.useMutation(
@@ -344,13 +320,9 @@ function InviteToTeam({
     <InviteForm
       name="Invite someone to your team"
       className={classes.form}
-      description={
-        full
-          ? `Your team is full: a team holds at most ${String(most)}, counting the people invited.`
-          : undefined
-      }
+      description={refused ?? undefined}
       required
-      disabled={full}
+      disabled={refused !== null}
       size="xs"
       loading={change.pending === 'invite'}
       blocked={change.pending !== null && change.pending !== 'invite'}
@@ -367,21 +339,18 @@ function InviteToTeam({
 }
 
 /**
- * The team's name at the top of its panel (M41): plain text once the team
- * can no longer change; until then, with Edit beside it, which turns it into
- * a box with Save and Cancel in place. Any member may rename the team. Save
- * or Cancel puts the name back as text, the focus back on Edit; Escape in
- * the box cancels.
+ * Any member may rename the team. Save or Cancel puts the name back as text,
+ * the focus back on Edit; Escape in the box cancels.
  */
 function TeamName({
   path,
   entrant,
-  open,
+  refused,
   change,
 }: {
   path: Path;
   entrant: Entrant;
-  open: boolean;
+  refused: string | null;
   change: Change;
 }) {
   const rename = $api.useMutation(
@@ -398,7 +367,7 @@ function TeamName({
     // Back on Edit once it is drawn again.
     requestAnimationFrame(() => edit.current?.focus());
   };
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent) => {
     event.preventDefault();
     if (!changed) {
       close();
@@ -410,25 +379,24 @@ function TeamName({
     if (outcome.ok) close();
   };
 
-  if (!open || !editing) {
+  if (refused !== null || !editing) {
     return (
       <Group gap={6}>
         <span className={classes.name}>{entrant.display_name}</span>
-        {open && (
-          <Button
-            ref={edit}
-            size="xs"
-            variant="secondary"
-            label="Edit the team’s name"
-            disabled={change.pending !== null}
-            onClick={() => {
-              setName(entrant.name ?? '');
-              setEditing(true);
-            }}
-          >
-            Edit
-          </Button>
-        )}
+        <Button
+          ref={edit}
+          size="xs"
+          variant="secondary"
+          label="Edit the team’s name"
+          disabled={change.pending !== null}
+          refused={refused}
+          onClick={() => {
+            setName(entrant.name ?? '');
+            setEditing(true);
+          }}
+        >
+          Edit
+        </Button>
       </Group>
     );
   }
@@ -465,11 +433,6 @@ function TeamName({
   );
 }
 
-/**
- * The caller's team: who is in it and how each came in, the invites waiting
- * to be accepted, and, until it is fixed, Edit beside its name and the form
- * to invite someone. The size and lock rules are said plainly above them.
- */
 function TeamPart({
   path,
   entry,
@@ -486,16 +449,18 @@ function TeamPart({
     'delete',
     '/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites/{invite_id}',
   );
-  const open =
-    !entrant.locked && entrant.status !== 'rejected' && entrant.status !== 'removed';
-  const full = entrant.members.length + entrant.invites.length >= entry.most;
   const nameOf = (userId: number) =>
     entrant.members.find((member) => member.user_id === userId)?.user?.username;
 
   return (
     <>
       <div className={classes.panel}>
-        <TeamName path={path} entrant={entrant} open={open} change={change} />
+        <TeamName
+          path={path}
+          entrant={entrant}
+          refused={entry.may.rename}
+          change={change}
+        />
         <BodyText tone="secondary">
           {sizeSentence(entry)} {lockSentence(entry.locks, entrant.locked)}
         </BodyText>
@@ -509,9 +474,10 @@ function TeamPart({
                 <span>{member.user.name}</span>
               )}
               <BodyText tone="secondary">
-                {[...(member.user_id === me ? ['You'] : []), wayText(member)].join(
-                  ' · ',
-                )}
+                {[
+                  ...(member.user_id === me ? ['You'] : []),
+                  wayText(member, 'an organiser'),
+                ].join(' · ')}
               </BodyText>
             </div>
           </li>
@@ -532,10 +498,10 @@ function TeamPart({
                     <span className={classes.name}>{who}</span>
                     <BodyText tone="secondary">
                       Invited {by}. The invite expires on{' '}
-                      {formatDateTime(new Date(invited.expires_at))}.
+                      {formatDateTime(invited.expires_at)}.
                     </BodyText>
                   </div>
-                  {open && !invited.by_organiser && (
+                  {!invited.by_organiser && (
                     <Button
                       size="xs"
                       variant="secondary"
@@ -559,20 +525,12 @@ function TeamPart({
           </ul>
         </>
       )}
-      {open && (
-        <>
-          <SectionTitle order={3}>Invite someone</SectionTitle>
-          <InviteToTeam path={path} full={full} most={entry.most} change={change} />
-        </>
-      )}
+      <SectionTitle order={3}>Invite someone</SectionTitle>
+      <InviteToTeam path={path} refused={entry.may.invite} change={change} />
     </>
   );
 }
 
-/**
- * Leaving the team, or withdrawing a registration of one, said before it is
- * done; there only until the entry is fixed, and never for one turned away.
- */
 function Leave({
   path,
   entry,
@@ -590,12 +548,9 @@ function Leave({
   );
   const [asking, setAsking] = useState(false);
   const team = inTeams(entry);
-  if (entrant.locked || entrant.status === 'rejected' || entrant.status === 'removed') {
-    return null;
-  }
-  const last = entrant.members.length <= 1;
+  const refused = entry.may.leave;
   const outcome = team
-    ? last && !entrant.submitted
+    ? entry.leaving_deletes
       ? 'Nobody is left in it, so the team is deleted.'
       : 'You lose access to the team’s submissions and questions.'
     : 'Your registration is taken away. You can register again while registration is open.';
@@ -607,6 +562,7 @@ function Leave({
           size="xs"
           variant="secondary"
           disabled={change.pending !== null}
+          refused={refused}
           loading={change.pending === 'leave'}
           onClick={() => setAsking(true)}
         >
@@ -630,32 +586,35 @@ function Leave({
   );
 }
 
-/** Extra time the organisers gave the entry, said once it has some. */
-function Extension({ entrant }: { entrant: Entrant }) {
+function Extension({
+  entrant,
+  tasks,
+}: {
+  entrant: Entrant;
+  tasks: ContestHome['tasks'];
+}) {
   if (entrant.time_extension <= 0) return null;
   const minutes = Math.round(entrant.time_extension / 60);
+  const named = entrant.extension_tasks;
   const on =
-    entrant.extension_tasks === null
+    named === null
       ? 'every task'
-      : `${entrant.extension_tasks.join(', ')}`;
+      : tasks
+          .filter((task) => named.includes(task.name))
+          .map((task) => task.title)
+          .join(', ');
+  if (on === '') return null;
   return (
     <BodyText tone="secondary">
-      The organisers gave you {minutes} more {minutes === 1 ? 'minute' : 'minutes'} on{' '}
-      {on}.
+      The organisers gave you {counted(minutes, 'more minute')} on {on}.
     </BodyText>
   );
 }
 
 /**
- * The caller's part in the contest, on its page: registering, with a name in
- * a team contest and the code only when a code is their way in; then where
- * the registration stands; in a team contest the team, its members and how
- * each came in, the invites waiting, and inviting, renaming and leaving
- * until the team is fixed; and the invitations they hold into other teams.
- * Every change reads the contest's reads again, since submissions, their
- * caps, extra time and questions are the entry's. Each refusal is said in
- * words until it is dismissed, and one that shows the page was behind reads
- * it again.
+ * The caller's part in the contest. Every change reads the contest's reads
+ * again, since submissions, their caps, extra time and questions are the
+ * entry's.
  */
 export function YourEntry({
   org,
@@ -706,7 +665,7 @@ export function YourEntry({
           <Status
             {...refusedStanding(entry)}
             onRetry={
-              entry.refused?.code === 'forge_unavailable'
+              entry.refused?.code === 'forgejo_unavailable'
                 ? () =>
                     void queryClient.invalidateQueries({
                       predicate: (query) => ofContest(query, path),
@@ -718,7 +677,7 @@ export function YourEntry({
       ) : (
         <>
           <Status {...standing(entrant, entry)} />
-          <Extension entrant={entrant} />
+          <Extension entrant={entrant} tasks={home.tasks} />
           {team && (
             <TeamPart path={path} entry={entry} entrant={entrant} change={change} />
           )}

@@ -36,6 +36,7 @@ def test_a_decimal_reads_as_the_decimal_it_is_written_as() -> None:
         '{"x": -0.0}',
         '[1, 2.25, "a", true, null, {"y": []}]',
         '{"x": 12345678901234567890.123456789}',
+        '{"x": 1.5E+400}',
     ],
 )
 def test_a_document_writes_back_digit_for_digit(text: str) -> None:
@@ -74,3 +75,11 @@ def test_text_is_written_as_json_text() -> None:
     assert exact_json.loads(b"[0.5]") == [Decimal("0.5")]
     with pytest.raises(ValueError):
         exact_json.loads("{not json")
+
+
+def test_a_document_laid_out_over_lines_with_its_keys_in_order() -> None:
+    document = {"b": [1, {"d": [], "c": {}}], "a": Decimal("1.50")}
+
+    assert exact_json.dumps(document, indent=2, sort_keys=True) == (
+        '{\n  "a": 1.50,\n  "b": [\n    1,\n    {\n      "c": {},\n      "d": []\n    }\n  ]\n}'
+    )

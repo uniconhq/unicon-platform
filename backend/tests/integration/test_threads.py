@@ -1,21 +1,14 @@
-"""Announcements and clarifications over HTTP, the forge's push telling the
-streams what it changed, and the stream itself. An organiser posts, edits,
-closes and reopens an announcement and a contestant reads the open ones
-beside the contest's home and a task's page. A contestant asks a question, an
-organiser sees it in the inbox, replies, marks it answered, which takes it
-out of the inbox, and unmarks it; the contestant's follow-up on an answered
-question opens it again; and an answer made public reaches every
-contestant. Someone who is not an approved contestant asks nothing, and an
-empty title is refused naming it. A signed push is answered and then
-publishes the id of the thread it names. The stream needs a session, and
-writes each nudge as an event named by its kind with the id as its data.
+"""Announcements and questions over HTTP, Forgejo's push telling the
+streams what it changed, and the stream itself, which writes each nudge as an
+event named by its kind with the id as its data.
 """
 
 import hashlib
 import hmac
 import json
+import uuid
 from collections.abc import AsyncIterator
-from urllib.parse import urlsplit
+from unittest.mock import AsyncMock, Mock
 
 import httpx
 import psycopg
@@ -23,45 +16,61 @@ import pytest
 from forge.api import events as forge_events
 from forge.api import live as forge_live
 from forge.api.errors import Unavailable
+from forge.api.events import EVENTS_PATH
 from forge.api.live import Nudge, NudgeKind
-from forge.testing import FakeForge, Setup
+from forge.testing import FakeAdapters, Setup
 
 from tests.integration.conftest import CONTEST, ORIGIN, TASK, enter, entrant_of, sign_in_as
-from unicon.api.v1.live import _events
 
-NOTE = {"title": "Welcome", "body": "Good luck."}
+KEY = "one-press-of-the-button"
+NOTE = {"title": "Welcome", "body": "Good luck.", "idempotency_key": KEY}
 
 
-async def test_an_organiser_announces_and_a_contestant_reads_the_open_ones(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_an_organiser_announces_and_an_entrant_reads_the_open_ones(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
     on_contest = await client.post(f"{CONTEST}/announcements", json=NOTE, headers=ORIGIN)
+    again = await client.post(f"{CONTEST}/announcements", json=NOTE, headers=ORIGIN)
     on_task = await client.post(
-        f"{TASK}/announcements", json={"title": "On sum", "body": "Read n first."}, headers=ORIGIN
+        f"{TASK}/announcements",
+        json={"title": "On sum", "body": "Read n first.", "idempotency_key": "press-sum"},
+        headers=ORIGIN,
     )
     old = await client.post(
-        f"{CONTEST}/announcements", json={"title": "Old", "body": "o"}, headers=ORIGIN
-    )
-    edited = await client.patch(
-        f"{CONTEST}/announcements/{on_contest.json()['number']}",
-        json={"title": "Welcome all", "body": "Good luck, all."},
+        f"{CONTEST}/announcements",
+        json={"title": "Old", "body": "o", "idempotency_key": "press-old"},
         headers=ORIGIN,
+    )
+    edit = f"{CONTEST}/announcements/{on_contest.json()['number']}"
+    seen = {"title": NOTE["title"], "body": NOTE["body"]}
+    edited = await client.patch(
+        edit,
+        json={"title": "Welcome all", "body": "Good luck, all.", "seen": seen},
+        headers=ORIGIN,
+    )
+    stale = await client.patch(
+        edit, json={"title": "Welcome", "body": "Bring a pen.", "seen": seen}, headers=ORIGIN
     )
     closed = await client.post(
         f"{CONTEST}/announcements/{old.json()['number']}/close", headers=ORIGIN
     )
     managed = await client.get(f"{CONTEST}/announcements")
     empty = await client.post(
-        f"{CONTEST}/announcements", json={"title": " ", "body": "b"}, headers=ORIGIN
+        f"{CONTEST}/announcements",
+        json={"title": " ", "body": "b", "idempotency_key": "press-empty"},
+        headers=ORIGIN,
     )
     await sign_in_as(client, entered, 20)
     home = await client.get(f"{CONTEST}/home/announcements")
     page = await client.get(f"{TASK}/page/announcements")
 
     assert on_contest.status_code == 201, on_contest.text
+    assert (again.status_code, again.json()) == (201, on_contest.json())
     assert on_task.status_code == 201, on_task.text
     assert edited.json()["title"] == "Welcome all"
+    assert (stale.status_code, stale.json()["code"]) == (409, "announcement_changed")
+    assert stale.json()["now"] == {"title": "Welcome all", "body": "Good luck, all."}
     assert closed.json()["closed"] is True
     assert [(note["title"], note["closed"]) for note in managed.json()] == [
         ("Welcome all", False),
@@ -80,8 +89,8 @@ async def test_an_organiser_announces_and_a_contestant_reads_the_open_ones(
 
 
 @pytest.mark.parametrize("place", [CONTEST, TASK], ids=["contest", "task"])
-async def test_an_organiser_reopens_a_closed_announcement_and_contestants_see_it_again(
-    client: httpx.AsyncClient, entered: FakeForge, place: str
+async def test_an_organiser_reopens_a_closed_announcement_and_entrants_see_it_again(
+    client: httpx.AsyncClient, entered: FakeAdapters, place: str
 ) -> None:
     await sign_in_as(client, entered, 7)
     posted = await client.post(f"{place}/announcements", json=NOTE, headers=ORIGIN)
@@ -109,22 +118,29 @@ async def test_an_organiser_reopens_a_closed_announcement_and_contestants_see_it
 
 
 async def test_a_question_is_asked_answered_followed_up_and_answered_publicly(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     desk = "entrant." + (await entrant_of(client)).replace("-", "")
     asked = await client.post(
         f"{CONTEST}/questions",
-        json={"title": "Input size?", "body": "How big is n?", "task": "sum"},
+        json={
+            "title": "Input size?",
+            "body": "How big is n?",
+            "task": "sum",
+            "idempotency_key": KEY,
+        },
         headers=ORIGIN,
     )
     number = asked.json()["number"]
-    question = f"{CONTEST}/clarifications/{desk}/{number}"
+    question = f"{CONTEST}/organise/questions/{desk}/{number}"
     await sign_in_as(client, entered, 7)
-    inbox = await client.get("/api/v1/orgs/acme/clarifications")
-    replied = await client.post(f"{question}/replies", json={"body": "Up to 10^5."}, headers=ORIGIN)
+    inbox = await client.get("/api/v1/orgs/acme/questions")
+    replied = await client.post(
+        f"{question}/replies", json={"body": "Up to 10^5.", "idempotency_key": KEY}, headers=ORIGIN
+    )
     marked = await client.put(f"{question}/answered", headers=ORIGIN)
-    answered_inbox = await client.get("/api/v1/orgs/acme/clarifications")
-    everything = await client.get(f"{CONTEST}/clarifications")
+    answered_inbox = await client.get("/api/v1/orgs/acme/questions")
+    everything = await client.get(f"{CONTEST}/organise/questions")
     unmarked = await client.delete(f"{question}/answered", headers=ORIGIN)
     await client.put(f"{question}/answered", headers=ORIGIN)
     public = await client.post(
@@ -132,7 +148,9 @@ async def test_a_question_is_asked_answered_followed_up_and_answered_publicly(
     )
     await sign_in_as(client, entered, 20)
     followed = await client.post(
-        f"{CONTEST}/questions/{number}/comments", json={"body": "And m?"}, headers=ORIGIN
+        f"{CONTEST}/questions/{number}/comments",
+        json={"body": "And m?", "idempotency_key": KEY},
+        headers=ORIGIN,
     )
     mine = await client.get(f"{CONTEST}/questions")
     page = await client.get(f"{TASK}/page/announcements")
@@ -175,13 +193,15 @@ async def test_a_question_is_asked_answered_followed_up_and_answered_publicly(
     assert (shown["title"], shown["answers_question"], shown["answers"]) == ("On n", True, None)
 
 
-async def test_only_an_approved_contestant_asks(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_only_an_approved_entrant_asks(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 8)
 
     refused = await client.post(
-        f"{CONTEST}/questions", json={"title": "t", "body": "b"}, headers=ORIGIN
+        f"{CONTEST}/questions",
+        json={"title": "t", "body": "b", "idempotency_key": KEY},
+        headers=ORIGIN,
     )
     mine = await client.get(f"{CONTEST}/questions")
 
@@ -190,19 +210,17 @@ async def test_only_an_approved_contestant_asks(
 
 
 async def test_a_signed_push_is_answered_and_then_publishes_the_thread_it_names(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entrant = await entrant_of(client)
-    push = entered.state.orgs["acme"].event_push
-    assert push is not None
-    url, secret = push
+    secret = held_setup.settings.event_secret.get_secret_value()
     body = json.dumps(
         {
             "repository": {
                 "name": f"spring.entrant.{entrant.replace('-', '')}.desk",
                 "owner": {"login": "acme"},
             },
-            "issue": {"number": 1, "labels": [{"name": "clarification"}]},
+            "issue": {"number": 1, "labels": [{"name": "question"}]},
         }
     ).encode()
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
@@ -211,16 +229,16 @@ async def test_a_signed_push_is_answered_and_then_publishes_the_thread_it_names(
         await listening.execute("LISTEN unicon_live")
 
         answered = await client.post(
-            urlsplit(url).path,
+            EVENTS_PATH,
             content=body,
             headers={"X-Forgejo-Signature": signature, "X-Forgejo-Event": "issue_comment"},
         )
         heard = [notify.payload async for notify in listening.notifies(timeout=1.0)]
 
     assert answered.status_code == 204
-    [payload] = heard
-    assert json.loads(payload)["k"] == "clarification"
-    assert (json.loads(payload)["u"], json.loads(payload)["e"]) == (None, entrant)
+    [nudge] = [json.loads(payload) for payload in heard]
+    assert (nudge["kind"], nudge["entrant"]) == ("question", entrant)
+    assert "user" not in nudge
 
 
 async def test_the_stream_needs_a_session(client: httpx.AsyncClient) -> None:
@@ -229,24 +247,32 @@ async def test_the_stream_needs_a_session(client: httpx.AsyncClient) -> None:
     assert (refused.status_code, refused.json()["code"]) == (401, "unauthenticated")
 
 
-async def test_the_stream_writes_each_nudge_as_an_event_named_by_its_kind() -> None:
-    async def nudges() -> AsyncIterator[Nudge | None]:
+async def test_the_stream_writes_each_nudge_as_an_event_named_by_its_kind(
+    client: httpx.AsyncClient, entered: FakeAdapters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def nudges(_session: uuid.UUID) -> AsyncIterator[Nudge | None]:
         yield None
         yield Nudge(NudgeKind.GRADING, "0192f4a4-7b7e-7000-8000-000000000001")
+        yield None
         yield Nudge(NudgeKind.CHECKS, "acme/spring/sum#2")
 
-    written = [chunk async for chunk in _events(nudges())]
+    monkeypatch.setattr(forge_live, "stream", nudges)
 
-    assert written == [
-        "retry: 5000\n\n",
-        ": still here\n\n",
-        "event: grading\ndata: 0192f4a4-7b7e-7000-8000-000000000001\n\n",
-        "event: checks\ndata: acme/spring/sum#2\n\n",
-    ]
+    answered = await client.get("/api/v1/live")
+
+    assert answered.status_code == 200
+    assert answered.headers["content-type"] == "text/event-stream; charset=utf-8"
+    assert answered.headers["cache-control"] == "no-cache"
+    assert answered.headers["x-accel-buffering"] == "no"
+    assert answered.text == (
+        "retry: 5000\n\n"
+        "event: grading\ndata: 0192f4a4-7b7e-7000-8000-000000000001\n\n"
+        "event: checks\ndata: acme/spring/sum#2\n\n"
+    )
 
 
-async def test_a_contestant_entered_later_reads_the_announcements_too(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+async def test_an_entrant_entered_later_reads_the_announcements_too(
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, entered, 7)
     await client.post(f"{CONTEST}/announcements", json=NOTE, headers=ORIGIN)
@@ -259,28 +285,25 @@ async def test_a_contestant_entered_later_reads_the_announcements_too(
 
 
 async def test_a_stream_forge_refuses_is_an_error_answer_and_never_a_200(
-    client: httpx.AsyncClient, entered: FakeForge, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, entered: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def refused(session_id: object) -> AsyncIterator[Nudge | None]:
-        raise Unavailable("The forge did not answer.")
-        yield None
-
-    monkeypatch.setattr(forge_live, "stream", refused)
+    refused = AsyncMock()
+    refused.__anext__.side_effect = Unavailable("Forgejo did not answer.")
+    monkeypatch.setattr(forge_live, "stream", Mock(return_value=refused))
 
     answered = await client.get("/api/v1/live")
 
-    assert (answered.status_code, answered.json()["code"]) == (503, "forge_unavailable")
+    assert (answered.status_code, answered.json()["code"]) == (503, "forgejo_unavailable")
 
 
 async def test_a_push_whose_publish_fails_is_answered_and_the_failure_logged(
     client: httpx.AsyncClient,
-    entered: FakeForge,
+    entered: FakeAdapters,
+    held_setup: Setup,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    push = entered.state.orgs["acme"].event_push
-    assert push is not None
-    url, secret = push
+    secret = held_setup.settings.event_secret.get_secret_value()
     body = b'{"repository": {"name": "spring.contest", "owner": {"login": "acme"}}}'
     signature = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
@@ -290,10 +313,28 @@ async def test_a_push_whose_publish_fails_is_answered_and_the_failure_logged(
     monkeypatch.setattr(forge_events, "publish", failing)
 
     answered = await client.post(
-        urlsplit(url).path,
+        EVENTS_PATH,
         content=body,
         headers={"X-Forgejo-Signature": signature, "X-Forgejo-Event": "issues"},
     )
 
     assert answered.status_code == 204
     assert "events.publish_failed" in caplog.text
+
+
+async def test_a_reply_can_mark_the_question_answered_and_sent_again_is_posted_once(
+    client: httpx.AsyncClient, entered: FakeAdapters
+) -> None:
+    desk = "entrant." + (await entrant_of(client)).replace("-", "")
+    question = {"title": "Input size?", "body": "How big is n?", "idempotency_key": KEY}
+    asked = await client.post(f"{CONTEST}/questions", json=question, headers=ORIGIN)
+    again = await client.post(f"{CONTEST}/questions", json=question, headers=ORIGIN)
+    await sign_in_as(client, entered, 7)
+    replies = f"{CONTEST}/organise/questions/{desk}/{asked.json()['number']}/replies"
+    reply = {"body": "Up to 10^5.", "idempotency_key": KEY, "mark": True}
+    await client.post(replies, json=reply, headers=ORIGIN)
+    replied = await client.post(replies, json=reply, headers=ORIGIN)
+
+    assert again.json() == asked.json()
+    assert [message["body"] for message in replied.json()["messages"]] == ["Up to 10^5."]
+    assert (replied.json()["answered"], replied.json()["closed"]) == (True, True)

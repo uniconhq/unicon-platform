@@ -1,16 +1,15 @@
-"""The rules a grading run keeps to, without a database: the package's copy of
-the runner's contract files is the runner's own and checks what it should,
-and a pipeline's wall clock is its steps' limits with a margin; and which
-delayed submissions an entrant still has room for under a task's
-`submissions.max`, the earliest first.
+"""The rules a grading run keeps to, without a database: the contract files'
+examples, a pipeline's wall clock, and which delayed submissions still have
+room under a task's `submissions.max`.
 """
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
-from forge.domain.contracts import CONTRACTS, schema_text, violation
+from forge.domain.contracts import schema_text, violation
 from forge.domain.grading import (
     BASE_WALL,
     STEP_OVERHEAD,
@@ -19,25 +18,41 @@ from forge.domain.grading import (
     room,
     wall_of,
 )
-from tests.conftest import sibling
+from forge.domain.yaml_models import load_yaml
+
+EXAMPLES = Path(__file__).parent / "fixtures" / "contracts"
+EXAMPLE_OF = {
+    "result-v6.json": ("result", "result_v6"),
+    "submission-v6.json": ("submission", None),
+    "primitive-outputs.json": ("primitive", "outputs_file"),
+    "primitive-outputs-error.json": ("primitive", "outputs_file"),
+    "primitive-v6-outputs-batch.json": ("primitive", "outputs_file"),
+    "primitive-v6-programs-outputs-batch.json": ("primitive", "outputs_file"),
+    "primitive.yaml": ("primitive", "declaration"),
+    "primitive-v6.yaml": ("primitive", "declaration"),
+    "primitive-v6-programs.yaml": ("primitive", "declaration"),
+    "primitive-v6-programs-limits.yaml": ("primitive", "declaration"),
+    "primitive-v6-forms.yaml": ("primitive", "declaration"),
+}
+"""Each example of a contract file, by the contract and the document of it
+it is."""
 
 
-@pytest.mark.parametrize("contract", CONTRACTS)
-def test_the_contract_files_are_the_runners_own(contract: str) -> None:
-    published = sibling("runner", "schemas", f"{contract}.schema.json")
-    assert schema_text(contract) == published.read_text(encoding="utf-8")
+def _example(name: str) -> object:
+    text = (EXAMPLES / name).read_bytes()
+    return load_yaml(text) if name.endswith(".yaml") else json.loads(text)
 
 
-@pytest.mark.parametrize("contract", ["result", "submission"])
-def test_the_runners_examples_keep_the_contracts(contract: str) -> None:
-    example = json.loads(sibling("runner", "examples", f"{contract}-v6.json").read_text("utf-8"))
-    assert violation(example, contract) is None
+def test_every_example_is_listed() -> None:
+    assert sorted(path.name for path in EXAMPLES.iterdir()) == sorted(EXAMPLE_OF)
 
 
-def test_the_runners_run_task_result_keeps_its_contract() -> None:
-    example = json.loads(sibling("runner", "examples", "result-v6.json").read_text("utf-8"))
-    assert violation(example, "result") is None
-    assert violation(example, "result", "result_v6") is None
+@pytest.mark.parametrize("name", sorted(EXAMPLE_OF))
+def test_each_example_keeps_its_contract(name: str) -> None:
+    contract, branch = EXAMPLE_OF[name]
+    assert violation(_example(name), contract) is None
+    if branch is not None:
+        assert violation(_example(name), contract, branch) is None
 
 
 @pytest.mark.parametrize(
@@ -45,13 +60,13 @@ def test_the_runners_run_task_result_keeps_its_contract() -> None:
     [("log", True), ("judge.feedback", True), ("judge.x.y", False), ("Judge.x", False)],
 )
 def test_a_text_is_named_by_its_output_or_a_programs(name: str, kept: bool) -> None:
-    example = json.loads(sibling("runner", "examples", "result-v6.json").read_text("utf-8"))
+    example = json.loads((EXAMPLES / "result-v6.json").read_text("utf-8"))
     example["once"]["texts"]["log"]["name"] = name
     assert (violation(example, "result", "result_v6") is None) is kept
 
 
 def test_a_results_outcome_is_an_outcome_word_as_the_primitive_contract_says() -> None:
-    example = json.loads(sibling("runner", "examples", "result-v6.json").read_text("utf-8"))
+    example = json.loads((EXAMPLES / "result-v6.json").read_text("utf-8"))
     example["once"]["outcomes"]["solution"] = "Finished"
     assert violation(example, "result", "result_v6") == (
         "at once/outcomes/solution: 'Finished' does not match '^[a-z][a-z_]*$'"

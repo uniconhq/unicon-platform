@@ -1,9 +1,5 @@
-"""Sign-in through the host's OpenID Connect provider. `start` builds the
-redirect and what checks the answer; `complete`, an action, exchanges the
-code the host sends back, checks the state and the nonce, creates the
-session, and ends the one the browser had before, together. `sign_up_url`
-is where a person creates an account at the host, and `forge_url` where a
-browser reaches the host's own pages.
+"""Sign-in through the host's OpenID Connect provider: the redirect, and the
+code exchange that checks state and nonce and makes the session.
 """
 
 import base64
@@ -32,9 +28,7 @@ STATE_PREFIX = 8
 
 @dataclass(frozen=True, slots=True)
 class SignInAttempt:
-    """What the caller keeps between the redirect and the answer, in a signed
-    short-lived cookie: the verifier, the state, the nonce and where to land.
-    """
+    """Kept in a signed short-lived cookie between the redirect and the answer."""
 
     state: str
     verifier: str
@@ -49,31 +43,29 @@ class SignInStart:
 
 
 def start(next_candidate: str | None, *, setup: ActionSetup | None = None) -> SignInStart:
-    forge = setup_or_held(setup).forge
+    adapters = setup_or_held(setup).adapters
     attempt = SignInAttempt(
         state=secrets.token_urlsafe(STATE_BYTES),
         verifier=_new_verifier(),
         nonce=secrets.token_urlsafe(NONCE_BYTES),
         next=safe_next(next_candidate),
     )
-    url = forge.identity.sign_in_url(
+    url = adapters.identity.sign_in_url(
         state=attempt.state, code_challenge=_challenge(attempt.verifier), nonce=attempt.nonce
     )
     return SignInStart(url=url, attempt=attempt)
 
 
 def sign_up_url(*, setup: ActionSetup | None = None) -> str | None:
-    """Where a person creates an account at the host, or none while sign-up
-    is closed.
-    """
-    return setup_or_held(setup).forge.identity.sign_up_url()
+    """None while sign-up is closed."""
+    return setup_or_held(setup).adapters.identity.sign_up_url()
 
 
-def forge_url(*, setup: ActionSetup | None = None) -> str:
-    """Where a browser reaches the host's own pages: sign-in, sign-up and
-    the account settings, which the platform links to and does not serve.
+def forgejo_url(*, setup: ActionSetup | None = None) -> str:
+    """The host's sign-in, sign-up and account settings pages, which the
+    platform links to and does not serve.
     """
-    return setup_or_held(setup).forge.identity.public_url()
+    return setup_or_held(setup).adapters.identity.public_url()
 
 
 @action
@@ -87,11 +79,8 @@ async def complete(
     user_agent: str | None,
     previous_session_id: uuid.UUID | None = None,
 ) -> tuple[Session, str]:
-    """Finish a sign-in and return the new session and where to land. The
-    session the browser already had, `previous_session_id`, is ended in the
-    same transaction, so the new one is never saved while the old one stays
-    working. A mismatched state or nonce is refused, no session is created
-    and the previous one is left as it was.
+    """The session the browser already had is ended in the same transaction,
+    so the new one is never saved while the old one stays working.
     """
     if attempt is None:
         log.info("sign_in.refused", reason="attempt", state=state[:STATE_PREFIX])
@@ -102,7 +91,7 @@ async def complete(
         log.info("sign_in.refused", reason="state", state=state[:STATE_PREFIX])
         raise SignInInvalid("This sign-in did not start here. Start again from the sign-in page.")
     try:
-        signed = await ctx.forge.identity.complete_sign_in(code=code, verifier=attempt.verifier)
+        signed = await ctx.adapters.identity.complete_sign_in(code=code, verifier=attempt.verifier)
     except Forbidden as exc:
         log.info("sign_in.refused", reason="code", state=state[:STATE_PREFIX])
         raise SignInInvalid(

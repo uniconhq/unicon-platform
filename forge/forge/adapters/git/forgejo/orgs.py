@@ -1,8 +1,7 @@
 """The org area over Forgejo. An org is a `public` organization owned by the
 platform account, since a workflow's owner must be public for its calls to
-run, with the three role teams, the labels threads are marked with, and one
-org-level webhook signed with the org's own secret, each made by an
-operation of its own. Deleting the org takes all of them with it.
+run, with the three role teams and the labels threads are marked with, each
+made by an operation of its own. Deleting the org takes all of them with it.
 """
 
 from typing import Any
@@ -17,11 +16,6 @@ from forge.domain.identity import PLATFORM, AsUser, User
 from forge.domain.ids import OrgId
 from forge.domain.names import OrgProfile
 from forge.domain.roles import Role, RoleGrant, Scope
-
-HOOK_TYPE = "forgejo"
-HOOK_EVENTS = ["push", "create", "delete", "issues", "issue_comment", "repository"]
-
-OWNERS_TEAM = "Owners"
 
 
 class ForgejoOrgs:
@@ -72,31 +66,11 @@ class ForgejoOrgs:
                 json={"name": label, "color": colour},
             )
 
-    async def create_event_push(self, name: OrgId, *, url: str, secret: str) -> None:
-        """One org-level webhook to `url`, kept if one is already there. Forgejo
-        allows a webhook only to the hosts `ALLOWED_HOST_LIST` names, which is
-        why the URL is the platform's internal one.
-        """
-        for hook in await self._http.get_all(PLATFORM, f"/api/v1/orgs/{segment(name)}/hooks"):
-            if str((hook.get("config") or {}).get("url", "")) == url:
-                return
-        await self._http.call(
-            PLATFORM,
-            "POST",
-            f"/api/v1/orgs/{segment(name)}/hooks",
-            json={
-                "type": HOOK_TYPE,
-                "active": True,
-                "events": HOOK_EVENTS,
-                "config": {"url": url, "content_type": "json", "secret": secret},
-            },
-        )
-
     async def delete_org(self, name: OrgId) -> None:
-        """Forgejo removes an org's teams with their members, its labels and
-        its hooks along with it. It refuses an org that still owns a
+        """Forgejo removes an org's teams with their members and its labels
+        along with it. It refuses an org that still owns a
         repository with a server error (measured on 15.0.8), which reads as
-        a forge that is down, so the repositories are asked for first and
+        a Forgejo that is down, so the repositories are asked for first and
         any there is `Rejected`. An org's address answers 404 for a user, so
         this never reaches a person's account.
         """

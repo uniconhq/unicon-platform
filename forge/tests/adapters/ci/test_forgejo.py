@@ -1,16 +1,14 @@
 """The Forgejo CI adapter's calls on the wire: a run dispatched at the
-publication's tag by the platform with its inputs, a grading of a
-submission given a token of its own that reads that submission's repo
-alone, the tokens listed and deleted by their gradings, and the run and its
-artifacts read back as the platform, every page of them.
+publication's tag, a grading given a token of its own that reads that submission's
+repo alone, and the run and its artifacts read back as the platform, every page of them.
 """
 
-import base64
 import json
 import uuid
 
 import pytest
 
+from forge.adapters import http
 from forge.adapters.ci.forgejo import TOKEN_PREFIX, TOKEN_SCOPES
 from forge.adapters.ids import TaskRef, WorkspaceRef, publication_id, submission_id
 from forge.domain.errors import Rejected
@@ -19,17 +17,17 @@ from forge.domain.grading import (
     GRADE_FILE,
     SCORE_FILE,
     Dispatch,
-    RunInput,
-    RunState,
+    PipelineInput,
+    PipelineState,
 )
 from forge.domain.ids import OrgId, VersionId
 from forge.domain.names import EntrantOwner
 from forge.testing import EXEC_IMAGE, FakeClock
-from tests.adapters.ci.fake_forgejo import ADMIN, PASSWORD, PLATFORM_ACCOUNT, FakeForgejo
+from tests.adapters.ci.fake_forgejo import ADMIN, FakeForgejo
 
 ISLANDS = TaskRef("acme", "spring", "islands")
 ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
-RUN = RunInput(["r1"], ["small"], {"exec-mean": 5}, {"exec-mean": 256}, EXEC_IMAGE)
+RUN = PipelineInput(["r1"], ["small"], {"exec-mean": 5}, {"exec-mean": 256}, EXEC_IMAGE)
 
 
 def _score(results: str) -> Dispatch:
@@ -63,7 +61,7 @@ async def test_a_grading_reads_its_own_submission_with_a_token_of_its_own(
 
     run = await forgejo.grading.start(row, RUN)
 
-    given = json.loads(forgejo.runs[run.id].text)
+    given = json.loads(forgejo.pipelines[run].text)
     repo = f"acme/{ENTRANT.submission_repo(ISLANDS.task)}"
     assert (given["submission_repo"], given["submission_commit"]) == (repo, "c" * 40)
     assert forgejo.reads(given["submission_token"], repo)
@@ -71,9 +69,6 @@ async def test_a_grading_reads_its_own_submission_with_a_token_of_its_own(
     (minted,) = forgejo.tokens
     assert minted["name"] == f"{TOKEN_PREFIX}{row.grading}"
     assert minted["scopes"] == TOKEN_SCOPES
-    made = next(r for r in forgejo.seen if r.method == "POST" and r.url.path.endswith("/tokens"))
-    basic = base64.b64encode(f"{PLATFORM_ACCOUNT}:{PASSWORD}".encode()).decode()
-    assert made.headers["Authorization"] == f"Basic {basic}"
 
 
 async def test_another_grading_gets_another_token(clock: FakeClock) -> None:
@@ -81,10 +76,25 @@ async def test_another_grading_gets_another_token(clock: FakeClock) -> None:
     first = await forgejo.grading.start(_grading(1), RUN)
     second = await forgejo.grading.start(_grading(2), RUN)
 
-    tokens = [json.loads(forgejo.runs[run.id].text)["submission_token"] for run in (first, second)]
+    tokens = [
+        json.loads(forgejo.pipelines[run].text)["submission_token"] for run in (first, second)
+    ]
 
     assert tokens[0] != tokens[1]
     assert len(forgejo.tokens) == 2
+
+
+async def test_a_start_after_one_that_left_its_token_gives_a_new_one(clock: FakeClock) -> None:
+    forgejo = FakeForgejo(clock)
+    row = _grading(1)
+    await forgejo.grading.start(row, RUN)
+    [left] = forgejo.tokens
+
+    again = await forgejo.grading.start(row, RUN)
+
+    [token] = forgejo.tokens
+    given = json.loads(forgejo.pipelines[again].text)["submission_token"]
+    assert given == token["sha1"] != left["sha1"]
 
 
 async def test_a_gradings_token_is_listed_by_its_grading_and_deleted_by_it(
@@ -112,7 +122,7 @@ async def test_a_score_run_is_dispatched_at_the_tag_by_the_platform_with_its_lin
 
     run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
 
-    held = forgejo.runs[run.id]
+    held = forgejo.pipelines[run]
     assert (held.repo, held.workflow, held.ref) == (
         f"acme/{ISLANDS.repo}",
         SCORE_FILE,
@@ -133,18 +143,57 @@ async def test_a_run_is_read_as_the_platform(clock: FakeClock) -> None:
     forgejo = FakeForgejo(clock)
     run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
 
-    assert await forgejo.grading.run_state(ISLANDS.id, run.id) == RunState(
-        "waiting", None, clock.now()
-    )
+    assert await forgejo.grading.pipeline_state(ISLANDS.id, run) == PipelineState("waiting", None)
     read = [r for r in forgejo.seen if r.method == "GET"]
     assert {r.headers["Authorization"] for r in read} == {f"token {ADMIN}"}
+
+
+async def test_a_stuck_run_whose_jobs_are_not_found_is_read_without_them(
+    clock: FakeClock,
+) -> None:
+    forgejo = FakeForgejo(clock)
+    run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
+    forgejo.begin(run)
+    forgejo.strand(run)
+    forgejo.pipelines[run].jobs_gone = True
+
+    read = await forgejo.grading.pipeline_state(ISLANDS.id, run)
+
+    assert (read.status, read.jobs) == ("blocked", ())
+    assert not read.ended()
+
+
+async def test_a_job_listed_without_a_status_is_read_as_none_known(clock: FakeClock) -> None:
+    forgejo = FakeForgejo(clock)
+    run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
+    forgejo.begin(run)
+    forgejo.strand(run)
+    forgejo.pipelines[run].jobs = ["failure", None]
+
+    read = await forgejo.grading.pipeline_state(ISLANDS.id, run)
+
+    assert read.jobs == ("failure", "")
+    assert not read.ended()
 
 
 async def test_every_page_of_a_runs_artifacts_is_read_newest_first(clock: FakeClock) -> None:
     forgejo = FakeForgejo(clock)
     run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
-    made = [forgejo.upload(run.id, f"out-{index:02d}", b"zipped") for index in range(55)]
+    made = [forgejo.upload(run, f"out-{index:02d}", b"zipped") for index in range(55)]
 
-    listed = await forgejo.grading.artifacts(ISLANDS.id, run.id)
+    listed = await forgejo.grading.artifacts(ISLANDS.id, run)
 
     assert [each.id for each in listed] == made[::-1]
+
+
+async def test_a_run_whose_artifacts_do_not_end_is_refused_and_not_asked_for_again(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(http, "MAX_PAGES", 1)
+    forgejo = FakeForgejo(clock)
+    run = await forgejo.grading.start(_score("http://objects.test/runs.json"), RUN)
+    for index in range(55):
+        forgejo.upload(run, f"out-{index:02d}", b"zipped")
+
+    with pytest.raises(Rejected, match="did not end within 1 pages"):
+        await forgejo.grading.artifacts(ISLANDS.id, run)

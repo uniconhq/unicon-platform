@@ -6,7 +6,7 @@ export function Slot({ name }: { name: string }) {
   return <code className={classes.slot}>{name}</code>;
 }
 
-/** A block's words as forge writes them, each `slot` set apart. */
+/** A block's words as the server writes them, each `slot` set apart. */
 export function BlockWords({ words }: { words: string }) {
   return words
     .split('`')

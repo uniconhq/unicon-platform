@@ -1,15 +1,6 @@
-"""A person's upload through the routes: a slot naming where to send the
-file, the bytes through the upload door, and the completion once the forge
-holds them. A file the forge already holds needs no upload at all.
-
-The door is what the proxy asks before it reads a body. It answers 204 and
-two headers for the owner's own waiting upload of exactly the length the
-request carries; everything else is 403 with no reason, so nothing is
-learned from which refusal it was. It is left out of the OpenAPI document,
-because its answer carries a credential.
-
-Also here: the refusals a slot meets, each with its code; someone else's
-upload is no such upload; and every route needs a session.
+"""A person's upload through the routes: a slot, the bytes through the upload
+door the proxy asks before it reads a body, and the completion once Forgejo
+holds them. The door answers 403 with no reason, so nothing is learned from which refusal it was.
 """
 
 import hashlib
@@ -19,7 +10,7 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.testing import FakeClock, FakeForge, Setup
+from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.integration.conftest import (
     ORIGIN,
@@ -56,14 +47,14 @@ async def _door(client: httpx.AsyncClient, upload_id: str, length: int) -> httpx
     )
 
 
-async def test_a_file_goes_through_the_door_and_is_verified_by_the_forge(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_a_file_goes_through_the_door_and_is_verified_by_forgejo(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     slot = await client.post(UPLOADS, json=_ask(len(SOURCE)), headers=ORIGIN)
     body = slot.json()
     door = await _door(client, body["id"], len(SOURCE))
     entered.uploads.send(
-        door.headers["X-Forge-Path"], door.headers["X-Forge-Authorization"], SOURCE
+        door.headers["X-Forgejo-Path"], door.headers["X-Forgejo-Authorization"], SOURCE
     )
     completed = await client.post(f"{UPLOADS}/{body['id']}/complete", headers=ORIGIN)
     again = await client.post(f"{UPLOADS}/{body['id']}/complete", headers=ORIGIN)
@@ -85,8 +76,8 @@ async def test_a_file_goes_through_the_door_and_is_verified_by_the_forge(
     assert again.json() == completed.json()
 
 
-async def test_a_file_the_forge_already_holds_is_ready_with_nothing_to_send(
-    client: httpx.AsyncClient, entered: FakeForge
+async def test_a_file_forgejo_already_holds_is_ready_with_nothing_to_send(
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await upload(client, entered, SOURCE)
 
@@ -100,7 +91,7 @@ async def test_a_file_the_forge_already_holds_is_ready_with_nothing_to_send(
 
 
 async def test_the_door_answers_where_the_bytes_go_and_what_to_present(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     body = (await client.post(UPLOADS, json=_ask(len(SOURCE)), headers=ORIGIN)).json()
 
@@ -108,14 +99,14 @@ async def test_the_door_answers_where_the_bytes_go_and_what_to_present(
 
     # The path names the repository, the digest and the length; nothing of
     # the browser's request builds it.
-    assert DIGEST in door.headers["X-Forge-Path"]
-    assert str(len(SOURCE)) in door.headers["X-Forge-Path"]
-    assert door.headers["X-Forge-Authorization"].startswith("Basic ")
+    assert DIGEST in door.headers["X-Forgejo-Path"]
+    assert str(len(SOURCE)) in door.headers["X-Forgejo-Path"]
+    assert door.headers["X-Forgejo-Authorization"].startswith("Basic ")
     assert door.content == b""
 
 
 async def test_the_door_refuses_everything_that_is_not_this_upload_now(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     body = (await client.post(UPLOADS, json=_ask(len(SOURCE)), headers=ORIGIN)).json()
 
@@ -135,11 +126,11 @@ async def test_the_door_refuses_everything_that_is_not_this_upload_now(
     assert {answer.json()["detail"] for answer in answers} == {
         "That upload cannot be sent. Start the upload again."
     }
-    assert all("X-Forge-Authorization" not in answer.headers for answer in answers)
+    assert all("X-Forgejo-Authorization" not in answer.headers for answer in answers)
 
 
 async def test_the_door_will_not_open_twice_for_an_upload_that_arrived(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     made = await upload(client, entered, SOURCE)
 
@@ -148,14 +139,14 @@ async def test_the_door_will_not_open_twice_for_an_upload_that_arrived(
     assert again.status_code == 403
 
 
-async def test_the_door_needs_a_session(client: httpx.AsyncClient, entered: FakeForge) -> None:
+async def test_the_door_needs_a_session(client: httpx.AsyncClient, entered: FakeAdapters) -> None:
     body = (await client.post(UPLOADS, json=_ask(len(SOURCE)), headers=ORIGIN)).json()
     client.cookies.clear()
 
     refused = await _door(client, body["id"], len(SOURCE))
 
     assert refused.status_code == 401
-    assert "X-Forge-Authorization" not in refused.headers
+    assert "X-Forgejo-Authorization" not in refused.headers
 
 
 def test_the_door_is_not_in_the_openapi_document(app: FastAPI) -> None:
@@ -165,7 +156,7 @@ def test_the_door_is_not_in_the_openapi_document(app: FastAPI) -> None:
 
 
 async def test_bytes_that_have_not_arrived_are_not_ready(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     slot = (await client.post(UPLOADS, json=_ask(len(SOURCE)), headers=ORIGIN)).json()
 
@@ -176,7 +167,7 @@ async def test_bytes_that_have_not_arrived_are_not_ready(
 
 
 async def test_someone_elses_upload_is_no_such_upload(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     made = await upload(client, entered, SOURCE)
     await enter(client, entered, held_setup, 8)
@@ -209,7 +200,7 @@ async def test_someone_elses_upload_is_no_such_upload(
 )
 async def test_a_slot_the_task_does_not_take_is_refused_with_its_code(
     client: httpx.AsyncClient,
-    entered: FakeForge,
+    entered: FakeAdapters,
     fields: dict[str, object],
     status: int,
     code: str,
@@ -222,7 +213,7 @@ async def test_a_slot_the_task_does_not_take_is_refused_with_its_code(
 
 
 async def test_a_person_who_may_not_submit_is_refused_a_slot(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup, clock: FakeClock
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup, clock: FakeClock
 ) -> None:
     await run_contest(client, visibility="everyone")
     await publish(client)
@@ -238,7 +229,7 @@ async def test_a_person_who_may_not_submit_is_refused_a_slot(
 
 
 async def test_the_upload_routes_need_a_session(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     made = await upload(client, entered, SOURCE)
     client.cookies.clear()

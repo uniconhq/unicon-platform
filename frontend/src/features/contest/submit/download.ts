@@ -1,5 +1,5 @@
 import { apiClient } from '@/api/client';
-import type { ShownFile } from '@/api/types';
+import type { ShownFile } from '@/api/schema';
 import type { FilesAsk } from '@/ui/scored/ShownInputs';
 
 /**

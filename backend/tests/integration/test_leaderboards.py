@@ -1,12 +1,6 @@
-"""The leaderboard, hold and marks routes: each caller reads a leaderboard as its
-audience lets them, staff every leaderboard, row and cell, an entrant and a
-visitor with no cookie a leaderboard for everyone, told what a cell counted only
-on their own row, its numbers exact decimal strings; a manager of the
-contest ends its hold early, asked first, and an observer reads where it
-stands; the contest home carries an entrant's own row of each leaderboard; and a
-row's marks on a task, up to the task's `marks`, refused on another's
-submission and frozen at the row's close, only while a leaderboard reads which
-submissions it marks.
+"""The leaderboard, freeze and marks routes: each caller reads a leaderboard as its
+audience lets them, a manager of the contest ends its freeze early, and a row's
+marks on a task, frozen at the row's close.
 """
 
 import re
@@ -14,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
-from forge.testing import FakeClock, FakeForge
+from forge.testing import FakeAdapters, FakeClock
 
 from tests.integration.conftest import (
     CONTEST,
@@ -47,8 +41,8 @@ leaderboards:
       tries: {block: count, over: {results: sum}}
     display: [tries]
 """
-HOLD = "hold: {from: 2026-09-26T12:30:00Z, until: staff}\n"
-"""A hold from half an hour after the tests' clock starts, inside the contest."""
+FREEZE = "freeze: {from: 2026-09-26T12:30:00Z, until: organisers}\n"
+"""A freeze from half an hour after the tests' clock starts, inside the contest."""
 MARKED = """\
 leaderboards:
   final:
@@ -58,33 +52,33 @@ leaderboards:
 
 
 async def _settings(
-    client: httpx.AsyncClient, forge: FakeForge, leaderboards: str, marks: int = 0
+    client: httpx.AsyncClient, fake: FakeAdapters, leaderboards: str, marks: int = 0
 ) -> None:
     """acme/spring's settings with `leaderboards` and, given `marks`, that many
     marks on sum, written by ada, leaving carol signed in.
     """
-    await sign_in_as(client, forge, 7)
+    await sign_in_as(client, fake, 7)
     settings = await read(client, f"{CONTEST}/files/contest.yaml")
     content = re.sub(r"(?ms)^leaderboards:.*?(?=^\S|\Z)", "", settings["content"])
     content = content.rstrip("\n") + "\n" + leaderboards
     if marks:
-        content = re.sub(r"(?m)^(\s*- id: sum)$", rf"\1\n    marks: {marks}", content)
+        content = re.sub(r"(?m)^(\s*)- id: sum$", rf"\1- id: sum\n\1  marks: {marks}", content)
     written = await client.put(
         f"{CONTEST}/files/contest.yaml",
         json={"encoding": "utf-8", "content": content, "token": settings["token"], "confirm": True},
         headers=ORIGIN,
     )
     assert written.status_code == 200, written.text
-    await sign_in_as(client, forge, 20)
+    await sign_in_as(client, fake, 20)
 
 
 async def _graded(
-    client: httpx.AsyncClient, forge: FakeForge, key: str, verdict: str = "accepted"
+    client: httpx.AsyncClient, fake: FakeAdapters, key: str, verdict: str = "accepted"
 ) -> None:
-    """A submission by the signed-in contestant, its pipeline run with its
+    """A submission by the signed-in entrant, its pipeline run with its
     one run judged `verdict`.
     """
-    made = await upload(client, forge, f"print({key!r})\n".encode())
+    made = await upload(client, fake, f"print({key!r})\n".encode())
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -100,9 +94,9 @@ async def _graded(
     await run_pipelines(client, verdict=verdict)
 
 
-def _standings(carols: str, told: bool, staff: bool = False) -> dict[str, Any]:
+def _standings(carols: str, told: bool, organiser: bool = False) -> dict[str, Any]:
     """The leaderboard for everyone with carol's row alone, her one
-    submission accepted, as staff, carol and a visitor read it; staff alone
+    submission accepted, as organisers, carol and a visitor read it; organisers alone
     are told the bounds."""
     counted: list[Any] | None = [{"task": "sum", "number": 1}] if told else None
     waiting: list[Any] | None = [] if told else None
@@ -114,18 +108,18 @@ def _standings(carols: str, told: bool, staff: bool = False) -> dict[str, Any]:
             {
                 "name": "score",
                 "decimals": 1,
-                "at_least": "0" if staff else None,
-                "at_most": "1" if staff else None,
+                "at_least": "0" if organiser else None,
+                "at_most": "1" if organiser else None,
                 "self_reported": [],
             }
         ],
         "sort": [{"column": "score", "way": "desc"}],
         "dropped": [],
-        "held_from": None,
+        "frozen_from": None,
         "rows": [
             {
                 "place": 1,
-                "row": {"entrant": carols, "name": "carol"},
+                "entrant": {"id": carols, "name": "carol"},
                 "cells": [
                     {
                         "column": "score",
@@ -137,16 +131,16 @@ def _standings(carols: str, told: bool, staff: bool = False) -> dict[str, Any]:
                         "waiting": waiting,
                     }
                 ],
-                "held": 0,
+                "frozen": 0,
                 "grading": 0 if told else None,
             }
         ],
-        "staff": staff,
+        "as_organiser": organiser,
     }
 
 
 async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     carols = await entrant_of(client)
     await _settings(client, entered, SETTINGS)
@@ -160,8 +154,8 @@ async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
     public_one = await client.get(f"{PUBLIC}/standings")
     public_private = await client.get(f"{PUBLIC}/private")
     await sign_in_as(client, entered, 7)
-    staff = await client.get(LEADERBOARDS)
-    staff_one = await client.get(f"{LEADERBOARDS}/standings")
+    organisers = await client.get(LEADERBOARDS)
+    one_leaderboard = await client.get(f"{LEADERBOARDS}/standings")
     other = await client.get(f"{LEADERBOARDS}/nothing")
     organise = await client.get(f"{CONTEST}/organise/leaderboards")
 
@@ -171,12 +165,12 @@ async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
     assert one.json() == _standings(carols, told=True)
     assert (public.status_code, public.json()) == (200, [_standings(carols, told=False)])
     assert public_one.json() == _standings(carols, told=False)
-    # The leaderboard with no audience is staff's alone.
+    # The leaderboard with no audience is the organisers' alone.
     for refused in (not_hers, public_private):
         assert (refused.status_code, refused.json()["code"]) == (404, "not_found")
-    assert staff.status_code == 200, staff.text
-    standings, private = staff.json()
-    assert standings == staff_one.json() == _standings(carols, told=True, staff=True)
+    assert organisers.status_code == 200, organisers.text
+    standings, private = organisers.json()
+    assert standings == one_leaderboard.json() == _standings(carols, told=True, organiser=True)
     assert private["rows"][0]["cells"] == [
         {
             "column": "tries",
@@ -192,52 +186,52 @@ async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
     assert organise.status_code == 404
 
 
-async def test_a_manager_of_the_contest_ends_its_hold_early_asked_first(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+async def test_a_manager_of_the_contest_ends_its_freeze_early_asked_first(
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
-    await _settings(client, entered, HOLD + SETTINGS)
+    await _settings(client, entered, FREEZE + SETTINGS)
     clock.advance(timedelta(hours=1))
     await _graded(client, entered, "key-0001-aaaa")
     client.cookies.clear()
-    held = (await client.get(f"{PUBLIC}/standings")).json()
+    frozen = (await client.get(f"{PUBLIC}/standings")).json()
     await sign_in_as(client, entered, 7)
 
-    before = await client.get(f"{CONTEST}/hold")
-    asked = await client.post(f"{CONTEST}/hold/end", json={}, headers=ORIGIN)
-    ended = await client.post(f"{CONTEST}/hold/end", json={"confirm": True}, headers=ORIGIN)
-    again = await client.post(f"{CONTEST}/hold/end", json={"confirm": True}, headers=ORIGIN)
+    before = await client.get(f"{CONTEST}/freeze")
+    asked = await client.post(f"{CONTEST}/freeze/end", json={}, headers=ORIGIN)
+    ended = await client.post(f"{CONTEST}/freeze/end", json={"confirm": True}, headers=ORIGIN)
+    again = await client.post(f"{CONTEST}/freeze/end", json={"confirm": True}, headers=ORIGIN)
     client.cookies.clear()
     after = (await client.get(f"{PUBLIC}/standings")).json()
 
-    # A visitor reads every row as it stood at the hold's from until the
-    # hold ends: carol's submission came after it, so it is held until then.
-    assert held["held_from"] == "2026-09-26T12:30:00Z"
+    # A visitor reads every row as it stood at the freeze's from until the
+    # freeze ends: carol's submission came after it, so it is frozen until then.
+    assert frozen["frozen_from"] == "2026-09-26T12:30:00Z"
     assert before.json() == {
         "from": "2026-09-26T12:30:00Z",
-        "until": "staff",
-        "holding": True,
+        "until": "organisers",
+        "active": True,
         "ended_by": None,
         "ended_by_name": None,
         "ended_at": None,
     }
     assert (asked.status_code, asked.json()["code"]) == (409, "confirmation_required")
-    assert asked.json()["action"] == "end_hold"
+    assert asked.json()["action"] == "end_freeze"
     assert ended.status_code == 200, ended.text
-    assert {key: ended.json()[key] for key in ("holding", "ended_by", "ended_by_name")} == {
-        "holding": False,
+    assert {key: ended.json()[key] for key in ("active", "ended_by", "ended_by_name")} == {
+        "active": False,
         "ended_by": 7,
         "ended_by_name": "ada",
     }
     assert again.json() == ended.json()
-    assert after["held_from"] is None
-    [held_row] = held["rows"]
+    assert after["frozen_from"] is None
+    [frozen_row] = frozen["rows"]
     [after_row] = after["rows"]
-    assert (held_row["cells"][0]["number"], held_row["held"]) == ("0", 1)
-    assert (after_row["cells"][0]["number"], after_row["held"]) == ("1", 0)
+    assert (frozen_row["cells"][0]["number"], frozen_row["frozen"]) == ("0", 1)
+    assert (after_row["cells"][0]["number"], after_row["frozen"]) == ("1", 0)
 
 
 async def test_the_contest_home_carries_the_entrants_own_row_of_each_leaderboard(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     carols = await entrant_of(client)
     await _settings(client, entered, SETTINGS)
@@ -248,8 +242,8 @@ async def test_the_contest_home_carries_the_entrants_own_row_of_each_leaderboard
     assert home["standing"] == [_standings(carols, told=True)]
 
 
-async def test_a_row_marks_its_own_submissions_up_to_the_tasks_marks_until_its_close(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+async def test_an_entrant_marks_their_own_submissions_up_to_the_tasks_marks_until_their_close(
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     await _settings(client, entered, MARKED, marks=1)
     await _graded(client, entered, "key-0001-aaaa")
@@ -284,7 +278,7 @@ async def test_a_row_marks_its_own_submissions_up_to_the_tasks_marks_until_its_c
 
 
 async def test_a_task_no_leaderboard_reads_the_marks_of_takes_no_marks(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _settings(client, entered, SETTINGS)
 
@@ -296,7 +290,7 @@ async def test_a_task_no_leaderboard_reads_the_marks_of_takes_no_marks(
 
 
 async def test_the_leaderboard_routes_need_a_session_but_the_public_ones(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     client.cookies.clear()
 
@@ -312,7 +306,7 @@ async def test_the_leaderboard_routes_need_a_session_but_the_public_ones(
 
 
 async def test_a_save_of_the_contests_settings_refuses_a_leaderboard_at_its_path(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
     settings = await read(client, f"{CONTEST}/files/contest.yaml")
@@ -332,7 +326,7 @@ async def test_a_save_of_the_contests_settings_refuses_a_leaderboard_at_its_path
 
 
 async def test_a_save_of_the_contests_settings_with_nothing_to_report_answers_no_notes(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
     settings = await read(client, f"{CONTEST}/files/contest.yaml")
@@ -353,7 +347,7 @@ async def test_a_save_of_the_contests_settings_with_nothing_to_report_answers_no
 
 
 async def test_organisers_read_a_submission_scored_with_everything_filled_in(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     carols = await entrant_of(client)
     await _graded(client, entered, "key-0001-aaaa")
@@ -395,7 +389,7 @@ async def test_organisers_read_a_submission_scored_with_everything_filled_in(
 
 
 async def test_organisers_pick_one_row_with_such_a_submission(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     carols = await entrant_of(client)
     await _graded(client, entered, "key-0001-aaaa")

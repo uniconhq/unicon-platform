@@ -1,5 +1,5 @@
 """What a test needs to run the package: a Postgres of its own, migrated, the
-in-memory forge with two users, a clock a test can move, and a setup and a
+in-memory git host with two users, a clock a test can move, and a setup and a
 context over them. Load it as a pytest plugin, with `-p forge.testing` in the
 pytest configuration or `pytest_plugins = ["forge.testing"]` in a conftest.
 `UNICON_TEST_DATABASE_URL` names a server the tests may create databases on;
@@ -9,38 +9,16 @@ A test calls an action with `ctx` to run it inside the test's unit of work,
 or with `setup` to have it open and commit one of its own. The setup files
 every org, contest and task a test names under its name, so the ids a test
 writes down read as the names it made things with, `acme/spring/sum`; a
-deployment files them under random keys. A test of the difference asks for
-`setup_with_random_keys`, a setup over the same forge and database that
-makes random keys as a deployment does, or `held_setup_with_random_keys`
-for a dependant's. A dependant that
-calls actions with neither, as the backend does, asks for `held_setup`, which
-makes `setup` the one forge holds for the test and lets go of it afterwards.
+deployment files them under random keys. A dependant that calls actions with
+neither, as the backend does, asks for `held_setup`, which makes `setup` the
+one forge holds for the test and lets go of it afterwards.
 
 A dependant imports `forge.api` and this module and nothing else of the
 package, so this module also re-exports what a dependant's test needs to
-arrange the fake: `FakeForge`, `Settings` for a settings override, and the
-domain types a test builds, `OrgId`, `RunId` and `AsUser`, and `Setup`
-to type the setup a fixture hands over. `logged` reads back the records a
-test caused, in the shape they are written. `register_entrant` writes the
-rows that put people in an entrant of a contest, for a test of what
-registration decides; `name_places` gives the org,
-contest and task ids a test made straight at the fake the names a route
-finds them by, each its own last part; and `seed_classic` puts the
-workflow `unicon/classic@v6`, a test's own, and the primitive it uses at
-the fake, from `CLASSIC`, a copy of deploy's dev seed's
-`devseed/workflows/judgekit/classic/v1`, and `PRIMITIVES`, a copy of the
-primitive's `primitive.yaml`. The package's own tests check the copies
-agree with their repos when those are checked out beside this one.
-`classic_task` is a task on that workflow, and `start_classic` writes it
-at a new task as its draft.
-`RUN_WORKFLOWS` names the folder in deploy's checkout of each workflow its
-dev seed makes, by the reference a test gives it, for a test that reads one
-with its own files.
-`machine_steps` gives what a machine does for the run of a grading the
-fake CI started, for a dependant's test that plays the machine and uploads
-the run's artifacts.
+arrange the fake.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -54,7 +32,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.db.migrations import upgrade_to_head
 from forge.db.tables import Entrant, EntrantMember, Grading, Name, metadata
 from forge.domain import exact_json
@@ -66,9 +44,9 @@ from forge.domain.clock import FakeClock
 from forge.domain.content import ConflictToken, Edit
 from forge.domain.definitions import STARTER_STATEMENT, STATEMENT_FILE, TASK_FILE
 from forge.domain.identity import PLATFORM, AsUser
-from forge.domain.ids import ContestId, OrgId, RunId, TaskId, VersionId
+from forge.domain.ids import ContestId, OrgId, PipelineId, TaskId, VersionId
 from forge.domain.keys import key_from_name, random_key
-from forge.domain.primitives import PrimitiveDeclaration
+from forge.domain.primitives import DECLARATION_FILE, EXEC_DECLARATION, PrimitiveDeclaration
 from forge.domain.run_workflow import RunWorkflowCheck, WorkflowFiles, check_run_workflow
 from forge.domain.workflow_boxes import flatten, placed
 from forge.domain.workflow_definition import VALUES_FILE, RunWorkflow
@@ -77,56 +55,59 @@ from forge.log import JsonFormatter
 from forge.runtime.context import Context
 from forge.runtime.held import hold, release
 from forge.runtime.setup import Setup
-from forge.settings import TEST_VALUES, Settings
+from forge.settings import KEY_BYTES, Settings
 
 if TYPE_CHECKING:
     from forge.services.access import Organiser
-    from forge.services.task_save.records import Draft, Preparing, Published
+    from forge.services.tasks.save.records import Draft, Preparing, Published
 
-__all__ = [
-    "APP_URL",
-    "CALLBACK",
-    "CALLBACK_PATH",
-    "CLASSIC",
-    "CLASSIC_REQUEST",
-    "FORGE_URL",
-    "RUN_WORKFLOWS",
-    "AsUser",
-    "FakeClock",
-    "FakeForge",
-    "MachineStep",
-    "OrgId",
-    "RunId",
-    "Settings",
-    "Setup",
-    "classic_task",
-    "head_request",
-    "logged",
-    "machine_steps",
-    "name_places",
-    "prepared",
-    "register_entrant",
-    "request_text",
-    "save_task",
-    "seed_classic",
-    "start_classic",
-    "workflow_files",
-]
 
 SERVER_URL_VARIABLE = "UNICON_TEST_DATABASE_URL"
 APP_URL = "http://app.test"
-EXEC_IMAGE = TEST_VALUES["exec_image"]
-FORGE_URL = "http://forge.test"
+EXEC_IMAGE = "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64
+STANDARD_IMAGE = "ghcr.io/uniconhq/standard@sha256:" + "0" * 64
+FORGEJO_URL = "http://forgejo.test"
 CALLBACK_PATH = "/api/v1/auth/callback"
 CALLBACK = f"{APP_URL}{CALLBACK_PATH}"
+
+TEST_KEY = base64.urlsafe_b64encode(bytes(KEY_BYTES)).decode().rstrip("=")
+
+TEST_VALUES: dict[str, Any] = {
+    "public_url": "http://localhost:8080",
+    "database_url": "postgresql+psycopg://unicon:unicon@localhost:5432/unicon",
+    "token_encryption_key": TEST_KEY,
+    "session_signing_key": TEST_KEY,
+    "event_secret": TEST_KEY,
+    "git_host": "fake",
+    "forgejo_public_url": "http://localhost:3300",
+    "exec_image": EXEC_IMAGE,
+    "standard_image": STANDARD_IMAGE,
+    "places_ahead": False,
+    "retry_failed": False,
+}
+
+
+def settings_for_tests(**overrides: Any) -> Settings:
+    """A complete configuration against the in-memory adapters that reads
+    nothing from the environment. Places are not made ahead and a failed
+    grading is not retried, since that work runs beside the test and would
+    race what it checks; a test of either turns it on.
+    """
+    return Settings(**(TEST_VALUES | overrides))
+
+
+os.environ.setdefault(
+    EXEC_DECLARATION, str(Path.cwd().parent / "primitive-exec" / DECLARATION_FILE)
+)
+# exec's own file, from its checkout beside the repo whose tests run, so no
+# copy of it can fall behind.
 
 _FORMATTER = JsonFormatter()
 
 _TESTING_DATA = Path(__file__).parent / "testing_data"
 _CLASSIC = _TESTING_DATA / "classic"
 CLASSIC_REQUEST = load_mapping("the workflow", (_CLASSIC / "request.yaml").read_bytes())
-"""`unicon/classic@v6`'s request, a copy of deploy's
-`devseed/workflows/judgekit/classic/v1`."""
+"""`unicon/classic@v6`'s request."""
 
 
 def workflow_files(request: bytes | str | dict[str, Any], **files: bytes) -> dict[str, bytes]:
@@ -135,7 +116,7 @@ def workflow_files(request: bytes | str | dict[str, Any], **files: bytes) -> dic
     beside `files` by their paths."""
     from forge.domain.primitives import exec_declaration
     from forge.domain.run_plan.records import EXEC_USE
-    from forge.services.workflow_boxes import primitive_use
+    from forge.services.publications.workflow_boxes import primitive_use
 
     given = request if isinstance(request, dict) else load_mapping("the workflow", request)
     uses: dict[str, Use] = {EXEC_USE: primitive_use(exec_declaration())}
@@ -153,15 +134,6 @@ CLASSIC = workflow_files(
 """`unicon/classic@v6`'s files, by their paths in the workflow, its
 `main.yml` and values file built from its request."""
 
-RUN_WORKFLOWS = {
-    "unicon/classic@v6": "devseed/workflows/judgekit/classic/v1",
-    "unicon/interactive@v4": "devseed/workflows/judgekit/interactive/v1",
-}
-"""Where deploy's dev seed keeps each workflow a test reads, by the
-reference it has at the fake: a folder holding its request and the files it
-reads, under deploy's top, for a test that reads one from deploy's
-checkout."""
-
 
 def check_written(
     workflow: RunWorkflow,
@@ -177,9 +149,9 @@ def check_written(
     return flat.workflow, placed(found, flat) if flat.rewritten else found
 
 
-async def seed_classic(fake: FakeForge) -> None:
+async def seed_classic(fake: FakeAdapters) -> None:
     """`unicon/classic@v6` public at the fake, as bootstrap makes it at a
-    real forge, so a task's first save finds a workflow its organiser can
+    real git host, so a task's first save finds a workflow its organiser can
     read.
     """
     workflow = await fake.workflows.create_workflow(PLATFORM, "unicon", "classic", CLASSIC)
@@ -221,7 +193,7 @@ def classic_task(name: str) -> tuple[dict[str, Any], dict[str, bytes]]:
     return request, files
 
 
-async def start_classic(fake: FakeForge, task: str, title: str) -> None:
+async def start_classic(fake: FakeAdapters, task: str, title: str) -> None:
     """The new task of id `task` made `classic_task(title)`, its files built
     as a draft save builds them, written at the fake as the platform. Its
     statement is the starter's already."""
@@ -302,16 +274,16 @@ class MachineStep:
 
 
 async def machine_steps(setup: Setup, grading: uuid.UUID) -> list[MachineStep]:
-    """The steps of the grading's run in the order they run, each with the
+    """The steps of the grading's pipeline in the order they run, each with the
     runs it did not skip, as the plan at its publication lays them out."""
-    from forge.services import gradings, run_read
+    from forge.services.grading import read_artifacts
 
     async with setup.unit_of_work() as ctx:
         row = await ctx.db.get(Grading, grading)
         assert row is not None
-        plan, _ = await run_read.plan_of(ctx, row)
-        skipped = await run_read.skipped_of(ctx, row, plan)
-    expected = run_read.expected_steps(plan, gradings.kind_of(row), skipped)
+        plan, _ = await read_artifacts.plan_of(ctx, row)
+        skipped = await read_artifacts.skipped_of(ctx, row, plan)
+    expected = read_artifacts.expected_steps(plan, row.pipeline, skipped)
     return [
         MachineStep(
             step, None if held.runs is None else tuple(sorted(held.runs)), bool(held.step.compiled)
@@ -454,25 +426,10 @@ class ProcessDatabase:
 @pytest.fixture
 def migrated_database_url(process_database: ProcessDatabase) -> Iterator[str]:
     """A database at the latest migration with nothing in it, the process's
-    own, emptied again when the test ends. A test that moves the schema
-    takes `private_migrated_database_url` instead.
+    own, emptied again when the test ends.
     """
     yield process_database.url
     process_database.empty()
-
-
-@pytest.fixture
-def private_migrated_database_url(migrated_template: str) -> Iterator[str]:
-    """A database of its own at the latest migration, copied from the
-    template and dropped when the test ends, for a test that moves the
-    schema, which the shared one must never be.
-    """
-    server_url = _server_url()
-    name = _create(server_url, template=migrated_template)
-    try:
-        yield _database(server_url, name)
-    finally:
-        _drop(server_url, name)
 
 
 def _create(server_url: str, *, template: str | None = None) -> str:
@@ -539,8 +496,8 @@ def _database(server_url: str, name: str) -> str:
 
 @pytest.fixture
 def settings(migrated_database_url: str) -> Settings:
-    return Settings.for_tests(
-        database_url=migrated_database_url, public_url=APP_URL, forge_public_url=FORGE_URL
+    return settings_for_tests(
+        database_url=migrated_database_url, public_url=APP_URL, forgejo_public_url=FORGEJO_URL
     )
 
 
@@ -550,19 +507,19 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def fake(clock: FakeClock) -> FakeForge:
-    """The in-memory forge with two users, `ada` (7) signed in and `bob` (8)."""
-    forge = FakeForge(public_url=FORGE_URL, sign_in_redirect_uri=CALLBACK, clock=clock)
-    forge.add_user(7, "ada", name="Ada Lovelace", email="ada@example.test")
-    forge.add_user(8, "bob")
-    forge.signed_in_user_id = 7
-    return forge
+def fake(clock: FakeClock) -> FakeAdapters:
+    """The in-memory git host with two users, `ada` (7) signed in and `bob` (8)."""
+    adapters = FakeAdapters(public_url=FORGEJO_URL, sign_in_redirect_uri=CALLBACK, clock=clock)
+    adapters.add_user(7, "ada", name="Ada Lovelace", email="ada@example.test")
+    adapters.add_user(8, "bob")
+    adapters.signed_in_user_id = 7
+    return adapters
 
 
 @pytest.fixture
-async def setup(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncIterator[Setup]:
+async def setup(settings: Settings, fake: FakeAdapters, clock: FakeClock) -> AsyncIterator[Setup]:
     built = Setup.build(
-        settings, callback_path=CALLBACK_PATH, forge=fake, clock=clock, keys=key_from_name
+        settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock, keys=key_from_name
     )
     try:
         yield built
@@ -572,13 +529,13 @@ async def setup(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncI
 
 @pytest.fixture
 async def setup_with_random_keys(
-    settings: Settings, fake: FakeForge, clock: FakeClock
+    settings: Settings, fake: FakeAdapters, clock: FakeClock
 ) -> AsyncIterator[Setup]:
     """A setup that files what it names under random keys, as a deployment
     does, so a test can tell a name from the key it is filed under.
     """
     built = Setup.build(
-        settings, callback_path=CALLBACK_PATH, forge=fake, clock=clock, keys=random_key
+        settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock, keys=random_key
     )
     try:
         yield built
@@ -623,14 +580,14 @@ async def prepared(
     """Finish a fixture's background preparation, preserving its exact save answer."""
     from pydantic import TypeAdapter
 
-    from forge.services.task_save import preparing
-    from forge.services.task_save.records import Preparing, Published
+    from forge.services.tasks.save import prepare
+    from forge.services.tasks.save.records import Preparing, Published
 
     if not isinstance(result, Preparing):
         return result
     await setup.settle()
-    state = await preparing.read(setup, organiser, task)
-    assert state.status == "ready", state.reason
+    state = await prepare.read(setup, organiser, task)
+    assert state is not None and state.status == "ready", state
     return TypeAdapter(Published).validate_python(state.result)
 
 
@@ -646,9 +603,9 @@ def request_text(request: Mapping[str, Any]) -> bytes:
 
 async def head_request(setup: Setup, task: TaskId) -> bytes:
     """The task's request at its head, as YAML text."""
-    from forge.services import task_files
+    from forge.services.publications import task_files
 
-    head = await setup.forge.content.list_files(PLATFORM, task)
+    head = await setup.adapters.content.list_files(PLATFORM, task)
     async with setup.unit_of_work() as ctx:
         return request_text((await task_files.read_at(ctx, task, head.version)).request)
 
@@ -658,7 +615,7 @@ async def job_ports(
 ) -> dict[str, Any]:
     """Each port's value the task's own job for `step` is given in its file
     `path`, at `at` or the head."""
-    content = (await setup.forge.content.read_file(PLATFORM, task, path, at=at)).content
+    content = (await setup.adapters.content.read_file(PLATFORM, task, path, at=at)).content
     jobs = load_mapping(path, content)["jobs"]
     [job] = [job for job in jobs.values() if job.get("name") == step]
     [primitive] = [each for each in job["steps"] if TYPES_ENV in each.get("env", {})]
@@ -680,13 +637,14 @@ async def save_task(
     `changes` is the whole task request as YAML text, saved as the request,
     with the head's token when the edit names that file's token at the head,
     else the token it names."""
-    from forge.services import task_files, task_save
-    from forge.services.task_save import RequestEdit
+    from forge.services.publications import task_files
+    from forge.services.tasks import save as task_save
+    from forge.services.tasks.save import RequestEdit
 
     rest = dict(changes)
     edit = rest.pop(TASK_FILE, None)
     if edit is not None:
-        head = await setup.forge.content.list_files(PLATFORM, task)
+        head = await setup.adapters.content.list_files(PLATFORM, task)
         token = edit.token
         if token == head.tokens.get(TASK_FILE):
             token = task_files.request_token(head)

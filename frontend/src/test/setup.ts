@@ -8,11 +8,11 @@ import {
 } from '@floating-ui/dom';
 import { resetSessionExpiry } from '@/session/expired';
 import { resetServerClock } from '@/lib/time';
-import { leaveFor } from '@/lib/leave';
+import { leaveFor, reloadPage } from '@/lib/leave';
 import { server } from './server';
 
 // jsdom can't follow a full-page navigation; tests read this mock instead.
-vi.mock('@/lib/leave', () => ({ leaveFor: vi.fn() }));
+vi.mock('@/lib/leave', () => ({ leaveFor: vi.fn(), reloadPage: vi.fn() }));
 
 // The 1 s default fails under load; under the test timeout, a failed wait prints the page.
 configure({ asyncUtilTimeout: 10_000 });
@@ -48,6 +48,9 @@ window.matchMedia = (query: string) => ({
   dispatchEvent: () => false,
 });
 
+Element.prototype.scrollIntoView = () => {};
+Element.prototype.scrollTo = () => {};
+
 globalThis.ResizeObserver = class {
   observe() {}
   unobserve() {}
@@ -65,6 +68,7 @@ afterEach(() => {
   resetSessionExpiry();
   resetServerClock();
   vi.mocked(leaveFor).mockClear();
+  vi.mocked(reloadPage).mockClear();
 });
 
 afterAll(() => {

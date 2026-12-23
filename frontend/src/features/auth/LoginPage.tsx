@@ -9,7 +9,7 @@ import {
   CreateAccountLink,
   loginHref,
   safeNext,
-  useForgeUrl,
+  useForgejoUrl,
   useSession,
 } from '@/session';
 import { loginError } from './login-errors';
@@ -26,7 +26,7 @@ export function LoginPage() {
   const session = useSession();
   const next = safeNext(params.get('next'));
   const refused = loginError(params.get('error'));
-  const forge = useForgeUrl();
+  const forgejoUrl = useForgejoUrl();
 
   if (session.status === 'signed-in') return <Navigate to={next} replace />;
 
@@ -56,8 +56,9 @@ export function LoginPage() {
       </Group>
 
       <BodyText tone="secondary">
-        You will sign in through {forge === null ? 'Forgejo' : new URL(forge).host},
-        where your account and the work you submit are kept.
+        You will sign in through{' '}
+        {forgejoUrl === null ? 'Forgejo' : new URL(forgejoUrl).host}, where your account
+        and the work you submit are kept.
       </BodyText>
 
       <BodyText tone="secondary">Unicon never sees your password.</BodyText>

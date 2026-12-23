@@ -1,36 +1,67 @@
-"""A contest's settings as their form reads and saves them: the settings
-file's data as plain values, written into `contest.yaml` as it is, through
-the same write as the file's own save.
+"""A contest's settings as their form reads and saves them: plain values,
+written into `contest.yaml` through the same write as the file's own save.
 """
 
 import asyncio
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from forge.domain.content import ConflictToken
-from forge.domain.definitions import CONTEST_FILE, ContestDefinition
+from forge.domain.definitions import (
+    CONTEST_FILE,
+    DEFAULT_WAYS,
+    Approval,
+    ContestDefinition,
+    InviteWay,
+    SignupWay,
+    parse_contest,
+)
 from forge.domain.errors import Conflict, NotFound
 from forge.domain.ids import ContestId, OrgId, VersionId
 from forge.domain.machines import Pool
 from forge.domain.roles import Role, contest_scope
 from forge.domain.settings_values import NotValues, values_of, written_values
 from forge.domain.submissions import Option
-from forge.domain.yaml_models import YAMLError, load_yaml
+from forge.domain.yaml_models import InvalidDefinition, YAMLError, load_yaml
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import files, machines
 from forge.services.access import Organiser, require
+from forge.services.formulas import column_formulas
+from forge.services.publications import timelines
 
 POOL: Pool = ContestDefinition.model_fields["machines"].default
 """Where a contest grades when its settings name nowhere."""
 
+Blocker = timelines.Blocker
+
+
+@dataclass(frozen=True, slots=True)
+class EntryDefaults:
+    """`approval` is how each kind of way approves who comes in by it when
+    the way does not say.
+    """
+
+    ways: tuple[dict[str, Any], ...]
+    approval: Mapping[str, Approval]
+
+
+ENTRY_DEFAULTS = EntryDefaults(
+    ways=tuple(way.model_dump(mode="json", exclude_defaults=True) for way in DEFAULT_WAYS),
+    approval={
+        "invite": InviteWay.model_fields["approval"].default,
+        "signup": SignupWay.model_fields["approval"].default,
+    },
+)
+
 
 @dataclass(frozen=True, slots=True)
 class FormValues:
-    """The settings as values with the token a save presents back, or, when
-    the file does not read as settings, none and why; the machines the
-    contest may grade on, as the form offers them, and `pool`, the one it
-    grades on now, its default when the file names none."""
+    """`values` is none, with `unreadable` saying why, when the file does not
+    read as settings. `pool` is where the contest grades now, its default
+    when the file names none. `formulas` are by leaderboard key and column
+    name; `opening` is what still keeps a contest that is not open from opening."""
 
     values: dict[str, Any] | None
     unreadable: str | None
@@ -38,11 +69,14 @@ class FormValues:
     version: VersionId | None
     machines: tuple[Option, ...]
     pool: Pool
+    formulas: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    opening: tuple[Blocker, ...] = ()
+    defaults: EntryDefaults = ENTRY_DEFAULTS
 
 
 @action
 async def read(ctx: Context, organiser: Organiser, contest: ContestId) -> FormValues:
-    """The settings of a contest. Needs the observer role there."""
+    """Needs the observer role at the contest."""
     scope = contest_scope(contest)
     require(organiser, scope, Role.OBSERVER)
     try:
@@ -57,7 +91,26 @@ async def read(ctx: Context, organiser: Organiser, contest: ContestId) -> FormVa
         return FormValues(None, str(error), found.token, found.version, (), POOL)
     pool = Pool(values.get("machines", POOL))
     offered = await machines.choices(ctx, OrgId(scope.org), pool)
-    return FormValues(values, None, found.token, found.version, offered, pool)
+    formulas = column_formulas(values)
+    return FormValues(
+        values,
+        None,
+        found.token,
+        found.version,
+        offered,
+        pool,
+        formulas,
+        opening=await _opening(ctx, contest, found.content),
+    )
+
+
+async def _opening(ctx: Context, contest: ContestId, content: bytes) -> tuple[Blocker, ...]:
+    """None for settings that do not read, which say so themselves."""
+    try:
+        settings = parse_contest(content)
+    except InvalidDefinition:
+        return ()
+    return await timelines.opening(ctx, contest, settings)
 
 
 @action
@@ -71,12 +124,11 @@ async def write_contest(
     confirm: bool = False,
     asked: str | None = None,
 ) -> files.Written:
-    """Write the values into `contest.yaml` as it is and save it as its own
-    save does (`files.write`). Needs the manager role at the contest; a
-    token that has moved is `Conflict`."""
+    """Needs the manager role at the contest; a token that has moved is
+    `Conflict`."""
     require(organiser, contest_scope(contest), Role.MANAGER)
     try:
-        current = await ctx.forge.content.read_file(organiser.identity, contest, CONTEST_FILE)
+        current = await ctx.adapters.content.read_file(organiser.identity, contest, CONTEST_FILE)
     except NotFound:
         current = None
     if (current.token if current is not None else None) != expected:

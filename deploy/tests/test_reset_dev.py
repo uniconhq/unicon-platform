@@ -1,14 +1,15 @@
-"""`scripts/reset-dev.py` refuses before it throws anything away."""
+"""`scripts/reset-dev.py`: the accounts it makes, and its `down`."""
 
 from __future__ import annotations
 
 import importlib.util
-import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from bootstrap import envfile
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "reset-dev.py"
 PEOPLE = ("alice", "bob", "carol", "dan", "erin")
@@ -46,42 +47,54 @@ def test_the_accounts_are_each_persons_password_and_address(
     }
 
 
-def test_a_missing_or_empty_key_is_named(reset_dev: ModuleType) -> None:
-    with pytest.raises(
-        reset_dev.ResetFailed,
-        match=r"\.env has no DEV_BOB_PASSWORD, DEV_BOB_EMAIL; nothing was changed",
-    ):
-        reset_dev.accounts(
-            {key: value for key, value in KEYS.items() if key != "DEV_BOB_EMAIL"}
-            | {"DEV_BOB_PASSWORD": ""}
-        )
+def test_a_person_the_env_does_not_name_gets_an_account(reset_dev: ModuleType) -> None:
+    without_bob = {key: value for key, value in KEYS.items() if "_BOB_" not in key}
+
+    found = reset_dev.accounts(without_bob | {"DEV_BOB_PASSWORD": ""})
+
+    password, email = found.pop("bob")
+    assert len(password) > 20
+    assert email == "bob@example.com"
+    assert found == {
+        name: (f"{name}-password", f"{name}@example.com")
+        for name in PEOPLE
+        if name != "bob"
+    }
 
 
-def test_a_missing_key_stops_the_reset_before_the_stack_is_touched(
-    reset_dev: ModuleType,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_a_reset_of_a_fresh_clone_writes_each_accounts_password_in_the_env(
+    reset_dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / ".env").write_text(
-        "".join(
-            f"{key}={value}\n" for key, value in KEYS.items() if "_BOB_" not in key
-        ),
-        encoding="utf-8",
-    )
+    """Else the next reset would make others, and nobody could sign in."""
+    for name in (".env.example", "compose.yaml", "compose.dev.yaml"):
+        (tmp_path / name).write_text((SCRIPT.parents[1] / name).read_text())
     monkeypatch.setattr(reset_dev, "DEPLOY", tmp_path)
-    ran: list[list[str]] = []
+    monkeypatch.setattr(reset_dev, "docker_compose", lambda *_, **__: None)
 
-    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
-        ran.append(command)
-        return subprocess.CompletedProcess(command, 0)
+    def bootstrap(_: list[str]) -> int:
+        (tmp_path / ".env").write_text("FORGEJO_SECRET_KEY=made\n")
+        return 0
 
-    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(reset_dev, "bootstrap", bootstrap)
+    made: dict[str, tuple[str, str]] = {}
 
-    assert reset_dev.main([]) == 1
+    class Forgejo:
+        def __init__(self, *_: object) -> None: ...
 
-    assert ran == []
-    assert "DEV_BOB_PASSWORD, DEV_BOB_EMAIL" in capsys.readouterr().err
+        def ensure_user(
+            self, name: str, password: str, email: str, **_: object
+        ) -> None:
+            made[name] = (password, email)
+
+    monkeypatch.setattr(reset_dev, "Forgejo", Forgejo)
+    monkeypatch.setattr(reset_dev, "sign_in_and_seed", lambda _: None)
+
+    assert reset_dev.main([]) == 0
+
+    kept = envfile.load(tmp_path / ".env")
+    assert kept["FORGEJO_SECRET_KEY"] == "made"
+    assert tuple(made) == PEOPLE
+    assert reset_dev.accounts(kept) == made
 
 
 def test_a_down_stands_in_for_each_required_key_the_env_leaves_empty(

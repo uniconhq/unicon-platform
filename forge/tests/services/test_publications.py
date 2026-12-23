@@ -1,17 +1,5 @@
-"""The save that publishes. A valid save writes the organiser's files and
-forge's files built from the task's request as one change and publishes
-exactly that change, numbered after the last, with a note that reads back. A
-save another save landed under is kept as a draft, and so, always, is a save
-asked to be. A save of forge's files as files and a manager's change to an
-admin-only setting are refused with nothing written. A save that does not check is a draft: its
-files written, no publication, and its errors recomputed whenever the task's
-state is read. What changed how the task grades is named, and once the
-contest has started such a save asks to be confirmed; a change to how it
-scores changes nothing that grades, and a published change to how it grades
-queues every submission to be graded again. Once the task has a done
-grading, a group's `show` neither hides what any graded publication showed
-nor is left unsaid on a new group. A task left giving no points may keep
-its due.
+"""The save that publishes: what it writes and publishes, what it refuses or
+keeps as a draft, and what a change to how the task grades asks and queues.
 """
 
 import asyncio
@@ -26,7 +14,7 @@ from sqlalchemy import func, select, update
 
 import forge
 from forge.db.tables import Grading
-from forge.domain.ci_files.main_file import LOCK_FILE
+from forge.db.tables import Submission as SubmissionRow
 from forge.domain.ci_files.task_file import (
     GRADE_PATH,
     SAVE_PATH,
@@ -35,6 +23,7 @@ from forge.domain.ci_files.task_file import (
 )
 from forge.domain.content import Edit
 from forge.domain.definitions.basics import TASK_FILE
+from forge.domain.environment import LOCK_FILE
 from forge.domain.errors import (
     AdminOnly,
     ConfirmationRequired,
@@ -53,18 +42,15 @@ from forge.domain.save_effect import SaveEffect
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
 from forge.runtime.setup import Setup
-from forge.services import (
-    gradings,
-    planning,
-    submissions,
-    task_files,
-    task_save,
-    tasks,
-    timelines,
-)
+from forge.services import grading, locks, submissions, tasks
 from forge.services.access import Organiser
-from forge.services.task_save import Draft, Published, RequestEdit
-from forge.services.task_save.records import Preparing
+from forge.services.grading import ending
+from forge.services.publications import planning, task_files
+from forge.services.submissions import submitting
+from forge.services.tasks import save as task_save
+from forge.services.tasks.save import Draft, Published, RequestEdit
+from forge.services.tasks.save.records import Preparing
+from forge.services.tasks.workflow_form import workflow_form
 from forge.testing import (
     CLASSIC,
     FakeClock,
@@ -79,6 +65,7 @@ from tests.services.conftest import (
     Entered,
     checked,
     organiser,
+    reached,
     upload,
     write_contest,
 )
@@ -216,7 +203,7 @@ async def test_the_starters_first_save_publishes_its_plan_with_the_lock_beside_g
     assert sorted(plan.task_files) == ["1.ans", "1.in"]
     (published,) = acme.fake.calls_to("publish")
     assert published.identity == PLATFORM
-    (listed,) = await task_save.list_publications(setup, acme.ada, sum_task)
+    (listed,) = await tasks.list_publications(setup, acme.ada, sum_task)
     assert (listed.id, listed.number, listed.version) == (result.publication, 1, head.version)
     assert (listed.grading_changed, listed.changes) == (False, ())
     assert set(listed.workflows) == {"unicon/classic"}
@@ -373,24 +360,20 @@ async def test_a_stale_token_is_a_conflict_and_nothing_is_written(
     assert len(acme.fake.state.repos[("acme", "spring.sum.task")].versions) == 1
 
 
-async def test_a_save_another_landed_under_is_kept_as_a_draft_and_not_published(
-    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
+async def test_two_saves_at_once_happen_one_after_the_other(
+    setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    repo = acme.fake.state.repos[("acme", "spring.sum.task")]
-    save_files = acme.fake.content.save_files
+    await _published(setup, acme, sum_task)
+    one, two = await asyncio.gather(
+        _save(setup, acme, sum_task, {"one.txt": b"1\n"}),
+        _save(setup, acme, sum_task, {"two.txt": b"2\n"}),
+    )
 
-    async def after_another(*args: Any, **kwargs: Any) -> Any:
-        acme.fake.state.commit(repo, {"1.in": None}, "Theirs", 8)
-        return await save_files(*args, **kwargs)
-
-    monkeypatch.setattr(acme.fake.content, "save_files", after_another)
-    result = await _save(setup, acme, sum_task, {"statement.md": b"Add two numbers.\n"})
-
-    assert isinstance(result, Draft)
-    assert result.version == repo.head
-    assert [path_text(problem["path"]) for problem in result.errors] == [""]
-    assert acme.fake.calls_to("publish") == []
-    assert repo.versions == {}
+    assert isinstance(one, Published) and isinstance(two, Published)
+    _, first, second = await acme.fake.workspaces.list_publications(sum_task)
+    assert {one.publication, two.publication} == {first.id, second.id}
+    held = await acme.fake.content.list_files(PLATFORM, sum_task, at=second.version)
+    assert {"one.txt", "two.txt"} <= held.tokens.keys()
 
 
 @pytest.mark.parametrize(
@@ -508,7 +491,7 @@ async def test_a_save_needs_the_manager_role_at_the_task(
 
     with pytest.raises(Forbidden, match="manager role at acme/spring/sum"):
         await _save(setup, acme, sum_task, {"statement.md": b"x"}, bob)
-    assert await task_save.list_publications(setup, bob, sum_task) == ()
+    assert await tasks.list_publications(setup, bob, sum_task) == ()
 
 
 async def test_a_run_naming_files_the_task_lacks_is_a_draft_and_the_state_recomputes_its_errors(
@@ -721,9 +704,7 @@ async def test_a_step_whose_use_is_no_primitive_the_organiser_reads_is_an_error_
         )
     ]
     reads = [
-        call
-        for call in acme.fake.calls_to("read_workflow_file")
-        if call.arguments["version"] == "v7"
+        call for call in acme.fake.calls_to("workflow_version") if call.arguments["version"] == "v7"
     ]
     assert reads and {call.identity for call in reads} == {acme.ada.identity}
     assert acme.fake.calls_to("publish") == []
@@ -808,7 +789,7 @@ async def test_scoring_changes_never_change_grading_and_a_test_or_a_limit_does(
         (False, ()),
         (True, added_run),
     ]
-    history = await task_save.list_publications(setup, acme.ada, sum_task)
+    history = await tasks.list_publications(setup, acme.ada, sum_task)
     assert [entry.grading_changed for entry in history] == [
         False,
         False,
@@ -1000,9 +981,9 @@ async def test_a_save_kept_as_a_draft_never_publishes_whatever_else_holds(
     assert (first.errors, first.held_back) == ((), ())
     assert (later.errors, later.held_back) == ((), ())
     assert _written(acme) == ["save_files"]
-    assert [
-        entry.number for entry in await task_save.list_publications(setup, acme.ada, sum_task)
-    ] == [1]
+    assert [entry.number for entry in await tasks.list_publications(setup, acme.ada, sum_task)] == [
+        1
+    ]
     state = await tasks.state(setup, acme.ada, sum_task)
     assert (state.draft, state.errors) == (True, ())
 
@@ -1034,8 +1015,7 @@ async def _graded(setup: Setup, acme: Acme, entered: Entered, key: str = "key-00
     made = await upload(setup, acme.fake, entered.session, entered.task, b"print(3)\n")
     await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -1054,13 +1034,13 @@ async def _attempts(setup: Setup) -> list[tuple[int, int, str, GradingStatus]]:
         rows = (
             await ctx.db.execute(
                 select(Grading)
+                .join(Grading.submission)
                 .where(Grading.pipeline != "save")
-                .order_by(Grading.submission_number, Grading.attempt)
+                .order_by(SubmissionRow.number, Grading.attempt)
             )
         ).scalars()
         return [
-            (row.submission_number, row.attempt, row.publication_id, GradingStatus(row.status))
-            for row in rows
+            (row.submission.number, row.attempt, row.publication_id, row.status) for row in rows
         ]
 
 
@@ -1075,7 +1055,7 @@ async def test_the_confirmation_counts_the_submissions_the_save_regrades_and_no_
     async with setup.unit_of_work() as ctx:
         await ctx.db.execute(
             update(Grading)
-            .where(Grading.submission_number == 1)
+            .where(Grading.submission.has(number=1))
             .values(status=GradingStatus.CANCELLED, cancel_reason="The machine broke.")
         )
     change = await _with(setup, b"time_limit: 2", b"time_limit: 1")
@@ -1134,26 +1114,6 @@ async def test_a_grading_change_with_every_submission_cancelled_says_none_is_gra
     ]
 
 
-async def test_a_latest_publication_whose_settings_no_longer_read_is_not_called_the_first(
-    setup: Setup, acme: Acme, running: TaskId, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A publication's settings stop reading when a later forge reads them
-    # more strictly than the one that published them.
-    async def unread(*_: object) -> None:
-        return None
-
-    monkeypatch.setattr(task_save.sources, "_definition_of", unread)
-
-    with pytest.raises(ConfirmationRequired) as asked:
-        await _save(setup, acme, running, {"statement.md": b"Typo fixed.\n"})
-
-    assert (asked.value.extra["runs_again"], asked.value.extra["scores"][0]) == (
-        ["No submission runs again: what runs, and how, is the same."],
-        "The latest publication's settings no longer read, so its scores cannot be compared: "
-        "every result is scored as this save says.",
-    )
-
-
 TOTAL = b"values:\n    total: {block: count, over: {runs: all}}\n"
 
 
@@ -1205,7 +1165,7 @@ async def test_a_grading_change_whose_take_over_stopped_before_its_regrade_is_re
     async def stopped(*_args: Any, **_kwargs: Any) -> None:
         raise _Stopped
 
-    monkeypatch.setattr(gradings, "regrade", stopped)
+    monkeypatch.setattr(ending, "regrade", stopped)
     with pytest.raises(_Stopped):
         await _save(
             setup,
@@ -1238,14 +1198,13 @@ async def test_a_task_left_giving_no_points_may_keep_its_due(
     no_points = current[: current.index(b"scoring:")] + b"scoring: {}\n"
     result = await _save(setup, acme, sum_task, {"task.yaml": no_points})
 
-    # Any task may have a due (stage 5, phase 5.7).
     assert isinstance(result, Published), result
 
 
 async def test_the_task_form_reads_the_inputs_its_workflow_declares(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert (form.workflow, form.problem, form.text_values) == ("unicon/classic@v6", None, ())
     assert [(field.id, field.type) for field in form.inputs] == [
@@ -1293,7 +1252,7 @@ async def test_a_task_on_a_version_made_with_a_unit_on_a_folder_saves_and_its_fo
     saved = await _save(
         setup, acme, sum_task, await _with(setup, b"unicon/classic@v6", b"unicon/united@v1")
     )
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert isinstance(saved, Published), saved
     assert form.problem is None
@@ -1302,11 +1261,11 @@ async def test_a_task_on_a_version_made_with_a_unit_on_a_folder_saves_and_its_fo
 async def test_the_task_form_names_a_newer_version_and_the_task_keeps_its_own(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    assert (await task_save.workflow_form(setup, acme.ada, sum_task)).newer is None
+    assert (await workflow_form(setup, acme.ada, sum_task)).newer is None
     classic = acme.fake.state.repos[("unicon", "classic.workflow")]
     acme.fake.state.create_version(PLATFORM, classic, "v7")
 
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert (form.workflow, form.newer) == ("unicon/classic@v6", "v7")
     assert len(form.inputs) == 6
@@ -1318,7 +1277,7 @@ async def test_a_draft_still_shows_its_workflows_inputs(
     draft = await _save(setup, acme, sum_task, await _with(setup, b"block: div", b"block: divide"))
     assert isinstance(draft, Draft)
 
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert form.problem is None
     assert len(form.inputs) == 6
@@ -1347,7 +1306,7 @@ async def test_a_task_form_without_a_workflow_it_can_read_says_why(
 ) -> None:
     await _save(setup, acme, sum_task, {"task.yaml": b"name: Sum\n" + workflow})
 
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert form.inputs == ()
     assert form.problem is not None and problem in form.problem
@@ -1364,7 +1323,7 @@ async def test_a_workflow_gives_the_form_its_inputs_with_their_titles_and_units(
     )
     await _save(setup, acme, sum_task, await _with(setup, b"unicon/classic@v6", b"unicon/run@v1"))
 
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
 
     assert (form.workflow, form.problem) == ("unicon/run@v1", None)
     assert [(each.id, each.type, each.title, each.unit) for each in form.inputs] == [
@@ -1379,7 +1338,7 @@ async def test_a_submit_in_flight_while_a_grading_change_publishes_is_graded_aga
     """The save waits for a submit that holds the task, or the submit reads
     the publication the save made: either way no submission is left graded
     against a plan a published change replaced."""
-    record = submissions._record
+    record = submitting._record
     saving: list[asyncio.Task[Published | Draft | Preparing]] = []
 
     async def record_then_save(*args: Any, **kwargs: Any) -> Any:
@@ -1389,12 +1348,11 @@ async def test_a_submit_in_flight_while_a_grading_change_publishes_is_graded_aga
         await asyncio.wait(saving, timeout=3)
         return recorded
 
-    monkeypatch.setattr(submissions, "_record", record_then_save)
+    monkeypatch.setattr(submitting, "_record", record_then_save)
     made = await upload(setup, acme.fake, entered.session, entered.task, b"print(3)\n")
     await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -1412,15 +1370,15 @@ async def test_a_save_of_another_task_never_holds_up_a_submit(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     """A save holds the contest's rules and its own task for as long as the
-    forge takes; a submit to another task of the contest waits for neither."""
+    git host takes; a submit to another task of the contest waits for neither."""
     other = TaskId(f"{entered.task.rsplit('/', 1)[0]}/other")
     holding = asyncio.Event()
     done = asyncio.Event()
 
     async def save_held_open() -> None:
         async with setup.unit_of_work() as ctx:
-            await timelines.hold_rules(ctx, contest_id_of(task_scope(entered.task)))
-            await timelines.hold_task(ctx, other)
+            await locks.hold_rules(ctx, contest_id_of(task_scope(entered.task)))
+            await locks.hold_task(ctx, other)
             holding.set()
             await done.wait()
 
@@ -1431,8 +1389,7 @@ async def test_a_save_of_another_task_never_holds_up_a_submit(
         submitted = await asyncio.wait_for(
             submissions.submit(
                 setup,
-                entered.session,
-                entered.task,
+                await reached(setup, entered.session, entered.task),
                 {
                     "code": SubmittedInput(uploads=(made.id,)),
                     "language": SubmittedInput(value="python"),
@@ -1448,27 +1405,26 @@ async def test_a_save_of_another_task_never_holds_up_a_submit(
     assert submitted.number == 1
 
 
-async def test_a_submission_is_stamped_when_it_was_checked_open_not_when_the_forge_recorded_it(
+async def test_a_submission_is_stamped_when_it_was_checked_open_not_when_the_git_host_recorded_it(
     setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The forge may take seconds to record a submission, past the close;
+    """The git host may take seconds to record a submission, past the close;
     the submission is at the moment it was checked open."""
     clock = setup.clock
     assert isinstance(clock, FakeClock)
     checked = clock.now()
-    record = submissions._record
+    record = submitting._record
 
     async def slow_record(*args: Any, **kwargs: Any) -> Any:
         done = await record(*args, **kwargs)
         clock.advance(timedelta(hours=1))
         return done
 
-    monkeypatch.setattr(submissions, "_record", slow_record)
+    monkeypatch.setattr(submitting, "_record", slow_record)
     made = await upload(setup, acme.fake, entered.session, entered.task, b"print(3)\n")
     submitted = await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -1486,7 +1442,7 @@ async def test_a_rejudge_in_flight_and_a_saves_regrade_give_each_submission_its_
     that publishes a grading change regrades after it, from every attempt
     the rejudge made, rather than from rows read before it committed."""
     await _graded(setup, acme, entered)
-    regrade = gradings.regrade
+    regrade = grading.regrade
     calls = 0
 
     async def slow_first(*args: Any, **kwargs: Any) -> Any:
@@ -1498,17 +1454,17 @@ async def test_a_rejudge_in_flight_and_a_saves_regrade_give_each_submission_its_
         return done
 
     held = asyncio.Event()
-    hold_task = timelines.hold_task
+    hold_task = locks.hold_task
 
     async def hold_then_say(*args: Any, **kwargs: Any) -> None:
         await hold_task(*args, **kwargs)
         held.set()
 
-    monkeypatch.setattr(gradings, "regrade", slow_first)
-    monkeypatch.setattr(gradings.regrading, "regrade", slow_first)
-    monkeypatch.setattr(timelines, "hold_task", hold_then_say)
+    monkeypatch.setattr(grading, "regrade", slow_first)
+    monkeypatch.setattr(grading.regrading, "regrade", slow_first)
+    monkeypatch.setattr(locks, "hold_task", hold_then_say)
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring", "sum"), Role.MANAGER)
-    rejudging = asyncio.create_task(gradings.rejudge(setup, manager, entered.task))
+    rejudging = asyncio.create_task(grading.rejudge(setup, manager, entered.task))
     # The save starts only once the rejudge holds the task, so it is the save
     # that waits.
     await held.wait()

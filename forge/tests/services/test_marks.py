@@ -1,8 +1,6 @@
-"""A row's marks (C1): up to the task's `marks` of its own submissions,
-frozen at its close, and only while a leaderboard reads which of the
-task's submissions an entrant marks; a task's `marks` never lowered below
-what a row holds. And an organiser's read of an entrant's submission,
-which shows what the entrant's own read holds back.
+"""An entrant's marks: up to the task's `marks` of its own submissions, frozen at
+its close, and only while a leaderboard reads which of the task's submissions
+an entrant marks. And an organiser's read of an entrant's submission.
 """
 
 import asyncio
@@ -37,18 +35,11 @@ from forge.domain.submission_state import SubmissionState
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
 from forge.runtime.setup import Setup
-from forge.services import (
-    contest_home,
-    entrants,
-    files,
-    gradings,
-    identity,
-    marks,
-    submissions,
-)
+from forge.services import contest_home, entrants, files, grading, identity, release, submissions
 from forge.services.access import Organiser
-from forge.services.task_save import Draft, Published
-from forge.services.task_save.records import Preparing
+from forge.services.results import marks
+from forge.services.tasks.save import Draft, Published
+from forge.services.tasks.save.records import Preparing
 from forge.testing import FakeClock, head_request, prepared, request_text, save_task
 from tests.services.conftest import (
     RUNNING,
@@ -57,6 +48,8 @@ from tests.services.conftest import (
     Entered,
     checked,
     organiser,
+    reached,
+    released,
     signed_in,
     upload,
     write_contest,
@@ -137,8 +130,7 @@ async def _submit_as(setup: Setup, acme: Acme, session: Session, task: TaskId, k
     made = await upload(setup, acme.fake, session, task, key.encode())
     submission = await submissions.submit(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -152,7 +144,7 @@ async def _graded(setup: Setup, number: int, result: dict[str, Any]) -> None:
     async with setup.unit_of_work() as ctx:
         await ctx.db.execute(
             update(Grading)
-            .where(Grading.submission_number == number, Grading.pipeline != "save")
+            .where(Grading.submission.has(number=number))
             .values(status="done", result=result)
         )
 
@@ -172,10 +164,10 @@ async def ranked(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock) -
     return entered
 
 
-async def _contestant(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
+async def _entrant(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
     acme.fake.add_user(user_id, name)
     session = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, session, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, session, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     await entrants.approve(setup, manager, SPRING, entrant.id)
     return session
@@ -184,7 +176,7 @@ async def _contestant(setup: Setup, acme: Acme, user_id: int, name: str) -> Sess
 async def test_a_mark_holds_up_to_the_tasks_marks_and_freezes_at_the_close(
     setup: Setup, acme: Acme, ranked: Entered, clock: FakeClock
 ) -> None:
-    empty = await marks.held(setup, ranked.session, ranked.task)
+    empty = await marks.held(setup, await released(setup, ranked.session, ranked.task))
     assert (empty.numbers, empty.most, empty.closes_at, empty.frozen) == ((), 1, END, False)
 
     marked = await marks.mark(setup, ranked.session, ranked.task, 2)
@@ -204,7 +196,7 @@ async def test_a_mark_holds_up_to_the_tasks_marks_and_freezes_at_the_close(
     await identity.current(ranked.session.id, setup=setup)
     with pytest.raises(MarksFrozen):
         await marks.unmark(setup, ranked.session, ranked.task, 1)
-    assert (await marks.held(setup, ranked.session, ranked.task)).frozen
+    assert (await marks.held(setup, await released(setup, ranked.session, ranked.task))).frozen
 
 
 async def test_a_task_no_leaderboard_reads_the_marks_of_takes_no_marks(
@@ -212,11 +204,19 @@ async def test_a_task_no_leaderboard_reads_the_marks_of_takes_no_marks(
 ) -> None:
     await write_contest(acme.fake, contest())
     with pytest.raises(MarksOff):
-        await marks.held(setup, entered.session, entered.task)
-    assert (await contest_home.task(setup, entered.session, entered.task)).marks is None
+        await marks.held(setup, await released(setup, entered.session, entered.task))
+    assert (
+        await contest_home.task(
+            setup, await release.seen_task(setup, entered.session, entered.task)
+        )
+    ).marks is None
 
     await write_contest(acme.fake, contest(LEADERBOARDS))
-    assert (await contest_home.task(setup, entered.session, entered.task)).marks == 1
+    assert (
+        await contest_home.task(
+            setup, await release.seen_task(setup, entered.session, entered.task)
+        )
+    ).marks == 1
 
 
 async def test_someone_not_approved_is_not_told_whether_a_task_takes_marks(
@@ -227,14 +227,16 @@ async def test_someone_not_approved_is_not_told_whether_a_task_takes_marks(
     for settings in (contest(), contest(LEADERBOARDS)):
         await write_contest(acme.fake, settings)
         with pytest.raises(NotApproved):
-            await marks.held(setup, cyd, entered.task)
-        assert (await contest_home.task(setup, cyd, entered.task)).marks is None
+            await marks.held(setup, await released(setup, cyd, entered.task))
+        assert (
+            await contest_home.task(setup, await release.seen_task(setup, cyd, entered.task))
+        ).marks is None
 
 
 async def test_another_persons_submission_is_not_theirs_to_mark(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
-    cyd = await _contestant(setup, acme, 30, "cyd")
+    cyd = await _entrant(setup, acme, 30, "cyd")
 
     with pytest.raises(NotFound):
         await marks.mark(setup, cyd, ranked.task, 1)
@@ -255,7 +257,7 @@ async def _refused(setup: Setup, acme: Acme, content: str) -> list[tuple[str, st
     return [(path_text(problem["path"]), problem["message"]) for problem in refused.value.errors]
 
 
-async def test_a_tasks_marks_are_not_lowered_below_what_a_row_holds(
+async def test_a_tasks_marks_are_not_lowered_below_what_an_entrant_holds(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     await write_contest(acme.fake, contest(LEADERBOARDS, "    marks: 2\n"))
@@ -268,7 +270,7 @@ async def test_a_tasks_marks_are_not_lowered_below_what_a_row_holds(
     said = "1 entrant has marked 2 submissions on sum, so it cannot allow fewer marks."
     assert refused == [("tasks[0].marks", said)]
     assert dropped == [("tasks[0]", said)]
-    assert await _write(setup, acme, contest(LEADERBOARDS, "    marks: 3\n"))
+    await _write(setup, acme, contest(LEADERBOARDS, "    marks: 3\n"))
 
 
 def _observer_of(acme: Acme, scope: Scope) -> Organiser:
@@ -290,7 +292,7 @@ async def test_an_organiser_reads_a_value_its_entrant_is_shown_only_after_the_cl
     seen = await submissions.organised(
         setup, observer, ranked.task, EntrantOwner(ranked.entrant), 1
     )
-    own = await submissions.one(setup, ranked.session, ranked.task, 1)
+    own = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
 
     assert seen.grading is not None and own.grading is not None
     assert seen.grading.status is GradingStatus.DONE
@@ -305,10 +307,10 @@ async def test_an_organiser_reads_a_value_its_entrant_is_shown_only_after_the_cl
     assert (seen.number, seen.submitted_at) == (own.number, own.submitted_at)
 
 
-async def test_a_contestants_own_read_is_unchanged_by_an_organisers(
+async def test_an_entrants_own_read_is_unchanged_by_an_organisers(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
-    before = await submissions.one(setup, ranked.session, ranked.task, 1)
+    before = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
 
     await submissions.organised(
         setup,
@@ -317,7 +319,7 @@ async def test_a_contestants_own_read_is_unchanged_by_an_organisers(
         EntrantOwner(ranked.entrant),
         1,
     )
-    after = await submissions.one(setup, ranked.session, ranked.task, 1)
+    after = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
 
     assert after == before
     assert before.grading is not None
@@ -333,10 +335,10 @@ async def test_an_organiser_without_the_observer_role_at_the_task_is_refused(
     with pytest.raises(Forbidden):
         await submissions.organised(setup, elsewhere, ranked.task, EntrantOwner(ranked.entrant), 1)
     with pytest.raises(Forbidden):
-        await gradings.list_gradings(setup, elsewhere, ranked.task)
+        await grading.list_gradings(setup, elsewhere, ranked.task)
 
 
-async def test_a_row_with_no_such_submission_is_no_such_submission(
+async def test_an_entrant_with_no_such_submission_is_no_such_submission(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     observer = _observer_of(acme, Scope("acme", "spring"))
@@ -346,12 +348,12 @@ async def test_a_row_with_no_such_submission_is_no_such_submission(
             await submissions.organised(setup, observer, ranked.task, owner, number)
 
 
-async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_a_row_over_them(
+async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_an_entrant_over_them(
     setup: Setup, acme: Acme, ranked: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mark holds the contest's rules before it reads how many marks the
     task takes, so a save lowering them waits and counts the new mark, or
-    the mark reads the lowered number (C1)."""
+    the mark reads the lowered number."""
     await write_contest(acme.fake, contest(LEADERBOARDS, "    marks: 3\n"))
     await marks.mark(setup, ranked.session, ranked.task, 1)
     change = marks._change
@@ -368,6 +370,8 @@ async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_a_row_over
         await marks.mark(setup, ranked.session, ranked.task, 2)
     saved = await asyncio.gather(*saving, return_exceptions=True)
 
-    held = len((await marks.held(setup, ranked.session, ranked.task)).numbers)
+    held = len(
+        (await marks.held(setup, await released(setup, ranked.session, ranked.task))).numbers
+    )
     allowed = 1 if not isinstance(saved[0], BaseException) else 3
     assert held <= allowed, (held, saved)

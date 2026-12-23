@@ -1,14 +1,7 @@
-"""Reading and writing deploy/.env.
-
-.env.example is the template and the only list of keys. Rendering walks it line
-by line, so comments, ordering and the defaults that are checked in all survive,
-and a key added to the example appears in the next generated .env without any
-change here.
-
-A key the template does not mention, whether one the template lost or one a
-person added to .env by hand, is carried across under the
-ADDED_OUTSIDE_TEMPLATE marker rather than dropped: the service that reads it
-would otherwise stop working on the next run, and nothing would say why.
+"""Reading and writing deploy/.env, with .env.example as the template and
+the only list of keys. A key the template does not mention is carried across
+under ADDED_OUTSIDE_TEMPLATE rather than dropped, or the service that reads it
+would stop working on the next run, and nothing would say why.
 """
 
 from __future__ import annotations
@@ -27,7 +20,7 @@ class MissingTemplate(Exception):
 
 
 def load(path: Path) -> dict[str, str]:
-    """Read an env file into a dict. Missing file means no values, not an error."""
+    """A missing file means no values, not an error."""
     if not path.exists():
         return {}
     values: dict[str, str] = {}
@@ -39,7 +32,6 @@ def load(path: Path) -> dict[str, str]:
 
 
 def render(template: Path, values: dict[str, str]) -> str:
-    """Fill the template with values, leaving everything else untouched."""
     if not template.exists():
         raise MissingTemplate(f"{template} is missing; it is the list of keys")
     lines: list[str] = []
@@ -67,13 +59,8 @@ def defaults(template: Path) -> dict[str, str]:
 
 
 def write(path: Path, template: Path, values: dict[str, str]) -> None:
-    """Write .env with LF endings, readable only by the person who ran this.
-
-    Whole or not at all: the text goes to a file beside it, is flushed to
-    disk, and then takes the name. A run interrupted mid-write therefore
-    leaves the previous .env in place, never a truncated one, which matters
-    because a truncated .env reads as present and would have its lost
-    secrets generated again.
+    """Whole or not at all: a truncated .env reads as present and would have
+    its lost secrets generated again.
     """
     rendered = render(template, values).encode("utf-8")
     partial = path.with_name(path.name + ".partial")

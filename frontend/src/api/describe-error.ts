@@ -1,18 +1,20 @@
 import type { ApiError } from './problem';
 
-/** A heading and a sentence for an error. */
 export type ErrorDescription = { title: string; message: string };
 
 /**
- * Words for the errors the browser makes itself, which no server wrote a
- * sentence for: a fetch that never reached Unicon, an answer that is not a
- * problem document, a fault in the page, and a file that did not upload.
+ * The page's own words: for the errors the browser makes itself, which no
+ * server wrote a sentence for, and for a server too busy to answer.
  */
-const BROWSER: Partial<Record<string, ErrorDescription>> = {
+const OWN: Partial<Record<string, ErrorDescription>> = {
   network_error: {
     title: 'Cannot reach Unicon',
     message:
       'Your work is kept in this tab. This page will work again when it is back.',
+  },
+  not_ready: {
+    title: 'Unicon is busy right now',
+    message: 'What you have here is kept. Try again in a moment.',
   },
   unexpected_response: {
     title: 'Unicon did not answer as expected',
@@ -39,7 +41,5 @@ const BROWSER: Partial<Record<string, ErrorDescription>> = {
  * words for what it was doing, such as "Couldn't save".
  */
 export function describeError(error: ApiError, heading: string): ErrorDescription {
-  return (
-    BROWSER[error.code] ?? { title: heading, message: error.detail ?? error.title }
-  );
+  return OWN[error.code] ?? { title: heading, message: error.detail ?? error.title };
 }

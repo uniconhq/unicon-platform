@@ -1,19 +1,15 @@
-"""Which of a submission's attempts a leaderboard reads, by one rule: the latest
-that finished with a result, until a newer attempt finishes with one, so a
-regrade in progress, a system error and a staff cancel never take a result
-away; with none, still grading while the latest attempt is queued, running
-or a system error, and nothing once it is cancelled or ended over the limit
-(TASK-FORMAT.md section 3.5; #442, #445); and where a submission stands
-against its task's `submissions.max` by the same reading.
+"""Which of a submission's attempts a leaderboard reads: the latest that
+finished with a result, so a regrade, a system error or a manager's cancel never
+takes a result away; and where a submission stands against `submissions.max`.
 """
 
 from datetime import UTC, datetime
 from typing import Any
 
-from forge.db.tables import Grading
-from forge.domain.grading import Place
-from forge.services.gradings import place_of
-from forge.services.scores import State, counted, usable
+from forge.db.tables import Grading, Submission
+from forge.domain.grading import GradingStatus, Place
+from forge.services.grading import place_of
+from forge.services.results.scores import State, counted, usable
 
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=UTC)
 REASON = "The checker cannot be mended."
@@ -24,13 +20,17 @@ def _attempt(
 ) -> Grading:
     return Grading(
         attempt=attempt,
-        status=status,
+        status=GradingStatus(status),
         result=result,
         automatic=False,
         queued_at=NOW,
         dispatched_at=None,
         cancel_reason=reason,
     )
+
+
+def _place(rows: list[Grading]) -> Place:
+    return place_of(Submission(gradings=rows))
 
 
 def test_a_regrade_after_a_system_error_holds_the_last_result() -> None:
@@ -41,7 +41,7 @@ def test_a_regrade_after_a_system_error_holds_the_last_result() -> None:
 
     assert (read.state, read.row) == (State.CANDIDATE, first)
     assert counted(rows) is first
-    assert place_of(rows) is not Place.DELAYED
+    assert _place(rows) is not Place.DELAYED
 
 
 def test_a_regrade_of_a_finished_attempt_holds_that_attempt() -> None:
@@ -59,10 +59,10 @@ def test_a_system_error_never_takes_a_result_away() -> None:
     read = usable(rows)
 
     assert (read.state, read.row) == (State.CANDIDATE, first)
-    assert place_of(rows) is not Place.DELAYED
+    assert _place(rows) is not Place.DELAYED
 
 
-def test_a_staff_cancel_after_a_result_keeps_the_result() -> None:
+def test_a_managers_cancel_after_a_result_keeps_the_result() -> None:
     first = _attempt(1, "done", {"stopped": None})
     rows = [first, _attempt(2, "cancelled", reason=REASON)]
 
@@ -72,7 +72,7 @@ def test_a_staff_cancel_after_a_result_keeps_the_result() -> None:
     assert counted(rows) is first
 
 
-def test_a_staff_cancel_voids_only_a_submission_that_never_had_a_result() -> None:
+def test_a_managers_cancel_voids_only_a_submission_that_never_had_a_result() -> None:
     cancelled = _attempt(2, "cancelled", reason=REASON)
     rows = [_attempt(1, "system_error"), cancelled]
 
@@ -99,8 +99,8 @@ def test_a_submission_with_no_result_is_pending_while_graded_or_failed() -> None
 
     assert usable(failed) == usable(retried)
     assert usable(failed).state is State.GRADING
-    assert place_of(failed) is Place.DELAYED
-    assert place_of(retried) is not Place.DELAYED
+    assert _place(failed) is Place.DELAYED
+    assert _place(retried) is not Place.DELAYED
 
 
 def test_a_submission_ended_over_the_limit_is_void_and_holds_no_place() -> None:
@@ -110,8 +110,8 @@ def test_a_submission_ended_over_the_limit_is_void_and_holds_no_place() -> None:
     read = usable(rows)
 
     assert (read.state, read.row) == (State.VOID, None)
-    assert place_of(rows) is not Place.DELAYED
-    assert place_of(rows) is Place.NONE
+    assert _place(rows) is not Place.DELAYED
+    assert _place(rows) is Place.NONE
 
 
 def test_where_a_submission_stands_against_the_most() -> None:
@@ -120,7 +120,7 @@ def test_where_a_submission_stands_against_the_most() -> None:
     failed = [_attempt(1, "system_error")]
     cancelled = [_attempt(1, "cancelled", reason=REASON)]
 
-    assert place_of(graded) is Place.HOLDS
-    assert place_of(waiting) is Place.HOLDS
-    assert place_of(failed) is Place.DELAYED
-    assert place_of(cancelled) is Place.NONE
+    assert _place(graded) is Place.HOLDS
+    assert _place(waiting) is Place.HOLDS
+    assert _place(failed) is Place.DELAYED
+    assert _place(cancelled) is Place.NONE

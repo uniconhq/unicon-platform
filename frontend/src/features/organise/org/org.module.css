@@ -16,3 +16,15 @@
   color: var(--unicon-text-body);
   overflow-wrap: anywhere;
 }
+
+/* As wide as its table without widening it: a long line scrolls inside itself. */
+.update {
+  contain: inline-size;
+}
+
+/* What the choice rests on, so it reads as text and not as a field's hint. */
+.about {
+  font-size: var(--mantine-font-size-sm);
+  line-height: var(--mantine-line-height-sm);
+  color: var(--unicon-text-secondary);
+}

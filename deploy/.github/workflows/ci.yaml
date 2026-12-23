@@ -61,23 +61,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # compose.dev.yaml builds backend and frontend from the sibling
-      # checkouts, with the forge checkout handed to the backend's build as
-      # the context `forge`, and scripts/build-images.py builds the exec
-      # image from primitive-exec, so the repos sit beside each other the
-      # way they do on a laptop. Each sibling is checked
-      # out at the branch a hand run names; on a pull request, at the
+      # The repos sit beside each other the way they do on a laptop, since
+      # compose.dev.yaml builds from the sibling checkouts. Each sibling is
+      # checked out at the branch a hand run names; on a pull request, at the
       # sibling's branch of the same name when it has one, so a change made
       # across repos is tried together before any of it merges; otherwise at
-      # main.
+      # main, and exec at the release images.json names, once it names one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: deploy
+          persist-credentials: false
       - name: sibling branches
         id: refs
         env:
           NAMED: ${{ inputs.siblings }}
           BRANCH: ${{ github.head_ref }}
         run: |
+          exec="$(sed -nE 's/.*"exec": "[^"@]*:([^":@/]+)@.*/\1/p' deploy/images.json)"
           for repo in forge backend frontend primitive-exec; do
             ref=main
+            if [ "$repo" = primitive-exec ]; then ref=${exec:-main}; fi
             if [ -n "$NAMED" ]; then
               ref=$NAMED
             elif [ -n "$BRANCH" ] && git ls-remote --exit-code --heads "https://github.com/uniconhq/$repo" "$BRANCH" > /dev/null; then
@@ -86,10 +89,6 @@ jobs:
             echo "$repo at $ref"
             echo "$repo=$ref" >> "$GITHUB_OUTPUT"
           done
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          path: deploy
-          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: uniconhq/forge
@@ -122,6 +121,11 @@ jobs:
       - run: uv sync --frozen
         working-directory: deploy
 
+      # The check job skips one of these, for want of exec's checkout.
+      - name: the interactive workflow has a verdict for each way exec ends a program
+        working-directory: deploy
+        run: uv run pytest -rs tests/test_interactive_verdict.py
+
       # The browser the browser test drives, and the system packages it
       # needs, installed in the background while the stack is built and
       # started; the browser test waits for it first.
@@ -150,7 +154,7 @@ jobs:
       # then tells bootstrap which exec to copy into Forgejo. The image's
       # layers are kept in the Actions cache, so a layer whose inputs did
       # not change since an earlier run is not built again.
-      - name: build the exec image
+      - name: build the exec image and the Standard machine's
         working-directory: deploy
         env:
           BUILDER: ${{ steps.buildx.outputs.name }}
@@ -159,6 +163,32 @@ jobs:
       - name: bootstrap a fresh stack
         working-directory: deploy
         run: uv run bootstrap
+
+      # forge's own tests of its Forgejo and storage adapters, which need the
+      # real ones. An empty value would skip the tests that need it, so it
+      # fails here.
+      - name: forge's live tests pass against Forgejo and Garage
+        working-directory: forge
+        run: |
+          value() {
+            found="$(grep "^$1=" ../deploy/.env | cut -d= -f2-)"
+            if [ -z "$found" ]; then echo "$1 is empty in .env" >&2; return 1; fi
+            echo "$found"
+          }
+          admin_token="$(value UNICON_FORGEJO_ADMIN_TOKEN)"
+          public_url="$(value FORGEJO_PUBLIC_URL)"
+          access_key="$(value UNICON_S3_ACCESS_KEY)"
+          secret_key="$(value UNICON_S3_SECRET_KEY)"
+          password="$(value POSTGRES_SUPERUSER_PASSWORD)"
+          export UNICON_LIVE_FORGEJO_URL=http://127.0.0.1:3300
+          export UNICON_LIVE_FORGEJO_ADMIN_TOKEN="$admin_token"
+          export UNICON_LIVE_FORGEJO_PUBLIC_URL="$public_url"
+          export UNICON_LIVE_S3_ENDPOINT=http://127.0.0.1:3900
+          export UNICON_LIVE_S3_ACCESS_KEY="$access_key"
+          export UNICON_LIVE_S3_SECRET_KEY="$secret_key"
+          export UNICON_TEST_DATABASE_URL="postgresql+psycopg://postgres:$password@127.0.0.1:55432/postgres"
+          uv sync --frozen
+          uv run pytest -m live -rs tests/live
 
       - name: start the app profile
         working-directory: deploy
@@ -177,17 +207,14 @@ jobs:
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/openapi.json)" = 404
 
-      # What the proxy exposes and nothing more. The forge host answers its
-      # sign-in and account pages and what machines read and report with;
-      # its web UI, its API, token minting, git pushes and a git read with a
-      # person's password are 404. The app host serves its listed routes and
-      # refuses the rest. Both carry the security headers on every answer.
-      - name: only the listed paths are reachable
+      # The paths tests/proxy lets through, answered by the real servers, and
+      # the security headers on every answer.
+      - name: the listed paths answer
         working-directory: deploy
         run: |
           app="http://localhost:8080"
-          forge="http://forge.localhost:8080"
-          resolve=(--resolve forge.localhost:8080:127.0.0.1)
+          forgejo="http://forgejo.localhost:8080"
+          resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
           status() { curl -s -o /dev/null -w '%{http_code}' "${resolve[@]}" "$@"; }
           expect() {
             got="$(status "${@:2}")"
@@ -199,58 +226,25 @@ jobs:
           expect 200 "$app/account"
           expect 200 "$app/orgs"
           expect 200 "$app/orgs/acme/contests/spring/tasks/sum"
-          expect 404 "$app/orgsx"
           expect 200 "$app/workflows"
           expect 200 "$app/workflows/acme/classic"
-          expect 404 "$app/workflowsx"
           expect 200 "$app/contests/acme/spring"
           expect 200 "$app/contests/acme/spring/tasks/sum"
-          expect 404 "$app/contests"
-          expect 404 "$app/contestsx"
-          expect 404 "$app/api/v1/events/forge/acme"
-          expect 404 "$app/unicon-results/logs/x"
-          expect 404 "$app/-/uploads/door"
-          expect 404 "$app/-/uploads/not-a-slot"
-          expect 404 "$app/-/downloads/door"
-          expect 404 "$app/-/downloads/acme/spring/sum/1/files/submission/main.py"
-          expect 404 "$app/-/downloads/acme/spring/sum/1/submission.json"
-          expect 404 "$app/-/downloads/acme/spring/sum/versions/0123456789abcdef0123456789abcdef01234567/task.yaml"
-          expect 404 "$app/-/downloads/acme/spring/sum/versions/main/task.yaml"
-          expect 404 "$app/-/downloads/workflows/bob/tuned/versions/v1/scorer/main.py"
-          expect 404 "$app/-/downloads/workflows/bob/tuned/draft/scorer/main.py"
-          expect 404 "$app/some/unlisted/path"
-          expect 404 "$app/.env"
-          expect 404 "$app/index.html"
-          expect 200 "$forge/user/login"
-          expect 200 "$forge/assets/css/unicon.css"
-          expect 302 "$forge/"
-          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forge/")" = "$app/api/v1/auth/login?next=/"
-          expect 302 "$forge/-/back"
-          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forge/-/back")" = "$app/account"
-          expect 302 "$forge/-/home"
-          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forge/-/home")" = "$app/"
-          curl -fsS "${resolve[@]}" "$forge/user/login" | grep -q 'href="/-/home"'
-          expect 303 "$forge/user/settings"
-          expect 303 "$forge/user/settings/change_password"
-          expect 303 "$forge/login/oauth/authorize"
-          expect 404 "$forge/user/settings/applications"
-          expect 404 "$forge/user/settings/keys"
-          expect 404 "$forge/api/v1/version"
-          expect 404 "$forge/api/swagger"
-          expect 404 "$forge/explore"
-          expect 404 "$forge/unicon"
-          expect 404 "$forge/unicon/x.git/info/refs?service=git-receive-pack"
-          expect 404 "$forge/unicon/x.git/git-receive-pack" -X POST
-          expect 401 "$forge/unicon/x.git/info/refs?service=git-upload-pack"
-          expect 404 "$forge/unicon/x.git/info/refs?service=git-upload-pack" -X POST
-          expect 404 "$forge/unicon/x.git/info/refs?service=git-upload-pack" -u alice:guess
-          expect 404 "$forge/unicon/x.git/info/lfs/objects/batch" -X POST -u alice:guess
-          expect 404 "$forge/unicon/x.git/info/lfs/objects/$(printf '0%.0s' {1..64})" -X PUT
-          expect 404 "$forge/api/actions/runner.v1.RunnerService/FetchTask"
-          expect 404 "$forge/api/v1/repos/o/r/contents/x%2F..%2Fy" --path-as-is
-          expect 404 "$forge/unicon/%2E%2E/api/v1/version" --path-as-is
-          curl -fsS "${resolve[@]}" "$forge/user/login" | grep -q unicon.css
-          for url in "$app/" "$forge/user/login" "$app/nothing-here"; do
+          expect 200 "$forgejo/user/login"
+          expect 200 "$forgejo/assets/css/unicon.css"
+          expect 302 "$forgejo/"
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forgejo/")" = "$app/api/v1/auth/login?next=/"
+          expect 302 "$forgejo/-/back"
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forgejo/-/back")" = "$app/account"
+          expect 302 "$forgejo/-/home"
+          test "$(curl -s -o /dev/null -w '%{redirect_url}' "${resolve[@]}" "$forgejo/-/home")" = "$app/"
+          curl -fsS "${resolve[@]}" "$forgejo/user/login" | grep -q 'href="/-/home"'
+          expect 303 "$forgejo/user/settings"
+          expect 303 "$forgejo/user/settings/change_password"
+          expect 303 "$forgejo/login/oauth/authorize"
+          expect 401 "$forgejo/unicon/x.git/info/refs?service=git-upload-pack"
+          curl -fsS "${resolve[@]}" "$forgejo/user/login" | grep -q unicon.css
+          for url in "$app/" "$forgejo/user/login" "$app/nothing-here"; do
             curl -s -D - -o /dev/null "${resolve[@]}" "$url" > headers.txt
             grep -qi '^x-content-type-options: nosniff' headers.txt
             grep -qi '^x-frame-options: deny' headers.txt
@@ -267,82 +261,65 @@ jobs:
       - name: sign-up is open on both sides
         working-directory: deploy
         run: |
-          resolve=(--resolve forge.localhost:8080:127.0.0.1)
-          curl -fsS http://localhost:8080/api/v1/auth/register-url | grep -q '"url":"http://forge.localhost:8080/user/sign_up"'
-          curl -fsS http://localhost:8080/api/v1/auth/forge-url | grep -q '"url":"http://forge.localhost:8080"'
-          curl -fsS "${resolve[@]}" http://forge.localhost:8080/user/sign_up | grep -q 'name="user_name"'
+          resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
+          curl -fsS http://localhost:8080/api/v1/auth/register-url | grep -q '"url":"http://forgejo.localhost:8080/user/sign_up"'
+          curl -fsS http://localhost:8080/api/v1/auth/forgejo-url | grep -q '"url":"http://forgejo.localhost:8080"'
+          curl -fsS "${resolve[@]}" http://forgejo.localhost:8080/user/sign_up | grep -q 'name="user_name"'
 
-      # Object storage takes only the reads and writes it is routed for.
-      - name: the machine paths take only what they are for
+      # What the server behind each path refuses: Garage a link that is not
+      # signed, and the backend an upload and each shape of download from
+      # nobody signed in.
+      - name: nothing is stored or read without a signature or a session
         working-directory: deploy
         run: |
           app="http://localhost:8080"
           expect() {
-            got="$(curl -s -o /dev/null -w '%{http_code}' -X "$2" "$3")"
+            got="$(curl -s -o /dev/null -w '%{http_code}' --resolve forgejo.localhost:8080:127.0.0.1 -X "$2" "$3")"
             if [ "$got" != "$1" ]; then echo "$2 $3 answered $got, expected $1"; exit 1; fi
             echo "$1 $2 $3"
           }
-          expect 404 PUT "$app/unicon-results/logs/x"
-          expect 404 PUT "$app/unicon-results/logs/x?X-Amz-Signature=0"
-          expect 404 POST "$app/unicon-results/logs/x"
-          # A read is routed only with a presigned query, which Garage then
-          # checks.
-          expect 404 GET "$app/unicon-results/logs/x"
-          expect 403 GET "$app/unicon-results/logs/x?X-Amz-Signature=0"
-          expect 404 GET "$app/unicon-results/?X-Amz-Signature=0"
-          # The upload door: the one shape it takes needs a session it has
-          # not got, so it refuses; everything else is not routed at all. The
-          # question the proxy asks the backend is never routed from outside,
-          # whatever it is spelled like.
-          slot="00000000-0000-4000-8000-000000000001"
-          expect 403 PUT "$app/-/uploads/$slot"
-          expect 404 PUT "$app/-/uploads/$slot/extra"
-          expect 404 PUT "$app/-/uploads/not-a-slot"
-          expect 404 GET "$app/-/uploads/door"
-          expect 404 POST "$app/-/uploads/door"
-          # The download door: without a session each of its shapes, a
-          # submission's file, a task's file at a commit, a workflow
-          # version's file and an input a task shows that is not shown, is
-          # no such file, and nothing but a read is routed.
-          expect 404 GET "$app/-/downloads/acme/spring/sum/1/files/submission/main.py"
-          expect 404 PUT "$app/-/downloads/acme/spring/sum/1/files/submission/main.py"
+          expect 403 GET "http://forgejo.localhost:8080/unicon-results/logs/x?X-Amz-Signature=0"
+          expect 403 PUT "$app/-/uploads/00000000-0000-4000-8000-000000000001"
           commit="0123456789abcdef0123456789abcdef01234567"
+          expect 404 GET "$app/-/downloads/acme/spring/sum/1/files/submission/main.py"
           expect 404 GET "$app/-/downloads/acme/spring/sum/versions/$commit/tests/main/1/answer"
-          expect 404 PUT "$app/-/downloads/acme/spring/sum/versions/$commit/tests/main/1/answer"
           expect 404 GET "$app/-/downloads/workflows/bob/tuned/versions/v1/scorer/main.py"
-          expect 404 PUT "$app/-/downloads/workflows/bob/tuned/versions/v1/scorer/main.py"
           expect 404 GET "$app/-/downloads/workflows/bob/tuned/draft/scorer/main.py"
-          expect 404 PUT "$app/-/downloads/workflows/bob/tuned/draft/scorer/main.py"
           expect 404 GET "$app/-/downloads/acme/spring/sum/inputs/header"
-          expect 404 PUT "$app/-/downloads/acme/spring/sum/inputs/header"
           expect 404 GET "$app/-/downloads/acme/spring/sum/runs/all/1/inputs/input"
           expect 404 GET "$app/-/downloads/acme/spring/sum/1/runs/sample/1/inputs/input"
-          expect 404 GET "$app/-/downloads/door"
 
-      # The dev overlay's two runners, which bootstrap registered and the app
-      # profile started, are online at Forgejo.
+      # Every runner the dev overlay defines is online at Forgejo. The count
+      # is read from compose, and none read fails, since an image renamed past
+      # the match would pass with none.
       - name: the dev runners connect
         working-directory: deploy
         run: |
-          token="$(grep '^UNICON_FORGE_ADMIN_TOKEN=' .env | cut -d= -f2-)"
+          token="$(grep '^UNICON_FORGEJO_ADMIN_TOKEN=' .env | cut -d= -f2-)"
+          defined='
+          import json, sys
+          services = json.load(sys.stdin)["services"].values()
+          print(sum("forgejo/runner:" in service.get("image", "") for service in services))
+          '
+          want="$(docker compose -f compose.yaml -f compose.dev.yaml --profile app config --format json \
+            | python3 -c "$defined")"
+          if [ "$want" -eq 0 ]; then echo "compose defines no dev runner"; exit 1; fi
           online='
           import json, sys
           runners = json.load(sys.stdin)
-          sys.exit(0 if sum(r["status"] != "offline" for r in runners) == 2 else 1)
+          sys.exit(0 if sum(r["status"] != "offline" for r in runners) == int(sys.argv[1]) else 1)
           '
           for _ in $(seq 1 30); do
             if printf 'header = "Authorization: token %s"\n' "$token" \
               | docker compose -f compose.yaml -f compose.dev.yaml exec -T forgejo \
                 curl -fsS --config - http://localhost:3000/api/v1/admin/actions/runners \
-              | python3 -c "$online"; then echo "both runners online"; exit 0; fi
+              | python3 -c "$online" "$want"; then echo "all $want runners online"; exit 0; fi
             sleep 2
           done
           echo "the dev runners never connected"; exit 1
 
-      # tests/e2e from a browser: among them real grading runs on the dev
-      # runners, read on a contest's leaderboards, and a task's file downloaded
-      # through the download door with an organiser's session, which the
-      # checks above, made with none, cannot reach.
+      # tests/e2e from a browser, which reaches what the checks above, made
+      # with no session, cannot.
       - name: submit and grade from the browser
         working-directory: deploy
         env:
@@ -353,7 +330,18 @@ jobs:
           test "$(cat "$RUNNER_TEMP/browser.exit")" = 0
           uv run pytest tests/e2e -v
 
-      - name: a 500 MB file reaches object storage through the forge
+      # The gradings, and the attacks, again on a Standard machine, which the
+      # tests start in the dev runner's place.
+      - name: grade on a Standard machine
+        working-directory: deploy
+        env:
+          UNICON_E2E_URL: http://localhost:8080
+          UNICON_E2E_STANDARD: "1"
+        run: >-
+          uv run pytest -v tests/e2e/test_standard.py tests/e2e/test_escape.py
+          tests/e2e/test_memory.py tests/e2e/test_demo_workflows.py
+
+      - name: a 500 MB file reaches object storage through Forgejo
         working-directory: deploy
         run: uv run scripts/check-lfs.py --exact
 
@@ -373,14 +361,14 @@ jobs:
       - name: sign-in posts are slowed per address
         working-directory: deploy
         run: |
-          resolve=(--resolve forge.localhost:8080:127.0.0.1)
+          resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
           seq 300 | xargs -P 100 -I{} curl -s -o /dev/null -w '%{http_code}\n' --max-time 4 \
             "${resolve[@]}" -X POST -d 'user_name=nobody&password=x' \
-            http://forge.localhost:8080/user/login > posts.txt || true
+            http://forgejo.localhost:8080/user/login > posts.txt || true
           sort posts.txt | uniq -c
           grep -qx 429 posts.txt
           grep -qx 200 posts.txt
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "${resolve[@]}" http://forge.localhost:8080/user/login)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 "${resolve[@]}" http://forgejo.localhost:8080/user/login)" = 200
 
       # The one switch closed: Forgejo refuses sign-up and the landing page
       # no longer offers it, from one line of .env and a bootstrap.
@@ -394,8 +382,8 @@ jobs:
             sleep 2
           done
           curl -fsS http://localhost:8080/api/v1/auth/register-url | grep -q '"url":null'
-          resolve=(--resolve forge.localhost:8080:127.0.0.1)
-          curl -fsS "${resolve[@]}" http://forge.localhost:8080/user/sign_up > sign-up.html
+          resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
+          curl -fsS "${resolve[@]}" http://forgejo.localhost:8080/user/sign_up > sign-up.html
           grep -q 'Registration is disabled' sign-up.html
           if grep -q 'name="user_name"' sign-up.html; then echo "Forgejo still offers sign-up"; exit 1; fi
 

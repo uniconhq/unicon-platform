@@ -1,36 +1,33 @@
-"""The adapters behind the port, one group per service outside the platform:
-`git` for the git host, `ci` for the CI (Forgejo Actions), `objects` for the store run logs
-are kept in and `mail` for the mail server, with `fake` in each for tests,
-and `cached` in front of the git host's reads. Nothing in `domain`,
-`services` or `db` imports this package; `build` is how the runtime gets its
-`Forge`, one of each joined into one, and the only place that joins them.
+"""The adapters behind the port, one group per service outside the platform,
+with `fake` in each for tests. Nothing in `domain`, `services` or `db`
+imports this package; `build` is how the runtime gets its `Adapters`, one of
+each joined into one, and the only place that joins them.
 """
 
 from pathlib import Path
 
-from forge.adapters.cached import CachedForge
+from forge.adapters.ci.fake import FakeCi
 from forge.adapters.ci.forgejo import ForgejoCi
-from forge.adapters.fakes import FakeForge
-from forge.adapters.git.forgejo import ForgejoConfig, ForgejoForge
-from forge.adapters.mail.smtp import MailConfig, NoMail, SmtpMail
-from forge.adapters.objects.s3 import S3Objects, StorageConfig
+from forge.adapters.fakes import FakeAdapters
+from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.mail.smtp import NoMail, SmtpMail
+from forge.adapters.objects.s3 import S3Objects
 from forge.adapters.registries import EnvironmentResolver
 from forge.domain.errors import Misconfigured
-from forge.port import Ci, Forge, GitHost, MailPort, ObjectStore
+from forge.port import Adapters, MailPort, ObjectStore
 from forge.settings import Settings
 
 
-class JoinedForge:
-    """One `Forge` from its parts: the git host's areas from `git`, the CI's
-    from `ci`, and the object store and the mail server as they are. Its
-    name is the git host's, as the logs have always read.
+class JoinedAdapters:
+    """One `Adapters` from its parts. Its name is the git host's, as the logs
+    have always read.
     """
 
     def __init__(
         self,
         *,
-        git: GitHost,
-        ci: Ci,
+        git: ForgejoGitHost,
+        ci: ForgejoCi | FakeCi,
         objects: ObjectStore,
         mail: MailPort,
         resolve_cache: Path = Path("/tmp/unicon-resolve"),
@@ -51,16 +48,6 @@ class JoinedForge:
         self._ci = ci
 
     @property
-    def git(self) -> GitHost:
-        """The git host's adapter this was joined from."""
-        return self._git
-
-    @property
-    def ci(self) -> Ci:
-        """The CI's adapter this was joined from."""
-        return self._ci
-
-    @property
     def name(self) -> str:
         return self._git.name
 
@@ -69,76 +56,35 @@ class JoinedForge:
         await self._ci.aclose()
 
 
-def build(settings: Settings, *, sign_in_redirect_uri: str) -> Forge:
-    """The forge `UNICON_FORGE` picks, configured from the settings, behind
-    the cache `UNICON_FORGE_CACHE` turns on. `sign_in_redirect_uri` is where the host
-    sends a browser back to after sign-in.
+def build(settings: Settings, *, sign_in_redirect_uri: str) -> Adapters:
+    """The adapters `UNICON_GIT_HOST` picks, configured from the settings.
+    `sign_in_redirect_uri` is where the host sends a browser back to after
+    sign-in.
     """
-    return CachedForge(
-        _implementation(settings, sign_in_redirect_uri), enabled=settings.forge_cache
-    )
-
-
-def _implementation(settings: Settings, sign_in_redirect_uri: str) -> Forge:
-    if settings.forge == "fake":
-        if settings.forge_public_url is None:
-            return FakeForge(sign_in_redirect_uri=sign_in_redirect_uri)
-        return FakeForge(
-            public_url=str(settings.forge_public_url),
+    if settings.git_host == "fake":
+        if settings.forgejo_public_url is None:
+            return FakeAdapters(sign_in_redirect_uri=sign_in_redirect_uri)
+        return FakeAdapters(
+            public_url=str(settings.forgejo_public_url),
             sign_in_redirect_uri=sign_in_redirect_uri,
         )
     forgejo, s3 = settings.forgejo, settings.s3
-    if forgejo is None or s3 is None or settings.forge_public_url is None:
-        raise Misconfigured("UNICON_FORGE=forgejo without its settings")
-    git = ForgejoForge(
-        ForgejoConfig(
-            public_url=str(settings.forge_public_url),
-            internal_url=str(forgejo.internal_url),
-            admin_token=forgejo.admin_token.get_secret_value(),
-            platform_account=forgejo.platform_account,
-            oauth_client_id=forgejo.oauth_client_id,
-            oauth_client_secret=forgejo.oauth_client_secret.get_secret_value(),
-            sign_in_redirect_uri=sign_in_redirect_uri,
-            sign_ups_open=forgejo.registration_open,
-        )
+    if forgejo is None or s3 is None or settings.forgejo_public_url is None:
+        raise Misconfigured("UNICON_GIT_HOST=forgejo without its settings")
+    git = ForgejoGitHost(
+        forgejo,
+        public_url=str(settings.forgejo_public_url),
+        sign_in_redirect_uri=sign_in_redirect_uri,
     )
-    # One client, so the git host's and the CI's calls share one pool.
-    ci = ForgejoCi(
-        git.client,
-        platform_account=forgejo.platform_account,
-        password=forgejo.admin_password.get_secret_value(),
-    )
-    return JoinedForge(
+    # The git host's and the CI's calls share one pool; uploads into the
+    # large-file store have another, and the CI's artifact downloads a third.
+    ci = ForgejoCi(git.client, bulk=git.downloads, platform_account=forgejo.platform_account)
+    return JoinedAdapters(
         git=git,
         ci=ci,
         objects=S3Objects(
-            StorageConfig(
-                endpoint=str(s3.endpoint),
-                region=s3.region,
-                access_key=s3.access_key,
-                secret_key=s3.secret_key.get_secret_value(),
-                results_bucket=s3.results_bucket,
-                uploads_bucket=s3.uploads_bucket,
-                public_url=str(settings.public_url),
-                machine_url=str(settings.forge_public_url),
-            )
+            s3, public_url=str(settings.public_url), machine_url=str(settings.forgejo_public_url)
         ),
-        mail=_mail(settings),
+        mail=SmtpMail(settings.mail) if settings.mail else NoMail(),
         resolve_cache=settings.resolve_cache,
-    )
-
-
-def _mail(settings: Settings) -> SmtpMail | NoMail:
-    mail = settings.mail
-    if mail is None:
-        return NoMail()
-    return SmtpMail(
-        MailConfig(
-            host=mail.smtp_addr,
-            port=mail.smtp_port,
-            protocol=mail.protocol,
-            sender=mail.sender,
-            user=mail.user,
-            password=mail.password.get_secret_value() if mail.password is not None else None,
-        )
     )

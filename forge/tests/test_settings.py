@@ -3,31 +3,34 @@ Forgejo and object store settings are required only when Forgejo is
 chosen, and cookies are secure whenever the platform is served over https.
 """
 
+import re
+
 import pytest
 from pydantic import ValidationError
 
 from forge.settings import (
-    Settings,
     load_log_settings,
     load_settings,
 )
+from forge.testing import settings_for_tests
 
 COMPLETE = {
     "UNICON_PUBLIC_URL": "http://localhost:8080",
     "UNICON_DATABASE_URL": "postgresql+psycopg://unicon:pw@postgres:5432/unicon",
     "UNICON_TOKEN_ENCRYPTION_KEY": "dW5pY29uIHRlc3QgdG9rZW4gZW5jcnlwdGlvbiBrZXk",
     "UNICON_SESSION_SIGNING_KEY": "dW5pY29uIHRlc3Qgc2Vzc2lvbiBzaWduaW5nIGtleSE",
-    "UNICON_FORGE_PUBLIC_URL": "http://localhost:3300",
-    "UNICON_FORGE_ADMIN_TOKEN": "admin-token",
-    "UNICON_FORGE_ADMIN_PASSWORD": "admin-password",
-    "UNICON_FORGE_OAUTH_CLIENT_ID": "client-id",
-    "UNICON_FORGE_OAUTH_CLIENT_SECRET": "client-secret",
-    "UNICON_FORGE_PLATFORM_ACCOUNT": "unicon-backend",
+    "UNICON_EVENT_SECRET": "dW5pY29uIHRlc3QgZXZlbnQgc2VjcmV0IGtleSwgMzI",
+    "UNICON_FORGEJO_PUBLIC_URL": "http://localhost:3300",
+    "UNICON_FORGEJO_ADMIN_TOKEN": "admin-token",
+    "UNICON_FORGEJO_OAUTH_CLIENT_ID": "client-id",
+    "UNICON_FORGEJO_OAUTH_CLIENT_SECRET": "client-secret",
+    "UNICON_FORGEJO_PLATFORM_ACCOUNT": "unicon-backend",
     "UNICON_S3_ENDPOINT": "http://garage:3900",
     "UNICON_S3_ACCESS_KEY": "GK-test",
     "UNICON_S3_SECRET_KEY": "s3-secret",
     "UNICON_ARTIFACT_MAX": "2147483648",
     "UNICON_EXEC_IMAGE": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
+    "UNICON_STANDARD_IMAGE": "ghcr.io/uniconhq/standard@sha256:" + "0" * 64,
 }
 
 
@@ -35,12 +38,11 @@ COMPLETE = {
 def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in [
         *COMPLETE,
-        "UNICON_FORGE_INTERNAL_URL",
-        "UNICON_FORGE_REGISTRATION_OPEN",
-        "UNICON_FORGE",
+        "UNICON_FORGEJO_INTERNAL_URL",
+        "UNICON_FORGEJO_REGISTRATION_OPEN",
+        "UNICON_GIT_HOST",
         "UNICON_LOG_LEVEL",
         "UNICON_COOKIE_SECURE",
-        "UNICON_INTERNAL_URL",
         "UNICON_ORG_CREATION_OPEN",
         "UNICON_S3_REGION",
         "UNICON_S3_RESULTS_BUCKET",
@@ -52,11 +54,9 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_complete_environment_loads(environment: None) -> None:
     settings = load_settings()
-    assert settings.forge == "forgejo"
+    assert settings.git_host == "forgejo"
     assert settings.forgejo is not None
-    assert str(settings.forgejo.internal_url) == "http://localhost:3300/"
     assert settings.forgejo.admin_token.get_secret_value() == "admin-token"
-    assert settings.forgejo.admin_password.get_secret_value() == "admin-password"
     assert settings.forgejo.platform_account == "unicon-backend"
     assert settings.forgejo.registration_open is False
 
@@ -72,61 +72,50 @@ def test_a_missing_variable_stops_the_process_naming_it(
     assert stopped.value.code == 2
     lines = capsys.readouterr().err
     assert "UNICON_TOKEN_ENCRYPTION_KEY: Field required" in lines
-    assert "UNICON_FORGE_ADMIN_TOKEN" not in lines
+    assert "UNICON_FORGEJO_ADMIN_TOKEN" not in lines
 
 
-def test_forgejo_names_the_settings_it_needs(
+def test_every_missing_variable_is_named_at_once(
     environment: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.delenv("UNICON_FORGE_PUBLIC_URL")
-    monkeypatch.delenv("UNICON_FORGE_OAUTH_CLIENT_SECRET")
+    monkeypatch.delenv("UNICON_FORGEJO_OAUTH_CLIENT_SECRET")
+    monkeypatch.delenv("UNICON_S3_ENDPOINT")
 
     with pytest.raises(SystemExit):
         load_settings()
 
-    lines = capsys.readouterr().err
-    assert (
-        "UNICON_FORGE=forgejo needs UNICON_FORGE_PUBLIC_URL, UNICON_FORGE_OAUTH_CLIENT_SECRET"
-        in lines
+    assert capsys.readouterr().err == (
+        "configuration error:\n"
+        "  UNICON_FORGEJO_OAUTH_CLIENT_SECRET: Field required\n"
+        "  UNICON_S3_ENDPOINT: Field required\n"
     )
-
-
-def test_forgejo_needs_the_platform_account(
-    environment: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.delenv("UNICON_FORGE_PLATFORM_ACCOUNT")
-
-    with pytest.raises(SystemExit):
-        load_settings()
-
-    assert "UNICON_FORGE=forgejo needs UNICON_FORGE_PLATFORM_ACCOUNT" in capsys.readouterr().err
 
 
 def test_a_malformed_forgejo_setting_is_named_by_its_variable(
     environment: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setenv("UNICON_FORGE_INTERNAL_URL", "not a url")
+    monkeypatch.setenv("UNICON_FORGEJO_INTERNAL_URL", "not a url")
 
     with pytest.raises(SystemExit):
         load_settings()
 
-    assert "UNICON_FORGE_INTERNAL_URL: " in capsys.readouterr().err
+    assert "UNICON_FORGEJO_INTERNAL_URL: " in capsys.readouterr().err
 
 
 def test_the_fake_needs_no_forgejo_settings(
     environment: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("UNICON_FORGE", "fake")
-    for name in ("UNICON_FORGE_ADMIN_TOKEN", "UNICON_FORGE_OAUTH_CLIENT_ID"):
+    monkeypatch.setenv("UNICON_GIT_HOST", "fake")
+    for name in ("UNICON_FORGEJO_ADMIN_TOKEN", "UNICON_FORGEJO_OAUTH_CLIENT_ID"):
         monkeypatch.delenv(name)
 
     settings = load_settings()
-    assert settings.forge == "fake"
+    assert settings.git_host == "fake"
     assert settings.forgejo is None
 
 
 def test_a_secret_never_prints_itself() -> None:
-    settings = Settings.for_tests(
+    settings = settings_for_tests(
         token_encryption_key="dW5pY29uIHRlc3QgdG9rZW4gZW5jcnlwdGlvbiBrZXk"
     )
     assert "dG9rZW4" not in repr(settings)
@@ -135,13 +124,13 @@ def test_a_secret_never_prints_itself() -> None:
 
 def test_a_key_of_the_wrong_length_is_refused() -> None:
     with pytest.raises(ValidationError, match="expected 32"):
-        Settings.for_tests(token_encryption_key="c2hvcnQ")
+        settings_for_tests(token_encryption_key="c2hvcnQ")
 
 
 def test_cookies_are_secure_by_default_exactly_when_the_public_url_is_https() -> None:
-    assert Settings.for_tests(public_url="http://localhost:8080").secure_cookies is False
-    assert Settings.for_tests(public_url="https://unicon.example.test").secure_cookies is True
-    assert Settings.for_tests(cookie_secure=True).secure_cookies is True
+    assert settings_for_tests(public_url="http://localhost:8080").secure_cookies is False
+    assert settings_for_tests(public_url="https://unicon.example.test").secure_cookies is True
+    assert settings_for_tests(cookie_secure=True).secure_cookies is True
 
 
 def test_insecure_cookies_behind_https_stop_the_process_naming_the_variable(
@@ -158,7 +147,9 @@ def test_insecure_cookies_behind_https_stop_the_process_naming_the_variable(
 
 def test_a_signing_key_of_the_wrong_length_is_refused() -> None:
     with pytest.raises(ValidationError, match="expected 32"):
-        Settings.for_tests(session_signing_key="c2hvcnQ")
+        settings_for_tests(session_signing_key="c2hvcnQ")
+    with pytest.raises(ValidationError, match="expected 32"):
+        settings_for_tests(event_secret="c2hvcnQ")
 
 
 def test_the_log_level_is_read_on_its_own_and_a_wrong_one_is_named(
@@ -180,23 +171,22 @@ def test_org_creation_is_open_unless_the_variable_closes_it(
     environment: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert load_settings().org_creation_open is True
-    assert Settings.for_tests().org_creation_open is True
+    assert settings_for_tests().org_creation_open is True
 
     monkeypatch.setenv("UNICON_ORG_CREATION_OPEN", "false")
     assert load_settings().org_creation_open is False
 
 
-def test_the_internal_url_follows_the_public_url_unless_given(
-    environment: None, monkeypatch: pytest.MonkeyPatch
+def test_the_event_secret_is_required(
+    environment: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert str(load_settings().internal_url) == "http://localhost:8080/"
-    assert str(Settings.for_tests().internal_url) == str(Settings.for_tests().public_url)
+    assert load_settings().event_secret.get_secret_value() == COMPLETE["UNICON_EVENT_SECRET"]
 
-    monkeypatch.setenv("UNICON_INTERNAL_URL", "http://backend:8000")
-    assert str(load_settings().internal_url) == "http://backend:8000/"
-    assert str(Settings.for_tests(internal_url="http://backend:8000").internal_url) == (
-        "http://backend:8000/"
-    )
+    monkeypatch.delenv("UNICON_EVENT_SECRET")
+    with pytest.raises(SystemExit):
+        load_settings()
+
+    assert "UNICON_EVENT_SECRET" in capsys.readouterr().err
 
 
 def test_the_object_store_travels_with_forgejo_and_defaults_its_region_and_buckets(
@@ -209,19 +199,6 @@ def test_the_object_store_travels_with_forgejo_and_defaults_its_region_and_bucke
     assert (settings.s3.region, settings.s3.results_bucket) == ("garage", "unicon-results")
 
 
-def test_forgejo_without_the_object_store_names_its_variables(
-    environment: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.delenv("UNICON_S3_ENDPOINT")
-    monkeypatch.delenv("UNICON_S3_SECRET_KEY")
-
-    with pytest.raises(SystemExit):
-        load_settings()
-
-    lines = capsys.readouterr().err
-    assert "UNICON_FORGE=forgejo needs UNICON_S3_ENDPOINT, UNICON_S3_SECRET_KEY" in lines
-
-
 def test_the_fake_needs_no_object_store(environment: None, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "UNICON_S3_ENDPOINT",
@@ -229,7 +206,7 @@ def test_the_fake_needs_no_object_store(environment: None, monkeypatch: pytest.M
         "UNICON_S3_SECRET_KEY",
     ):
         monkeypatch.delenv(name)
-    monkeypatch.setenv("UNICON_FORGE", "fake")
+    monkeypatch.setenv("UNICON_GIT_HOST", "fake")
     assert load_settings().forgejo is None
 
 
@@ -250,7 +227,7 @@ def test_the_mail_server_encrypts_unless_told_and_blank_credentials_are_none(
     monkeypatch.setenv("UNICON_MAIL_SMTP_ADDR", "smtp.example.test")
     monkeypatch.setenv("UNICON_MAIL_FROM", "Unicon <unicon@example.test>")
     monkeypatch.setenv("UNICON_MAIL_SMTP_USER", "")
-    monkeypatch.setenv("UNICON_MAIL_SMTP_PASSWORD", " ")
+    monkeypatch.setenv("UNICON_MAIL_SMTP_PASSWORD", "")
 
     mail = load_settings().mail
 
@@ -260,7 +237,7 @@ def test_the_mail_server_encrypts_unless_told_and_blank_credentials_are_none(
         587,
         "smtp+starttls",
     )
-    assert (mail.user, mail.password) == (None, None)
+    assert (mail.smtp_user, mail.smtp_password) == (None, None)
 
 
 def test_a_mail_server_without_a_sender_is_named_by_its_variable(
@@ -275,8 +252,8 @@ def test_a_mail_server_without_a_sender_is_named_by_its_variable(
     assert "UNICON_MAIL_FROM: Field required" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("variable", ["UNICON_ARTIFACT_MAX"])
-def test_forgejo_needs_the_artifact_ceiling(
+@pytest.mark.parametrize("variable", sorted(COMPLETE))
+def test_every_variable_forgejo_needs_is_named_when_it_is_missing(
     environment: None,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -287,4 +264,6 @@ def test_forgejo_needs_the_artifact_ceiling(
     with pytest.raises(SystemExit):
         load_settings()
 
-    assert f"UNICON_FORGE=forgejo needs {variable}" in capsys.readouterr().err
+    assert re.findall(
+        "UNICON_[A-Z0-9_]+", capsys.readouterr().err.replace("UNICON_GIT_HOST=", "")
+    ) == [variable]

@@ -1,11 +1,8 @@
 """Workspaces, submissions and publications. A workspace is where one
 entrant works for one contest: a desk its questions live in and a place to
 submit each task to, made one part at a time so a part that fails is made
-again alone, and reached by whoever is a member of the entrant. A
-submission and a
-publication are protected versions that only the platform may create. A
-publication names a version a save already wrote and carries a note, the
-short document `forge.domain.publication_record` writes and reads.
+again alone. A submission and a publication are protected versions that
+only the platform may create.
 """
 
 from collections.abc import Sequence
@@ -23,7 +20,7 @@ from forge.domain.ids import (
 )
 from forge.domain.names import WorkspaceOwner
 from forge.domain.publication_record import Publication
-from forge.domain.submissions import Submitted
+from forge.domain.submissions import Note, Submitted
 from forge.domain.uploads import Door
 
 
@@ -90,23 +87,31 @@ class WorkspacePort(Protocol):
 
     async def list_submissions(self, workspace: WorkspaceId, task: TaskId) -> tuple[Submitted, ...]:
         """Every submission the workspace made for the task, oldest first, each
-        with its number, its version and the idempotency key it was made
-        with. `NotFound` for a place to submit that is not there.
+        with its number, its version and its note. `NotFound` for a place to
+        submit that is not there; `Misconfigured` when a note does not read.
         """
         ...
 
     async def record_submission(
-        self, as_: Identity, workspace: WorkspaceId, task: TaskId, files: Files, *, key: str
+        self,
+        as_: Identity,
+        workspace: WorkspaceId,
+        task: TaskId,
+        files: Files,
+        note: Note,
+        *,
+        after: int = 0,
     ) -> Submitted:
-        """Write the files as `as_`, the contestant submitting, as one change
+        """Write the files as `as_`, the entrant submitting, as one change
         that leaves exactly these files in the place to submit, so the change
         is theirs, then, when any is a pointer, a `.gitattributes` listing the
         pointers as a second change, so a checkout gets the real files
         (`forge.domain.uploads.ATTRIBUTES_FILE`), and name the last change as
         the next protected version,
-        as the platform, with a note carrying `key`. Two submissions at once
-        each get their own number over their own files: a number another took
-        first is refused by the host, and the next is tried.
+        as the platform, carrying `note`. Two submissions at once each get
+        their own number over their own files: a number another took first is
+        refused by the host, and the next is tried. The number is past every
+        one the place holds and past `after`.
         """
         ...
 
@@ -119,22 +124,12 @@ class WorkspacePort(Protocol):
         """
         ...
 
-    async def read_submission_blob(
-        self, as_: Identity, submission: SubmissionId, path: str, *, max_size: int
-    ) -> bytes:
-        """One file of a submission as its commit holds it, read as `as_`:
-        the large-file pointer, for a file kept in the large-file store, and
-        never the bytes it names. `NotFound` and `Rejected` as
-        `read_submission_file` gives them.
-        """
-        ...
-
     async def download(self, as_: Identity, submission: SubmissionId, path: str) -> Door:
         """Where one file of a submission is read whole, at the version it
         was made with, and what to present there as `as_`, for the proxy to
         fetch it from and stream to the person. The submission's version is
         read as `as_`, to name its commit; the file itself is not, and the
-        forge checks `as_` may read it when the proxy asks. `NotFound` for a
+        git host checks `as_` may read it when the proxy asks. `NotFound` for a
         submission that is not there.
         """
         ...

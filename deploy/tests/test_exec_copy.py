@@ -1,6 +1,4 @@
-"""exec's copy in Forgejo's registry: the name every job pulls it by, its
-tag, a copy already there left alone, and a missing one made by crane,
-whose container goes whether the copy succeeds or not."""
+"""exec's copy in Forgejo's registry, and a missing one made by crane."""
 
 from __future__ import annotations
 
@@ -8,24 +6,86 @@ import io
 import json
 import subprocess
 import tarfile
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bootstrap import exec_copy
+from bootstrap import envfile, exec_copy, main
+from bootstrap.compose import Compose
 from bootstrap.forgejo import ForgejoError
 
 DIGEST = "sha256:" + "a" * 64
 RELEASE = f"ghcr.io/uniconhq/primitive-exec:v5.0.0@{DIGEST}"
+STANDARD = "ghcr.io/uniconhq/standard:v5.0.0@sha256:" + "c" * 64
 
 
 def test_jobs_name_the_copy_by_its_digest_on_forgejos_hostname() -> None:
-    assert exec_copy.copy_name(RELEASE, "https://forge.example.org") == (
-        f"forge.example.org/unicon/primitive-exec@{DIGEST}"
+    assert exec_copy.copy_name(RELEASE, "https://forgejo.example.org") == (
+        f"forgejo.example.org/unicon/primitive-exec@{DIGEST}"
     )
-    assert exec_copy.copy_name(RELEASE, "http://forge.localhost:8080") == (
-        f"forge.localhost:8080/unicon/primitive-exec@{DIGEST}"
+    assert exec_copy.copy_name(RELEASE, "http://forgejo.localhost:8080") == (
+        f"forgejo.localhost:8080/unicon/primitive-exec@{DIGEST}"
     )
+
+
+EARLIER = {
+    "UNICON_EXEC_IMAGE": "forgejo.localhost:8080/unicon/primitive-exec@sha256:"
+    + "b" * 64,
+    "EXEC_SOURCE_IMAGE": "ghcr.io/uniconhq/primitive-exec:v4.0.0@sha256:" + "b" * 64,
+    "UNICON_STANDARD_IMAGE": "ghcr.io/uniconhq/standard:v4.0.0@sha256:" + "d" * 64,
+}
+NEW = {
+    "UNICON_EXEC_IMAGE": f"forgejo.localhost:8080/unicon/primitive-exec@{DIGEST}",
+    "EXEC_SOURCE_IMAGE": RELEASE,
+    "UNICON_STANDARD_IMAGE": STANDARD,
+}
+
+
+@pytest.mark.parametrize(
+    ("previous", "copied", "named"),
+    [
+        (EARLIER, False, EARLIER),
+        (EARLIER, True, NEW),
+        # Compose starts nothing without a name, so a first run writes it.
+        ({}, False, NEW),
+        # One key of the three would name two execs.
+        ({"UNICON_EXEC_IMAGE": EARLIER["UNICON_EXEC_IMAGE"]}, False, NEW),
+    ],
+    ids=["stopped-before", "copied", "first-run", "one-key"],
+)
+def test_env_names_a_new_exec_once_its_copy_is_in_forgejo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    previous: dict[str, str],
+    copied: bool,
+    named: dict[str, str],
+) -> None:
+    """Else a run that stops part-way leaves every grading asking for an
+    image Forgejo does not hold."""
+    template = tmp_path / ".env.example"
+    template.write_text(Path(".env.example").read_text())
+    kept = dict.fromkeys(main.GENERATORS, "kept")
+    envfile.write(tmp_path / ".env", template, kept | previous)
+    manifest = {"images": {"exec": RELEASE, "standard": STANDARD}}
+    (tmp_path / "images.json").write_text(json.dumps(manifest))
+
+    def copy(*_: Any) -> None:
+        if not copied:
+            raise ForgejoError("ghcr.io does not answer")
+
+    monkeypatch.setattr(main, "_copy_exec", copy)
+    steps = "_start_storage _start_forgejo make_events_hook _copy_actions seed_platform"
+    for step in steps.split():
+        monkeypatch.setattr(main, step, lambda *_: None)
+    monkeypatch.setattr(Compose, "up", lambda *_, **__: None)
+    monkeypatch.setattr(Compose, "is_running", lambda *_: False)
+
+    ended = main.main(["-f", "compose.yaml", "--directory", str(tmp_path)])
+
+    assert ended == (0 if copied else 1)
+    now = envfile.load(tmp_path / ".env")
+    assert {key: now[key] for key in named} == named
 
 
 def test_the_copy_is_tagged_with_its_digest() -> None:

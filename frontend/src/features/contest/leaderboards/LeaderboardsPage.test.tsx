@@ -22,13 +22,13 @@ const GRADEBOOK = {
   ],
   sort: [{ column: 'points', way: 'desc' }],
   dropped: [],
-  held_from: null,
+  frozen_from: null,
   rows: [
     {
       place: null,
       grading: null,
-      held: 0,
-      row: { entrant: 'ada', name: 'ada' },
+      frozen: 0,
+      entrant: { id: 'ada', name: 'ada' },
       cells: [
         {
           column: 'points',
@@ -59,11 +59,11 @@ describe("a contest's leaderboards", () => {
     );
   });
 
-  it('opens, for staff, the row’s entrant’s submissions to the task', async () => {
+  it('opens, for organisers, the row’s entrant’s submissions to the task', async () => {
     server.use(
       signedIn,
       http.get('/api/v1/orgs/:org/contests/:contest/leaderboards', () =>
-        HttpResponse.json([{ ...GRADEBOOK, staff: true }]),
+        HttpResponse.json([{ ...GRADEBOOK, as_organiser: true }]),
       ),
     );
     renderApp(PAGE);
@@ -74,7 +74,7 @@ describe("a contest's leaderboards", () => {
   });
 
   it.each([true, false])(
-    'opens just the linked board with signed-in=%s',
+    'opens just the linked leaderboard with signed-in=%s',
     async (loggedIn) => {
       if (loggedIn) server.use(signedIn);
       server.use(

@@ -1,24 +1,6 @@
-"""A task's result (SIMPLER-CORE.md 9.2 to 9.4, 15 and 17): islands
-scores a correct, a wrong and a slow submission, each report counting as
-the run gave it and a sample that gave no time leaving `sample_time`
-missing; cartpole shows `reward` at once and
-`windy` and its runs only after the close, though every run is shown; a
-run that faulted makes its values wait, told through a shown run and not
-through a hidden one; a run a failed row does not hold waits, and one never
-run is missing; until the reveal an entrant reads the shown runs alone,
-whatever the hidden runs did, a run a later save added never waits, and a
-value a save moved to `always` is missing where it read a run the grading's
-plan hid; the facts count from the due and the start, 0 before, and
-`compiled` reads an untainted compile done once, waiting while a failed row
-did not give it;
-what is shown before and after the deadline, and with a release, each
-moment apart; a run entry shows the fields it names and nothing else,
-its state to organisers alone, and a shared input a file by its path;
-an entrant's texts are read by where they are shown, never by the output
-that holds them; no entrant is sent a run's id; a value
-reading a column the entrant could set is marked; a task with nothing
-shown during the contest says so; and organisers see everything at once,
-a run the live publication dropped among it.
+"""A task's result: what each run counts as, what waits and what is missing, what an
+entrant is shown before and after the deadline and with a release, and what
+organisers see.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -34,6 +16,7 @@ from forge.domain.run_results import (
     NOT_RUN,
     Worked,
     facts_of,
+    groups_of,
     run_grading,
     worked_out,
 )
@@ -151,7 +134,11 @@ def _worked(
     facts: Mapping[str, Fraction] = FACTS,
 ) -> Worked:
     grading = run_grading(runs, result, early=early, waiting=waiting, compiling={"compile"})
-    return Worked(grading, worked_out(_scoring(text), runs, grading, facts, COLUMNS), facts)
+    return Worked(
+        grading,
+        worked_out(_scoring(text), groups_of(_scoring(text), runs), grading, facts, COLUMNS),
+        facts,
+    )
 
 
 def _islands(
@@ -207,7 +194,7 @@ def _seen(
 ) -> Shown:
     return shown(
         _scoring(text),
-        runs,
+        groups_of(_scoring(text), runs),
         scored.whole,
         lambda: scored.alone,
         self_reported,
@@ -372,7 +359,7 @@ def test_a_value_giving_an_outcomes_word_is_shown_with_its_colour() -> None:
     def last(value_colours: Mapping[str, Mapping[str, str]]) -> ValueShown:
         seen = shown(
             _scoring(text),
-            ISLAND_RUNS,
+            groups_of(_scoring(text), ISLAND_RUNS),
             scored.whole,
             lambda: scored.alone,
             frozenset(),
@@ -408,7 +395,7 @@ def test_a_run_that_faulted_is_told_being_checked_through_a_shown_run_only() -> 
     assert "state" not in seen.runs[1]
     assert not seen.settled
     # Through a hidden run: nothing until that run is shown, after the
-    # deadline, and the submission reads as graded until then (#657).
+    # deadline, and the submission reads as graded until then.
     before = _seen(hidden_fault)
     assert _values(before) == {"sample_score": 1, "sample_time": 12}
     assert before.settled
@@ -495,18 +482,19 @@ MOVED_RUNS = (Run("r1", {"input": "a"}, True), Run("r2", {"input": "b"}, False))
 
 def test_a_value_moved_to_always_is_missing_until_the_reveal_where_it_read_a_hidden_run() -> None:
     scoring = Scoring.model_validate(MOVED)
+    groups = groups_of(scoring, MOVED_RUNS)
     both = _row({"r1": RIGHT, "r2": RIGHT})
 
     def worked(result: Mapping[str, Any] | None, early: set[str]) -> Worked:
         grading = run_grading(MOVED_RUNS, result, early=early, waiting=(), compiling=())
-        return Worked(grading, worked_out(scoring, MOVED_RUNS, grading, FACTS, COLUMNS), FACTS)
+        return Worked(grading, worked_out(scoring, groups, grading, FACTS, COLUMNS), FACTS)
 
     whole, alone = worked(both, {"r1"}), worked(_shown_only(both, {"r1"}), {"r1"})
 
     def seen(hidden: frozenset[str], *, revealed: bool = False, everything: bool = False) -> Any:
         found = shown(
             scoring,
-            MOVED_RUNS,
+            groups,
             whole,
             lambda: alone,
             (),
@@ -516,7 +504,7 @@ def test_a_value_moved_to_always_is_missing_until_the_reveal_where_it_read_a_hid
         )
         return [(each.name, each.number, each.waiting) for each in found.values]
 
-    # Staff read 2; the entrant reads it missing until the reveal, not 1
+    # Organisers read 2; the entrant reads it missing until the reveal, not 1
     # from r2 read as never run, and 2 from then on.
     assert seen(frozenset({"r2"}), everything=True)[0][:2] == ("total", 2)
     assert seen(frozenset({"r2"})) == [("total", None, False)]
@@ -532,7 +520,7 @@ def test_seconds_late_counts_from_the_due_and_seconds_from_the_start_each_0_befo
     at = datetime(2026, 9, 26, 14, 30, 0, 500_000, tzinfo=UTC)
 
     assert seconds_late(due, at) == Fraction(3601, 2)
-    # An extension moves the row's due.
+    # An extension moves the entrant's due.
     assert seconds_late(due + timedelta(minutes=10), at) == Fraction(2401, 2)
     assert seconds_late(due, due) == 0
     assert seconds_late(due, due - timedelta(hours=1)) == 0
@@ -561,13 +549,15 @@ def test_compiled_is_0_on_a_compile_error_of_a_step_compiling_the_entrants_code(
 def test_compiled_waits_while_a_failed_row_whose_plan_compiles_did_not_give_it() -> None:
     text = ISLANDS.replace("  values:\n", "  values:\n    built: {fact: compiled}\n")
     start = datetime(2026, 9, 26, 10, 0, tzinfo=UTC)
+    scoring = _scoring(text)
+    groups = groups_of(scoring, ISLAND_RUNS)
 
     def worked(result: Mapping[str, Any] | None, coming: set[str]) -> tuple[Any, Any, bool]:
         grading = run_grading(
             ISLAND_RUNS, result, waiting=(), compiling={"compile"}, compiling_waiting=coming
         )
         facts = facts_of(None, start, start, grading.compiled)
-        built = _numbers(worked_out(_scoring(text), ISLAND_RUNS, grading, facts, COLUMNS))["built"]
+        built = _numbers(worked_out(scoring, groups, grading, facts, COLUMNS))["built"]
         return grading.compiled, built, "compiled" in facts
 
     ran = _row(ALL_RIGHT, steps={"compile": "finished"})
@@ -732,8 +722,8 @@ def test_no_entrant_answer_carries_a_run_id_or_a_count_of_hidden_runs() -> None:
             for run in runs:
                 assert set(run) <= allowed, run
             assert "r1" not in repr((runs, once, seen.values))
-    staff = _seen(scored, everything=True)
-    assert [run["id"] for run in staff.runs] == ["r1", "r2", "r3", "r4"]
+    organisers = _seen(scored, everything=True)
+    assert [run["id"] for run in organisers.runs] == ["r1", "r2", "r3", "r4"]
 
 
 def test_a_shared_input_is_shown_by_name_a_file_by_its_path() -> None:

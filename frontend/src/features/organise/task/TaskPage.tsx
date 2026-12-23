@@ -1,40 +1,37 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { $api } from '@/api/query';
 import { CardGrid, HubCard } from '@/ui/HubCard';
 import { LeaveGuard } from '@/ui/LeaveGuard';
 import { Page, PageHeader } from '@/ui/Page';
 import { useTaskParams } from '@/lib/route-params';
 import { TASK_SECTIONS, taskSectionPath, type TaskSectionKey } from '@/lib/sections';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { TaskStanding, TaskStateLine } from './TaskHeader';
 import { whenDrawn } from '@/ui/anchor';
-import { useOpenedField } from '../contest/opened';
-import { taskRequestQuery } from '../files/place';
-import { textAt } from '../forms/values';
-import { StatementEditor } from '../forms/StatementEditor';
-import { OrganisersLine } from '../hub/lines';
-import { usePlaceMay } from '../may';
+import { useOpenedField } from '../shared/opened-field';
+import { taskRequestQuery } from '../shared/place';
+import { textAt } from '../shared/values';
+import { StatementEditor } from './statement/StatementEditor';
+import { OrganisersLine } from '../people/OrganisersLine';
+import { usePlaceMay } from '../shared/may';
 import { BuildCard } from './BuildCard';
-import { useTaskSave } from './build-save';
+import { useTaskSave } from './use-task-save';
 import { CARD_PARAM } from './places';
-import { TaskBuild } from './TaskBuild';
+import { TaskEditor } from './editor/TaskEditor';
 import {
   AnnouncementsCard,
   GradingsCard,
   PublicationsCard,
-  QueueCard,
+  MarkingCard,
 } from './TaskCards';
 
 type TaskPath = { org: string; contest: string; task: string };
 type CardLine = (props: { path: TaskPath }) => ReactNode;
 
-const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
-
 /** The line of each section's card in the grid, by its key in the list. */
 const GRID_CARDS: Record<Exclude<TaskSectionKey, 'settings'>, CardLine> = {
   gradings: GradingsCard,
-  marking: QueueCard,
+  marking: MarkingCard,
   publications: PublicationsCard,
   announcements: AnnouncementsCard,
   organisers: ({ path }) => <OrganisersLine place={{ kind: 'task', ...path }} />,
@@ -62,7 +59,7 @@ function useOpenedCard() {
     if (card === null) return;
     return whenDrawn(
       () => document.getElementById(card),
-      (found) => found.scrollIntoView?.({ block: 'start' }),
+      (found) => found.scrollIntoView({ block: 'start' }),
     );
   }, [card]);
   useOpenedField(card !== null);
@@ -82,15 +79,7 @@ export function TaskPage() {
   const may = usePlaceMay(place);
   const admin = may.edit_admin_settings;
   const manager = may.manage;
-  const queryClient = useQueryClient();
-  // The settings are read again with every save; the workflow's form too.
-  const saving = useTaskSave(place, async () => {
-    await queryClient.invalidateQueries({
-      queryKey: $api.queryOptions('get', `${TASK}/workflow-form`, {
-        params: { path },
-      }).queryKey,
-    });
-  });
+  const saving = useTaskSave(place);
   useOpenedCard();
   // The build cards and the statement save apart, and either's changes not
   // saved ask before the page is left.
@@ -106,7 +95,7 @@ export function TaskPage() {
         meta={<TaskStateLine place={place} />}
       />
       <TaskStanding place={place} saving={saving} manager={manager} />
-      <TaskBuild
+      <TaskEditor
         place={place}
         saving={saving}
         admin={admin}

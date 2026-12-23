@@ -1,14 +1,15 @@
-"""The in-memory forge behaves like a forge: a path from org to submission
+"""The in-memory git host behaves like a git host: a path from org to submission
 completes against it, every call is recorded with its identity, and it refuses
-what a real forge refuses.
+what a real git host refuses.
 """
 
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.domain.content import ConflictToken
 from forge.domain.errors import Conflict, Forbidden, NotFound, Rejected
 from forge.domain.identity import PLATFORM, AsUser, Platform
@@ -23,18 +24,21 @@ from forge.domain.ids import (
 )
 from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
+from forge.domain.submissions import Note
 from forge.domain.threads import ThreadKind
 from forge.port.uploads import WorkflowPlace
+
+NOW = datetime(2026, 9, 30, 9, 59, 58, tzinfo=UTC)
 
 U8 = EntrantOwner(uuid.UUID(int=8)).segment
 """The workspace segments of the entrants these tests name by number."""
 
 
-def _as(fake: FakeForge, user_id: int) -> AsUser:
+def _as(fake: FakeAdapters, user_id: int) -> AsUser:
     return AsUser(user_id=user_id, credential=fake.mint(user_id))
 
 
-async def test_a_path_from_org_to_submission_completes(fake: FakeForge) -> None:
+async def test_a_path_from_org_to_submission_completes(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
@@ -45,22 +49,22 @@ async def test_a_path_from_org_to_submission_completes(fake: FakeForge) -> None:
     await fake.workspaces.open_submission_place(workspace, task, [8])
     bob = _as(fake, 8)
     submission = await fake.workspaces.record_submission(
-        bob, workspace, task, {"main.py": b"print(1)"}, key="key-12345678"
+        bob, workspace, task, {"main.py": b"print(1)"}, Note("key-12345678", NOW, 8)
     )
 
     assert [entry.id for entry in await fake.workspaces.list_publications(task)] == [publication]
     assert await fake.workspaces.list_submissions(workspace, task) == (submission,)
-    assert (submission.number, submission.key) == (1, "key-12345678")
+    assert (submission.number, submission.note.key) == (1, "key-12345678")
     assert await fake.orgs.roles_of(_as(fake, 7)) == (RoleGrant(Scope("acme"), Role.ADMIN),)
     assert fake.calls_to("record_submission")[0].identity == bob
     fake.add_user(9, "eve")
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         await fake.workspaces.record_submission(
-            _as(fake, 9), workspace, task, {"a": b"b"}, key="key-87654321"
+            _as(fake, 9), workspace, task, {"a": b"b"}, Note("key-87654321", NOW, 8)
         )
 
 
-async def test_a_tasks_observer_can_read_its_submission_repository(fake: FakeForge) -> None:
+async def test_a_tasks_observer_can_read_its_submission_repository(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
     task = await fake.content.create_task(contest, "sum", {"task.yaml": b"y"})
@@ -95,13 +99,13 @@ async def test_a_tasks_observer_can_read_its_submission_repository(fake: FakeFor
     ],
 )
 async def test_a_malformed_id_names_nothing(
-    fake: FakeForge, call: Callable[[FakeForge], Awaitable[object]]
+    fake: FakeAdapters, call: Callable[[FakeAdapters], Awaitable[object]]
 ) -> None:
     with pytest.raises(NotFound):
         await call(fake)
 
 
-async def test_every_call_is_recorded_with_its_identity(fake: FakeForge) -> None:
+async def test_every_call_is_recorded_with_its_identity(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.MANAGER)
     ada = _as(fake, 7)
@@ -114,7 +118,7 @@ async def test_every_call_is_recorded_with_its_identity(fake: FakeForge) -> None
     assert fake.calls == []
 
 
-async def test_a_stale_conflict_check_is_refused(fake: FakeForge) -> None:
+async def test_a_stale_conflict_check_is_refused(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.MANAGER)
     ada = _as(fake, 7)
@@ -134,7 +138,9 @@ async def test_a_stale_conflict_check_is_refused(fake: FakeForge) -> None:
         )
 
 
-async def test_a_protected_version_by_anyone_but_the_platform_is_refused(fake: FakeForge) -> None:
+async def test_a_protected_version_by_anyone_but_the_platform_is_refused(
+    fake: FakeAdapters,
+) -> None:
     ada = _as(fake, 7)
     workflow = await fake.workflows.create_workflow(ada, "ada", "classic", {"workflow.yaml": b""})
     await fake.workflows.create_workflow_version(ada, workflow, "v1")
@@ -144,7 +150,7 @@ async def test_a_protected_version_by_anyone_but_the_platform_is_refused(fake: F
     assert isinstance(fake.calls_to("create_workflow_version")[-1].identity, AsUser)
 
 
-async def test_only_the_platform_creates_a_repository(fake: FakeForge) -> None:
+async def test_only_the_platform_creates_a_repository(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
 
@@ -157,7 +163,7 @@ async def test_only_the_platform_creates_a_repository(fake: FakeForge) -> None:
 
 
 async def test_a_persons_workflow_is_public_and_written_as_the_platform_in_their_name(
-    fake: FakeForge,
+    fake: FakeAdapters,
 ) -> None:
     ada, bob = _as(fake, 7), _as(fake, 8)
 
@@ -191,7 +197,7 @@ async def test_a_persons_workflow_is_public_and_written_as_the_platform_in_their
         await fake.workflows.create_workflow_version(bob, workflow, "v2")
 
 
-async def test_a_workflows_files_are_listed_and_read_at_one_commit(fake: FakeForge) -> None:
+async def test_a_workflows_files_are_listed_and_read_at_one_commit(fake: FakeAdapters) -> None:
     ada, bob = _as(fake, 7), _as(fake, 8)
     workflow = await fake.workflows.create_workflow(
         ada,
@@ -214,7 +220,7 @@ async def test_a_workflows_files_are_listed_and_read_at_one_commit(fake: FakeFor
     assert (await fake.workflows.read_workflow_at(bob, workflow, first, "workflow.yaml")).content
 
 
-async def test_a_workflow_version_is_the_commit_it_names(fake: FakeForge) -> None:
+async def test_a_workflow_version_is_the_commit_it_names(fake: FakeAdapters) -> None:
     ada, bob = _as(fake, 7), _as(fake, 8)
     workflow = await fake.workflows.create_workflow(
         ada, "ada", "own", {"workflow.yaml": b"steps: []"}
@@ -229,7 +235,7 @@ async def test_a_workflow_version_is_the_commit_it_names(fake: FakeForge) -> Non
 
 
 async def test_an_org_workflow_is_written_by_its_managers_and_read_by_anyone(
-    fake: FakeForge,
+    fake: FakeAdapters,
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     fake.add_user(9, "eve")
@@ -250,19 +256,21 @@ async def test_an_org_workflow_is_written_by_its_managers_and_read_by_anyone(
             await fake.workflows.create_workflow_version(writer, workflow, "v2")
 
 
-async def test_a_read_without_access_is_refused(fake: FakeForge) -> None:
+async def test_a_repository_a_person_may_not_read_is_told_as_not_there(
+    fake: FakeAdapters,
+) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
 
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         await fake.content.read_file(_as(fake, 8), contest, "contest.yaml")
     assert (await fake.content.read_file(_as(fake, 7), contest, "contest.yaml")).content == b"x"
     assert (await fake.content.read_file(PLATFORM, contest, "contest.yaml")).content == b"x"
 
 
-async def test_a_contest_manager_reads_a_clarification_and_a_stranger_does_not(
-    fake: FakeForge,
+async def test_a_contest_manager_reads_a_question_and_a_stranger_does_not(
+    fake: FakeAdapters,
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     fake.add_user(9, "eve")
@@ -270,20 +278,18 @@ async def test_a_contest_manager_reads_a_clarification_and_a_stranger_does_not(
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {})
     workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
     bob = _as(fake, 8)
-    await fake.threads.post_thread(bob, workspace, ThreadKind.CLARIFICATION, title="Q", body="?")
+    await fake.threads.post_thread(bob, workspace, ThreadKind.QUESTION, title="Q", body="?")
     autumn = await fake.content.create_contest(OrgId("acme"), "autumn", {})
     other = await fake.workspaces.open_workspace(autumn, EntrantOwner(uuid.UUID(int=8)), [8])
-    assert await fake.threads.list_threads(bob, other, ThreadKind.CLARIFICATION) == ()
+    assert await fake.threads.list_threads(bob, other, ThreadKind.QUESTION) == ()
 
-    assert len(await fake.threads.list_threads(bob, workspace, ThreadKind.CLARIFICATION)) == 1
-    assert (
-        len(await fake.threads.list_threads(_as(fake, 9), workspace, ThreadKind.CLARIFICATION)) == 1
-    )
-    with pytest.raises(Forbidden):
-        await fake.threads.list_threads(_as(fake, 7), workspace, ThreadKind.CLARIFICATION)
+    assert len(await fake.threads.list_threads(bob, workspace, ThreadKind.QUESTION)) == 1
+    assert len(await fake.threads.list_threads(_as(fake, 9), workspace, ThreadKind.QUESTION)) == 1
+    with pytest.raises(NotFound):
+        await fake.threads.list_threads(_as(fake, 7), workspace, ThreadKind.QUESTION)
 
 
-async def test_a_copy_carries_the_mark_and_belongs_to_the_copier(fake: FakeForge) -> None:
+async def test_a_copy_carries_the_mark_and_belongs_to_the_copier(fake: FakeAdapters) -> None:
     ada, bob = _as(fake, 7), _as(fake, 8)
     source = await fake.workflows.create_workflow(ada, "ada", "classic", {"workflow.yaml": b"v"})
     await fake.workflows.create_workflow_version(ada, source, "v1")
@@ -295,7 +301,7 @@ async def test_a_copy_carries_the_mark_and_belongs_to_the_copier(fake: FakeForge
     assert (await fake.workflows.search_public_workflows("classic"))[0].id == source
 
 
-async def test_deleting_a_user_removes_them_and_what_they_own(fake: FakeForge) -> None:
+async def test_deleting_a_user_removes_them_and_what_they_own(fake: FakeAdapters) -> None:
     ada = _as(fake, 7)
     await fake.workflows.create_workflow(ada, "ada", "classic", {})
     await fake.identity.delete_user(7)
@@ -306,27 +312,27 @@ async def test_deleting_a_user_removes_them_and_what_they_own(fake: FakeForge) -
     assert isinstance(fake.calls_to("delete_user")[0].identity, Platform)
 
 
-async def test_a_deleted_users_questions_still_read_as_nobodys(fake: FakeForge) -> None:
+async def test_a_deleted_users_questions_still_read_as_nobodys(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {})
     workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
     bob = _as(fake, 8)
     thread = await fake.threads.post_thread(
-        bob, workspace, ThreadKind.CLARIFICATION, title="Q", body="?"
+        bob, workspace, ThreadKind.QUESTION, title="Q", body="?"
     )
     await fake.threads.comment(PLATFORM, thread.id, "A")
     await fake.threads.comment(bob, thread.id, "Thanks")
 
     await fake.identity.delete_user(8)
 
-    (listed,) = await fake.threads.list_threads(PLATFORM, workspace, ThreadKind.CLARIFICATION)
+    (listed,) = await fake.threads.list_threads(PLATFORM, workspace, ThreadKind.QUESTION)
     assert listed.author_id is None
     assert [comment.author_id for comment in listed.comments] == [None, None]
     assert [comment.body for comment in listed.comments] == ["A", "Thanks"]
 
 
 async def test_an_account_is_made_and_found_by_its_name_in_any_case(
-    fake: FakeForge,
+    fake: FakeAdapters,
 ) -> None:
     account = await fake.identity.create_user(
         "carol", "carol@unicon.invalid", "pw-1", must_change_password=False
@@ -340,7 +346,7 @@ async def test_an_account_is_made_and_found_by_its_name_in_any_case(
     assert "pw-1" not in str(fake.calls_to("create_user")[0].arguments)
 
 
-async def test_anyones_roles_are_read_as_the_platform(fake: FakeForge) -> None:
+async def test_anyones_roles_are_read_as_the_platform(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(8, Scope("acme"), Role.OBSERVER)
     await fake.orgs.grant_role(8, Scope("acme", "spring", "sum"), Role.MANAGER)
@@ -355,7 +361,7 @@ async def test_anyones_roles_are_read_as_the_platform(fake: FakeForge) -> None:
         await fake.orgs.roles_of_user(99)
 
 
-async def test_every_holder_is_listed_and_every_one_can_be_revoked(fake: FakeForge) -> None:
+async def test_every_holder_is_listed_and_every_one_can_be_revoked(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     other = fake.add_user(9, "carol")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
@@ -368,14 +374,9 @@ async def test_every_holder_is_listed_and_every_one_can_be_revoked(fake: FakeFor
     assert await fake.orgs.holders_of(Scope("acme"), Role.ADMIN) == ()
 
 
-async def test_an_event_push_is_made_once_per_url(fake: FakeForge) -> None:
+async def test_an_orgs_description_and_display_name_are_updated(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
 
-    await fake.orgs.create_event_push(OrgId("acme"), url="http://backend/events", secret="s1")
-    await fake.orgs.create_event_push(OrgId("acme"), url="http://backend/events", secret="s2")
-
-    assert fake.state.orgs["acme"].event_push == ("http://backend/events", "s1")
-    assert "s1" not in str(fake.calls_to("create_event_push")[0].arguments)
     await fake.orgs.update_org(OrgId("acme"), description="Acme Corp", display_name="ACME")
     assert (fake.state.orgs["acme"].description, fake.state.orgs["acme"].display_name) == (
         "Acme Corp",
@@ -383,19 +384,19 @@ async def test_an_event_push_is_made_once_per_url(fake: FakeForge) -> None:
     )
 
 
-async def _contest_and_task(fake: FakeForge) -> tuple[ContestId, TaskId]:
+async def _contest_and_task(fake: FakeAdapters) -> tuple[ContestId, TaskId]:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"c"})
     task = await fake.content.create_task(contest, "sum", {"task.yaml": b"t", "data/a.in": b"1"})
     return contest, task
 
 
-async def test_a_contest_role_reaches_a_task_only_once_it_is_secured(fake: FakeForge) -> None:
+async def test_a_contest_role_reaches_a_task_only_once_it_is_secured(fake: FakeAdapters) -> None:
     contest, task = await _contest_and_task(fake)
     await fake.orgs.grant_role(8, Scope("acme", "spring"), Role.MANAGER)
     bob = _as(fake, 8)
 
-    with pytest.raises(Forbidden):
+    with pytest.raises(NotFound):
         await fake.content.read_file(bob, task, "task.yaml")
     assert await fake.content.secure(contest) == 5
     assert await fake.content.secure(task) == 9
@@ -416,7 +417,7 @@ async def test_a_contest_role_reaches_a_task_only_once_it_is_secured(fake: FakeF
 
 
 async def test_contests_and_tasks_are_there_and_listed_as_the_reader_sees_them(
-    fake: FakeForge,
+    fake: FakeAdapters,
 ) -> None:
     contest, task = await _contest_and_task(fake)
     other = await fake.content.create_contest(OrgId("acme"), "autumn", {})
@@ -433,7 +434,7 @@ async def test_contests_and_tasks_are_there_and_listed_as_the_reader_sees_them(
 
 
 @pytest.mark.parametrize("many", [False, True])
-async def test_a_revoked_authors_write_changes_nothing(fake: FakeForge, many: bool) -> None:
+async def test_a_revoked_authors_write_changes_nothing(fake: FakeAdapters, many: bool) -> None:
     _, task = await _contest_and_task(fake)
     await fake.content.secure(task)
     scope = Scope("acme", "spring", "sum")
@@ -475,7 +476,7 @@ async def test_a_revoked_authors_write_changes_nothing(fake: FakeForge, many: bo
     assert not fake.calls_to("may_write")
 
 
-async def test_a_save_is_one_change_as_the_person_checked_file_by_file(fake: FakeForge) -> None:
+async def test_a_save_is_one_change_as_the_person_checked_file_by_file(fake: FakeAdapters) -> None:
     _, task = await _contest_and_task(fake)
     await fake.orgs.grant_role(7, Scope("acme"), Role.MANAGER)
     ada = _as(fake, 7)
@@ -517,7 +518,7 @@ async def test_a_save_is_one_change_as_the_person_checked_file_by_file(fake: Fak
 
 
 async def test_a_publication_names_a_version_with_its_note_and_numbers_follow(
-    fake: FakeForge,
+    fake: FakeAdapters,
 ) -> None:
     _, task = await _contest_and_task(fake)
     first = await fake.content.list_files(PLATFORM, task)
@@ -543,7 +544,7 @@ async def test_a_publication_names_a_version_with_its_note_and_numbers_follow(
         await fake.workspaces.publish(task, VersionId("nowhere"), "")
 
 
-async def test_a_former_member_on_a_workspace_repo_is_taken_off(fake: FakeForge) -> None:
+async def test_a_former_member_on_a_workspace_repo_is_taken_off(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
     await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
@@ -559,7 +560,7 @@ async def test_a_former_member_on_a_workspace_repo_is_taken_off(fake: FakeForge)
 
 
 async def test_the_fake_refuses_to_delete_an_org_with_a_place() -> None:
-    fake = FakeForge()
+    fake = FakeAdapters()
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"name: S\n"})
 
@@ -575,7 +576,7 @@ async def test_the_fake_refuses_to_delete_an_org_with_a_place() -> None:
     assert fake.state.repos == {}
 
 
-async def test_an_account_whose_email_is_taken_is_a_conflict(fake: FakeForge) -> None:
+async def test_an_account_whose_email_is_taken_is_a_conflict(fake: FakeAdapters) -> None:
     await fake.identity.create_user("zed", "z@unicon.invalid", "pw", must_change_password=True)
 
     with pytest.raises(Conflict):

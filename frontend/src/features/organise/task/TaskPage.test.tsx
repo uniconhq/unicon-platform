@@ -1,12 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import type { WorkflowForm } from '@/api/types';
+import type { WorkflowForm } from '@/api/schema';
 import { TASK_BUILD_CARDS, TASK_SECTIONS } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
+import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
+import { passTime, withFakeTimers } from '@/test/timers';
 import {
   CONTEST_API,
   TASK_API,
@@ -14,18 +16,14 @@ import {
   publicationList,
   publishedTask,
   repoFiles,
-  taskRequestOf,
   standingList,
   taskState,
   published,
 } from '@/test/organiser';
 import { declared } from '@/test/task-values';
+import { nth } from '@/test/nth';
 
 const TASK = '/orgs/acme/contests/spring/tasks/sum';
-
-function at(iso: string): string {
-  return formatDateTime(new Date(iso));
-}
 
 describe('the task page', () => {
   it('shows the picked toolchain and whether its version was named', async () => {
@@ -61,14 +59,14 @@ describe('the task page', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('R: 4.5.3 (named 4.5)')).toBeInTheDocument();
   });
-  it('says what contestants are graded on, under the task’s name', async () => {
+  it('says what entrants are graded on, under the task’s name', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
     renderApp(TASK);
 
     const status = await screen.findByLabelText('Where the task stands');
     expect(await screen.findByText('Published')).toBeVisible();
     expect(status).toHaveTextContent(
-      `Entrants are graded on publication 2, saved ${at('2026-09-21T10:00:00Z')}.`,
+      `Entrants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')}.`,
     );
   });
 
@@ -106,7 +104,7 @@ describe('the task page', () => {
       publicationList,
       standingList,
       ...repoFiles,
-      http.put(`${TASK_API}/files/:path`, () =>
+      http.post(`${TASK_API}/save`, () =>
         HttpResponse.json(
           published({ grading_changed: true, changes: ['The time limit changes.'] }),
         ),
@@ -226,9 +224,11 @@ describe('the task page', () => {
     expect(status).toHaveTextContent(
       'Not published yet, so entrants cannot be graded on it.',
     );
-    expect(status).toHaveTextContent(
-      'The task is saved and has no problems, but it is not published yet.',
-    );
+    expect(
+      await within(status).findByText(
+        'The task is saved and has no problems, but it is not published yet.',
+      ),
+    ).toBeVisible();
   });
 
   it('shows a skeleton while where it stands loads', async () => {
@@ -262,7 +262,7 @@ describe('the task page', () => {
 
     expect((await screen.findAllByText('not_found detail'))[0]).toBeVisible();
     refused = false;
-    await userEvent.click(screen.getAllByRole('button', { name: 'Try again' })[0]!);
+    await userEvent.click(nth(screen.getAllByRole('button', { name: 'Try again' }), 0));
     expect(await screen.findByLabelText('Where the task stands')).toHaveTextContent(
       'Entrants are graded on publication 2',
     );
@@ -315,6 +315,23 @@ describe('the task page', () => {
     ).toBeVisible();
   });
 
+  it('counts every grading of the task, not one page of them', async () => {
+    server.use(
+      signedIn,
+      taskState,
+      publicationList,
+      ...repoFiles,
+      http.get(`${TASK_API}/gradings/queue`, () =>
+        HttpResponse.json({ queued: 2, dispatched: 1, failed: 0, total: 640 }),
+      ),
+    );
+    renderApp(TASK);
+    const gradings = await screen.findByRole('region', { name: 'Gradings' });
+    expect(
+      await within(gradings).findByText('640 gradings, 3 waiting to be graded.'),
+    ).toBeVisible();
+  });
+
   it('counts submissions still missing a mark, rather than entrant rows', async () => {
     const submission = (number: number, mark: string | null) => ({
       number,
@@ -330,7 +347,7 @@ describe('the task page', () => {
         HttpResponse.json([
           {
             closed_at: '2026-10-01T12:00:00Z',
-            row: { entrant: 'ada', name: 'Ada' },
+            entrant: { id: 'ada', name: 'Ada' },
             submissions: [
               submission(1, null),
               submission(2, null),
@@ -377,6 +394,96 @@ describe('the task page', () => {
   });
 });
 
+describe('a task opened after a save whose packages are prepared', () => {
+  withFakeTimers();
+
+  const PREPARING = {
+    id: 'one',
+    status: 'preparing',
+    reason: null,
+    errors: [],
+    result: null,
+  };
+
+  function draftOf(preparation: () => object) {
+    let state = { ...publishedTask, draft: true };
+    let asked = 0;
+    server.use(
+      signedIn,
+      publicationList,
+      ...repoFiles,
+      http.get(TASK_API, () => HttpResponse.json(state)),
+      http.get(`${TASK_API}/preparation`, () => {
+        asked += 1;
+        return HttpResponse.json(preparation());
+      }),
+    );
+    return {
+      asked: () => asked,
+      publish: () => {
+        state = publishedTask;
+      },
+    };
+  }
+
+  it('says they are being prepared, and that it is published once they are ready', async () => {
+    let preparation: object = PREPARING;
+    const { publish, asked } = draftOf(() => preparation);
+    renderApp(TASK);
+
+    const status = await screen.findByLabelText('Where the task stands');
+    expect(
+      await within(status).findByText(/^The last save’s packages are being prepared/),
+    ).toBeVisible();
+    expect(screen.getByText('Preparing')).toBeVisible();
+    expect(within(status).queryByRole('button', { name: 'Publish it' })).toBeNull();
+
+    preparation = { ...PREPARING, status: 'ready', result: published() };
+    publish();
+    await passTime(3_000);
+    expect(await screen.findByText('Published')).toBeVisible();
+    expect(status).not.toHaveTextContent('packages');
+    const before = asked();
+    await passTime(10_000);
+    expect(asked()).toBe(before);
+  });
+
+  it('says why they could not be prepared', async () => {
+    draftOf(() => ({
+      ...PREPARING,
+      status: 'refused',
+      reason: 'No Python 3.14 wheel for old-package',
+    }));
+    renderApp(TASK);
+
+    const status = await screen.findByLabelText('Where the task stands');
+    expect(
+      await within(status).findByText(/No Python 3.14 wheel for old-package/),
+    ).toBeVisible();
+    expect(within(status).getByRole('button', { name: 'Publish it' })).toBeVisible();
+  });
+
+  it('leads from each package that could not be prepared to its field', async () => {
+    draftOf(() => ({
+      ...PREPARING,
+      status: 'refused',
+      reason: 'No wheel for old-package',
+      errors: [
+        {
+          path: ['environment', 'python', 'packages', 0],
+          message: 'No wheel for old-package',
+        },
+      ],
+    }));
+    renderApp(TASK);
+
+    const status = await screen.findByLabelText('Where the task stands');
+    expect(
+      await within(status).findByRole('link', { name: 'Toolchains: python' }),
+    ).toHaveAttribute('href', `${TASK}?card=environment&field=toolchain-python`);
+  });
+});
+
 describe('what the task has, under its name', { timeout: 20_000 }, () => {
   /** The sum task with a statement, on the classic workflow. */
   function readyBackend(state = publishedTask) {
@@ -415,72 +522,60 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
     return { saves };
   }
 
-  it('ticks each part that is done and says what each other part lacks, each going to its card', async () => {
-    readyBackend();
+  it('lists only what the server says the task lacks, each going to where it is fixed', async () => {
+    readyBackend({
+      ...publishedTask,
+      draft: true,
+      missing: [
+        { part: 'inputs', text: 'Time limit needs a value.' },
+        { part: 'scoring', text: 'The total needs a formula.' },
+      ],
+    });
     renderApp(TASK);
 
-    const row = await screen.findByRole('list', { name: 'What the task has' });
+    const row = await screen.findByRole('list', { name: 'Before it is ready' });
     const items = within(row)
       .getAllByRole('listitem')
       .map((item) => [
         within(item).getByRole('img').getAttribute('aria-label'),
-        item.textContent?.slice(1),
+        item.textContent.slice(1),
       ]);
     expect(items).toEqual([
-      ['Done', 'Statement'],
-      ['Done', 'Workflow'],
-      ['To do', 'Inputs: Time limit (seconds) needs a value'],
-      ['Done', 'Runs: 1'],
+      ['To do', 'Time limit needs a value.'],
+      ['To do', 'The total needs a formula.'],
     ]);
-    expect(within(row).getByRole('link', { name: /^Inputs/ })).toHaveAttribute(
-      'href',
-      `${TASK}?card=inputs`,
-    );
-  });
-
-  it('needs no value for an input only the task’s runs give', async () => {
-    readyBackend();
-    server.use(
-      http.get(`${TASK_API}/request`, () =>
-        HttpResponse.json(
-          taskRequestOf({
-            name: 'sum',
-            workflow: 'unicon/classic@v6',
-            runs: [{ time_limit: 1 }, { time_limit: 2 }],
-          }),
-        ),
-      ),
-    );
-    renderApp(TASK);
-
-    const row = await screen.findByRole('list', { name: 'What the task has' });
-    expect(within(row).getByText('Inputs')).toBeInTheDocument();
-    expect(within(row).queryByText(/needs a value/)).toBeNull();
-  });
-
-  it('says nothing of what the task lacks while its workflow is still being read', async () => {
-    readyBackend();
-    server.use(http.get(`${TASK_API}/workflow-form`, () => delay('infinite')));
-    renderApp(TASK);
-
-    await screen.findByLabelText('Where the task stands');
-    expect(screen.queryByRole('list', { name: 'What the task has' })).toBeNull();
-    expect(screen.queryByText('Workflow: none chosen')).toBeNull();
-  });
-
-  it('does not tick a statement the forge says is not written yet: blank, or the one a new task starts with (M57)', async () => {
-    readyBackend({ ...publishedTask, head_statement_written: false });
-    renderApp(TASK);
-
-    const row = await screen.findByRole('list', { name: 'What the task has' });
-    await waitFor(() =>
-      expect(within(row).getAllByRole('listitem')[0]).toHaveTextContent(
-        'Statement: not written yet',
-      ),
-    );
     expect(
-      within(within(row).getAllByRole('listitem')[0]!).getByRole('img'),
-    ).toHaveAttribute('aria-label', 'To do');
+      within(row).getByRole('link', { name: 'Time limit needs a value.' }),
+    ).toHaveAttribute('href', `${TASK}?card=inputs`);
+    expect(
+      within(row).getByRole('link', { name: 'The total needs a formula.' }),
+    ).toHaveAttribute('href', `${TASK}?card=scoring`);
+  });
+
+  it('does not tick a statement the server says is not written yet', async () => {
+    readyBackend({
+      ...publishedTask,
+      head_statement_written: false,
+      missing: [{ part: 'statement', text: 'The statement is not written yet.' }],
+    });
+    renderApp(TASK);
+
+    const row = await screen.findByRole('list', { name: 'Before it is ready' });
+    const first = nth(within(row).getAllByRole('listitem'), 0);
+    expect(first).toHaveTextContent('The statement is not written yet.');
+    expect(within(first).getByRole('img')).toHaveAttribute('aria-label', 'To do');
+  });
+
+  it('says nothing is missing when the server names nothing the task lacks', async () => {
+    readyBackend({ ...publishedTask, missing: [] });
+    renderApp(TASK);
+
+    const standing = await screen.findByLabelText('Where the task stands');
+    expect(standing).toHaveTextContent('Nothing is missing.');
+    expect(
+      within(standing).queryByRole('list', { name: 'Before it is ready' }),
+    ).toBeNull();
+    expect(within(standing).queryByText('Runs')).toBeNull();
   });
 
   it('says who saved the publication entrants are graded on', async () => {
@@ -488,7 +583,7 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
     renderApp(TASK);
 
     expect(await screen.findByLabelText('Where the task stands')).toHaveTextContent(
-      `Entrants are graded on publication 2, saved ${at('2026-09-21T10:00:00Z')} by alice.`,
+      `Entrants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')} by alice.`,
     );
   });
 
@@ -497,9 +592,11 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
     renderApp(TASK);
 
     const status = await screen.findByLabelText('Where the task stands');
-    expect(status).toHaveTextContent(
-      'The last save was kept as a draft, so entrants are graded as before.',
-    );
+    expect(
+      await within(status).findByText(
+        'The last save was kept as a draft, so entrants are graded as before.',
+      ),
+    ).toBeVisible();
     await userEvent.click(within(status).getByRole('button', { name: 'Publish it' }));
 
     expect(
@@ -602,6 +699,91 @@ describe('releasing results', () => {
       await screen.findByRole('list', { name: 'Results history' }),
     ).toHaveTextContent('Taken back by ana');
     expect(screen.getByText('Results are not released.')).toBeVisible();
+  });
+
+  /** A task whose release and take-back ask first; each one confirmed gets `answer`. */
+  function askedFirst(
+    released: boolean,
+    answer: () => Response = () => HttpResponse.json({ released, history: [] }),
+  ) {
+    const task = { released };
+    const confirmed: string[] = [];
+    server.use(
+      signedIn,
+      publicationList,
+      ...repoFiles,
+      http.get(TASK_API, () =>
+        HttpResponse.json({
+          ...publishedTask,
+          results: { released: task.released, history: [] },
+        }),
+      ),
+      http.post(`${TASK_API}/results/:action`, async ({ request, params }) => {
+        const { confirm } = (await request.json()) as { confirm: boolean };
+        if (!confirm)
+          return problem(409, 'confirmation_required', {
+            detail: 'Score changes for entrants.',
+          });
+        confirmed.push(String(params.action));
+        return answer();
+      }),
+    );
+    return { task, confirmed };
+  }
+
+  it('takes released results back', async () => {
+    const user = userEvent.setup();
+    const { confirmed } = askedFirst(true);
+    renderApp(`${TASK}/settings`);
+    await user.click(await screen.findByRole('button', { name: 'Take back' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Take back' });
+    await user.click(within(dialog).getByRole('button', { name: 'Take back' }));
+    await waitFor(() => expect(confirmed).toEqual(['hide']));
+  });
+
+  it('says in the question that a release did not go through', async () => {
+    const user = userEvent.setup();
+    askedFirst(false, () => problem(503, 'unavailable'));
+    renderApp(`${TASK}/settings`);
+    await user.click(await screen.findByRole('button', { name: 'Release results' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Release results' }));
+    expect(
+      await within(dialog).findByText('Couldn’t change the release'),
+    ).toBeVisible();
+    expect(screen.getAllByText('Couldn’t change the release')).toHaveLength(1);
+  });
+
+  it('gives no button to an organiser who is no manager', async () => {
+    server.use(
+      ...signedInAs('observer', { task: publishedTask }),
+      publicationList,
+      ...repoFiles,
+    );
+    renderApp(`${TASK}/settings`);
+    expect(await screen.findByText('Results are not released.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Release results' })).toBeNull();
+  });
+
+  describe('while someone else does too', () => {
+    beforeEach(fakeLiveStream);
+    afterEach(realLiveStream);
+
+    it('releases what it asked to release, never takes it back', async () => {
+      const user = userEvent.setup();
+      const { task, confirmed } = askedFirst(false);
+      renderApp(`${TASK}/settings`);
+      await user.click(await screen.findByRole('button', { name: 'Release results' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Release results' });
+
+      task.released = true;
+      openStream();
+      comeBackToTab();
+      expect(await screen.findByText('Results are released.')).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Release results' }));
+      await waitFor(() => expect(confirmed).toEqual(['release']));
+    });
   });
 });
 

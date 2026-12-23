@@ -1,4 +1,4 @@
-"""The made-up graded submission the staff preview shows: runs pass in
+"""The made-up graded submission the organisers' preview shows: runs pass in
 turn, a number stays within its bounds, a run that did not pass reports its
 worst, a text output is "text", and an entered mark is its highest."""
 

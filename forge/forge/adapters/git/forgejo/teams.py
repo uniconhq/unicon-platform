@@ -2,10 +2,10 @@
 `<org>-admin`, `<org>.<contest>-manager` and so on. An org-level team
 covers every repository in the org; contest and task teams are attached to
 the repositories of their scope, and a contest's teams to its tasks'
-repositories too, which is how a role at a contest reaches its tasks at the
-forge.
+repositories too, which is how a role at a contest reaches its tasks at
+Forgejo.
 
-No organiser's team is a repository admin at the forge. A repository admin
+No organiser's team is a repository admin at Forgejo. A repository admin
 may edit and delete the repository's protected tags and branches (measured
 on Forgejo 15.0.8), which would let them make a publication or rewrite
 history, so the admin and manager roles are both `write` there and the
@@ -13,7 +13,7 @@ platform holds the difference between them. A team found with any other
 permission is put back.
 
 `write` is not what lets an organiser change a contest's or a task's files:
-the platform alone writes those (#443). A team's one permission covers
+the platform alone writes those. A team's one permission covers
 every repository it reaches, a contest's and its tasks', and at the org
 every repository there, workflows included, so it cannot be `read` on a
 task alone; and the teams need `write` at a task for its uploads, which go

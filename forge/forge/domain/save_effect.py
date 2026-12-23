@@ -1,30 +1,10 @@
 """What a save of a task does to its contest, in the words an organiser reads:
 the same lines ask the question a running contest puts before a save
-publishes (#449), and answer a save that published (M66).
+publishes, and answer a save that published.
 
-- The first line says whether anyone's result changes. Results change when
-  the save grades a submission again, or when the task has a graded
-  submission and the save moves what one shows: its groups, its values or
-  when `show` shows a value, an output or a run's result. A change to the submission limits
-  moves no result: a lowered `max` takes no result away and a raised one
-  grades nothing by itself (#445), so they change only what entrants may
-  still submit; nor does anything said under what entrants read.
-- **Runs again:** how many submissions are graded again, and why, from what
-  changed how the task grades; which of its steps run again, and that they
-  wait for the save's check when it has one.
-- **Scores:** each group and value added, removed or changed, a value
-  changed with what it reads, and each value, output and run's result
-  `show` shows at another moment,
-  then each leaderboard counted again with it, then the submission limit
-  and rate when they change; a value is named, never written out, since
-  the editor shows its tree.
-- **What entrants read:** whether the statement, the task's title or the
-  files beside the statement, in `public/`, change, and each input `show`
-  shows at another moment, a setting or a run's own.
-
-Every list holds at least one line, a "nothing changes" line when nothing
-does, so a page lays the four parts out as they come. No line names a key
-of a file: a group or a value by its name (M58).
+A change to the submission limits moves no result: a lowered `max` takes no
+result away and a raised one grades nothing by itself. Every list holds at
+least one line, so a page lays the parts out as they come.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -50,10 +30,6 @@ NOTHING_RUNS_AGAIN = "No submission runs again: what runs, and how, is the same.
 FIRST_PUBLICATION = "No submission runs again: this is the task's first publication."
 NONE_MADE = "No submission runs again: there are none yet."
 NONE_REGRADED = "No submission runs again: none of those made is graded again."
-UNREAD_SCORES = (
-    "The latest publication's settings no longer read, so its scores cannot be compared: "
-    "every result is scored as this save says."
-)
 NO_SCORE_CHANGES = "No score changes."
 NOTHING_READ_CHANGES = "Nothing entrants read changes."
 STATEMENT_CHANGES = "The statement changes."
@@ -63,11 +39,6 @@ FIRST_READ = "Entrants read the task from its release."
 
 @dataclass(frozen=True, slots=True)
 class SaveEffect:
-    """What a save does, laid out as a page shows it: the first line, then
-    what runs again, the scores and what entrants read, each a list of
-    sentences. `results_change` is the first line as a flag.
-    """
-
     results_change: bool
     summary: str
     runs_again: tuple[str, ...]
@@ -77,10 +48,6 @@ class SaveEffect:
 
 @dataclass(frozen=True, slots=True)
 class ReadChanges:
-    """Which of what entrants read a save changes: the statement, and the
-    files beside it.
-    """
-
     statement: bool = False
     public: bool = False
 
@@ -97,25 +64,18 @@ def effect_of(
     read: ReadChanges,
     rescores: int = 0,
     submitted: bool = False,
-    unread: bool = False,
     steps: Sequence[str] = (),
     scored_steps: Sequence[str] = (),
     checked_first: bool = False,
     programs: Sequence[str] = (),
 ) -> SaveEffect:
-    """What saving `after` over the latest publication's `before` (none for
-    a first publication, or `unread` when the latest publication's settings
-    no longer read) does to the task named `task` in `contest`, given what
-    changed how it grades, how many submissions that grades again and how
-    many it only scores again, `rescores`, whether the task has a graded
-    submission, and whether it has any. `steps` are the steps a submission
-    graded again runs again, `scored_steps` those one scored again runs,
-    `checked_first` that the regrade waits for the save's check to pass,
-    and `programs` the values whose `exec` program runs again, each in a
-    container per submission, which the save says the cost of.
+    """`before` is none for a first publication. `rescores` is how many
+    submissions are only scored again. `checked_first` is that the regrade
+    waits for the save's check to pass. `programs` are the values whose
+    `exec` program runs again, in a container per submission.
     """
-    first = before is None and not unread
-    scores, moves = _scores(task, before, after, contest, unread)
+    first = before is None
+    scores, moves = _scores(task, before, after, contest)
     again = regrades + rescores
     changes_results = (bool(changes) and again > 0) or (graded and moves)
     return SaveEffect(
@@ -164,7 +124,6 @@ def _runs_again(
 
 
 def _counted(count: int, how: str, steps: Sequence[str]) -> str:
-    """How many submissions are `how` again, and the steps each runs again."""
     said = f"1 submission is {how} again" if count == 1 else f"{count} submissions are {how} again"
     if steps:
         said += f", running {joined(steps)} again"
@@ -172,15 +131,12 @@ def _counted(count: int, how: str, steps: Sequence[str]) -> str:
 
 
 def _program_cost(value: str, regrades: int) -> str:
-    """What a value's program running again costs, said once per value."""
     counted = "1 submission" if regrades == 1 else f"{regrades:,} submissions"
     return f"The program of {value} works out this value again for {counted}, in a container each."
 
 
 def _lowered(sentence: str) -> str:
-    """A sentence carried on after a colon: its first letter in lower case,
-    unless the first word is a name such as a group's.
-    """
+    """Lower-cased only when the first word is not a name such as a group's."""
     first = sentence.split(" ", 1)[0]
     if first in {"The", "A", "An"}:
         return sentence[0].lower() + sentence[1:]
@@ -211,11 +167,7 @@ def _scores(
     before: TaskDefinition | None,
     after: TaskDefinition,
     contest: ContestDefinition | None,
-    unread: bool,
 ) -> tuple[list[str], bool]:
-    """Each scoring change in words, then the leaderboards it counts again, and
-    whether any of it moves what a result is or shows.
-    """
     entry = contest.entry(task) if contest is not None else None
     # No leaderboard counts a withdrawn task, so a save of one moves none.
     checked = (
@@ -223,9 +175,6 @@ def _scores(
         if contest is not None and not (entry is not None and entry.withdrawn)
         else None
     )
-    leaderboards = _titles(contest, checked, checked.reading(task)) if checked is not None else []
-    if before is None and unread:
-        return [UNREAD_SCORES, _scored_again(leaderboards)], True
     found, moves = _run_scores(
         task, before, after.scoring, contest, checked, _columns(before) | _columns(after)
     )
@@ -238,7 +187,6 @@ def _scores(
 def _titles(
     contest: ContestDefinition | None, checked: LeaderboardsCheck | None, keys: Sequence[str]
 ) -> list[str]:
-    """The titles of the leaderboards `keys`, in the file's order."""
     if contest is None or checked is None:
         return []
     return [
@@ -256,14 +204,9 @@ def _run_scores(
     checked: LeaderboardsCheck | None,
     columns: Collection[str] = (),
 ) -> tuple[list[str], bool]:
-    """A task's scoring changes in words: each group and value added,
-    removed or changed, a value changed when its tree is or when a group or
-    value it reads, directly or through others, changed; each value, output
-    and run's result `show` shows at another moment, `columns` the inputs
-    set for each run; then the leaderboards reading a value that changed,
-    which count again, or at a first publication each leaderboard reading the
-    task. Whether any of it moves what a result is or shows. A value is
-    named, never written out: the editor shows its tree."""
+    """A value changes when its tree does or when a group or value it
+    reads, directly or through others, changed. A value is named, never
+    written out: the editor shows its tree."""
     if before is None:
         named = _titles(contest, checked, checked.reading(task) if checked is not None else [])
         return [f"{task} now counts on the leaderboard {name}." for name in named], False
@@ -306,13 +249,10 @@ def _run_scores(
 
 
 def _changed(before: Mapping[str, object], after: Mapping[str, object]) -> set[str]:
-    """The names both hold whose definitions differ."""
     return {name for name, tree in after.items() if name in before and before[name] != tree}
 
 
 def _moved_values(values: Mapping[str, object], changed: set[str]) -> dict[str, set[str]]:
-    """Each value that reads one of `changed`, a group or value, directly
-    or through the values it reads, with the changed names it reads."""
     reads = {name: _read_names(tree) for name, tree in values.items()}
     found: dict[str, set[str]] = {}
     for name in values:
@@ -324,8 +264,8 @@ def _moved_values(values: Mapping[str, object], changed: set[str]) -> dict[str, 
 
 
 def _read_names(node: object) -> set[str]:
-    """Every group and value a value's tree names: a fold's `{runs: g}`, a
-    run's `{run: [g, column]}` and another value's `{value: name}`."""
+    """A fold's `{runs: g}`, a run's `{run: [g, column]}` and another
+    value's `{value: name}`."""
     if isinstance(node, list):
         return {name for each in node for name in _read_names(each)}
     if not isinstance(node, Mapping):
@@ -342,7 +282,6 @@ def _read_names(node: object) -> set[str]:
 
 
 def _columns(definition: TaskDefinition | None) -> set[str]:
-    """The inputs set for each run, a run's own inputs."""
     if definition is None:
         return set()
     return set(definition.columns)
@@ -351,10 +290,8 @@ def _columns(definition: TaskDefinition | None) -> set[str]:
 def _shown(
     scoring: Scoring, columns: Collection[str], *, inputs: bool
 ) -> dict[str, frozenset[str]]:
-    """Each thing `show` shows, in words, with the moments it shows it at:
-    its values and outputs, and each field of a run entry that is a run's
-    result, as `score of sample`; or, with `inputs`, its settings and each
-    field of a run entry that is one of `columns`, the run's own inputs."""
+    """A run entry's field is named as `score of sample`. With `inputs`,
+    only settings and fields that are one of `columns`; without, the rest."""
     show = scoring.show
     found = (
         dict(listed(show, "inputs"))
@@ -374,8 +311,6 @@ def _moves(
     verb: str,
     words: Callable[[frozenset[str]], str] = shown_when,
 ) -> list[str]:
-    """Each thing `after` shows at other moments than `before`, or no longer
-    shows, as entrants `verb` it, its moments in `words`."""
     found: list[str] = []
     for entry, moments in after.items():
         was = before.get(entry)
@@ -396,15 +331,11 @@ INPUT_WORDS = {
     AFTER_DEADLINE: "after the deadline",
     AFTER_RELEASE: "once results are released",
 }
-"""When entrants may read an input `show` lists, by its moment: `always`
-is whenever the statement is visible, since a run's inputs are needed
-before anyone submits."""
+"""`always` is whenever the statement is visible, since a run's inputs
+are needed before anyone submits."""
 
 
 def _input_moves(before: TaskDefinition | None, after: TaskDefinition) -> list[str]:
-    """Each input `show` shows at other moments, or no longer shows: a
-    setting, or a run's own input as a run entry's field. What entrants
-    read, never a result."""
     if before is None:
         return []
     columns = _columns(before) | _columns(after)
@@ -431,7 +362,6 @@ def _rate_words(rate: Rate) -> str:
 
 
 def _submissions(before: TaskDefinition, after: TaskDefinition) -> list[str]:
-    """The submission limit and rate a save changes, in words."""
     then, now = before.submissions, after.submissions
     found = []
     if then.max != now.max:
@@ -450,7 +380,6 @@ def _scored_again(named: Sequence[str]) -> str:
 
 
 def as_extra(effect: SaveEffect) -> Mapping[str, object]:
-    """The effect as the members of a refusal that asks first."""
     return {
         "results_change": effect.results_change,
         "summary": effect.summary,

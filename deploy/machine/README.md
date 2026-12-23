@@ -1,33 +1,95 @@
-# Grading machine setup
+# Grading machines
 
-[setup.py](setup.py) makes an Ubuntu 24.04 machine or VM one grading
-machine: one Forgejo runner that takes one job at a time. Unicon serves it
-at `/machines/setup.py`, and "Add machine" on the Machines page shows the
-line to run as root:
+A grading machine runs one Forgejo runner, which takes one job at a time.
+"Add machine" on the Machines page offers two ways to make one, and both run
+every program in exec's sandbox:
+
+- **Standard**: one container on the Docker you have. Nothing else on the
+  computer changes.
+- **Strict**: a script that takes over an Ubuntu 24.04 machine. Jobs reach
+  only Forgejo, behind a wall in the machine's own firewall, and it can grade
+  on GPUs.
+
+## Standard
+
+Paste the line "Add machine" shows. It has this form:
+
+```sh
+docker run -it --name unicon-grader --restart unless-stopped -v unicon-cache:/cache --security-opt seccomp=unconfined --security-opt apparmor=rootlesskit <image> --server <forgejo> --uuid <uuid> --owner <owner>
+```
+
+It checks that the sandbox starts, asks for the machine's token, and ends;
+Docker then starts it again in the background, and at every boot. Online on
+the Machines page means it takes gradings.
+
+It needs Docker and Linux 5.19 or newer. It was run on Docker Desktop for Mac
+(Apple silicon) and on Ubuntu 24.04 (arm64). Debian 12 has no AppArmor
+profile named `rootlesskit`: there, write `apparmor=unconfined` instead.
+
+| To | Run |
+| --- | --- |
+| see what it says | `docker logs unicon-grader` |
+| try again after a mistake, or a closed terminal | `docker rm -f unicon-grader`, then the line again |
+| update it, once the Machines page says it is out of date | the two lines the page shows; it asks for no token |
+| replace it with another machine | `docker rm -f unicon-grader`, then the new machine's line |
+| remove it | delete it on the Machines page, then `docker rm -f unicon-grader && docker volume rm unicon-cache` |
+
+`--memory` and `--cpus`, before the image's name, keep some of the computer
+back; the machine offers what they leave, less 1 GB.
+
+- **The site's address.** The container must reach Forgejo by the name in
+  `--server`. A `.localhost` name is the container itself, so a site on the
+  same computer needs a `FORGEJO_PUBLIC_URL` both can use, such as
+  `http://forgejo.192.168.1.5.nip.io:8080`, with the computer's own address.
+- **One machine per computer.** `unicon-cache` holds the machine's identity
+  and token, which only root in the container reads, beside the packages it
+  downloaded. A second container on that volume says so and does not grade.
+- **What a program sees.** Unlike on Strict, a program can list the
+  container's processes, but opens nothing of theirs. The container reaches
+  the network as any container does; a program reaches none.
+- **An update of the site.** Each minute the machine asks Forgejo's address
+  for `/-/exec-image`. When the site grades with another exec, it finishes the
+  job it has and then takes no more until it is updated.
+- **A stop.** `docker stop` or a restart ends the job it is running, which
+  fails at once, and Unicon grades the submission again by itself, once.
+  After `docker rm -f` or a power cut it is shown as running until Forgejo
+  gives it up. The next start clears what the job left.
+
+[standard/](standard/) holds its image and its start script;
+`scripts/build-images.py` builds it on the exec image.
+
+## Strict
+
+[setup.py](setup.py) makes an Ubuntu 24.04 machine or VM a grading machine. Unicon serves it
+at `/machines/setup.py`, and "Add machine" shows the line to run as root:
 
 ```sh
 curl -fsSLo setup.py <unicon>/machines/setup.py && sudo python3 setup.py setup --server <forgejo> --uuid <uuid> --owner <owner>
 ```
 
 It asks for the runner's token, which the same page shows. It needs
-docker-ce, docker-ce-rootless-extras, uidmap, nftables and systemd. A
-machine with NVIDIA GPUs also needs NVIDIA's driver and its container
-toolkit, nvidia-container-toolkit 1.18 or newer.
+Linux 5.19 or newer, docker-ce, docker-ce-rootless-extras, uidmap,
+nftables and systemd. A machine with NVIDIA GPUs also needs NVIDIA's
+driver and its container toolkit, nvidia-container-toolkit 1.18 or newer.
 
-## What it changes
+### What it changes
 
 - Two users: `unicon-grader`, whose rootless Docker runs every job, and
   `unicon-runner`, a system user that runs the runner.
 - The root Docker daemon is stopped and disabled.
 - A network wall (`inet unicon-wall` in nftables): `unicon-grader` reaches
-  Forgejo's address and port only. Every other user is untouched.
+  Forgejo's address and port only. The packets of every other user, and the
+  kernel's own, are untouched.
 - Forgejo's name is pinned in `/etc/hosts`, and containers get no DNS.
 - The cgroup2 hierarchy is remounted with `memory_localevents`, and
   `unicon-grader`'s slice is capped at the machine's memory less 1 GB.
+- Every user's own systemd may hand its services limits on CPU, cores,
+  disk, memory and processes, which rootless Docker needs
+  (`user@.service.d/delegate.conf` in `/etc/systemd/system`).
 - On a kernel that restricts user namespaces, an AppArmor profile lets
   rootlesskit make one.
-- The runner binary, copied from its pinned image and checked by SHA-256,
-  at `/usr/local/bin/forgejo-runner`, its config at
+- The runner binary, copied from its image, which is pinned by digest, at
+  `/usr/local/bin/forgejo-runner`, its config at
   `/var/lib/unicon-runner/config.yml`.
 - Units: `unicon-wall`, `unicon-cgroup`, `unicon-runner` and
   `unicon-prune`, with its timer, in `/etc/systemd/system`, and
@@ -53,7 +115,7 @@ reaches the machine with its next job. At setup and once a day after,
 `unicon-prune` removes every image but the two newest and the
 self-test's, `python:3.14-slim`, exec's own base, which setup pulls.
 
-## What it checks
+### What it checks
 
 Setup runs the self-test last, and `sudo python3 setup.py self-test`
 runs it any time. It checks that the wall is loaded and holds, that the
@@ -64,12 +126,12 @@ settings, the slice's cap, and, with NVIDIA's driver loaded, that a job
 sees the GPUs. The runner starts only when every check
 passes.
 
-## Running it again
+### Running it again
 
 Run the same line again, for example after a change to the machine. It stops the runner first, keeps the token, measures
 again, and starts the runner once the self-test passes.
 
-## Removing it
+### Removing it
 
 Delete the machine on the Machines page first. Then, as root:
 

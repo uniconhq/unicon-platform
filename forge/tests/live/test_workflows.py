@@ -1,9 +1,6 @@
-"""Workflows through the Forgejo implementation against a real Forgejo. The
-forge lets nobody but the platform create a repository, so a workflow is
-made as the platform: a person's own under their name, and an org's in the
-org. Every workflow is public, and its repository is the platform's alone:
-its files and versions are written by the platform, naming the person who
-asked as author, once the forge says they may write it.
+"""Workflows through the Forgejo implementation against a real Forgejo.
+Forgejo lets nobody but the platform create a repository, so a workflow is
+made as the platform: a person's own under their name, and an org's in the org.
 """
 
 import asyncio
@@ -16,7 +13,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from forge.adapters.git.forgejo import ForgejoForge
+from forge.adapters.git.forgejo import ForgejoGitHost
 from forge.domain.errors import Conflict, Forbidden, NotFound
 from forge.domain.identity import AsUser
 from forge.domain.ids import OrgId
@@ -66,12 +63,14 @@ def acting(admin: httpx.Client, people: dict[str, dict[str, Any]]) -> dict[str, 
     return {role: as_person(admin, person) for role, person in people.items()}
 
 
-async def _org_with_roles(forge: ForgejoForge, org: str, people: dict[str, dict[str, Any]]) -> None:
+async def _org_with_roles(
+    git_host: ForgejoGitHost, org: str, people: dict[str, dict[str, Any]]
+) -> None:
     with contextlib.suppress(Conflict):
-        await forge.orgs.create_org(OrgId(org), description="Live workflows")
-    await forge.orgs.create_roles(OrgId(org))
-    await forge.orgs.grant_role(int(people["manager"]["id"]), Scope(org), Role.MANAGER)
-    await forge.orgs.grant_role(int(people["observer"]["id"]), Scope(org), Role.OBSERVER)
+        await git_host.orgs.create_org(OrgId(org), description="Live workflows")
+    await git_host.orgs.create_roles(OrgId(org))
+    await git_host.orgs.grant_role(int(people["manager"]["id"]), Scope(org), Role.MANAGER)
+    await git_host.orgs.grant_role(int(people["observer"]["id"]), Scope(org), Role.OBSERVER)
 
 
 def _repo(admin: httpx.Client, owner: str, name: str) -> dict[str, Any]:
@@ -109,30 +108,30 @@ def _made_as_asked(admin: httpx.Client, owner: str, name: str, author: str) -> N
 
 
 async def test_a_person_makes_their_own_workflow_that_anyone_reads_and_only_they_version(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
     author, stranger = people["author"]["login"], acting["stranger"]
-    workflow = await forge.workflows.create_workflow(acting["author"], author, "own", DEFINITION)
-    await forge.content.secure(WorkflowPlace(workflow))
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1")
+    workflow = await git_host.workflows.create_workflow(acting["author"], author, "own", DEFINITION)
+    await git_host.content.secure(WorkflowPlace(workflow))
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1")
 
     assert _repo(admin, author, "own")["owner"]["login"] == author
     _made_as_asked(admin, author, "own", author)
-    owned = await forge.workflows.workflows_owned_by(int(people["author"]["id"]))
+    owned = await git_host.workflows.workflows_owned_by(int(people["author"]["id"]))
     assert [entry.id for entry in owned] == [workflow]
-    read = await forge.workflows.read_workflow_file(stranger, workflow, "v1", "workflow.yaml")
+    read = await git_host.workflows.read_workflow_file(stranger, workflow, "v1", "workflow.yaml")
     assert read.content == DEFINITION["workflow.yaml"]
     with pytest.raises(Forbidden):
-        await forge.workflows.create_workflow_version(stranger, workflow, "v2")
-    found = await forge.workflows.search_public_workflows("own")
+        await git_host.workflows.create_workflow_version(stranger, workflow, "v2")
+    found = await git_host.workflows.search_public_workflows("own")
     assert workflow in [entry.id for entry in found]
 
 
 async def test_the_owner_of_a_workflow_neither_pushes_to_it_nor_moves_its_tags(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
@@ -143,9 +142,11 @@ async def test_the_owner_of_a_workflow_neither_pushes_to_it_nor_moves_its_tags(
     """
     assert URL
     author = people["author"]["login"]
-    workflow = await forge.workflows.create_workflow(acting["author"], author, "held", DEFINITION)
-    await forge.content.secure(WorkflowPlace(workflow))
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1")
+    workflow = await git_host.workflows.create_workflow(
+        acting["author"], author, "held", DEFINITION
+    )
+    await git_host.content.secure(WorkflowPlace(workflow))
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1")
     as_owner = {"Authorization": f"token {acting['author'].credential.access}"}
     tags = f"{admin.base_url}/api/v1/repos/{author}/held.workflow/tags"
 
@@ -169,7 +170,7 @@ async def test_the_owner_of_a_workflow_neither_pushes_to_it_nor_moves_its_tags(
     assert git("tag", "-f", "v1", cwd=clone).returncode == 0
     moved = git("push", "--force", "origin", "v1", cwd=clone)
     assert moved.returncode != 0, moved.stdout
-    # Nor to another branch, one with a slash, or a new tag on their own commit (P30).
+    # Nor to another branch, one with a slash, or a new tag on their own commit.
     for ref in ("HEAD:refs/heads/mine", "HEAD:refs/heads/mine/x"):
         branched = git("push", "origin", ref, cwd=clone)
         assert branched.returncode != 0, branched.stdout
@@ -177,78 +178,82 @@ async def test_the_owner_of_a_workflow_neither_pushes_to_it_nor_moves_its_tags(
     own_tag = git("push", "origin", "evil", cwd=clone)
     assert own_tag.returncode != 0, own_tag.stdout
 
-    first = await forge.workflows.read_workflow_file(
+    first = await git_host.workflows.read_workflow_file(
         acting["author"], workflow, "v1", "workflow.yaml"
     )
     assert first.content == DEFINITION["workflow.yaml"]
-    _, draft = await forge.workflows.read_workflow_draft(
+    _, draft = await git_host.workflows.read_workflow_draft(
         acting["author"], workflow, "workflow.yaml"
     )
     assert draft.content == DEFINITION["workflow.yaml"]
 
 
 async def test_an_org_manager_makes_a_workflow_that_anyone_reads_and_only_its_writers_version(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     org: str,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
-    await _org_with_roles(forge, org, people)
+    await _org_with_roles(git_host, org, people)
     manager, observer, stranger = acting["manager"], acting["observer"], acting["stranger"]
 
-    workflow = await forge.workflows.create_workflow(manager, org, "grading", DEFINITION)
-    await forge.content.secure(WorkflowPlace(workflow))
-    await forge.workflows.create_workflow_version(manager, workflow, "v1")
+    workflow = await git_host.workflows.create_workflow(manager, org, "grading", DEFINITION)
+    await git_host.content.secure(WorkflowPlace(workflow))
+    await git_host.workflows.create_workflow_version(manager, workflow, "v1")
 
     assert _repo(admin, org, "grading")["owner"]["login"] == org
     _made_as_asked(admin, org, "grading", people["manager"]["login"])
     for reader in (observer, stranger):
-        read = await forge.workflows.read_workflow_file(reader, workflow, "v1", "workflow.yaml")
+        read = await git_host.workflows.read_workflow_file(reader, workflow, "v1", "workflow.yaml")
         assert read.content == DEFINITION["workflow.yaml"]
     with pytest.raises(Forbidden):
-        await forge.workflows.create_workflow_version(observer, workflow, "v2")
+        await git_host.workflows.create_workflow_version(observer, workflow, "v2")
 
 
 async def test_a_person_copies_a_public_workflow_into_their_own_name(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     org: str,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
-    await _org_with_roles(forge, org, people)
-    source = await forge.workflows.create_workflow(acting["manager"], org, "shared", DEFINITION)
-    await forge.workflows.create_workflow_version(acting["manager"], source, "v1")
+    await _org_with_roles(git_host, org, people)
+    source = await git_host.workflows.create_workflow(acting["manager"], org, "shared", DEFINITION)
+    await git_host.workflows.create_workflow_version(acting["manager"], source, "v1")
     stranger = people["stranger"]["login"]
 
-    copied = await forge.workflows.copy_workflow(acting["stranger"], source, "v1", stranger, "kept")
-    await forge.content.secure(WorkflowPlace(copied))
+    copied = await git_host.workflows.copy_workflow(
+        acting["stranger"], source, "v1", stranger, "kept"
+    )
+    await git_host.content.secure(WorkflowPlace(copied))
 
-    _, read = await forge.workflows.read_workflow_draft(acting["stranger"], copied, "workflow.yaml")
+    _, read = await git_host.workflows.read_workflow_draft(
+        acting["stranger"], copied, "workflow.yaml"
+    )
     assert read.content == DEFINITION["workflow.yaml"]
     _made_as_asked(admin, stranger, "kept", stranger)
-    await forge.workflows.star_workflow(acting["stranger"], source)
-    found = await forge.workflows.search_public_workflows("shared")
+    await git_host.workflows.star_workflow(acting["stranger"], source)
+    found = await git_host.workflows.search_public_workflows("shared")
     assert next(entry for entry in found if entry.id == source).stars == 1
 
 
 async def test_a_person_edits_the_draft_with_its_token_and_versions_a_commit_of_it(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
     author = people["author"]["login"]
-    workflow = await forge.workflows.create_workflow(
+    workflow = await git_host.workflows.create_workflow(
         acting["author"], author, "drafted", DEFINITION
     )
 
-    head, draft = await forge.workflows.read_workflow_draft(
+    head, draft = await git_host.workflows.read_workflow_draft(
         acting["author"], workflow, "workflow.yaml"
     )
     assert draft.content == DEFINITION["workflow.yaml"]
-    written = await forge.workflows.write_workflow_file(
+    written = await git_host.workflows.write_workflow_file(
         acting["author"],
         workflow,
         "workflow.yaml",
@@ -259,7 +264,7 @@ async def test_a_person_edits_the_draft_with_its_token_and_versions_a_commit_of_
     assert written.content == b"steps: [one]\n"
     assert written.token != draft.token
     with pytest.raises(Conflict):
-        await forge.workflows.write_workflow_file(
+        await git_host.workflows.write_workflow_file(
             acting["author"],
             workflow,
             "workflow.yaml",
@@ -268,7 +273,7 @@ async def test_a_person_edits_the_draft_with_its_token_and_versions_a_commit_of_
             message="Edit workflow.yaml",
         )
     with pytest.raises((Forbidden, NotFound)):
-        await forge.workflows.write_workflow_file(
+        await git_host.workflows.write_workflow_file(
             acting["stranger"],
             workflow,
             "workflow.yaml",
@@ -277,8 +282,8 @@ async def test_a_person_edits_the_draft_with_its_token_and_versions_a_commit_of_
             message="Edit workflow.yaml",
         )
 
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1", at=head)
-    first = await forge.workflows.read_workflow_file(
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1", at=head)
+    first = await git_host.workflows.read_workflow_file(
         acting["author"], workflow, "v1", "workflow.yaml"
     )
     assert first.content == DEFINITION["workflow.yaml"]
@@ -287,63 +292,65 @@ async def test_a_person_edits_the_draft_with_its_token_and_versions_a_commit_of_
 
 
 async def test_a_workflow_is_described_to_anyone_and_listed_for_its_own(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
     author = people["author"]["login"]
-    workflow = await forge.workflows.create_workflow(
+    workflow = await git_host.workflows.create_workflow(
         acting["author"], author, "described", DEFINITION
     )
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1")
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1")
 
-    described = await forge.workflows.describe_workflow(acting["stranger"], workflow)
+    described = await git_host.workflows.describe_workflow(acting["stranger"], workflow)
     assert described.versions == ("v1",)
-    readable = await forge.workflows.workflows_readable_by(acting["stranger"])
+    readable = await git_host.workflows.workflows_readable_by(acting["stranger"])
     assert workflow not in [entry.id for entry in readable]
-    readable = await forge.workflows.workflows_readable_by(acting["author"])
+    readable = await git_host.workflows.workflows_readable_by(acting["author"])
     assert workflow in [entry.id for entry in readable]
 
 
 async def test_a_version_is_a_tag_and_never_a_branch(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
     author = people["author"]["login"]
-    workflow = await forge.workflows.create_workflow(acting["author"], author, "tagged", DEFINITION)
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1")
+    workflow = await git_host.workflows.create_workflow(
+        acting["author"], author, "tagged", DEFINITION
+    )
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1")
 
     with pytest.raises(NotFound):
-        await forge.workflows.read_workflow_file(
+        await git_host.workflows.read_workflow_file(
             acting["stranger"], workflow, "main", "workflow.yaml"
         )
     with pytest.raises(NotFound):
-        await forge.workflows.copy_workflow(
+        await git_host.workflows.copy_workflow(
             acting["stranger"], workflow, "main", people["stranger"]["login"], "drafted"
         )
-    read = await forge.workflows.read_workflow_file(
+    read = await git_host.workflows.read_workflow_file(
         acting["stranger"], workflow, "v1", "workflow.yaml"
     )
     assert read.content == DEFINITION["workflow.yaml"]
 
 
 async def test_the_workflows_one_reaches_are_ones_own_and_ones_orgs(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     org: str,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
-    await _org_with_roles(forge, org, people)
+    await _org_with_roles(git_host, org, people)
     observer = people["observer"]["login"]
-    own = await forge.workflows.create_workflow(acting["observer"], observer, "mine", DEFINITION)
-    orgs = await forge.workflows.create_workflow(acting["manager"], org, "reached", DEFINITION)
-    elsewhere = await forge.workflows.create_workflow(
+    own = await git_host.workflows.create_workflow(acting["observer"], observer, "mine", DEFINITION)
+    orgs = await git_host.workflows.create_workflow(acting["manager"], org, "reached", DEFINITION)
+    elsewhere = await git_host.workflows.create_workflow(
         acting["author"], people["author"]["login"], "elsewhere", DEFINITION
     )
 
     reached = {
-        entry.id for entry in await forge.workflows.workflows_readable_by(acting["observer"])
+        entry.id for entry in await git_host.workflows.workflows_readable_by(acting["observer"])
     }
 
     assert {own, orgs} <= reached
@@ -351,37 +358,39 @@ async def test_the_workflows_one_reaches_are_ones_own_and_ones_orgs(
 
 
 async def test_a_repository_without_the_workflow_mark_is_no_workflow(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
 ) -> None:
     author = people["author"]["login"]
-    workflow = await forge.workflows.create_workflow(
+    workflow = await git_host.workflows.create_workflow(
         acting["author"], author, "unmarked", DEFINITION
     )
-    await forge.workflows.create_workflow_version(acting["author"], workflow, "v1")
+    await git_host.workflows.create_workflow_version(acting["author"], workflow, "v1")
     removed = admin.delete(f"/api/v1/repos/{author}/unmarked.workflow/topics/{TOPIC}")
     assert removed.status_code == 204, removed.text
 
     with pytest.raises(NotFound):
-        await forge.workflows.describe_workflow(acting["author"], workflow)
+        await git_host.workflows.describe_workflow(acting["author"], workflow)
     with pytest.raises(NotFound):
-        await forge.workflows.read_workflow_file(acting["author"], workflow, "v1", "workflow.yaml")
+        await git_host.workflows.read_workflow_file(
+            acting["author"], workflow, "v1", "workflow.yaml"
+        )
     with pytest.raises(NotFound):
-        await forge.workflows.create_workflow_version(acting["author"], workflow, "v2")
+        await git_host.workflows.create_workflow_version(acting["author"], workflow, "v2")
     with pytest.raises(NotFound):
-        await forge.workflows.copy_workflow(acting["author"], workflow, "v1", author, "copied")
-    reached = await forge.workflows.workflows_readable_by(acting["author"])
+        await git_host.workflows.copy_workflow(acting["author"], workflow, "v1", author, "copied")
+    reached = await git_host.workflows.workflows_readable_by(acting["author"])
     assert workflow not in [entry.id for entry in reached]
 
     with pytest.raises(Conflict):
-        await forge.workflows.create_workflow(acting["author"], author, "unmarked", DEFINITION)
-    assert (await forge.workflows.describe_workflow(acting["author"], workflow)).id == workflow
+        await git_host.workflows.create_workflow(acting["author"], author, "unmarked", DEFINITION)
+    assert (await git_host.workflows.describe_workflow(acting["author"], workflow)).id == workflow
 
 
 async def test_of_two_creates_filling_one_empty_repository_exactly_one_makes_it(
-    forge: ForgejoForge,
+    git_host: ForgejoGitHost,
     admin: httpx.Client,
     people: dict[str, dict[str, Any]],
     acting: dict[str, AsUser],
@@ -399,8 +408,8 @@ async def test_of_two_creates_filling_one_empty_repository_exactly_one_makes_it(
     other = {"workflow.yaml": DEFINITION["workflow.yaml"] + b"# the other maker's\n"}
 
     results = await asyncio.gather(
-        forge.workflows.create_workflow(acting["author"], author, "raced", DEFINITION),
-        forge.workflows.create_workflow(acting["author"], author, "raced", other),
+        git_host.workflows.create_workflow(acting["author"], author, "raced", DEFINITION),
+        git_host.workflows.create_workflow(acting["author"], author, "raced", other),
         return_exceptions=True,
     )
 
@@ -410,7 +419,7 @@ async def test_of_two_creates_filling_one_empty_repository_exactly_one_makes_it(
     assert len(refused) == 1 and isinstance(refused[0], Conflict), results
     winner = DEFINITION if not isinstance(results[0], BaseException) else other
     workflow = next(result for result in results if not isinstance(result, BaseException))
-    _, draft = await forge.workflows.read_workflow_draft(
+    _, draft = await git_host.workflows.read_workflow_draft(
         acting["author"], workflow, "workflow.yaml"
     )
     assert draft.content == winner["workflow.yaml"]

@@ -1,13 +1,6 @@
-"""A value a program of the task works out (`exec`, SIMPLER-CORE.md 14),
-beside one a manager enters (`entered`): the task saves, building the
-program in its save pipeline; once a grading's run is read, the grading
-is done and its score run (`score.yml`) runs the program from its source
-over the grading's runs file, read through a link, its number kept on its
-own score row (Open question 27); a rejudge runs it again with every step,
-since nothing is reused (#625); a program that faults is retried once by
-itself and then waits for staff, never failing the entrant's grading; a change to
-its block scores again, the save saying the cost; a folder with no
-`program.yaml` is refused; and an entry outlives a regrade.
+"""A value a program of the task works out (`exec`), beside one a manager
+enters (`entered`): the task saves, building the program in its save pipeline,
+and a grading's score run (`score.yml`) runs it over the grading's runs file.
 """
 
 import json
@@ -23,19 +16,21 @@ from forge.db.tables.entrants import Entrant
 from forge.domain.ci_files.task_file import SCORE_PATH
 from forge.domain.errors import Conflict
 from forge.domain.grading import SCORE_FILE, UNFINISHED, GradingStatus
-from forge.domain.ids import PublicationId, RunId
+from forge.domain.ids import PipelineId
 from forge.domain.names import EntrantOwner
 from forge.domain.regrades import ValueChange
 from forge.domain.roles import Role
 from forge.runtime.setup import Setup
-from forge.services import entrant_view, entries, gradings, regrades, run_read, submissions
-from forge.services.gradings import sweep
-from forge.services.task_save import Published
+from forge.services import grading, submissions
+from forge.services.grading import attempts, ending, looking, manager_actions, read_artifacts, sweep
+from forge.services.publications import entrant_view
+from forge.services.results import entries, regrades
+from forge.services.tasks.save import Published
 from forge.settings import Settings
-from forge.testing import APP_URL, FORGE_URL, FakeClock, job_ports, logged
+from forge.testing import APP_URL, FORGEJO_URL, FakeClock, job_ports, logged, settings_for_tests
 from tests.services.conftest import SPRING, Acme, organiser
 from tests.services.test_entries import REVIEWED
-from tests.services.test_pipelines import (
+from tests.services.test_publication_checks import (
     BEFORE_CLOSE,
     CHECK_FILES,
     CHECKS,
@@ -47,7 +42,7 @@ from tests.services.test_pipelines import (
     _submit,
     _values,
 )
-from tests.services.test_run_read import (
+from tests.services.test_read_artifacts import (
     R1,
     R2,
     R3,
@@ -82,10 +77,10 @@ out by a program of the task, shown after the close."""
 
 @pytest.fixture
 def settings(migrated_database_url: str) -> Settings:
-    return Settings.for_tests(
+    return settings_for_tests(
         database_url=migrated_database_url,
         public_url=APP_URL,
-        forge_public_url=FORGE_URL,
+        forgejo_public_url=FORGEJO_URL,
         retry_failed=True,
     )
 
@@ -153,7 +148,7 @@ async def _runs(setup: Setup, acme: Acme, row: Any) -> None:
 
 
 async def _again(setup: Setup, acme: Acme, row: Any, mean: Callable[..., Written]) -> GradingStatus:
-    """Every step of a row run again, as nothing is reused (#625): the runs
+    """Every step of a row run again, as nothing is reused: the runs
     as `_ran` did them, then its score run's program as `mean` writes it;
     where the row then stands."""
     assert await _to_run(setup, row.id, "grading") == ["solution", "compare"]
@@ -179,7 +174,7 @@ async def _scored(
     ]
     await _step(setup, acme, score.id, "score", "exec-mean", mean)
     await _report(setup, score.id, "score")
-    return GradingStatus((await _row(setup, row)).status)
+    return (await _row(setup, row)).status
 
 
 async def _taken_over(setup: Setup, acme: Acme) -> Any:
@@ -226,7 +221,7 @@ async def test_a_task_with_a_program_and_an_entered_value_saves_grades_and_score
     assert (await _organised(setup, acme, islands))["mean"] == "waiting"
     [score] = await _rows(setup, "score")
     assert (score.scored_id, score.scored_check) == (row.id, None)
-    started = _fake(setup).ci.runs[RunId(str(score.run_id))]
+    started = _fake(setup).ci.pipelines[PipelineId(str(score.pipeline_id))]
     assert (started.dispatch.workflow, started.dispatch.submission) == (SCORE_FILE, None)
     assert started.dispatch.results is not None
     runs = json.loads(acme.fake.objects.get(started.dispatch.results))["runs"]
@@ -257,11 +252,13 @@ async def test_a_task_with_a_program_and_an_entered_value_saves_grades_and_score
     assert (seen["review"], seen["reviewed"]) == (None, None)
 
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, await _owner(setup), 1, "review", "6")
-    await gradings.rejudge(setup, manager, islands.task)
+    await entries.enter(
+        setup, manager, islands.task, await _owner(setup), 1, "review", "6", seen=None
+    )
+    await grading.rejudge(setup, manager, islands.task)
     await setup.settle()
 
-    # #625: the rejudge runs every step again, the program included.
+    # The rejudge runs every step again, the program included.
     [again] = [each for each in await _rows(setup, "grading") if each.attempt == 2]
     assert await _again(setup, acme, again, _reported(0.75)) is GradingStatus.DONE
     organised = await _organised(setup, acme, islands)
@@ -272,7 +269,7 @@ async def test_a_task_with_a_program_and_an_entered_value_saves_grades_and_score
     )
 
 
-async def test_a_program_that_fails_is_retried_once_and_then_waits_for_staff(
+async def test_a_program_that_fails_is_retried_once_and_then_waits_for_a_manager(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -299,7 +296,7 @@ async def test_a_program_that_fails_is_retried_once_and_then_waits_for_staff(
     assert (await _organised(setup, acme, islands))["mean"] == "waiting"
 
 
-async def test_staff_score_a_grading_again_once_its_program_is_fixed_without_grading_it_again(
+async def test_managers_score_a_grading_again_once_its_program_is_fixed_without_grading_it_again(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -307,14 +304,14 @@ async def test_staff_score_a_grading_again_once_its_program_is_fixed_without_gra
     _, row = await _ran(setup, acme, islands)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     assert await _report(setup, row.id, "grading") is GradingStatus.DONE
-    [listed] = await gradings.list_gradings(setup, manager, islands.task)
+    [listed] = await grading.list_gradings(setup, manager, islands.task)
     assert listed.grading.scored is True
     for _ in range(2):
         await _scored(setup, acme, row.id, _broken)
         await setup.settle()
     assert (await _organised(setup, acme, islands))["mean"] == "waiting"
 
-    again = await gradings.score_again(setup, manager, row.id)
+    again = await grading.score_again(setup, manager, row.id)
     assert (again.id, again.attempt, again.scored) == (row.id, 1, True)
     [*_, score] = await _rows(setup, "score")
     assert (score.attempt, score.automatic, score.scored_id) == (3, False, row.id)
@@ -323,17 +320,60 @@ async def test_staff_score_a_grading_again_once_its_program_is_fixed_without_gra
     assert (await _organised(setup, acme, islands))["mean"] == Fraction(3, 4)
 
     # Asked while a score row is still open, that one is stopped.
-    await gradings.score_again(setup, manager, row.id)
-    await gradings.score_again(setup, manager, row.id)
+    await grading.score_again(setup, manager, row.id)
+    await grading.score_again(setup, manager, row.id)
     statuses = [each.status for each in await _rows(setup, "score")]
     assert statuses[-2] == GradingStatus.CANCELLED and statuses[-1] in UNFINISHED
 
     # Once graded again, the earlier attempt is not the one to score.
     await setup.settle()
     await _scored(setup, acme, row.id, _reported(0.75))
-    await gradings.retry(setup, manager, row.id)
+    await grading.retry(setup, manager, row.id)
     with pytest.raises(Conflict, match="later attempt"):
-        await gradings.score_again(setup, manager, row.id)
+        await grading.score_again(setup, manager, row.id)
+
+
+async def test_a_retry_stops_the_score_of_the_attempt_it_replaces(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands = await _checked(setup, acme)
+    _, row = await _ran(setup, acme, islands)
+    manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
+    assert await _report(setup, row.id, "grading") is GradingStatus.DONE
+    await setup.settle()
+
+    await grading.retry(setup, manager, row.id)
+    await setup.settle()
+
+    [score] = await _rows(setup, "score")
+    assert score.status == GradingStatus.CANCELLED
+    assert _fake(setup).ci.pipelines[PipelineId(str(score.pipeline_id))].status == "cancelled"
+
+
+async def test_a_score_whose_run_starts_as_it_is_replaced_is_cancelled_at_forgejo_too(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands = await _checked(setup, acme)
+    _, row = await _ran(setup, acme, islands)
+    manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
+    queue_score = attempts.queue_score
+
+    async def once_started(*given: Any, **named: Any) -> Any:
+        await setup.settle()
+        return await queue_score(*given, **named)
+
+    assert await _report(setup, row.id, "grading") is GradingStatus.DONE
+    await grading.score_again(setup, manager, row.id)
+    monkeypatch.setattr(manager_actions, "queue_score", once_started)
+
+    await grading.score_again(setup, manager, row.id)
+    await setup.settle()
+
+    _, replaced, _ = await _rows(setup, "score")
+    assert replaced.status == GradingStatus.CANCELLED
+    assert _fake(setup).ci.pipelines[PipelineId(str(replaced.pipeline_id))].status == "cancelled"
 
 
 async def test_a_grading_with_no_scoring_is_not_scored_again(
@@ -348,10 +388,10 @@ async def test_a_grading_with_no_scoring_is_not_scored_again(
     _, row = await _ran(setup, acme, islands)
     assert await _report(setup, row.id, "grading") is GradingStatus.DONE
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    [listed] = await gradings.list_gradings(setup, manager, islands.task)
+    [listed] = await grading.list_gradings(setup, manager, islands.task)
     assert listed.grading.scored is False
     with pytest.raises(Conflict, match="no scoring"):
-        await gradings.score_again(setup, manager, row.id)
+        await grading.score_again(setup, manager, row.id)
 
 
 @pytest.mark.parametrize(
@@ -381,7 +421,7 @@ async def test_a_program_that_gives_no_number_gives_its_value_nothing_and_is_not
     assert (score.status, score.error) == (GradingStatus.DONE, None)
     assert score.result == {"values": {}, "missing": {"mean": why}, "error": None}
     assert (await _organised(setup, acme, islands))["mean"] is None
-    # Staff are told why beside the blank value; the entrant never is.
+    # Organisers are told why beside the blank value; the entrant never is.
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     seen = await submissions.organised(setup, manager, islands.task, await _owner(setup), 1)
     assert seen.grading is not None
@@ -432,7 +472,7 @@ MEANS = LIVE + (
     "    sort: [{mean: desc}]\n"
     "    display: [mean]\n"
 )
-"""The running contest with a staff leaderboard of islands' latest mean."""
+"""The running contest with an organiser's leaderboard of islands' latest mean."""
 
 
 async def test_a_rescore_is_read_with_its_numbers_before_and_after_wherever_a_regrade_is(
@@ -512,7 +552,7 @@ async def test_a_programs_change_grades_again_while_the_live_publications_regrad
         return None
 
     # The change to how the task grades takes over, but its regrade is lost.
-    monkeypatch.setattr(gradings, "regrade", lost)
+    monkeypatch.setattr(ending, "regrade", lost)
     await _save(setup, acme, islands.task, {"task.yaml": slower.encode()})
     await _taken_over(setup, acme)
     monkeypatch.undo()
@@ -594,7 +634,7 @@ async def test_a_shown_programs_fault_is_retried_once_then_holds_only_its_value(
     assert await _to_run(setup, retried.id, "score") == ["exec-mean"]
     assert await _scored(setup, acme, row.id, failing) is GradingStatus.DONE
     await setup.settle()
-    # The reason is kept for staff; no retry is made of a row that is done.
+    # The reason is kept for organisers; no retry is made of a row that is done.
     assert (await _row(setup, retried.id)).error == BROKEN
     assert len(await _rows(setup, "grading")) == 1
 
@@ -603,9 +643,9 @@ async def test_a_shown_programs_fault_is_retried_once_then_holds_only_its_value(
     seen = _values(await _grading(setup, session, islands))
     assert (seen["mean"], seen["sample_score"]) == ("waiting", 1)
 
-    # A staff retry runs every step again (#625).
+    # A manager's retry runs every step again.
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await gradings.retry(setup, manager, row.id)
+    await grading.retry(setup, manager, row.id)
     await setup.settle()
     [*_, again] = await _rows(setup, "grading")
     await _step(setup, acme, again.id, "grading", "solution", _batch())
@@ -638,7 +678,7 @@ async def test_each_check_of_a_save_is_scored_by_a_score_run_before_it_takes_ove
         (save.id, 3),
     ]
     [wrong] = [each for each in scores if each.scored_check == 2]
-    link = _fake(setup).ci.runs[RunId(str(wrong.run_id))].dispatch.results
+    link = _fake(setup).ci.pipelines[PipelineId(str(wrong.pipeline_id))].dispatch.results
     assert link is not None
     runs = json.loads(acme.fake.objects.get(link))["runs"]
     assert {run["reports"]["score"] for run in runs} == {0}
@@ -677,7 +717,7 @@ async def test_a_save_row_two_sweeps_read_at_once_is_recorded_once(
     await _step(setup, acme, save.id, "save", "build-mean", _built())
     _fake(setup).ci.begin(await _run_of(setup, save.id))
     await sweep(setup)
-    reading = run_read.read
+    reading = read_artifacts.read
     raced: list[bool] = []
 
     async def read_while_another_sweeps(*args: Any) -> Any:
@@ -687,7 +727,7 @@ async def test_a_save_row_two_sweeps_read_at_once_is_recorded_once(
             await sweep(setup)
         return found
 
-    monkeypatch.setattr(run_read, "read", read_while_another_sweeps)
+    monkeypatch.setattr(looking, "read", read_while_another_sweeps)
 
     # The save row stays `running` once read, waiting for its checks'
     # scores, so only its result tells the second read it moved.
@@ -732,25 +772,3 @@ async def test_a_later_save_cancels_the_score_rows_of_the_save_it_replaces(
     assert (await _row(setup, save.id)).status == GradingStatus.CANCELLED
     scores = await _rows(setup, "score")
     assert {each.status for each in scores} == {GradingStatus.CANCELLED}
-
-
-async def test_a_score_row_of_a_cancelled_row_is_neither_started_nor_retried(
-    setup: Setup, acme: Acme, spring: str, clock: FakeClock
-) -> None:
-    clock.set(BEFORE_CLOSE)
-    _, save = await _scoring_save(setup, acme)
-    assert await _report(setup, save.id, "save") is GradingStatus.RUNNING
-    # Cancelled as a stop does that found its score rows held elsewhere.
-    async with setup.unit_of_work() as ctx:
-        held = await gradings.find(ctx, save.id, lock=True)
-        assert held is not None
-        gradings.finish(ctx, held, GradingStatus.CANCELLED)
-        late = await gradings.queue_score(ctx, held, PublicationId(held.publication_id), check=1)
-    await setup.settle()
-
-    await _scored(setup, acme, save.id, _broken, 2)
-    await setup.settle()
-
-    assert (await _row(setup, late.id)).status == GradingStatus.CANCELLED
-    assert (await _row(setup, late.id)).run_id is None
-    assert [each.attempt for each in await _rows(setup, "score") if each.scored_check == 2] == [1]

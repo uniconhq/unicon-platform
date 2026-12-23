@@ -1,10 +1,8 @@
 /*
- * Unicon look for the pages Forgejo serves itself: sign-in, sign-up, the OAuth
- * consent page and account settings. Loaded last, from
+ * Unicon look for the pages Forgejo serves itself. Loaded last, from
  * templates/custom/header.tmpl, so it overrides the variables Forgejo's theme
  * stylesheets set on :root. The values are the frontend theme's
- * (src/theme/theme.ts): fonts are named with fallbacks and nothing is fetched
- * from outside.
+ * (src/theme/theme.ts); nothing is fetched from outside.
  *
  * The rungs follow Forgejo's own meaning in each scheme: a `light` rung is
  * nearer the page's background and a `dark` rung nearer its text, so in the
@@ -240,10 +238,9 @@
 }
 
 /*
- * The settings menu lists every page Forgejo has, and the proxy routes three
- * of them (proxy/nginx.conf): Profile, Account and Security. Every other item
- * is hidden by default rather than by name, so a page a later Forgejo adds to
- * the menu stays hidden too, the same way the proxy answers 404 for it.
+ * The settings menu lists every page Forgejo has, and the proxy routes only
+ * Profile, Account and Security of them. Every other item is hidden by default
+ * rather than by name, so a page a later Forgejo adds stays hidden too.
  */
 .user.settings .flex-container-nav .menu > a.item:not([href="/user/settings"]):not([href="/user/settings/account"]):not([href="/user/settings/security"]) {
   display: none;

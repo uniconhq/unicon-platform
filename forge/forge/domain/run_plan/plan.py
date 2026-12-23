@@ -1,15 +1,13 @@
 import math
 from collections.abc import Mapping, Sequence
-from typing import Any
 
 from forge.domain.checks import CHECKS_ROOM, RUNS_KEPT, TaskCheck, check_room, copy_of
 from forge.domain.content import named_by
 from forge.domain.definitions import DEFAULT_MAX_SIZE, TaskDefinition
 from forge.domain.grading import WALL_CEILING, wall_of
-from forge.domain.primitives import PROGRAMS, exec_declaration
+from forge.domain.primitives import exec_declaration
 from forge.domain.run_plan.models import (
     CheckStep,
-    Confirmation,
     FileFact,
     PinnedWorkflow,
     PipelineStep,
@@ -23,11 +21,24 @@ from forge.domain.run_plan.models import (
 from forge.domain.run_plan.plan_checks import order_problems
 from forge.domain.run_plan.planner import _Planner
 from forge.domain.run_plan.records import PipelineKind
+from forge.domain.run_plan.values import (
+    FromEntrant,
+    FromStep,
+    Inputs,
+    Plain,
+    TaskFile,
+    Written,
+    replaced,
+)
 from forge.domain.run_task import RunTask, key_json
 from forge.domain.run_workflow import RunWorkflowCheck
 from forge.domain.types import FILES
 from forge.domain.workflow_definition import RunWorkflow
-from forge.domain.yaml_models import Path, Problem
+from forge.domain.yaml_models import Problem
+
+LITTLE_OUTPUT_MB = 8
+"""Few programs print or leave as much in one run, so the save speaks of a
+limit only below it."""
 
 
 def plan_runs(
@@ -43,15 +54,9 @@ def plan_runs(
     workflow_files: Mapping[str, FileFact],
     inner_workflows: tuple[PinnedWorkflow, ...] = (),
 ) -> RunPlanCheck:
-    """The plan of the task `definition`, as `check_run_task` checked it
-    (`task`) against its workflow resolved at `commit` (`checked`).
-    `task_files` and `workflow_files` hold the facts of every file
-    `files_named` names, each folder's files each by itself. A value's
-    `exec` program is compiled at the save and run once per grading in its
-    score run, after the grading's runs (`_Planner.programs`), and the
-    task's own sources of an exec step are compiled at the save too
-    (`_Planner.builds`).
-    The plan holds both splits of a grading (9.4): the one made before any
+    """The plan of the task `definition`. A value's `exec` program is
+    compiled at the save and run once per grading, after the grading's runs.
+    The plan holds both splits of a grading: the one made before any
     release, and when a release moves anything, the one made while the
     task's results are released (`RunPlan.released`).
     """
@@ -69,7 +74,6 @@ def plan_runs(
         *order_problems(planner.classes, planner.reads),
         *planner.shown_outputs(),
         *planner.once_problems(),
-        *planner.reserved(),
     ]
     problems += planner.builds(exec_declaration())
     if task.programs:
@@ -77,25 +81,21 @@ def plan_runs(
     if problems:
         return RunPlanCheck(problems, None)
     pipelines = planner.pipelines()
-    problems = [*planner.fit(pipelines), *planner.refusals()]
-    if problems:
-        return RunPlanCheck(problems, None)
     early_released = task.early(released=True)
     released = (
         ReleasedSplit(early=tuple(run.id for run in task.runs if run.id in early_released))
         if early_released != task.early()
         else None
     )
-    copied, save, refused = _check_copies(
-        task,
-        planner.run_steps(),
-        pipelines.get("save", ()),
-        planner.whole(),
-        task_files,
-        len(planner.reports()),
+    whole = planner.whole()
+    copied, save, problems = _check_copies(
+        task, planner.run_steps(), pipelines.get("save", ()), whole
     )
-    if refused:
-        return RunPlanCheck(refused, None)
+    if problems:
+        return RunPlanCheck(problems, None)
+    refused = [*planner.fit(pipelines), *planner.refusals()] or _copies_refused(
+        task, save, whole, task_files, len(planner.reports())
+    )
     if save:
         pipelines = {"save": save, **{k: v for k, v in pipelines.items() if k != "save"}}
     steps = {**planner.run_steps(), **copied}
@@ -120,16 +120,13 @@ def plan_runs(
             *planner.notes(),
             *task.release_notes(),
             *_cores_notes(definition, pipelines, steps),
-        ),
-        confirmations=tuple(
-            Confirmation(column=column, inputs=tuple(sorted(inputs)))
-            for column, inputs in sorted(task.self_reported.items())
+            *_output_notes(checked, steps, len(task.runs)),
         ),
         released=released,
         cores=definition.cores,
         disk=definition.disk,
     )
-    return RunPlanCheck([], plan)
+    return RunPlanCheck([], plan, refused)
 
 
 def _cores_notes(
@@ -150,21 +147,32 @@ def _cores_notes(
     ]
 
 
+def _output_notes(checked: RunWorkflowCheck, steps: Mapping[str, RunStep], runs: int) -> list[str]:
+    """What each program of a step may print and leave, when the step's runs
+    are so many that it is under `LITTLE_OUTPUT_MB`."""
+    found: list[str] = []
+    for name, resolved in checked.steps.items():
+        limits, step = resolved.declaration.limits, steps[name]
+        if step.once or limits is None or limits.program_output_mb is None:
+            continue
+        share = math.floor(100 * limits.output_mb / (runs * step.boxes)) / 100
+        if share < min(LITTLE_OUTPUT_MB, limits.program_output_mb):
+            found.append(
+                f"Each program of the step {name} may print and leave at most {share:g} MB "
+                f"in a run, as the step's {runs} runs share {limits.output_mb} MB."
+            )
+    return found
+
+
 def _check_copies(
     task: RunTask,
     steps: Mapping[str, RunStep],
     own: Sequence[PipelineStep],
     whole: Sequence[PipelineStep],
-    task_files: Mapping[str, FileFact],
-    reports: int,
 ) -> tuple[dict[str, RunStep], tuple[PipelineStep, ...], list[Problem]]:
     """Each check's copies of the steps graded per submission, and the
-    save's pipeline with them after its `own` steps, check by check, each
-    check's laid out as `whole` lays a grading out; or what refuses them: a
-    copy's name already taken, a check's file larger than the entrant
-    may give, the pipeline then past the run ceiling, or the checks able
-    to keep more of the save's result than `CHECKS_ROOM`. None when the
-    task has no checks.
+    save's pipeline with them after its `own` steps; or what refuses them.
+    None when the task has no checks.
     """
     if not task.checks:
         return {}, (), []
@@ -173,56 +181,66 @@ def _check_copies(
     copied: dict[str, RunStep] = {}
     save = list(own)
     for check in task.checks:
-        at = ("checks", check.index - 1)
         rename = {step: copy_of(check.index, step) for step in order}
         taken = next((name for name in rename.values() if name in steps), None)
         if taken is not None:
             problems.append(
                 Problem(
-                    path=at,
+                    path=("checks", check.index - 1),
                     message=f"Unicon names this check's copy of a step {taken}, which the "
                     "workflow's step of that name already takes. Remove the check, or rename "
                     "that step.",
                 )
             )
             continue
-        problems += _too_large(task, check, at, task_files)
         for step in order:
             copied[rename[step]] = _copied(steps[step], step, check, rename, task)
         for each in whole:
             save.append(each.model_copy(update={"step": rename[each.step]}))
-    if problems:
-        return {}, (), problems
+    return copied, tuple(save), problems
+
+
+def _copies_refused(
+    task: RunTask,
+    save: Sequence[PipelineStep],
+    whole: Sequence[PipelineStep],
+    task_files: Mapping[str, FileFact],
+    reports: int,
+) -> list[Problem]:
+    """The first limit the checks' copies in the `save` pipeline pass."""
+    if not task.checks:
+        return []
+    large = [problem for check in task.checks for problem in _too_large(task, check, task_files)]
+    if large:
+        return large
     total = wall_of([held.limits.time_ms for held in save])
     ceiling = WALL_CEILING.total_seconds()
     if total > ceiling:
-        problems.append(
+        return [
             Problem(
                 path=("checks",),
                 message=f"The save's steps and its checks take {math.ceil(total / 60)} "
                 f"minutes, but a pipeline may take at most {int(ceiling // 60)}. Give fewer "
                 "checks.",
             )
-        )
-        return {}, (), problems
+        ]
     room = len(task.checks) * check_room(
-        [key_json(run.key) for run in task.runs], reports, len(order)
+        [key_json(run.key) for run in task.runs], reports, len({held.step for held in whole})
     )
     if room > CHECKS_ROOM:
-        problems.append(
+        return [
             Problem(
                 path=("checks",),
                 message=f"A failed check keeps up to {RUNS_KEPT} of its runs in the save's "
                 f"result, so these {len(task.checks)} checks could keep {room} bytes, more than "
                 f"the {CHECKS_ROOM} they may. Give fewer checks.",
             )
-        )
-        return {}, (), problems
-    return copied, tuple(save), []
+        ]
+    return []
 
 
 def _too_large(
-    task: RunTask, check: TaskCheck, at: Path, task_files: Mapping[str, FileFact]
+    task: RunTask, check: TaskCheck, task_files: Mapping[str, FileFact]
 ) -> list[Problem]:
     """A file or folder a check gives that holds more than the entrant may
     give that input."""
@@ -234,7 +252,7 @@ def _too_large(
             if size > most:
                 found.append(
                     Problem(
-                        path=(*at, "submit", name),
+                        path=("checks", check.index - 1, "submit", name),
                         message=f"{path} holds {size} bytes, more than the {most} the entrant "
                         f"may give as {name}.",
                     )
@@ -245,28 +263,20 @@ def _too_large(
 def _copied(
     step: RunStep, of: str, check: TaskCheck, rename: Mapping[str, str], task: RunTask
 ) -> RunStep:
-    """Check `check`'s copy of `step`, the step `of`: done at the save, for
-    every run, given what the check gives where the entrant's inputs were,
-    and reading the check's copies of the steps it reads."""
-
-    def given(value: Any) -> Any:
-        return _for_check(value, check, rename, task)
+    """Check `check`'s copy of `step`: done at the save, for every run,
+    given what the check gives where the entrant's inputs were."""
 
     return step.model_copy(
         update={
             "class_": "save_once" if step.once else "save_per_run",
             "check": CheckStep(index=check.index, of=of),
             "inputs": (
-                {port: given(value) for port, value in step.inputs.items()}
-                if step.inputs is not None
-                else None
+                _for_check(step.inputs, check, rename, task) if step.inputs is not None else None
             ),
             "items": (
                 {
                     run: item.model_copy(
-                        update={
-                            "inputs": {port: given(value) for port, value in item.inputs.items()}
-                        }
+                        update={"inputs": _for_check(item.inputs, check, rename, task)}
                     )
                     for run, item in step.items.items()
                 }
@@ -277,32 +287,21 @@ def _copied(
     )
 
 
-def _for_check(value: Any, check: TaskCheck, rename: Mapping[str, str], task: RunTask) -> Any:
-    """A bound value as a check's copy is given it: an entrant's file or
-    folder by the check's task path, any other entrant value by the check's
-    value, and a step graded per submission by the check's copy of it."""
-    if not isinstance(value, dict):
-        return value
-    if "entrant" in value:
-        given = check.part(value["entrant"], value.get("part"))
-        return {"task": given} if task.entrant[value["entrant"]].type in FILES else {"value": given}
-    if "step" in value and value["step"] in rename:
-        return {**value, "step": rename[value["step"]]}
-    if "files" in value:
-        return {
-            "files": {
-                name: _for_check(each, check, rename, task) for name, each in value["files"].items()
-            }
-        }
-    if "items" in value:
-        return {"items": [_for_check(each, check, rename, task) for each in value["items"]]}
-    if PROGRAMS in value:
-        return {
-            PROGRAMS: {
-                program: {
-                    port: _for_check(each, check, rename, task) for port, each in inputs.items()
-                }
-                for program, inputs in value[PROGRAMS].items()
-            }
-        }
-    return value
+def _for_check(
+    inputs: Inputs, check: TaskCheck, rename: Mapping[str, str], task: RunTask
+) -> Inputs:
+    """`inputs` as a check's copy is given them: an entrant's file or folder
+    by the check's task path, any other entrant value by the check's value,
+    and a step graded per submission by the check's copy of it."""
+
+    def one(value: Written) -> Written:
+        match value:
+            case FromEntrant(name, part):
+                given = check.part(name, part)
+                return TaskFile(str(given)) if task.entrant[name].type in FILES else Plain(given)
+            case FromStep(step, output):
+                return FromStep(rename.get(step, step), output)
+            case _:
+                return value
+
+    return {port: replaced(value, one) for port, value in inputs.items()}

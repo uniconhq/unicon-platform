@@ -1,59 +1,43 @@
-"""A primitive's declaration, `primitive.yaml`: the copy of exec's forge
-ships with parses, keeps the runner's contract and is exec's own; a
-declaration says `schema_version: 6` and holds its ports in forms; a file
-or folder input says whether the primitive runs it (P1); every form
-declares its outcome. exec's declaration parses with what it adds kept,
-what a batch step gives once among it, and what breaks the format's rules
-is refused.
+"""A primitive's declaration, `primitive.yaml`: exec's own parses, one forge
+cannot read stops the start, and what breaks the format's rules is refused.
 """
 
 import itertools
 import json
-import subprocess
+import os
 import textwrap
 import typing
-from importlib.resources import files
+from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from forge.domain.blocks.numbers import Better
 from forge.domain.contracts import schema_text, violation
 from forge.domain.primitives import (
+    EXEC_DECLARATION,
     OUTCOME_WORD,
     Colour,
     DefaultFrom,
     FromInput,
     FromMax,
     FromSum,
-    PrimitiveDeclaration,
     PrimitiveForm,
-    SourceBuilds,
     exec_declaration,
     parse_primitive,
 )
 from forge.domain.types import Type
 from forge.domain.yaml_models import InvalidDefinition, Problem, load_yaml, path_text
-from tests.conftest import sibling
+from forge.settings import load_settings
+from forge.testing import TEST_VALUES
+from tests.conftest import EXEC_REPO
 
-EXEC = files("forge.domain") / "exec.yaml"
-BUILD_MB = {
-    "c": 192,
-    "cpp": 704,
-    "java": 256,
-    "kotlin": 1600,
-    "python": 128,
-    "ipynb": 128,
-    "javascript": 128,
-    "typescript": 704,
-    "csharp": 128,
-    "rust": 256,
-    "r": 512,
-    "ruby": 128,
+BUILD_MB: dict[str, int | Decimal] = {
+    name: each.memory_mb for name, each in exec_declaration().languages.items()
 }
-"""The memory each language's build needs, as exec declares it."""
-BUILDS = "source_builds: {time_ms: 1, memory_mb: 1, c_memory_mb: 1}\n"
-TOP = "schema_version: 6\ncommand: [run]\n" + BUILDS
+"""The memory each language's build needs, as exec lists it."""
+TOP = "schema_version: 6\ncommand: [run]\n"
 BASE = "limits: {time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory_mb: 0}\n"
 """The start of a form."""
 OUTCOME = (
@@ -84,80 +68,89 @@ def refused_form(form: str) -> list[Problem]:
     return [Problem(path=problem["path"][2:], message=problem["message"]) for problem in problems]
 
 
-def test_the_exec_forge_ships_with_parses() -> None:
+def test_execs_own_declaration_parses() -> None:
     exec_ = exec_declaration()
 
     assert exec_.cache is True
-    assert exec_.source_builds == SourceBuilds(time_ms=60000, memory_mb=256, c_memory_mb=1216)
     assert set(exec_.forms) == {"one", "programs", "build"}
     one = exec_.forms["one"]
     program = one.inputs["program"]
     assert (program.type, program.runs, program.many) == (Type.FOLDER, True, True)
     assert one.inputs["data"].runs is False
-    assert one.inputs["language"].options == (
-        "c",
-        "cpp",
-        "java",
-        "kotlin",
-        "python",
-        "ipynb",
-        "javascript",
-        "typescript",
-        "csharp",
-        "rust",
-        "r",
-        "ruby",
-    )
+    assert one.inputs["language"].options == tuple(exec_.languages)
     assert one.inputs["entry"].optional is True
     assert one.inputs["cpu_time_limit"].default == 2
     wall = DefaultFrom(input="cpu_time_limit", scale=2, add=1)
     assert one.inputs["wall_time_limit"].default_from == wall
     programs = exec_.forms["programs"].inputs["programs"].inputs or {}
     assert programs["wall_time_limit"].default_from == wall
-    assert one.limits is not None and one.limits.as_mapping() == {
+    assert one.limits.as_mapping() == {
         "time_ms": 7000,
         "memory_mb": 64,
         "pids": 160,
-        "output_mb": 64,
+        "output_mb": 1536,
         "gpus": 0,
         "gpu_memory_mb": 0,
     }
-    assert one.limits.once_time_ms == 40000
+    assert (one.limits.once_time_ms, one.limits.program_output_mb) == (40000, 32)
     assert one.limits_from["time_ms"] == (
         FromInput(input="cpu_time_limit", scale=2000, add=3000),
-        FromInput(input="wall_time_limit", scale=1000, add=3000),
+        FromInput(input="wall_time_limit", scale=1000, add=2000),
     )
 
 
-def test_the_exec_forge_ships_with_keeps_the_contract() -> None:
-    assert violation(load_yaml(EXEC.read_bytes()), "primitive") is None
+def test_execs_own_declaration_keeps_the_contract() -> None:
+    own = load_yaml(Path(os.environ[EXEC_DECLARATION]).read_bytes())
+    assert violation(own, "primitive") is None
 
 
-def test_the_exec_forge_ships_with_is_the_one_deploy_runs() -> None:
-    """Forge's copy is `primitive.yaml` at the release tag deploy's manifest
-    names exec by, so forge reads the inputs and outputs of the exec deploy
-    runs. Until the manifest names one, it is the exec checkout's head."""
-    pinned = json.loads(sibling("deploy", "images.json").read_text(encoding="utf-8"))
-    image = pinned["images"].get("exec", "")
-    tag = image.partition("@")[0].rpartition(":")[2] if image else "HEAD"
-    exec_repo = sibling("primitive-exec")
-    shown = subprocess.run(
-        ["git", "-C", str(exec_repo), "show", f"{tag}:primitive.yaml"],
-        capture_output=True,
-        check=True,
-    )
-    assert EXEC.read_bytes() == shown.stdout
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        (None, "No such file or directory"),
+        ("forms: [", "its text: "),
+        (TOP.replace("6", "7") + "tools: {}\n", "schema_version: This must be 6."),
+        (declaration(BASE + OUTCOME, TOP), "it lists no languages"),
+        (TOP + "languages: {go: {name: Go, memory_mb: 1, packages: goproxy}}\n", "languages.go."),
+    ],
+)
+def test_forge_does_not_start_on_an_exec_it_cannot_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    text: str | None,
+    why: str,
+) -> None:
+    named = tmp_path / "primitive.yaml"
+    if text is not None:
+        named.write_text(text)
+    monkeypatch.setenv(EXEC_DECLARATION, str(named))
+    monkeypatch.setattr("forge.settings.exec_declaration", exec_declaration.__wrapped__)
+    for name, value in TEST_VALUES.items():
+        monkeypatch.setenv(f"UNICON_{name.upper()}", str(value))
+
+    with pytest.raises(SystemExit):
+        load_settings()
+
+    [_, said] = capsys.readouterr().err.splitlines()
+    assert f"{EXEC_DECLARATION} ({named}) names no exec this forge can grade with: {why}" in said
 
 
-def test_execs_copies_of_the_job_files_are_forges() -> None:
-    """exec's tests run the jobs forge writes, from copies of its goldens
-    at the same paths."""
-    copies = sibling("primitive-exec", "tests", "fixtures", "jobs")
-    goldens = Path(__file__).parent / "fixtures" / "ci_files"
-    found = [path for path in copies.rglob("*") if path.is_file()]
-    assert found
-    for path in found:
-        assert path.read_bytes() == (goldens / path.relative_to(copies)).read_bytes(), path
+def rules(schema: Any) -> Any:
+    """`schema` without what it says for a reader."""
+    if isinstance(schema, dict):
+        return {key: rules(each) for key, each in schema.items() if key != "description"}
+    return [rules(each) for each in schema] if isinstance(schema, list) else schema
+
+
+def test_forge_reads_an_outputs_file_by_the_rules_exec_writes_it_by() -> None:
+    written = rules(json.loads((EXEC_REPO / "contract" / "outputs.schema.json").read_text()))
+    ours = rules(json.loads(schema_text("primitive"))["$defs"])
+
+    shared = written.pop("$defs")
+    assert {name: ours[name] for name in shared} == shared
+    del written["$schema"], written["title"]
+    assert ours["outputs_file"] == written
 
 
 def test_a_primitive_and_its_ports_say_what_they_are_for() -> None:
@@ -456,7 +449,7 @@ def test_the_six_limits_are_all_given(limits: str, path: str) -> None:
 
 
 def test_a_primitive_names_its_command() -> None:
-    problems = refused(declaration(BASE + OUTCOME, "schema_version: 6\n" + BUILDS))
+    problems = refused(declaration(BASE + OUTCOME, "schema_version: 6\n"))
     assert [path_text(problem["path"]) for problem in problems] == ["command"]
 
 
@@ -465,10 +458,7 @@ def test_a_primitive_names_its_command() -> None:
 
 def test_exec_reads_the_cache_names_files_and_takes_outputs_from_a_manifest() -> None:
     formed = exec_declaration()
-    stepped = formed.for_step(
-        ("program", "language", "cpu_time_limit", "memory_limit"), "unicon/exec"
-    )
-    assert isinstance(stepped, PrimitiveDeclaration)
+    stepped = formed.for_step(("program", "language", "cpu_time_limit", "memory_limit"))
     exec_ = stepped
 
     assert (exec_.schema_version, exec_.cache, exec_.outputs_from) == (6, True, "manifest")
@@ -486,8 +476,7 @@ def test_exec_reads_the_cache_names_files_and_takes_outputs_from_a_manifest() ->
 
 def test_execs_programs_form_runs_programs_linked_and_sizes_its_container() -> None:
     formed = exec_declaration()
-    several = formed.for_step(("programs",), "unicon/exec")
-    assert isinstance(several, PrimitiveDeclaration)
+    several = formed.for_step(("programs",))
 
     assert (several.schema_version, several.cache, several.outputs_from) == (
         6,
@@ -527,7 +516,7 @@ def test_execs_programs_form_runs_programs_linked_and_sizes_its_container() -> N
     assert several.outputs["outcome"].once == ("compile_error",)
     assert several.limits_from["time_ms"] == (
         FromMax(max="programs.cpu_time_limit", scale=4000, add=6000),
-        FromMax(max="programs.wall_time_limit", scale=2000, add=6000),
+        FromMax(max="programs.wall_time_limit", scale=2000, add=4000),
     )
     assert several.limits_from["memory_mb"] == (
         FromSum(sum="programs.memory_limit", add=1024),
@@ -538,14 +527,13 @@ def test_execs_programs_form_runs_programs_linked_and_sizes_its_container() -> N
 def test_exec_compiles_once_and_gives_its_log_and_a_compile_error_once() -> None:
     formed = exec_declaration()
     one = formed.forms["one"]
-    built = formed.for_step(("program", "language"), "unicon/exec")
-    assert isinstance(built, PrimitiveDeclaration)
+    built = formed.for_step(("program", "language"))
 
     assert one.outputs["log"].once is True
     assert one.outputs["outcome"].once == ("compile_error",)
     assert one.outputs["outcome"].once_outcomes == ("compile_error",)
     assert one.outputs["output"].once is None
-    assert one.limits is not None and one.limits.once_time_ms == 40000
+    assert (one.limits.once_time_ms, one.limits.program_output_mb) == (40000, 32)
     assert (built.outputs_from, set(built.inputs)) == (
         None,
         {"program", "language", "entry", "environment"},
@@ -561,16 +549,17 @@ def test_exec_compiles_once_and_gives_its_log_and_a_compile_error_once() -> None
         "primitive-v6.yaml",
         "primitive-v6-programs.yaml",
         "primitive-v6-programs-limits.yaml",
+        "primitive-v6-forms.yaml",
     ],
 )
-def test_the_runners_example_declarations_parse(example: str) -> None:
-    text = sibling("runner", "examples", example).read_text(encoding="utf-8")
+def test_the_example_declarations_parse(example: str) -> None:
+    text = (Path(__file__).parent / "fixtures" / "contracts" / example).read_text(encoding="utf-8")
     assert parse_primitive(text).schema_version == 6
 
 
 def test_a_declaration_says_schema_version_6() -> None:
     assert parse_primitive(declaration(BASE + OUTCOME)).schema_version == 6
-    unnamed = "command: [run]\n" + BUILDS
+    unnamed = "command: [run]\n"
     assert [
         path_text(problem["path"]) for problem in refused(declaration(BASE + OUTCOME, unnamed))
     ] == ["schema_version"]
@@ -775,6 +764,13 @@ def test_a_default_from_on_an_output_or_naming_an_input_outside_its_programs_is_
             "at_least: 2, at_most: 1",
             "outputs.score.at_most",
             "at_least 2 is above at_most 1, so no value fits.",
+        ),
+        (
+            V6,
+            "at_least: 0, at_most: 1",
+            "at_least: 0, at_most: .inf",
+            "outputs.score.at_most",
+            "This must be a number.",
         ),
         (
             V6,
@@ -1040,7 +1036,7 @@ _LIMITS = "{time_ms: 1, memory_mb: 1, pids: 1, output_mb: 1, gpus: 0, gpu_memory
 FORMS = f"""\
 schema_version: 6
 command: [run]
-{BUILDS}forms:
+forms:
   one:
     description: Runs one program.
     limits: {_LIMITS}
@@ -1098,6 +1094,20 @@ def test_exec_has_at_most_four_forms_and_no_step_fits_two() -> None:
         assert not given <= set(forms[first].inputs) & set(forms[second].inputs), (first, second)
 
 
+def test_two_forms_a_step_could_fit_both_of_are_refused() -> None:
+    """`for_step` picks the one form a step's inputs fit, so a step giving
+    every input either form requires must not fit both."""
+    text = FORMS.replace("      bundle: {type: text}\n", "      program: {type: text}\n")
+
+    assert refused(text) == [
+        {
+            "path": ("forms", "several"),
+            "message": "A step giving program fits both one and several. "
+            "Give one of them a required input the other does not declare.",
+        }
+    ]
+
+
 def test_a_form_whose_inputs_are_part_of_anothers_is_told_apart_by_what_it_lacks() -> None:
     """As exec's `build` is of `one`: a step giving `program` alone fits
     `several`, and one giving `only` too fits `one`."""
@@ -1108,31 +1118,25 @@ def test_a_form_whose_inputs_are_part_of_anothers_is_told_apart_by_what_it_lacks
     ).replace("      bundle: {type: text}\n", "      program: {type: text}\n")
     declared = parse_primitive(text)
 
-    one = declared.for_step(("program", "only"), "two")
-    several = declared.for_step(("program",), "two")
-    assert isinstance(one, PrimitiveDeclaration) and isinstance(several, PrimitiveDeclaration)
+    one = declared.for_step(("program", "only"))
+    several = declared.for_step(("program",))
     assert (set(one.inputs), set(several.inputs)) == ({"program", "only"}, {"program"})
 
 
 def test_for_step_picks_the_one_form_the_inputs_fit() -> None:
     declared = parse_primitive(FORMS)
-    one = declared.for_step(("program",), "two")
-    several = declared.for_step(("bundle",), "two")
-    assert isinstance(one, PrimitiveDeclaration) and isinstance(several, PrimitiveDeclaration)
+    one = declared.for_step(("program",))
+    several = declared.for_step(("bundle",))
     assert one.forms == {} and set(one.inputs) == {"program"} and one.limits is not None
     assert one.limits.time_ms == 1
     assert several.forms == {} and set(several.inputs) == {"bundle"}
     assert several.limits is not None and several.limits.time_ms == 2
 
 
-def test_for_step_refuses_inputs_that_fit_no_form() -> None:
+def test_for_step_takes_the_form_the_inputs_are_closest_to_when_none_fits() -> None:
     declared = parse_primitive(FORMS)
-    none = declared.for_step(("other",), "two")
-    assert none == (
-        "The step's inputs fit no form of two. "
-        "Give every required input of one form and no input it lacks: "
-        "one (program), several (bundle)."
-    )
+    assert set(declared.for_step(("bundle", "other")).inputs) == {"bundle"}
+    assert set(declared.for_step(("other",)).inputs) == {"program"}
 
 
 def test_only_a_declarations_outcome_port_is_reserved() -> None:
@@ -1142,6 +1146,6 @@ def test_only_a_declarations_outcome_port_is_reserved() -> None:
         assert [name for name, port in form.outputs.items() if port.reserved] == ["outcome"]
     inner = exec_.forms["programs"].inputs["programs"].outputs or {}
     assert not any(port.reserved for port in inner.values())
-    step = exec_.for_step(["program", "language", "memory_limit"], "unicon/exec")
-    assert isinstance(step, PrimitiveDeclaration) and step.outputs["outcome"].reserved
+    step = exec_.for_step(["program", "language", "memory_limit"])
+    assert step.outputs["outcome"].reserved
     assert parsed(BASE + OUTCOME).outputs["outcome"].reserved

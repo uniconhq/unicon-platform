@@ -1,13 +1,6 @@
-"""The action copies (Decision 20). Every job forge writes uses
-`actions/checkout`, `forgejo/upload-artifact` and `forgejo/download-artifact`
-at `main`, and Forgejo reads them from its own orgs `actions` and `forgejo`
-(`DEFAULT_ACTIONS_URL = self` in forgejo/app.ini): plain public copies with
-Actions off, made before anyone can sign up, written by the platform alone
-and never deleted.
-
-PINS is the one place the pins live. A copy whose `main` is not at its pin
-has the pin pushed there, history and all, by Forgejo's own git from inside
-its container (Forgejo.push_commit).
+"""The copies of the actions every job uses, pinned in PINS. Forgejo reads
+them from its own orgs `actions` and `forgejo` (`DEFAULT_ACTIONS_URL = self`
+in forgejo/app.ini), so they are made before anyone can sign up.
 """
 
 from __future__ import annotations
@@ -39,8 +32,7 @@ PINS = {
 def copy_actions(
     forgejo: Forgejo, repos: PlatformRepos, account: tuple[str, str]
 ) -> Iterator[tuple[str, bool]]:
-    """Each copy, and whether this run moved its `main` to the pin.
-    `account` is the platform account and its token, which pushes."""
+    """Each copy, and whether this run moved its `main` to the pin."""
     for copy, (upstream, pin) in PINS.items():
         owner, name = copy.split("/")
         repos.ensure_org(owner, f"Copies of the {owner}/* actions jobs use")

@@ -1,8 +1,5 @@
-"""An entrant's workspace at the forge, made when it is first needed.
-Approval makes nothing at the forge; publishing a task makes nothing for
-anyone; an entrant's first submit to a task makes its place to submit it,
-which its members write. A removed entrant keeps what was made without
-access, and one removed before submitting has nothing made.
+"""An entrant's workspace at the git host, made when it is first needed: an
+entrant's first submit to a task makes its place to submit it.
 """
 
 import uuid
@@ -15,7 +12,7 @@ from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrants, submissions
+from forge.services import entrants, release, submissions
 from forge.services.access import Organiser
 from tests.services.conftest import (
     RUNNING,
@@ -24,6 +21,7 @@ from tests.services.conftest import (
     make_task,
     organiser,
     publish,
+    reached,
     signed_in,
     upload,
     write_contest,
@@ -52,7 +50,7 @@ async def two_tasks(setup: Setup, acme: Acme, sum_task: TaskId, manager: Organis
 
 async def _approve(setup: Setup, acme: Acme, manager: Organiser, user_id: int) -> uuid.UUID:
     session = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, session, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, session, SPRING))
     await entrants.approve(setup, manager, SPRING, entrant.id)
     return entrant.id
 
@@ -70,8 +68,7 @@ async def _submit(setup: Setup, acme: Acme, user_id: int, task: TaskId) -> None:
     made = await upload(setup, acme.fake, session, task, SOURCE)
     await submissions.submit(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -84,7 +81,7 @@ def _writers(acme: Acme, repo: str) -> set[int]:
     return acme.fake.state.repos[("acme", repo)].writers
 
 
-async def test_approval_and_publication_make_nothing_at_the_forge(
+async def test_approval_and_publication_make_nothing_at_the_git_host(
     setup: Setup, acme: Acme, manager: Organiser, two_tasks: list[TaskId]
 ) -> None:
     bob = await _approve(setup, acme, manager, 8)
@@ -121,7 +118,9 @@ async def test_a_removed_entrant_keeps_what_was_made_without_access(
     assert acme.fake.state.repos[("acme", _place(bob, "sum"))].versions
     session = await signed_in(setup, acme.fake, 8)
     with pytest.raises(NotApproved):
-        await submissions.submit(setup, session, diff, {}, idempotency_key="key-0002-bbbb")
+        await submissions.submit(
+            setup, await reached(setup, session, diff), {}, idempotency_key="key-0002-bbbb"
+        )
     assert ("acme", _place(bob, "diff")) not in acme.fake.state.repos
 
 

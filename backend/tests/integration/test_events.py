@@ -1,30 +1,23 @@
-"""The door the forge pushes an org's events through admits a body signed
-with that org's secret, refuses a wrong signature and an org it has no
-secret for alike, refuses a body over 1 MiB before reading past it, and
-needs no Origin, since the forge sends none.
+"""The door the events hook pushes events through: it checks the signature
+and the size, and needs no Origin, since Forgejo sends none.
 """
 
 import hashlib
 import hmac
 from collections.abc import AsyncIterator
-from urllib.parse import urlsplit
 
 import httpx
 import pytest
 from forge.api.events import EVENTS_PATH
-from forge.testing import FakeForge
+from forge.testing import Setup
 
 BODY = b'{"ref": "refs/heads/main"}'
 MIB = 1024 * 1024
 
 
 @pytest.fixture
-def door(acme: FakeForge) -> tuple[str, bytes]:
-    """Where the forge was told to push acme's events, and with what secret."""
-    push = acme.state.orgs["acme"].event_push
-    assert push is not None
-    url, secret = push
-    return urlsplit(url).path, secret.encode()
+def door(held_setup: Setup) -> tuple[str, bytes]:
+    return EVENTS_PATH, held_setup.settings.event_secret.get_secret_value().encode()
 
 
 def _signed(secret: bytes, body: bytes = BODY) -> str:
@@ -40,7 +33,6 @@ async def test_a_signed_event_is_let_in_without_an_origin(
         path, content=BODY, headers={"X-Forgejo-Signature": _signed(secret)}
     )
 
-    assert path == f"{EVENTS_PATH}/acme"
     assert admitted.status_code == 204
 
 
@@ -59,7 +51,7 @@ async def test_the_older_signature_header_is_read_too(
     [{"X-Forgejo-Signature": "0" * 64}, {}],
     ids=["wrong", "missing"],
 )
-async def test_an_event_that_is_not_signed_by_the_org_is_refused(
+async def test_an_event_that_is_not_signed_with_the_secret_is_refused(
     client: httpx.AsyncClient, door: tuple[str, bytes], headers: dict[str, str]
 ) -> None:
     path, _ = door
@@ -82,20 +74,17 @@ async def test_a_signature_over_another_body_is_refused(
     assert refused.status_code == 403
 
 
-async def test_an_org_with_no_secret_is_refused_like_a_wrong_signature(
+async def test_an_org_after_the_door_is_not_the_door(
     client: httpx.AsyncClient, door: tuple[str, bytes]
 ) -> None:
-    _, secret = door
+    path, secret = door
 
     refused = await client.post(
-        f"{EVENTS_PATH}/nobody",
-        content=BODY,
-        headers={"X-Forgejo-Signature": _signed(secret)},
+        f"{path}/acme", content=BODY, headers={"X-Forgejo-Signature": _signed(secret)}
     )
 
     assert refused.status_code == 403
-    assert refused.json()["code"] == "forbidden"
-    assert refused.json()["detail"] == "The event's signature does not match."
+    assert refused.json()["code"] == "origin_mismatch"
 
 
 async def test_a_body_of_exactly_one_mib_is_read(

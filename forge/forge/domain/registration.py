@@ -1,47 +1,14 @@
 """Registration: an entrant asking to take part in a contest, from the request
-to the decision on it, and the ways a person qualifies to be in one. This
-module holds an entrant's statuses, which of them an organiser may decide
-from, and the rules in `contest.yaml` a person is checked against, each of
-which refuses with an error of its own.
-
-An entrant is `pending` until an organiser approves or rejects it, or until
-the contest approves it on its own. Only a pending one is decided; `reopen`
-takes a rejection back, leaving it pending again, and `remove` ends an
-approved one and keeps what its members made. `pending` and `approved` are
-the two that hold a place in the contest and make its members contestants of
-it.
-
-The rules come from the contest's `registration` block. The window is open
-from `opens` and closed from `closes`, each counted from its own instant,
-and always open without them. A person qualifies by one of the contest's
-`ways`, any one enough, at the moment they join an entrant:
-
-- an `invite` way admits someone holding an organiser's invite they have
-  accepted, and asks nothing else;
-- a `signup` way admits someone who meets every condition it gives: its
-  `code`, typed; and one of their confirmed addresses that is at one of its
-  `domains` and matches its `email_pattern`. One with no condition admits
-  anyone with an account.
+to the decision on it, and the ways in `contest.yaml` a person qualifies by.
 
 Every way that admits the person is found and the most lenient wins: one
 approved straight away before one an organiser approves, and among equals
-the first listed. What let them through is kept on their member row with
-the way: `{"invited": true}`, `{"code": true}`, `{"email": <the address>}`.
+the first listed.
 
-An address counts only once the forge has confirmed it is the person's, or
-anyone could claim a university's. With Forgejo the platform reads them as
-its administrator with `GET /api/v1/user/emails` and `sudo` set to the
-person's username, keeping the entries whose `verified` is true, the primary
-address first (`adapters/git/forgejo/users.py`); Forgejo marks an address
-verified when its owner follows the confirmation mail, and marks every one
-verified where `REGISTER_EMAIL_CONFIRM` is off, so a deployment that signs
-people up itself turns it on. A domain matches an address whose part after
-its last `@` is that domain, ignoring case, and nothing below it:
-`u.nus.edu` does not match `comp.u.nus.edu`. A domain written with `*.`
-before it matches that domain and every domain under it, a whole label at a
-time: `*.nus.edu.sg` matches `nus.edu.sg` and `comp.nus.edu.sg`, not
-`xnus.edu.sg` (#439). A pattern must match the whole
-address, ignoring case; it is an organiser's, so it is matched under a time
+An address counts only once the git host has confirmed it is the person's, or
+anyone could claim a university's. Forgejo marks every address verified where
+`REGISTER_EMAIL_CONFIRM` is off, so a deployment that signs people up itself
+turns it on. A pattern is an organiser's, so it is matched under a time
 limit, and one that runs past it lets nobody through rather than holding up
 everyone else.
 """
@@ -84,15 +51,10 @@ class Status(StrEnum):
 
 
 REGISTERED = (Status.PENDING, Status.APPROVED)
-"""The statuses that hold a place and make an entrant's members
-contestants."""
+"""The statuses that hold a place and let an entrant's members take part."""
 
 
 class WayKind(StrEnum):
-    """How a member came into their entrant: by the contest's invite way, by
-    one of its sign-ups, or put there by an organiser.
-    """
-
     INVITE = "invite"
     SIGNUP = "signup"
     ORGANISER = "organiser"
@@ -100,11 +62,6 @@ class WayKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Qualified:
-    """The way a person qualified by: its index in `ways` then, its kind,
-    its name, if it has one, whether it approves straight away, and what let
-    them through.
-    """
-
     way: int | None
     kind: WayKind
     name: str | None
@@ -117,14 +74,7 @@ ORGANISER = Qualified(None, WayKind.ORGANISER, None, Approval.AUTO, {})
 them, so nothing about them waits for an approval."""
 
 
-def window_open(rules: Registration, now: datetime) -> bool:
-    """Whether the registration window is open now."""
-    opened = rules.opens is None or now >= rules.opens
-    return opened and (rules.closes is None or now < rules.closes)
-
-
 def refuse_closed(rules: Registration, now: datetime) -> None:
-    """`RegistrationClosed` unless the window is open now."""
     if rules.opens is not None and now < rules.opens:
         raise RegistrationClosed(
             f"Registration opens on {in_words(rules.opens)}. Come back then to register."
@@ -134,9 +84,6 @@ def refuse_closed(rules: Registration, now: datetime) -> None:
 
 
 def asks_address(rules: Registration) -> bool:
-    """Whether some way takes only some addresses, so a person's confirmed
-    ones are worth asking the forge for.
-    """
     return any(way.signup is not None and way.signup.asks_address for way in rules.ways)
 
 
@@ -144,12 +91,7 @@ def qualify(
     rules: Registration, *, emails: Sequence[str], code: str | None, invited: bool
 ) -> Qualified:
     """The way the person qualifies by, the most lenient of every one that
-    admits them, given their confirmed `emails`, the `code` they typed and
-    whether they hold an organiser's invite they accepted. When none admits
-    them, the refusal that helps them most: `RegistrationClosed` for a
-    contest with no ways; `WrongInviteCode` when a sign-up would take them
-    with its code; `DomainNotAllowed` when the sign-ups turn their addresses
-    away; `InviteRequired` when only an invite would do.
+    admits them. When none admits them, the refusal that helps them most.
     """
     if not rules.ways:
         raise RegistrationClosed("This contest does not take registrations.")
@@ -191,7 +133,6 @@ def asks_code(rules: Registration, *, emails: Sequence[str], invited: bool) -> b
 def _admitting(
     rules: Registration, emails: Sequence[str], code: str | None, invited: bool
 ) -> list[Qualified | None]:
-    """For each way in order, how it admits the person, or none."""
     found: list[Qualified | None] = []
     for index, way in enumerate(rules.ways):
         if way.invite is not None:
@@ -223,16 +164,10 @@ def _signed_up(
 
 
 def _takes_address(signup: SignupWay, emails: Sequence[str]) -> bool:
-    """Whether the sign-up's conditions on an address hold: it gives none,
-    or one of `emails` meets them.
-    """
     return not signup.asks_address or _address(signup, emails) is not None
 
 
 def _address(signup: SignupWay, emails: Sequence[str]) -> str | None:
-    """The first of `emails` the sign-up takes: at one of its domains and
-    matching its pattern, each when it gives one; none when no address does.
-    """
     for email in emails:
         if signup.domains is not None and not any(
             domain_matches(domain, email) for domain in signup.domains
@@ -245,9 +180,9 @@ def _address(signup: SignupWay, emails: Sequence[str]) -> str | None:
 
 
 def domain_matches(domain: str, email: str) -> bool:
-    """Whether the address is at the domain: its part after the last `@` is
-    the domain, ignoring case, or, for a domain written `*.<domain>`, that
-    domain or one under it, ending in `.<domain>`.
+    """Whether the address is at the domain, ignoring case. Only a domain
+    written `*.<domain>` matches domains under it, a whole label at a time:
+    `*.nus.edu.sg` matches `comp.nus.edu.sg`, not `xnus.edu.sg`.
     """
     if len(email) > EMAIL_MAX or "@" not in email:
         return False
@@ -261,8 +196,7 @@ def domain_matches(domain: str, email: str) -> bool:
 
 def matches(pattern: str, email: str) -> bool:
     """Whether the whole address matches, ignoring case, within the time
-    limit; an address too long to be one, or a match that runs out of time,
-    does not.
+    limit; a match that runs out of time does not.
     """
     if len(email) > EMAIL_MAX:
         return False
@@ -275,17 +209,20 @@ def matches(pattern: str, email: str) -> bool:
 
 
 def refuse_undecidable(status: Status, allowed: tuple[Status, ...], doing: str) -> None:
-    """`WrongStatus` naming the status, unless it is one `doing` is allowed
-    from.
-    """
-    if status not in allowed:
-        raise WrongStatus(f"This entrant is {status}, so it cannot be {doing}.", current=status)
+    refused = undecidable_refusal(status, allowed, doing)
+    if refused is not None:
+        raise refused
+
+
+def undecidable_refusal(
+    status: Status, allowed: tuple[Status, ...], doing: str
+) -> WrongStatus | None:
+    if status in allowed:
+        return None
+    return WrongStatus(f"This entrant is {status}, so it cannot be {doing}.", current=status)
 
 
 def checked_reason(reason: str) -> str:
-    """The reason for a rejection, trimmed. `InvalidReason` when it is empty
-    or longer than the limit.
-    """
     trimmed = reason.strip()
     if not trimmed:
         raise InvalidReason("Give a reason, so the entrant knows why.")
@@ -296,8 +233,7 @@ def checked_reason(reason: str) -> str:
 
 def checked_tasks(tasks: Sequence[str] | None, known: Sequence[str]) -> tuple[str, ...] | None:
     """The tasks an extension is for, each named once, or none for every
-    task. `InvalidExtension` for an empty list or a task the contest does not
-    list.
+    task.
     """
     if tasks is None:
         return None
@@ -310,9 +246,7 @@ def checked_tasks(tasks: Sequence[str] | None, known: Sequence[str]) -> tuple[st
 
 
 def checked_extension(extension: timedelta) -> timedelta:
-    """A time extension, whole seconds. `InvalidExtension` below nothing or
-    above a year.
-    """
+    """A time extension, whole seconds."""
     if extension < timedelta(0):
         raise InvalidExtension("Extra time cannot be negative.")
     if extension > LONGEST_EXTENSION:

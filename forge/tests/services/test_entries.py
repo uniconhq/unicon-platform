@@ -1,17 +1,9 @@
-"""Marks staff enter for a submission's `entered` values (SIMPLER-CORE.md
-14.2, stage 5 section 6 items 8 and 9): a mark within its block's bounds
-is kept and counts, one outside them is refused, exactly; a value is
-missing until a mark is entered; every entry is kept and the latest
-counts; a regrade never touches one; a manager of the task, a role at its
-contest included, enters one and an observer is refused; a value the live
-version gives no `entered` block takes none. The grading queue lists, for
-each row once the task has closed for it, the submissions the leaderboards'
-cells counted with their marks, for an observer of the task, who enters
-nothing; and an entry reaches its entrant only once a leaderboard cell shown to
-them counted the submission, and never when none did, after the reveal
-too (#505, SIMPLER-CORE.md 14).
+"""Marks managers enter for a submission's `entered` values, the grading queue,
+and when an entry reaches its entrant: only once a leaderboard cell shown to
+them counted the submission.
 """
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from fractions import Fraction
@@ -22,7 +14,7 @@ from sqlalchemy import func, select, update
 
 from forge.db.tables import Entry, Grading
 from forge.db.tables.entrants import Entrant
-from forge.domain.errors import Forbidden, InvalidMark, NotFound
+from forge.domain.errors import Forbidden, InvalidMark, MarkChanged, NotFound, Unavailable
 from forge.domain.grading import GradingStatus
 from forge.domain.leaderboards import Counted, LeaderboardCell
 from forge.domain.names import EntrantOwner
@@ -30,10 +22,12 @@ from forge.domain.release import Extension
 from forge.domain.roles import Role, Scope, contest_id_of, task_scope
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrant_view, entries, gradings, leaderboards, marks, scores, submissions
+from forge.services import grading, submissions
+from forge.services.publications import entrant_view
+from forge.services.results import entries, entry_queue, leaderboards, marks, scores
 from forge.testing import FakeClock, register_entrant
-from tests.services.conftest import SPRING, Acme, organiser, signed_in, upload
-from tests.services.test_pipelines import (
+from tests.services.conftest import SPRING, Acme, organiser, reached, released, signed_in, upload
+from tests.services.test_publication_checks import (
     AFTER_CLOSE,
     ALL_RIGHT,
     BEFORE_CLOSE,
@@ -48,8 +42,8 @@ from tests.services.test_pipelines import (
     _rows,
     _values,
 )
+from tests.services.test_read_artifacts import CODE, _built, _report, _save, _step
 from tests.services.test_regrades import _held
-from tests.services.test_run_read import CODE, _built, _report, _save, _step
 from tests.services.test_run_task_saves import TASKS
 
 REVIEWED = (
@@ -88,9 +82,16 @@ async def _organised(setup: Setup, acme: Acme, task: Any) -> dict[str, Any]:
 
 
 async def _enter(
-    setup: Setup, acme: Acme, task: Any, mark: str | None, value: str = "review"
+    setup: Setup,
+    acme: Acme,
+    task: Any,
+    mark: str | None,
+    value: str = "review",
+    *,
+    seen: str | None = None,
 ) -> Any:
-    return await entries.enter(setup, acme.ada, task, await _owner(setup), 1, value, mark)
+    owner = await _owner(setup)
+    return await entries.enter(setup, acme.ada, task, owner, 1, value, mark, seen=seen)
 
 
 async def _entries(setup: Setup) -> list[tuple[str, str | None, int]]:
@@ -120,7 +121,7 @@ async def test_a_value_is_missing_until_a_mark_is_entered_and_the_latest_counts(
     after = await _organised(setup, acme, islands.task)
     assert (after["review"], after["reviewed"]) == (Fraction(15, 2), Fraction(17, 2))
 
-    await _enter(setup, acme, islands.task, "10")
+    await _enter(setup, acme, islands.task, "10", seen="7.5")
     assert (await _organised(setup, acme, islands.task))["review"] == 10
     assert await _entries(setup) == [("review", "7.5", 7), ("review", "10", 7)]
 
@@ -147,7 +148,7 @@ async def test_an_empty_mark_clears_it_and_the_entry_is_kept(
     await _enter(setup, acme, islands.task, "7.50")
 
     clock.advance(timedelta(minutes=1))
-    cleared = await _enter(setup, acme, islands.task, "")
+    cleared = await _enter(setup, acme, islands.task, "", seen="7.5")
     assert (cleared.mark, cleared.by, cleared.at) == (None, 7, clock.now())
     assert (await _organised(setup, acme, islands.task))["review"] is None
     clock.set(AFTER_CLOSE)
@@ -167,7 +168,45 @@ async def test_an_empty_mark_clears_it_and_the_entry_is_kept(
             )
         ).all()
     assert [(mark, by) for mark, by, _, _ in rows] == [("7.5", 7), (None, 7), (None, 7), ("4", 7)]
-    assert all(at is not None and submission is not None for _, _, at, submission in rows)
+    assert all(submission is not None for _, _, _, submission in rows)
+
+
+async def test_a_mark_someone_changed_since_it_was_read_is_not_written_over(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands, _ = await _graded_submission(setup, acme, REVIEWED)
+    await _enter(setup, acme, islands.task, "7.50")
+
+    with pytest.raises(MarkChanged) as refused:
+        await _enter(setup, acme, islands.task, "5")
+    assert (refused.value.detail, refused.value.extra) == (
+        "Someone set the mark for review to 7.5 after you opened this page. Look at it, then "
+        "enter yours again if it should still change.",
+        {"mark": "7.5"},
+    )
+    # The mark sent again, its answer lost, is already the one there.
+    await _enter(setup, acme, islands.task, "7.5")
+    await _enter(setup, acme, islands.task, "", seen="7.5")
+    with pytest.raises(MarkChanged, match="Someone cleared the mark for review after you"):
+        await _enter(setup, acme, islands.task, "8", seen="7.5")
+    assert (await _organised(setup, acme, islands.task))["review"] is None
+
+
+async def test_of_two_marks_entered_at_once_one_is_told_of_the_other(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands, _ = await _graded_submission(setup, acme, REVIEWED)
+
+    both = await asyncio.gather(
+        _enter(setup, acme, islands.task, "7"),
+        _enter(setup, acme, islands.task, "5"),
+        return_exceptions=True,
+    )
+
+    assert sorted(type(each).__name__ for each in both) == ["Entered", "MarkChanged"]
+    assert len(await _entries(setup)) == 1
 
 
 @pytest.mark.parametrize("value", ["reviewed", "total", "nothing"])
@@ -195,11 +234,10 @@ async def test_a_manager_of_the_contest_enters_a_mark_and_an_observer_is_refused
 
     for scope in (ISLANDS, CONTEST):
         with pytest.raises(Forbidden):
-            await entries.enter(
-                setup, _held(acme, scope, Role.OBSERVER), islands.task, owner, 1, "review", "5"
-            )
+            observer = _held(acme, scope, Role.OBSERVER)
+            await entries.enter(setup, observer, islands.task, owner, 1, "review", "5", seen=None)
     manager = _held(acme, CONTEST, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "5")
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "5", seen=None)
 
     assert await _entries(setup) == [("review", "5", 9)]
 
@@ -211,7 +249,9 @@ async def test_a_submission_the_entrant_does_not_have_takes_no_mark(
     islands, _ = await _graded_submission(setup, acme, REVIEWED)
 
     with pytest.raises(NotFound):
-        await entries.enter(setup, acme.ada, islands.task, await _owner(setup), 2, "review", "5")
+        await entries.enter(
+            setup, acme.ada, islands.task, await _owner(setup), 2, "review", "5", seen=None
+        )
 
 
 async def test_an_entry_is_kept_through_a_regrade(
@@ -221,10 +261,10 @@ async def test_an_entry_is_kept_through_a_regrade(
     islands, _ = await _graded_submission(setup, acme, REVIEWED)
     await _enter(setup, acme, islands.task, "4")
 
-    await gradings.rejudge(setup, acme.ada, islands.task)
+    await grading.rejudge(setup, acme.ada, islands.task)
     await setup.settle()
 
-    # #625: nothing is reused, so the new attempt runs its steps again.
+    # Nothing is reused, so the new attempt runs its steps again.
     [again] = [row for row in await _rows(setup, "grading") if row.attempt == 2]
     assert await _graded(setup, acme, again.id) is GradingStatus.DONE
     assert (await _organised(setup, acme, islands.task))["review"] == 4
@@ -262,7 +302,7 @@ async def test_a_mark_of_40_characters_is_kept_exactly_and_counts(
     kept = await _enter(setup, acme, islands.task, tiny)
     assert kept.mark == "0." + "0" * 38 + "1"
     assert (await _organised(setup, acme, islands.task))["review"] == Fraction(1, 10**39)
-    assert (await _enter(setup, acme, islands.task, many)).mark == many
+    assert (await _enter(setup, acme, islands.task, many, seen=kept.mark)).mark == many
     assert (await _organised(setup, acme, islands.task))["review"] == Fraction(many)
 
 
@@ -291,7 +331,6 @@ async def test_a_value_removed_and_added_again_starts_with_no_marks(
         await _save(setup, acme, islands.task, {"task.yaml": text.encode()})
         await setup.settle()
         [*_, save] = await _rows(setup, "save")
-        # #625: each save runs its own save steps.
         await _step(setup, acme, save.id, "save", "build-compare", _built())
         assert await _report(setup, save.id, "save") is GradingStatus.DONE
         await setup.settle()
@@ -301,6 +340,45 @@ async def test_a_value_removed_and_added_again_starts_with_no_marks(
     assert (await _organised(setup, acme, islands.task))["review"] == 6
     # The old mark is kept, and a start before the new one.
     assert await _entries(setup) == [("review", "4", 7), ("review", None, 7), ("review", "6", 7)]
+
+
+async def test_a_save_sent_again_after_its_answer_was_lost_starts_its_marks_once(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands, _ = await _graded_submission(setup, acme, LATER)
+    await _enter(setup, acme, islands.task, "7")
+
+    async def save(text: str) -> None:
+        await _save(setup, acme, islands.task, {"task.yaml": text.encode()})
+        await setup.settle()
+
+    async def passes() -> None:
+        [*_, check] = await _rows(setup, "save")
+        await _step(setup, acme, check.id, "save", "build-compare", _built())
+        assert await _report(setup, check.id, "save") is GradingStatus.DONE
+        await setup.settle()
+
+    await save(TASKS["islands"][0])
+    await passes()
+    publish = acme.fake.workspaces.publish
+
+    async def lost(*args: Any) -> Any:
+        await publish(*args)
+        raise Unavailable("no answer")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(acme.fake.workspaces, "publish", lost)
+        with pytest.raises(Unavailable):
+            await save(LATER)
+
+    await save(LATER)
+    await passes()
+    assert (await _organised(setup, acme, islands.task))["review"] is None
+
+    await _enter(setup, acme, islands.task, "6")
+    await save(LATER)
+    assert (await _organised(setup, acme, islands.task))["review"] == 6
 
 
 async def test_a_value_kept_through_a_save_keeps_its_marks(
@@ -326,7 +404,7 @@ async def test_the_shared_scoring_works_out_what_reads_a_mark_for_every_reader(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     # An entrant's page works it out with no mark while what the leaderboards'
-    # cells counted holds the mark back (`submissions._runs`).
+    # cells counted holds the mark back (`submissions.reading`).
     clock.set(BEFORE_CLOSE)
     islands, _ = await _graded_submission(setup, acme, REVIEWED)
     await _enter(setup, acme, islands.task, "6")
@@ -406,8 +484,7 @@ async def _submitted(
     made = await upload(setup, acme.fake, session, islands.task, CODE, input="code")
     await submissions.submit(
         setup,
-        session,
-        islands.task,
+        await reached(setup, session, islands.task),
         {"code": SubmittedInput(uploads=(made.id,)), "language": SubmittedInput(value="python")},
         idempotency_key=uuid.uuid4().hex,
     )
@@ -417,11 +494,10 @@ async def _submitted(
             await _ended(setup, row, result)
 
 
-def _seen(found: tuple[entries.QueueRow, ...]) -> list[tuple[str, list[tuple[int, Any]]]]:
+def _seen(found: tuple[entry_queue.QueuedEntrant, ...]) -> list[tuple[str, list[tuple[int, Any]]]]:
     """Each row by name, with each submission's number and review mark."""
     return [
-        (row.name, [(each.number, dict(each.marks)["review"]) for each in row.submissions])
-        for row in found
+        (row.name, [(each.number, each.marks[0].mark) for each in row.submissions]) for row in found
     ]
 
 
@@ -441,22 +517,31 @@ async def _queued_contest(
     return islands, first, ana, ben
 
 
-async def test_the_queue_lists_each_rows_marked_or_latest_submission_once_closed_for_it(
+async def test_the_queue_lists_each_entrants_marked_or_latest_submission_once_closed_for_them(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     islands, _, ana, ben = await _queued_contest(setup, acme, clock)
     observer = await organiser(setup, acme.fake, 7, ISLANDS, Role.OBSERVER)
 
     clock.set(BEFORE_CLOSE)
-    assert await entries.queue(setup, observer, islands.task) == ()
+    assert await entry_queue.queue(setup, observer, islands.task) == ()
     clock.set(datetime(2026, 9, 26, 15, 5, tzinfo=UTC))
-    [row] = await entries.queue(setup, observer, islands.task)
+    [row] = await entry_queue.queue(setup, observer, islands.task)
     clock.set(datetime(2026, 9, 26, 15, 10, tzinfo=UTC))
-    both = await entries.queue(setup, observer, islands.task)
+    both = await entry_queue.queue(setup, observer, islands.task)
 
     # entrant21's close is ten minutes later, by their extension.
-    assert row == entries.QueueRow(
-        ana, "entrant20", END, (entries.Queued(1, (("gradebook", "review"),), (("review", None),)),)
+    assert row == entry_queue.QueuedEntrant(
+        ana,
+        "entrant20",
+        END,
+        (
+            entry_queue.Queued(
+                1,
+                (("gradebook", "review"),),
+                (entry_queue.QueuedMark("review", None, Fraction(0), Fraction(10)),),
+            ),
+        ),
     )
     assert _seen(both) == [("entrant20", [(1, None)]), ("entrant21", [(2, None)])]
     assert both[1].owner == ben and both[1].closed_at == END + timedelta(minutes=10)
@@ -469,11 +554,13 @@ async def test_a_mark_entered_from_the_queue_reaches_the_row_only_as_its_cell_do
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     clock.set(datetime(2026, 9, 26, 15, 5, tzinfo=UTC))
 
-    [row] = await entries.queue(setup, manager, islands.task)
+    [row] = await entry_queue.queue(setup, manager, islands.task)
     [queued] = row.submissions
-    await entries.enter(setup, manager, islands.task, row.owner, queued.number, "review", "7")
+    await entries.enter(
+        setup, manager, islands.task, row.owner, queued.number, "review", "7", seen=None
+    )
 
-    assert _seen(await entries.queue(setup, manager, islands.task)) == [("entrant20", [(1, 7)])]
+    assert _seen(await entry_queue.queue(setup, manager, islands.task)) == [("entrant20", [(1, 7)])]
     # The task has not revealed, since entrant21's extension runs on: the
     # gradebook's cell counted the first submission, so its mark shows
     # there and on that submission, and nothing of the second's.
@@ -481,13 +568,13 @@ async def test_a_mark_entered_from_the_queue_reaches_the_row_only_as_its_cell_do
     assert [(each.column, each.number) for each in gradebook.rows[0].cells] == [
         ("review", Fraction(7))
     ]
-    newest, oldest = await submissions.mine(setup, session, islands.task)
+    newest, oldest = await submissions.mine(setup, await released(setup, session, islands.task))
     assert oldest.grading is not None and newest.grading is not None
     assert (_values(oldest.grading)["review"], _values(oldest.grading)["reviewed"]) == (7, 8)
     assert (_values(newest.grading)["review"], _values(newest.grading)["reviewed"]) == (None, None)
 
     clock.set(datetime(2026, 9, 26, 15, 10, tzinfo=UTC))
-    [newest, _] = await submissions.mine(setup, session, islands.task)
+    [newest, _] = await submissions.mine(setup, await released(setup, session, islands.task))
     assert newest.grading is not None and _values(newest.grading)["review"] is None
     assert ana == row.owner
 
@@ -501,14 +588,14 @@ async def test_an_entry_on_a_submission_chosen_by_a_hidden_value_shows_only_with
     await _submitted(setup, acme, clock, islands, session)
     await _submitted(setup, acme, clock, islands, session, ONE_WRONG)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    # The first has the higher total, 100 to 40, which only staff see yet.
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7")
+    # The first has the higher total, 100 to 40, which only organisers see yet.
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7", seen=None)
     clock.set(BEFORE_CLOSE)
 
     [leaderboard] = await leaderboards.seen(setup, session, SPRING)
     seen = [
         _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     ]
     assert leaderboard.rows[0].cells[0].hidden
@@ -518,14 +605,14 @@ async def test_an_entry_on_a_submission_chosen_by_a_hidden_value_shows_only_with
     [leaderboard] = await leaderboards.seen(setup, session, SPRING)
     newest, oldest = [
         _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     ]
     assert leaderboard.rows[0].cells[0].number == 7
     assert (oldest["review"], newest["review"]) == (7, None)
 
 
-async def test_a_longer_extension_on_another_row_keeps_a_mark_back_until_the_reveal(
+async def test_a_longer_extension_of_another_entrant_keeps_a_mark_back_until_the_reveal(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
@@ -535,7 +622,7 @@ async def test_a_longer_extension_on_another_row_keeps_a_mark_back_until_the_rev
     await _submitted(setup, acme, clock, islands, session)
     await _submitted(setup, acme, clock, islands, session, ONE_WRONG)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7")
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7", seen=None)
     # Closed for entrant20, not yet for entrant21: the task has not
     # revealed, so the cell choosing by total stays hidden, and so does
     # the mark on the submission it chose, though the page reads
@@ -545,7 +632,7 @@ async def test_a_longer_extension_on_another_row_keeps_a_mark_back_until_the_rev
     [leaderboard] = await leaderboards.seen(setup, session, SPRING)
     newest, oldest = [
         _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     ]
     assert leaderboard.rows[0].cells[0].hidden
@@ -554,7 +641,7 @@ async def test_a_longer_extension_on_another_row_keeps_a_mark_back_until_the_rev
     clock.set(AFTER_CLOSE + timedelta(minutes=10))
     newest, oldest = [
         _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     ]
     assert (oldest["review"], newest["review"]) == (7, None)
@@ -569,14 +656,14 @@ async def test_an_entry_a_cell_never_shown_counted_stays_hidden_after_the_reveal
     await _submitted(setup, acme, clock, islands, session)
     await _submitted(setup, acme, clock, islands, session, ONE_WRONG)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7")
-    await entries.enter(setup, manager, islands.task, owner, 2, "review", "3")
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7", seen=None)
+    await entries.enter(setup, manager, islands.task, owner, 2, "review", "3", seen=None)
     clock.set(AFTER_CLOSE)
 
     [leaderboard] = await leaderboards.seen(setup, session, SPRING)
     newest, oldest = [
         _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     ]
 
@@ -596,13 +683,13 @@ async def test_an_observer_of_the_task_reads_the_queue_and_cannot_enter(
     observer = _held(acme, ISLANDS, Role.OBSERVER)
     manager = _held(acme, ISLANDS, Role.MANAGER)
 
-    assert len(await entries.queue(setup, observer, islands.task)) == 2
+    assert len(await entry_queue.queue(setup, observer, islands.task)) == 2
     with pytest.raises(Forbidden):
-        await entries.enter(setup, observer, islands.task, ana, 1, "review", "5")
-    assert len(await entries.queue(setup, manager, islands.task)) == 2
-    await entries.enter(setup, manager, islands.task, ana, 1, "review", "5")
+        await entries.enter(setup, observer, islands.task, ana, 1, "review", "5", seen=None)
+    assert len(await entry_queue.queue(setup, manager, islands.task)) == 2
+    await entries.enter(setup, manager, islands.task, ana, 1, "review", "5", seen=None)
     with pytest.raises(Forbidden):
-        await entries.queue(
+        await entry_queue.queue(
             setup, _held(acme, Scope("acme", "spring", "sum"), Role.MANAGER), islands.task
         )
 
@@ -627,7 +714,7 @@ async def _page(setup: Setup, session: Any, islands: Any) -> dict[int, dict[str,
     """The values of each of the entrant's graded submissions, by number."""
     return {
         each.number: _values(each.grading)
-        for each in await submissions.mine(setup, session, islands.task)
+        for each in await submissions.mine(setup, await released(setup, session, islands.task))
         if each.grading
     }
 
@@ -650,7 +737,7 @@ async def test_a_mark_held_back_reads_as_no_mark_at_all(
     await _submitted(setup, acme, clock, islands, session)
     await _submitted(setup, acme, clock, islands, session)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, owner, chosen, "review", "7")
+    await entries.enter(setup, manager, islands.task, owner, chosen, "review", "7", seen=None)
     clock.set(AFTER_CLOSE)
 
     [seen] = await leaderboards.seen(setup, session, SPRING)
@@ -665,8 +752,8 @@ async def test_a_mark_held_back_reads_as_no_mark_at_all(
     assert page[1] == page[2]
 
 
-HELD_MARK = (
-    LIVE + "hold: {from: 2026-09-26T14:00:00Z, until: staff}\n" + "leaderboards:\n"
+FROZEN_MARK = (
+    LIVE + "freeze: {from: 2026-09-26T14:00:00Z, until: organisers}\n" + "leaderboards:\n"
     "  pub:\n"
     "    audience: {who: everyone}\n"
     "    columns:\n"
@@ -674,7 +761,7 @@ HELD_MARK = (
     "        block: otherwise\n"
     "        of: [{value: [{block: latest, from: {results: islands}}, review]}, 0]\n"
     "    display: [review]\n"
-    "  staff:\n"
+    "  organisers:\n"
     "    columns:\n"
     "      best:\n"
     "        value:\n"
@@ -682,25 +769,25 @@ HELD_MARK = (
     "          - review\n"
     "    display: [best]\n"
 )
-"""A leaderboard for everyone over the latest submission's review, held from
-14:00 until staff end it, and a staff leaderboard over the review of the
+"""A leaderboard for everyone over the latest submission's review, frozen from
+14:00 until a manager ends it, and an organiser's leaderboard over the review of the
 submission with the highest total."""
 
 
-async def test_the_hold_hides_a_mark_on_a_row_it_holds_and_a_staff_leaderboards_count_holds_it_back(
+async def test_the_freeze_hides_a_mark_on_a_frozen_row_and_an_organisers_leaderboard_holds_it_back(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
-    islands = await _checked(setup, acme, UNSHOWN, HELD_MARK)
+    islands = await _checked(setup, acme, UNSHOWN, FROZEN_MARK)
     session, owner = await _entrant(setup, acme, 20)
     other, _ = await _entrant(setup, acme, 21)
-    # 1 at 13:01, total 100; 2 at 14:31, after the hold's from, total 40.
+    # 1 at 13:01, total 100; 2 at 14:31, after the freeze's from, total 40.
     await _submitted(setup, acme, clock, islands, session)
     clock.set(datetime(2026, 9, 26, 14, 30, tzinfo=UTC))
     await _submitted(setup, acme, clock, islands, session, ONE_WRONG)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     clock.set(BEFORE_CLOSE)
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7")
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "7", seen=None)
 
     for when in (BEFORE_CLOSE, AFTER_CLOSE):
         clock.set(when)
@@ -709,20 +796,20 @@ async def test_the_hold_hides_a_mark_on_a_row_it_holds_and_a_staff_leaderboards_
         [own] = await leaderboards.seen(setup, session, SPRING)
         page = await _page(setup, session, islands)
 
-        # Item 117: the hold leaves only 1 on the row for anyone else, so
-        # its mark would tell what the staff leaderboard chose; the cell is hidden,
+        # The freeze leaves only 1 on the row for anyone else, so
+        # its mark would tell what the organisers' leaderboard chose; the cell is hidden,
         # as one reading `marked` is. The entrant's own row counts 2.
         for leaderboard in (visitor, as_other):
             [row] = [row for row in leaderboard.rows if row.owner == owner]
             assert row.cells[0] == LeaderboardCell("review", None)
         [mine] = [row for row in own.rows if row.owner == owner]
         assert mine.cells[0] == LeaderboardCell("review", Fraction(0), (Counted("islands", 2),))
-        # Item 118: only the staff leaderboard counted 1, so its mark stays back,
+        # Only the organisers' leaderboard counted 1, so its mark stays back,
         # past the reveal too, reading as no mark.
         assert (page[1]["review"], page[1]["reviewed"]) == (None, None)
-    [queued] = await entries.queue(setup, manager, islands.task)
+    [queued] = await entry_queue.queue(setup, manager, islands.task)
     assert [(each.number, each.counted_by) for each in queued.submissions] == [
-        (1, (("staff", "best"),)),
+        (1, (("organisers", "best"),)),
         (2, (("pub", "review"),)),
     ]
 
@@ -735,22 +822,22 @@ THROUGH_PICK = LIVE + (
     "      last: {block: latest, from: {results: islands}}\n"
     "      review: {value: [last, review]}\n"
     "    display: [review]\n"
-    "  staffs:\n"
+    "  organisers:\n"
     "    columns:\n"
     "      theirs: {column: [pub, last]}\n"
     "      best: {value: [theirs, total]}\n"
     "    display: [best]\n"
 )
-"""Each entrant's leaderboard over their latest submission's review, and a
-staff leaderboard reading that pick's total, shown only after the close."""
+"""Each entrant's leaderboard over their latest submission's review, and an
+organisers' leaderboard reading that pick's total, shown only after the close."""
 
 
 async def test_a_leaderboard_the_entrant_never_reads_keeps_back_no_mark_their_own_cell_counted(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 118: the entrant's own cells are read on the leaderboards they read
-    # alone, so the staff leaderboard's read of the total through their leaderboard's
-    # pick hides nothing of it (item 98), and the mark of the submission
+    # The entrant's own cells are read on the leaderboards they read
+    # alone, so the organisers' leaderboard's read of the total through their leaderboard's
+    # pick hides nothing of it, and the mark of the submission
     # their cell counted shows before the reveal.
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
     islands = await _checked(setup, acme, REVIEWED, THROUGH_PICK)
@@ -758,7 +845,7 @@ async def test_a_leaderboard_the_entrant_never_reads_keeps_back_no_mark_their_ow
     await _submitted(setup, acme, clock, islands, session)
     await _submitted(setup, acme, clock, islands, session)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await entries.enter(setup, manager, islands.task, owner, 2, "review", "7")
+    await entries.enter(setup, manager, islands.task, owner, 2, "review", "7", seen=None)
     clock.set(BEFORE_CLOSE)
 
     [leaderboard] = await leaderboards.seen(setup, session, SPRING)
@@ -770,7 +857,7 @@ async def test_a_leaderboard_the_entrant_never_reads_keeps_back_no_mark_their_ow
     assert (page[2]["review"], page[1]["review"]) == (7, None)
 
 
-async def test_the_queue_lists_its_rows_by_name(
+async def test_the_queue_lists_its_entrants_by_name(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     islands, _, ana, ben = await _queued_contest(setup, acme, clock)
@@ -783,7 +870,7 @@ async def test_the_queue_lists_its_rows_by_name(
             )
     clock.set(datetime(2026, 9, 26, 15, 10, tzinfo=UTC))
 
-    found = await entries.queue(setup, acme.ada, islands.task)
+    found = await entry_queue.queue(setup, acme.ada, islands.task)
 
     assert [(row.owner, row.name) for row in found] == [(second, "Amy"), (first, "Zed")]
 
@@ -792,7 +879,7 @@ async def test_the_queue_of_a_task_never_published_is_not_found(
     setup: Setup, acme: Acme, sum_task: Any
 ) -> None:
     with pytest.raises(NotFound) as refused:
-        await entries.queue(setup, acme.ada, sum_task)
+        await entry_queue.queue(setup, acme.ada, sum_task)
 
     assert refused.value.detail == entrant_view.NO_SUCH_TASK
 
@@ -808,14 +895,14 @@ MIXED = GRADEBOOK + (
     "      review: {value: [pick, review]}\n"
     "    display: [review]\n"
 )
-"""The gradebook, and a staff leaderboard over the latest submission chosen
+"""The gradebook, and an organiser's leaderboard over the latest submission chosen
 by a column reading the task sum."""
 
 
 async def test_an_observer_of_the_task_alone_is_listed_only_the_cells_reading_it_alone(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 119: which submission of islands `mixed` counts turns on sum's
+    # Which submission of islands `mixed` counts turns on sum's
     # results, so only a role at the contest is told that it counted one.
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
     islands = await _checked(setup, acme, REVIEWED, MIXED)
@@ -823,8 +910,8 @@ async def test_an_observer_of_the_task_alone_is_listed_only_the_cells_reading_it
     await _submitted(setup, acme, clock, islands, session)
     clock.set(datetime(2026, 9, 26, 15, 10, tzinfo=UTC))
 
-    [by_task] = await entries.queue(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
-    [by_contest] = await entries.queue(setup, _held(acme, CONTEST, Role.OBSERVER), islands.task)
+    [by_task] = await entry_queue.queue(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
+    [by_contest] = await entry_queue.queue(setup, _held(acme, CONTEST, Role.OBSERVER), islands.task)
 
     assert [(each.number, each.counted_by) for each in by_task.submissions] == [
         (1, (("gradebook", "review"),))
@@ -837,7 +924,7 @@ async def test_an_observer_of_the_task_alone_is_listed_only_the_cells_reading_it
 async def test_the_queue_starts_no_retry_of_a_failure_it_finds(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Item 100: only staff's leaderboard read sees to a failure, so reading the
+    # Only an organiser's leaderboard read sees to a failure, so reading the
     # queue, which an observer of one task may, retries nothing on any task.
     monkeypatch.setattr(setup.settings, "retry_failed", True)
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
@@ -850,7 +937,7 @@ async def test_the_queue_starts_no_retry_of_a_failure_it_finds(
         assert row is not None
         row.status, row.error = GradingStatus.SYSTEM_ERROR, "The step crashed."
 
-    await entries.queue(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
+    await entry_queue.queue(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
     await setup.settle()
 
     assert [(row.attempt, row.automatic) for row in await _rows(setup, "grading")] == [(1, False)]
@@ -871,7 +958,7 @@ submission of islands."""
 async def test_an_unmarked_submission_keeps_a_sum_missing_and_is_queued_until_marked(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 127: one missing state passes through, so a sum of marks is
+    # One missing state passes through, so a sum of marks is
     # missing while one is still to come, and counts that submission, so
     # the queue lists it for marking.
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
@@ -886,10 +973,10 @@ async def test_an_unmarked_submission_keeps_a_sum_missing_and_is_queued_until_ma
         [leaderboard] = await leaderboards.seen(setup, session, SPRING)
         return leaderboard.rows[0].cells[0]
 
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "4")
-    [row] = await entries.queue(setup, manager, islands.task)
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "4", seen=None)
+    [row] = await entry_queue.queue(setup, manager, islands.task)
     missing = await reviews()
-    await entries.enter(setup, manager, islands.task, owner, 2, "review", "5")
+    await entries.enter(setup, manager, islands.task, owner, 2, "review", "5", seen=None)
     summed = await reviews()
 
     assert _seen((row,)) == [("entrant20", [(1, 4), (2, None)])]
@@ -922,7 +1009,6 @@ come as 0, beside the first submission's review, or -1 while it has none."""
 async def test_otherwise_counts_a_mark_still_to_come_in_a_task_value_and_on_a_leaderboard(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # Item 128: otherwise works in a task's value as on a leaderboard.
     clock.set(datetime(2026, 9, 26, 13, 0, tzinfo=UTC))
     islands = await _checked(setup, acme, DEFAULTED, DEFAULTED_SUM)
     session, owner = await _entrant(setup, acme, 20)
@@ -936,7 +1022,7 @@ async def test_otherwise_counts_a_mark_still_to_come_in_a_task_value_and_on_a_le
         return [cell.number for cell in leaderboard.rows[0].cells]
 
     unmarked = await numbers()
-    await entries.enter(setup, manager, islands.task, owner, 1, "review", "4")
+    await entries.enter(setup, manager, islands.task, owner, 1, "review", "4", seen=None)
     one = await numbers()
 
     assert unmarked == [0, -1]

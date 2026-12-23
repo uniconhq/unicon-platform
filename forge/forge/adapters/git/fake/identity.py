@@ -38,7 +38,7 @@ class FakeIdentity:
 
     def consent_redirect(self, sign_in_url: str) -> str:
         """Follow the sign-in URL the way a browser would: the signed-in user
-        approves and the forge sends the browser back with a code.
+        approves and the git host sends the browser back with a code.
         """
         query = parse_qs(urlsplit(sign_in_url).query)
         code = self._authorize(query["code_challenge"][0], query["nonce"][0])
@@ -62,7 +62,7 @@ class FakeIdentity:
         self._state.record("refresh_credential", PLATFORM)
         self._state.check_up()
         if self._state.refuse_refresh:
-            raise Forbidden("the forge will not renew this credential")
+            raise Forbidden("the git host will not renew this credential")
         user_id = self._state.refresh_tokens.pop(credential.refresh, None)
         if user_id is None:
             raise Forbidden("unknown refresh token")

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { FeedEntry, Grading } from '@/api/types';
+import type { FeedEntry, Grading } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
 import { formatDateTime } from '@/lib/time';
@@ -17,10 +17,9 @@ type ContestPath = { org: string; contest: string };
 export type RowActions = (entry: FeedEntry, name: string) => ReactNode;
 
 function when(at: string | null): string | null {
-  return at === null ? null : formatDateTime(new Date(at));
+  return at === null ? null : formatDateTime(at);
 }
 
-/** The task by its letter and name, the name a link to the task's page. */
 function TaskCell({ path, entry }: { path: ContestPath; entry: FeedEntry }) {
   const { task, label } = entry;
   if (task === null) {
@@ -35,10 +34,9 @@ function TaskCell({ path, entry }: { path: ContestPath; entry: FeedEntry }) {
 }
 
 /**
- * Which result a latest attempt with none leaves standing: while it is
- * graded, after it failed or once it was cancelled, the submission keeps the
- * result of its latest earlier attempt that finished with one, on the
- * leaderboards and for its entrant.
+ * While a latest attempt is graded, after it failed or once it was
+ * cancelled, the submission keeps the result of its latest earlier attempt
+ * that finished with one, on the leaderboards and for its entrant.
  */
 function standsLine(grading: Grading): string | null {
   if (grading.last_good === null) return null;
@@ -48,12 +46,6 @@ function standsLine(grading: Grading): string | null {
     : `The entrant and the leaderboards see ${earlier} until a newer attempt finishes with one.`;
 }
 
-/**
- * Where an attempt stands: its status, why one over the limit was not
- * graded, the reason a system error gave the organisers, the sentence a
- * cancel told the entrant, and the earlier result that stands while it has
- * none.
- */
 function StatusCell({ entry }: { entry: FeedEntry }) {
   const { grading } = entry;
   const stands = standsLine(grading);
@@ -76,7 +68,6 @@ function StatusCell({ entry }: { entry: FeedEntry }) {
   );
 }
 
-/** What a regrade did to the submission, on Gradings read by regrade. */
 function ChangeCell({ entry }: { entry: FeedEntry }) {
   return <td>{changeOf(entry.grading.change) ?? '—'}</td>;
 }
@@ -101,11 +92,10 @@ function TimesCell({ entry }: { entry: FeedEntry }) {
 }
 
 /**
- * One attempt as a row. The highest attempt of a submission on the page heads
- * it and carries the toggle for the others. Only the submission's latest
- * attempt, as the server says, carries what `actions` gives it; an earlier
- * one, also the head when a filter left the latest out, is marked so and is
- * there to be read.
+ * The highest attempt of a submission on the page heads it and carries the
+ * toggle for the others. Only the submission's latest attempt, as the server
+ * says, carries what `actions` gives it; an earlier one, also the head when a
+ * filter left the latest out, is there to be read.
  */
 function AttemptRow({
   path,
@@ -140,9 +130,7 @@ function AttemptRow({
         {head ? (
           <>
             Submission {grading.submission_number}
-            <BodyText tone="meta">
-              {formatDateTime(new Date(grading.submitted_at))}
-            </BodyText>
+            <BodyText tone="meta">{formatDateTime(grading.submitted_at)}</BodyText>
             {!grading.latest && (
               <BodyText tone="meta">
                 An earlier attempt; the latest is not among these.
@@ -256,11 +244,9 @@ function Submission({
 }
 
 /**
- * Gradings, each submission once, headed by its highest attempt, with its
- * earlier attempts opening below it. The task column is left out where every
- * row is of one task. Read by a regrade, each row also says what the regrade
- * did to it (#448). `actions`, when given,
- * draws what a latest attempt offers in a column of its own.
+ * Each submission once, headed by its highest attempt, with its earlier
+ * attempts opening below it. The task column is left out where every row is
+ * of one task.
  */
 export function FeedTable({
   path,

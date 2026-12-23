@@ -2,10 +2,8 @@ import type { ReactNode } from 'react';
 import tableClasses from '@/ui/table.module.css';
 import classes from './scored.module.css';
 
-/** One column of a group's runs: its heading, and what each run shows in it. */
 export type RunColumn<Run> = { title: string; cell: (run: Run) => ReactNode };
 
-/** A group's runs as a table, one row each, so their fields line up. */
 export function RunsTable<Run>({
   group,
   runs,

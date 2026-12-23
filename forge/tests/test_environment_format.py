@@ -3,15 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from forge.domain.environment import Environment
+from forge.domain.environment import Environment, not_offered
 from forge.domain.environment.tools import (
-    LANGUAGES,
-    SOURCES,
-    VERSIONS,
     language_name,
+    languages,
     tool_words,
+    toolchains,
 )
-from forge.domain.yaml_models import path_text, problems_of
+from forge.domain.yaml_models import joined, path_text, problems_of
 
 
 def refusals(entry: dict[str, object]) -> list[tuple[str, str]]:
@@ -38,7 +37,6 @@ def test_each_language_accepts_one_of_its_versions_and_conda_packages() -> None:
             "ruby": {"version": "4.0"},
         }
     )
-    assert set(parsed.requirements()) == set(LANGUAGES)
     assert parsed.requirements()["r"] == {
         "version": "4.5",
         "packages": ["testthat", "data.table=1.17"],
@@ -52,28 +50,30 @@ def test_rusts_edition_is_the_newest_when_none_is_named() -> None:
     assert Environment.model_validate({"rust": {}}).requirements() == {"rust": {"edition": "2024"}}
 
 
-def test_every_language_offers_versions_and_only_four_sources_take_packages() -> None:
-    assert set(VERSIONS) == set(LANGUAGES)
-    assert set(SOURCES) == {
-        "python",
-        "r",
-        "java",
-        "kotlin",
-        "javascript",
-        "typescript",
-    }
+def test_the_languages_a_step_adds_come_in_one_order() -> None:
+    """A set's order differs from one process to the next, and the lock is
+    written in this order."""
+    parsed = Environment.model_validate({"python": {}})
+    covered = parsed.covering(set(toolchains()))
+    assert list(covered.root) == sorted(toolchains())
+
+
+def test_every_toolchain_offers_versions_and_every_companion_is_one() -> None:
+    held = toolchains()
+    assert all(each.tool and each.versions for each in held.values())
+    assert {each.companion for each in held.values()} <= {None, *held}
+    assert {each.uses for each in languages().values()} <= {None, *held}
 
 
 @pytest.mark.parametrize(
     ("entry", "found"),
     [
-        ({"ipynb": {}}, ("", "Notebooks use the python entry")),
+        ({"ipynb": {}}, ("ipynb", "Jupyter notebooks use the python entry")),
         (
-            {"go": {}},
+            {"cobol": {}},
             (
-                "go",
-                "Unicon has no go toolchain. Name one of c, cpp, java, python, javascript, "
-                "typescript, kotlin, csharp, rust, r and ruby.",
+                "cobol",
+                f"Unicon has no cobol toolchain. Name one of {joined(list(toolchains()))}.",
             ),
         ),
         (
@@ -92,26 +92,6 @@ def test_every_language_offers_versions_and_only_four_sources_take_packages() ->
         ),
         ({"python": {"version": ">=3.13"}}, ("python.version", "Name one version, such as 3.13")),
         (
-            {"rust": {"edition": "2027"}},
-            (
-                "rust.edition",
-                "Rust offers the editions 2024 or 2021 or 2018 or 2015. Name one of them, or "
-                "none for the newest.",
-            ),
-        ),
-        ({"cpp": {"edition": "2024"}}, ("cpp.edition", "C++ takes no edition.")),
-        (
-            {"python": {"version": "3.13"}},
-            ("python.version", "Python offers 3.15. Name one of them, or none for the newest."),
-        ),
-        (
-            {"javascript": {"version": "22"}},
-            (
-                "javascript.version",
-                "JavaScript offers 26 or 24. Name one of them, or none for the newest.",
-            ),
-        ),
-        (
             {"python": {"conda": ["NumPy"], "packages": ["numpy>=2"]}},
             ("python", "numpy is named in both python.packages and python.conda"),
         ),
@@ -119,16 +99,51 @@ def test_every_language_offers_versions_and_only_four_sources_take_packages() ->
             {"r": {"conda": ["r-testthat"], "packages": ["testthat"]}},
             ("r", "testthat is named in both r.packages and r.conda"),
         ),
-        (
-            {"javascript": {"packages": [f"p{each}" for each in range(101)]}},
-            ("javascript.packages", "JavaScript takes at most 100 packages. Name fewer."),
-        ),
     ],
 )
 def test_invalid_entries_are_refused_at_their_paths(
     entry: dict[str, object], found: tuple[str, str]
 ) -> None:
     assert found in refusals(entry)
+
+
+@pytest.mark.parametrize(
+    ("entry", "at", "said"),
+    [
+        (
+            {"rust": {"edition": "2027"}},
+            ("rust", "edition"),
+            "Rust offers the editions 2024 or 2021 or 2018 or 2015. Name one of them, or none "
+            "for the newest.",
+        ),
+        ({"cpp": {"edition": "2024"}}, ("cpp", "edition"), "C++ takes no edition."),
+        (
+            {"python": {"version": "3.13"}},
+            ("python", "version"),
+            "Python offers {python}. Name one of them, or none for the newest.",
+        ),
+        (
+            {"javascript": {"version": "22"}},
+            ("javascript", "version"),
+            "JavaScript offers {javascript}. Name one of them, or none for the newest.",
+        ),
+        (
+            {"javascript": {"packages": [f"p{each}" for each in range(101)]}},
+            ("javascript", "packages"),
+            "JavaScript takes at most 100 packages. Name fewer.",
+        ),
+    ],
+)
+def test_what_exec_does_not_offer_reads_and_is_refused_at_a_save(
+    entry: dict[str, object], at: tuple[str, str], said: str
+) -> None:
+    offered = {name: " or ".join(each.versions) for name, each in languages().items()}
+    assert not_offered(Environment.model_validate(entry)) == [(at, said.format(**offered))]
+
+
+def test_the_most_packages_a_language_takes_are_not_refused() -> None:
+    packages = [f"p{each}" for each in range(100)]
+    assert not_offered(Environment.model_validate({"javascript": {"packages": packages}})) == []
 
 
 @pytest.mark.parametrize("entry", ["other::boost", "https://example.com/a", "boost 1.80 build_0"])
@@ -161,10 +176,7 @@ def test_a_package_is_refused_unless_its_source_names_it_plainly(language: str, 
     assert problem[1].startswith(f"{entry} is not")
 
 
-def test_c_and_cpp_versions_must_agree(monkeypatch: pytest.MonkeyPatch) -> None:
-    import forge.domain.environment as environment
-
-    monkeypatch.setattr(environment, "VERSIONS", {**VERSIONS, "cpp": ("16", "15")})
+def test_c_and_cpp_versions_must_agree() -> None:
     assert refusals({"c": {"version": "16"}, "cpp": {"version": "15"}}) == [
         ("cpp.version", "C version 16 and C++ version 15 must agree")
     ]
@@ -178,6 +190,11 @@ def test_a_language_and_its_toolchain_are_named_as_people_say_them() -> None:
         "elixir",
     ]
     assert [
-        tool_words(picked)
-        for picked in ("gxx 14.3.0", "nodejs 24.1.0", "python 3.14.3", "r-base 4.5.1")
+        tool_words(language, picked)
+        for language, picked in (
+            ("cpp", "gxx 14.3.0"),
+            ("javascript", "nodejs 24.1.0"),
+            ("python", "python 3.14.3"),
+            ("r", "r-base 4.5.1"),
+        )
     ] == ["gcc 14.3.0", "Node.js 24.1.0", "3.14.3", "4.5.1"]

@@ -1,20 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import { useFallbackPoll } from '@/live';
-import { count } from '../hub/count';
-import { AnnouncementsLine, Line } from '../hub/lines';
+import { Line } from '../shared/Line';
 import { announcementsQuery } from '../threads/announcements';
-import { entrantsLine, useEntrants } from '../entrants/names';
+import { entrantsLine, useEntrants } from '../entrants/entrants';
 import { useInvites } from '../invites/invites';
-import { DEFAULT_WAYS } from '../forms/ways';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
 import { contestSectionPath } from '@/lib/sections';
 import { FAILED_SEARCH } from '../gradings/feed';
-import shared from '../organise.module.css';
+import { useQueue } from '../gradings/queue-depth';
+import shared from '../shared/organise.module.css';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useContestSettings } from './settings';
-import { HoldLine } from './HoldLine';
+import { counted } from '@/lib/counted';
+import { useContestSettings, waysOf } from '../shared/contest-settings';
+import { FreezeLine } from './FreezeLine';
+import { AnnouncementsLine } from '../threads/AnnouncementsLine';
 
 type Path = { org: string; contest: string };
 
@@ -29,16 +29,16 @@ export function EntryCard({ path }: { path: Path }) {
   const invites = useInvites({ kind: 'contest', ...path }).data ?? [];
   const waiting = invites.filter(
     (invite) =>
-      (invite.grants === 'contestant' || invite.grants === 'member') &&
+      (invite.grants === 'entrant' || invite.grants === 'member') &&
       invite.status === 'pending' &&
       !invite.expired,
   ).length;
   return (
     <Loaded view={settings} compact>
-      {(values) => {
-        if (values === null)
+      {(read) => {
+        if (read === null)
           return <BodyText>The contest’s settings cannot be read.</BodyText>;
-        const ways = values.ways ?? DEFAULT_WAYS;
+        const ways = waysOf(read);
         const named = ways.map((way) =>
           way.kind === 'invite'
             ? 'invites'
@@ -49,12 +49,12 @@ export function EntryCard({ path }: { path: Path }) {
         const line =
           ways.length === 0
             ? 'Nobody can register, since there is no way in.'
-            : `${count(ways.length, 'way', 'ways')} in: ${named.join(', ')}.`;
+            : `${counted(ways.length, 'way')} in: ${named.join(', ')}.`;
         return (
           <BodyText>
             {line}
             {waiting > 0 &&
-              ` ${count(waiting, 'invite waits', 'invites wait')} to be accepted.`}
+              ` ${counted(waiting, 'invite waits', 'invites wait')} to be accepted.`}
           </BodyText>
         );
       }}
@@ -62,25 +62,13 @@ export function EntryCard({ path }: { path: Path }) {
   );
 }
 
-/** Read again while the live stream is down. */
-function useQueue(path: Path) {
-  return $api.useQuery(
-    'get',
-    '/api/v1/orgs/{org}/contests/{contest}/gradings/queue',
-    { params: { path } },
-    { refetchInterval: useFallbackPoll(30_000) },
-  );
-}
-
-/** Nothing while none has failed, or while the count cannot be read (#442). */
+/** Nothing while none has failed, or while the count cannot be read. */
 export function FailedGradings({ path }: { path: Path }) {
   const failed = useQueue(path).data?.failed ?? 0;
   if (failed === 0) return null;
   return (
     <section className={shared.panel} aria-label="Failed gradings">
-      <BodyText>
-        {count(failed, 'grading', 'gradings')} failed on Unicon&apos;s side.
-      </BodyText>
+      <BodyText>{counted(failed, 'grading')} failed on Unicon&apos;s side.</BodyText>
       <BodyText tone="secondary">
         Unicon tries a failed grading again once by itself. If that fails too, it waits
         for you to retry or cancel it; meanwhile its entrant sees &ldquo;Grading
@@ -111,10 +99,10 @@ export function GradingsCard({ path }: { path: Path }) {
   );
 }
 
-export function BoardsCard({ path }: { path: Path }) {
+export function LeaderboardsCard({ path }: { path: Path }) {
   return (
     <div data-contest={`${path.org}/${path.contest}`}>
-      <HoldLine path={path} />
+      <FreezeLine path={path} />
     </div>
   );
 }
@@ -129,12 +117,9 @@ export function AnnouncementsCard({ path }: { path: Path }) {
 
 export function QuestionsCard({ path }: { path: Path }) {
   const view = queryView(
-    $api.useQuery(
-      'get',
-      '/api/v1/orgs/{org}/contests/{contest}/clarifications',
-      { params: { path } },
-      { refetchInterval: useFallbackPoll(60_000) },
-    ),
+    $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/organise/questions', {
+      params: { path },
+    }),
   );
   return (
     <Line
@@ -144,7 +129,7 @@ export function QuestionsCard({ path }: { path: Path }) {
         if (questions.length === 0) return 'Nobody has asked anything yet.';
         return open === 0
           ? `All ${String(questions.length)} answered.`
-          : `${count(open, 'question waits', 'questions wait')} for an answer, of ${String(questions.length)}.`;
+          : `${counted(open, 'question waits', 'questions wait')} for an answer, of ${String(questions.length)}.`;
       }}
     />
   );

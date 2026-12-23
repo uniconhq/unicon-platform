@@ -1,8 +1,9 @@
-"""The requests each area makes of Forgejo: the shapes that a live forge
+"""The requests each area makes of Forgejo: the shapes that a live Forgejo
 accepts, asserted without one.
 """
 
 import base64
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -10,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from forge.adapters.git.forgejo import ForgejoForge
+from forge.adapters.git.forgejo import ForgejoGitHost
 from forge.domain.content import ConflictToken, WrittenEdit
 from forge.domain.errors import (
     Conflict,
@@ -24,10 +25,21 @@ from forge.domain.identity import PLATFORM, AsUser, Credential
 from forge.domain.ids import ContestId, OrgId, TaskId, VersionId, WorkflowId, WorkspaceId
 from forge.domain.names import EntrantOwner, OrgProfile
 from forge.domain.roles import Role, RoleGrant, Scope
+from forge.domain.submissions import Note
 from forge.domain.threads import ThreadKind
 from forge.domain.uploads import pointer_text
 from forge.port.uploads import WorkflowPlace
 from tests.adapters.conftest import CONFIG, Recorder, ok
+
+NOW = datetime(2026, 9, 30, 9, 59, 58, tzinfo=UTC)
+UPLOAD = uuid.UUID(int=5)
+NOTE = """idempotency_key: key-12345678
+arrived_at: 2026-09-30 09:59:58+00:00
+submitted_by: 8
+uploads:
+- 00000000-0000-0000-0000-000000000005
+"""
+"""What a submission's version carries, and its row is written from."""
 
 U7 = EntrantOwner(uuid.UUID(int=7)).segment
 U8 = EntrantOwner(uuid.UUID(int=8)).segment
@@ -42,7 +54,7 @@ def _credential() -> Credential:
 
 
 async def test_a_workspace_is_attached_to_the_contest_roles(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     for repo in (f"spring.{U8}.desk", f"spring.sum.{U8}.sub"):
@@ -105,7 +117,7 @@ async def test_a_workspace_is_attached_to_the_contest_roles(
 
 
 async def test_a_workspace_opened_again_keeps_what_is_there(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -150,7 +162,7 @@ async def test_a_workspace_opened_again_keeps_what_is_there(
 
 
 async def test_a_former_member_on_a_workspace_repo_is_taken_off_before_the_members_are_given_it(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -198,7 +210,7 @@ async def test_a_former_member_on_a_workspace_repo_is_taken_off_before_the_membe
 
 
 async def test_every_page_of_a_workspace_repos_collaborators_is_read_for_former_members(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -222,7 +234,7 @@ async def test_every_page_of_a_workspace_repos_collaborators_is_read_for_former_
 
 
 async def test_a_place_its_members_can_write_already_is_finished_and_left_alone(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -272,7 +284,7 @@ async def test_a_place_its_members_can_write_already_is_finished_and_left_alone(
     ],
 )
 async def test_a_branch_protected_by_another_maker_meanwhile_counts_as_protected(
-    forgejo: ForgejoForge, recorder: Recorder, refused: httpx.Response
+    forgejo: ForgejoGitHost, recorder: Recorder, refused: httpx.Response
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
@@ -320,7 +332,7 @@ async def test_a_branch_protected_by_another_maker_meanwhile_counts_as_protected
     ids=["refused", "made-at-once", "put-right"],
 )
 async def test_a_tag_reservation_another_maker_put_there_meanwhile_counts_as_found(
-    forgejo: ForgejoForge,
+    forgejo: ForgejoGitHost,
     recorder: Recorder,
     refused: httpx.Response,
     found: list[str],
@@ -346,7 +358,7 @@ async def test_a_tag_reservation_another_maker_put_there_meanwhile_counts_as_fou
 
 
 async def test_a_tag_reservation_that_fails_with_none_made_meanwhile_still_fails(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/ada/classic.workflow"
     recorder.on("GET", f"{repo}/branch_protections/**", ok({}, 404))
@@ -358,7 +370,7 @@ async def test_a_tag_reservation_that_fails_with_none_made_meanwhile_still_fails
 
 
 async def test_a_protection_that_fails_with_none_made_meanwhile_still_fails(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
@@ -383,7 +395,7 @@ async def test_a_protection_that_fails_with_none_made_meanwhile_still_fails(
     ],
 )
 async def test_a_place_another_maker_made_at_the_same_moment_counts_as_made(
-    forgejo: ForgejoForge, recorder: Recorder, said: str
+    forgejo: ForgejoGitHost, recorder: Recorder, said: str
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
@@ -422,7 +434,7 @@ async def test_a_place_another_maker_made_at_the_same_moment_counts_as_made(
 
 
 async def test_a_place_another_maker_is_still_making_is_used_once_it_can_be_read(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     # Forgejo refuses the second maker with "files already exist" while the
     # first's repository is not readable yet, so the first looks after the
@@ -473,7 +485,7 @@ async def test_a_place_another_maker_is_still_making_is_used_once_it_can_be_read
 
 
 async def test_a_place_that_fails_to_be_made_with_none_made_meanwhile_still_fails(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
@@ -491,7 +503,7 @@ async def test_a_place_that_fails_to_be_made_with_none_made_meanwhile_still_fail
 
 
 async def test_a_task_whose_making_fails_for_another_reason_is_not_looked_for(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("GET", "/api/v1/orgs/acme", ok({"username": "acme"}))
@@ -504,7 +516,7 @@ async def test_a_task_whose_making_fails_for_another_reason_is_not_looked_for(
 
 
 async def test_a_place_a_member_only_reads_is_made_up_to_writing(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -546,7 +558,7 @@ async def test_a_place_a_member_only_reads_is_made_up_to_writing(
 
 
 async def test_a_file_is_read_with_a_token_and_written_back_with_it(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     content = base64.b64encode(b"name: Spring\n").decode()
     recorder.on(
@@ -584,7 +596,7 @@ async def test_a_file_is_read_with_a_token_and_written_back_with_it(
 
 
 async def test_one_files_history_is_listed_by_its_path_on_the_default_branch(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -617,7 +629,7 @@ async def test_one_files_history_is_listed_by_its_path_on_the_default_branch(
 
 
 async def test_a_change_the_platform_made_names_no_author(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -642,7 +654,7 @@ async def test_a_change_the_platform_made_names_no_author(
 
 
 async def test_creating_a_file_that_exists_is_a_conflict(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -656,7 +668,7 @@ async def test_creating_a_file_that_exists_is_a_conflict(
 
 
 async def test_roles_are_read_in_one_listing_of_the_users_teams_as_the_user(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -683,7 +695,7 @@ async def test_roles_are_read_in_one_listing_of_the_users_teams_as_the_user(
 
 
 async def test_an_org_is_created_public_with_its_three_teams_and_labels(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("POST", "/api/v1/orgs/acme/teams", ok({"id": 1}))
     recorder.on("GET", "/api/v1/orgs/acme/teams/search", ok({"data": []}))
@@ -700,13 +712,13 @@ async def test_an_org_is_created_public_with_its_three_teams_and_labels(
         for body in recorder.sent("POST", "/api/v1/orgs/acme/teams")
     )
     labels = [body["name"] for body in recorder.sent("POST", "/api/v1/orgs/acme/labels")]
-    assert labels == ["announcement", "clarification", "answered"]
+    assert labels == ["announcement", "question", "answered"]
 
 
 async def test_a_thread_in_an_org_without_its_labels_is_refused_and_no_label_is_made(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
-    recorder.on("GET", "/api/v1/orgs/acme/labels", ok([{"id": 1, "name": "clarification"}]))
+    recorder.on("GET", "/api/v1/orgs/acme/labels", ok([{"id": 1, "name": "question"}]))
 
     with pytest.raises(NotFound, match="no label announcement"):
         await forgejo.threads.post_thread(
@@ -718,7 +730,7 @@ async def test_a_thread_in_an_org_without_its_labels_is_refused_and_no_label_is_
 
 
 async def test_a_thread_is_posted_with_the_label_of_its_kind(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/orgs/acme/labels", ok([{"id": 4, "name": "announcement"}]))
     recorder.on("POST", "/api/v1/repos/acme/spring.contest/issues", ok(_issue(12)))
@@ -739,29 +751,29 @@ async def test_a_thread_is_posted_with_the_label_of_its_kind(
 
 
 async def test_a_thread_whose_label_did_not_hold_is_labelled_by_the_platform(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
         "/api/v1/orgs/acme/labels",
-        ok([{"id": 4, "name": "clarification"}]),
-        ok([{"id": 9, "name": "clarification"}]),
+        ok([{"id": 4, "name": "question"}]),
+        ok([{"id": 9, "name": "question"}]),
     )
     recorder.on("POST", f"/api/v1/repos/acme/spring.{U8}.desk/issues", ok(_issue(3, labels=[])))
     recorder.on(
         "POST",
         f"/api/v1/repos/acme/spring.{U8}.desk/issues/3/labels",
-        ok([{"id": 9, "name": "clarification"}]),
+        ok([{"id": 9, "name": "question"}]),
     )
     workspace = forgejo.workspaces.workspace_of(
         ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
     )
 
     thread = await forgejo.threads.post_thread(
-        PLATFORM, workspace, ThreadKind.CLARIFICATION, title="t", body="b"
+        PLATFORM, workspace, ThreadKind.QUESTION, title="t", body="b"
     )
 
-    assert thread.kind is ThreadKind.CLARIFICATION
+    assert thread.kind is ThreadKind.QUESTION
     assert recorder.sent("POST", f"/api/v1/repos/acme/spring.{U8}.desk/issues/3/labels") == [
         {"labels": [9]}
     ]
@@ -781,7 +793,7 @@ def _issue(number: int, *labels: str, state: str = "open", **extra: object) -> d
 
 
 async def test_marking_labels_and_closes_and_unmarking_takes_both_back(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """Unmarking sets the issue's other labels in place of all, since
     Forgejo refuses to take an org's label off by its id; a label already
@@ -791,8 +803,8 @@ async def test_marking_labels_and_closes_and_unmarking_takes_both_back(
     recorder.on(
         "GET",
         desk,
-        ok(_issue(3, labels=[{"id": 4, "name": "clarification"}, {"id": 6, "name": "answered"}])),
-        ok(_issue(3, labels=[{"id": 4, "name": "clarification"}])),
+        ok(_issue(3, labels=[{"id": 4, "name": "question"}, {"id": 6, "name": "answered"}])),
+        ok(_issue(3, labels=[{"id": 4, "name": "question"}])),
     )
     thread = forgejo.threads.thread_of(WorkspaceId(f"acme/spring/@{U8}"), 3)
 
@@ -810,18 +822,16 @@ async def test_marking_labels_and_closes_and_unmarking_takes_both_back(
     ]
 
 
-async def test_the_org_search_keeps_its_own_orgs_open_clarifications_with_their_comments(
-    forgejo: ForgejoForge, recorder: Recorder
+async def test_the_org_search_keeps_its_own_orgs_open_questions_with_their_comments(
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
         "/api/v1/repos/issues/search",
         ok(
             [
-                _issue(
-                    3, "clarification", repository={"owner": "acme", "name": f"spring.{U8}.desk"}
-                ),
-                _issue(4, "clarification", repository={"owner": "other", "name": f"x.{U8}.desk"}),
+                _issue(3, "question", repository={"owner": "acme", "name": f"spring.{U8}.desk"}),
+                _issue(4, "question", repository={"owner": "other", "name": f"x.{U8}.desk"}),
             ]
         ),
     )
@@ -831,14 +841,12 @@ async def test_the_org_search_keeps_its_own_orgs_open_clarifications_with_their_
         ok([{"id": 1, "body": "A", "created_at": "2026-09-26T10:05:00+00:00", "user": {"id": 9}}]),
     )
 
-    (found,) = await forgejo.threads.search_threads(
-        PLATFORM, OrgId("acme"), ThreadKind.CLARIFICATION
-    )
+    (found,) = await forgejo.threads.search_threads(PLATFORM, OrgId("acme"), ThreadKind.QUESTION)
 
     assert (found.place, found.number, found.kind) == (
         f"acme/spring/@{U8}",
         3,
-        ThreadKind.CLARIFICATION,
+        ThreadKind.QUESTION,
     )
     assert [comment.body for comment in found.comments] == ["A"]
     [search] = [
@@ -848,7 +856,7 @@ async def test_the_org_search_keeps_its_own_orgs_open_clarifications_with_their_
     ]
     assert (search["state"], search["labels"], search["owner"]) == (
         "open",
-        "clarification",
+        "question",
         "acme",
     )
 
@@ -865,12 +873,12 @@ async def test_the_org_search_keeps_its_own_orgs_open_clarifications_with_their_
         (
             "issue_comment",
             f"spring.{U8}.desk",
-            ("clarification", "acme/spring", None, uuid.UUID(int=8)),
+            ("question", "acme/spring", None, uuid.UUID(int=8)),
         ),
     ],
 )
 def test_an_event_about_a_thread_reads_as_the_change(
-    forgejo: ForgejoForge, kind: str, repository: str, expected: tuple[object, ...]
+    forgejo: ForgejoGitHost, kind: str, repository: str, expected: tuple[object, ...]
 ) -> None:
     body = json.dumps(
         {
@@ -916,13 +924,13 @@ def test_an_event_about_a_thread_reads_as_the_change(
     ],
 )
 def test_an_event_about_anything_else_reads_as_nothing(
-    forgejo: ForgejoForge, kind: str, body: bytes
+    forgejo: ForgejoGitHost, kind: str, body: bytes
 ) -> None:
     assert forgejo.threads.read_event(kind, body) is None
 
 
 async def test_roles_and_labels_that_exist_are_kept_on_a_rerun(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -944,15 +952,15 @@ async def test_roles_and_labels_that_exist_are_kept_on_a_rerun(
 
     assert recorder.sent("POST", "/api/v1/orgs/acme/teams") == []
     labels = [body["name"] for body in recorder.sent("POST", "/api/v1/orgs/acme/labels")]
-    assert labels == ["clarification", "answered"]
+    assert labels == ["question", "answered"]
 
 
 async def test_a_place_to_submit_is_deleted_only_while_it_holds_no_submission(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     workspace, task = WorkspaceId(f"acme/spring/@{U8}"), TaskId("acme/spring/sum")
-    held = {"name": "submission/1", "commit": {"sha": "c-1", "created": "2026-09-30T10:00:00Z"}}
+    held = {"name": "submission/1", "message": NOTE, "commit": {"sha": "c-1"}}
     recorder.on("GET", f"{repo}/tags", ok([held]), ok([{"name": "v-other"}]))
     recorder.on("DELETE", repo, httpx.Response(204))
 
@@ -964,8 +972,24 @@ async def test_a_place_to_submit_is_deleted_only_while_it_holds_no_submission(
     assert recorder.calls().count(f"DELETE {repo}") == 1
 
 
+async def test_a_submission_whose_note_does_not_read_is_never_passed_over(
+    forgejo: ForgejoGitHost, recorder: Recorder
+) -> None:
+    repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
+    workspace, task = WorkspaceId(f"acme/spring/@{U8}"), TaskId("acme/spring/sum")
+    held = {"name": "submission/1", "message": "by hand", "commit": {"sha": "c-1"}}
+    recorder.on("GET", f"{repo}/tags", ok([held]))
+
+    with pytest.raises(Misconfigured, match="submission/1"):
+        await forgejo.workspaces.list_submissions(workspace, task)
+    with pytest.raises(Misconfigured):
+        await forgejo.workspaces.delete_submission_place(workspace, task)
+
+    assert f"DELETE {repo}" not in recorder.calls()
+
+
 async def test_a_place_to_submit_not_there_is_no_error(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     recorder.on("GET", f"{repo}/tags", ok({"message": "not found"}, 404))
@@ -977,15 +1001,15 @@ async def test_a_place_to_submit_not_there_is_no_error(
     assert f"DELETE {repo}" not in recorder.calls()
 
 
-async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commit(
-    forgejo: ForgejoForge, recorder: Recorder
+async def test_a_submission_is_written_as_the_entrant_and_named_at_that_commit(
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     created = "2026-09-30T10:00:00Z"
     first = {"name": "submission/1", "commit": {"sha": "c-1", "created": created}}
     second = {
         "name": "submission/2",
-        "message": "idempotency_key: key-12345678\n",
+        "message": NOTE,
         "commit": {"sha": "c-bob", "created": created},
     }
     recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-0"}}))
@@ -1005,7 +1029,7 @@ async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commi
         WorkspaceId(f"acme/spring/@{U8}"),
         TaskId("acme/spring/sum"),
         {"main.py": b"x"},
-        key="key-12345678",
+        Note("key-12345678", NOW, 8, (UPLOAD,)),
     )
 
     assert (submission.id, submission.number, submission.version) == (
@@ -1013,10 +1037,7 @@ async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commi
         2,
         "c-bob",
     )
-    assert (submission.key, submission.at) == (
-        "key-12345678",
-        datetime(2026, 9, 30, 10, tzinfo=UTC),
-    )
+    assert submission.note == Note("key-12345678", NOW, 8, (UPLOAD,))
     assert recorder.headers("POST", f"{repo}/contents") == ["Bearer access"]
     [written] = recorder.sent("POST", f"{repo}/contents")
     assert [(entry["operation"], entry["path"]) for entry in written["files"]] == [
@@ -1027,19 +1048,19 @@ async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commi
         {
             "tag_name": "submission/2",
             "target": "c-bob",
-            "message": "idempotency_key: key-12345678\n",
+            "message": NOTE,
         }
     ]
     assert recorder.headers("POST", f"{repo}/tags") == ["token admin"]
 
 
 async def test_a_submissions_uploads_are_listed_in_a_commit_after_its_files(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     listed = {
         "name": "submission/2",
-        "message": "idempotency_key: key-12345678\n",
+        "message": NOTE,
         "commit": {"sha": "c-listed", "created": "2026-09-30T10:00:00Z"},
     }
     recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-0"}}))
@@ -1064,7 +1085,7 @@ async def test_a_submissions_uploads_are_listed_in_a_commit_after_its_files(
         WorkspaceId(f"acme/spring/@{U8}"),
         TaskId("acme/spring/sum"),
         {"files/data/big file.bin": pointer, "submission.json": b"{}"},
-        key="key-12345678",
+        Note("key-12345678", NOW, 8, (UPLOAD,)),
     )
 
     assert submission.version == "c-listed"
@@ -1084,12 +1105,12 @@ async def test_a_submissions_uploads_are_listed_in_a_commit_after_its_files(
 
 
 async def test_a_submission_number_another_took_first_is_taken_by_the_next(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     commit = {"sha": "c-bob", "created": "2026-09-30T10:00:00Z"}
     raced = {"name": "submission/1", "commit": {"sha": "c-other", "created": commit["created"]}}
-    mine = {"name": "submission/2", "message": "idempotency_key: key-12345678\n", "commit": commit}
+    mine = {"name": "submission/2", "message": NOTE, "commit": commit}
     recorder.on("GET", f"{repo}/branches/main", ok({}, 404))
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-bob"}}))
     recorder.on("GET", f"{repo}/tags", ok([]), ok([raced]), ok([raced, mine]))
@@ -1100,7 +1121,7 @@ async def test_a_submission_number_another_took_first_is_taken_by_the_next(
         WorkspaceId(f"acme/spring/@{U8}"),
         TaskId("acme/spring/sum"),
         {"main.py": b"x"},
-        key="key-12345678",
+        Note("key-12345678", NOW, 8, (UPLOAD,)),
     )
 
     assert submission.number == 2
@@ -1113,7 +1134,7 @@ async def test_a_submission_number_another_took_first_is_taken_by_the_next(
 
 
 async def test_the_submissions_are_listed_with_their_keys_and_a_file_is_read_at_its_commit(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     commit = {"sha": "c-2", "created": "2026-09-30T10:00:00Z"}
@@ -1124,11 +1145,15 @@ async def test_the_submissions_are_listed_with_their_keys_and_a_file_is_read_at_
             [
                 {
                     "name": "submission/2",
-                    "message": "idempotency_key: k-2222222\n",
+                    "message": NOTE,
                     "commit": commit,
                 },
                 {"name": "scratch", "commit": commit},
-                {"name": "submission/1", "commit": {**commit, "sha": "c-1"}},
+                {
+                    "name": "submission/1",
+                    "message": NOTE.replace("12345678", "11111111"),
+                    "commit": {**commit, "sha": "c-1"},
+                },
             ]
         ),
     )
@@ -1150,24 +1175,18 @@ async def test_the_submissions_are_listed_with_their_keys_and_a_file_is_read_at_
             AsUser(8, _credential()), listed[1].id, "files/submission/main.py", max_size=0
         )
 
-    assert [(made.number, made.version, made.key) for made in listed] == [
-        (1, "c-1", None),
-        (2, "c-2", "k-2222222"),
+    assert [(made.number, made.version, made.note.key) for made in listed] == [
+        (1, "c-1", "key-11111111"),
+        (2, "c-2", "key-12345678"),
     ]
     assert content == b"x"
     read = next(request for request in recorder.seen if "/media/" in request.url.path)
     assert read.url.params["ref"] == "c-2"
-    blob = await forgejo.workspaces.read_submission_blob(
-        AsUser(8, _credential()), listed[1].id, "files/submission/main.py", max_size=1
-    )
-    assert blob == b"p"
-    raw = next(request for request in recorder.seen if "/raw/" in request.url.path)
-    assert raw.url.params["ref"] == "c-2"
     assert read.headers["Authorization"] == "Bearer access"
 
 
 async def test_a_publication_tags_the_saved_commit_with_its_note_and_writes_nothing(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     created = "2026-09-29T10:00:00Z"
@@ -1213,7 +1232,7 @@ async def test_a_publication_tags_the_saved_commit_with_its_note_and_writes_noth
 
 
 async def test_a_task_is_made_bare_and_secured_with_what_is_missing(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("GET", "/api/v1/orgs/acme", ok({"username": "acme"}))
@@ -1259,7 +1278,7 @@ async def test_a_task_is_made_bare_and_secured_with_what_is_missing(
         f"PUT /api/v1/teams/{team}/repos/acme/spring.sum.task" for team in (1, 2, 4, 5, 6)
     ]
     # Every branch, the default one among them, and every tag is the
-    # platform's alone, so nobody pushes a workflow of their own (P12, P30).
+    # platform's alone, so nobody pushes a workflow of their own.
     assert f"GET {repo}/branch_protections/main" not in recorder.calls()
     assert recorder.sent("POST", f"{repo}/branch_protections") == [
         {"rule_name": "**", **PLATFORM_ONLY}
@@ -1293,7 +1312,7 @@ def _contest_teams_attached(recorder: Recorder) -> None:
 
 
 async def test_a_place_already_written_by_the_platform_alone_is_left_as_it_is(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.contest"
     _contest_teams_attached(recorder)
@@ -1308,7 +1327,7 @@ async def test_a_place_already_written_by_the_platform_alone_is_left_as_it_is(
 
 @pytest.mark.parametrize(("named", "put_back"), [([], 0), (["platform-account", "mallory"], 1)])
 async def test_a_workflows_protections_read_without_the_platform_are_left_unless_they_name_another(
-    forgejo: ForgejoForge, recorder: Recorder, named: list[str], put_back: int
+    forgejo: ForgejoGitHost, recorder: Recorder, named: list[str], put_back: int
 ) -> None:
     """Forgejo names only a repository's readers in who may push, merge or
     tag, which leaves the platform out of a person's workflow's lists though
@@ -1330,7 +1349,7 @@ async def test_a_workflows_protections_read_without_the_platform_are_left_unless
 
 
 async def test_a_new_place_is_protected_for_the_platform_alone(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.contest"
     _contest_teams_attached(recorder)
@@ -1348,7 +1367,7 @@ async def test_a_new_place_is_protected_for_the_platform_alone(
     [({"branch_name": "main"}, 1), ({"branch_name": "main", **PLATFORM_ONLY}, 0)],
 )
 async def test_a_protection_another_maker_put_on_a_new_place_meanwhile_is_put_right(
-    forgejo: ForgejoForge, recorder: Recorder, found: dict[str, object], put_back: int
+    forgejo: ForgejoGitHost, recorder: Recorder, found: dict[str, object], put_back: int
 ) -> None:
     repo = "/api/v1/repos/acme/spring.contest"
     _contest_teams_attached(recorder)
@@ -1367,7 +1386,7 @@ async def test_a_protection_another_maker_put_on_a_new_place_meanwhile_is_put_ri
 
 @pytest.mark.parametrize("email", ["ada@acme.test", None])
 async def test_a_save_the_platform_writes_for_someone_names_them_by_their_private_address(
-    forgejo: ForgejoForge, recorder: Recorder, email: str | None
+    forgejo: ForgejoGitHost, recorder: Recorder, email: str | None
 ) -> None:
     """Forgejo's own address for an account that keeps its address private,
     which it knows for theirs as well, so a commit never shows the address
@@ -1391,7 +1410,7 @@ async def test_a_save_the_platform_writes_for_someone_names_them_by_their_privat
     )
 
     (sent,) = recorder.sent("POST", f"{repo}/contents")
-    person = {"name": "Ada L", "email": "ada@noreply.forge.test"}
+    person = {"name": "Ada L", "email": "ada@noreply.forgejo.test"}
     assert (sent["author"], sent["committer"]) == (person, person)
     assert recorder.headers("POST", f"{repo}/contents") == ["token admin"]
 
@@ -1399,7 +1418,7 @@ async def test_a_save_the_platform_writes_for_someone_names_them_by_their_privat
 @pytest.mark.parametrize("permission", ["write", "admin", "owner", "read", "none", None])
 @pytest.mark.parametrize("many", [False, True])
 async def test_a_persons_write_checks_current_permission_before_writing(
-    forgejo: ForgejoForge, recorder: Recorder, permission: str | None, many: bool
+    forgejo: ForgejoGitHost, recorder: Recorder, permission: str | None, many: bool
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("GET", f"{repo}/contents/task.yaml", ok({}, 404))
@@ -1444,7 +1463,7 @@ async def test_a_persons_write_checks_current_permission_before_writing(
 
 @pytest.mark.parametrize("many", [False, True])
 async def test_a_platform_write_without_a_person_does_not_check_permissions(
-    forgejo: ForgejoForge, recorder: Recorder, many: bool
+    forgejo: ForgejoGitHost, recorder: Recorder, many: bool
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("GET", f"{repo}/contents/task.yaml", ok({}, 404))
@@ -1475,7 +1494,7 @@ async def test_a_platform_write_without_a_person_does_not_check_permissions(
 
 
 async def test_a_save_is_one_commit_carrying_each_files_blob(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-2"}}))
@@ -1528,13 +1547,13 @@ async def test_a_save_is_one_commit_carrying_each_files_blob(
     ids=["made", "changed", "removed"],
 )
 async def test_a_saves_list_of_large_files_comes_out_before_its_files_and_back_after(
-    forgejo: ForgejoForge,
+    forgejo: ForgejoGitHost,
     recorder: Recorder,
     listed: bytes | None,
     token: str | None,
     operations: list[tuple[str, str]],
 ) -> None:
-    # The forge applies the list as it stands at each file it writes, and
+    # Forgejo applies the list as it stands at each file it writes, and
     # `-` sorts before `.`, so the order is not the paths'.
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-2"}}))
@@ -1558,7 +1577,7 @@ async def test_a_saves_list_of_large_files_comes_out_before_its_files_and_back_a
 
 
 async def test_the_files_at_a_version_are_read_page_by_page(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-1"}}))
@@ -1590,7 +1609,7 @@ async def test_the_files_at_a_version_are_read_page_by_page(
 
 
 async def test_contests_and_tasks_are_listed_by_a_search_of_what_the_caller_sees(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """A search matches the part anywhere in a name, so the answer is checked
     name by name; the org's number is read once.
@@ -1642,7 +1661,7 @@ async def test_contests_and_tasks_are_listed_by_a_search_of_what_the_caller_sees
 
 
 async def test_a_write_the_host_refuses_as_moved_is_read_again_and_repeated(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-0"}}))
@@ -1653,7 +1672,11 @@ async def test_a_write_the_host_refuses_as_moved_is_read_again_and_repeated(
         ok({"message": "the tree moved"}, 409),
         ok({"commit": {"sha": "c-2"}}),
     )
-    made = {"name": "submission/1", "commit": {"sha": "c-2", "created": "2026-09-30T10:00:00Z"}}
+    made = {
+        "name": "submission/1",
+        "message": NOTE,
+        "commit": {"sha": "c-2", "created": "2026-09-30T10:00:00Z"},
+    }
     recorder.on("GET", f"{repo}/tags", ok([]), ok([made]))
 
     submission = await forgejo.workspaces.record_submission(
@@ -1661,7 +1684,7 @@ async def test_a_write_the_host_refuses_as_moved_is_read_again_and_repeated(
         WorkspaceId(f"acme/spring/@{U8}"),
         TaskId("acme/spring/sum"),
         {"main.py": b"x"},
-        key="key-12345678",
+        Note("key-12345678", NOW, 8, (UPLOAD,)),
     )
 
     assert submission.id == f"acme/spring/@{U8}/sum#1"
@@ -1671,7 +1694,7 @@ async def test_a_write_the_host_refuses_as_moved_is_read_again_and_repeated(
 
 
 async def test_a_workflow_under_a_person_is_made_and_written_by_the_platform_in_their_name(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/ada/classic.workflow"
     recorder.on("GET", "/api/v1/orgs/ada", ok({"message": "no such org"}, 404))
@@ -1690,13 +1713,13 @@ async def test_a_workflow_under_a_person_is_made_and_written_by_the_platform_in_
     assert "POST /api/v1/user/repos" not in recorder.calls()
     assert recorder.headers("POST", f"{repo}/contents") == ["token admin"]
     (sent,) = recorder.sent("POST", f"{repo}/contents")
-    assert sent["author"] == {"name": "Ada", "email": "ada@noreply.forge.test"}
+    assert sent["author"] == {"name": "Ada", "email": "ada@noreply.forgejo.test"}
     assert f"POST {repo}/branch_protections" not in recorder.calls()
     assert recorder.headers("PUT", f"{repo}/topics/unicon-workflow") == ["token admin"]
 
 
 async def test_a_create_whose_repository_another_maker_filled_first_writes_nothing(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     recorder.on("GET", "/api/v1/orgs/acme", ok({"username": "acme"}))
@@ -1731,7 +1754,7 @@ LOST_PUSH = (
     ("message", "error"), [(LOST_PUSH, Conflict), ("PushRejected Error: hook declined", Forbidden)]
 )
 async def test_the_later_of_two_first_commits_is_a_conflict(
-    forgejo: ForgejoForge, recorder: Recorder, message: str, error: type[Exception]
+    forgejo: ForgejoGitHost, recorder: Recorder, message: str, error: type[Exception]
 ) -> None:
     """Both makers find the empty repository, and Forgejo refuses the later
     first commit as a rejected push; any other rejected push stays refused."""
@@ -1750,7 +1773,7 @@ async def test_the_later_of_two_first_commits_is_a_conflict(
 
 
 async def test_an_org_workflow_is_made_marked_and_written_by_the_platform(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     recorder.on("GET", "/api/v1/orgs/acme", ok({"username": "acme"}))
@@ -1786,7 +1809,7 @@ def _workflow_repo(recorder: Recorder, push: bool) -> str:
 
 
 async def test_a_workflows_files_and_versions_are_written_as_the_platform_for_its_writer(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = _workflow_repo(recorder, push=True)
     recorder.on("GET", "/api/v1/users/search", ok({"data": [USER]}))
@@ -1802,13 +1825,13 @@ async def test_a_workflows_files_and_versions_are_written_as_the_platform_for_it
     assert recorder.headers("GET", repo) == ["Bearer access"] * 2
     assert recorder.headers("POST", f"{repo}/contents") == ["token admin"]
     (sent,) = recorder.sent("POST", f"{repo}/contents")
-    assert sent["author"] == {"name": "Ada", "email": "ada@noreply.forge.test"}
+    assert sent["author"] == {"name": "Ada", "email": "ada@noreply.forgejo.test"}
     assert recorder.headers("POST", f"{repo}/tags") == ["token admin"]
     assert recorder.sent("POST", f"{repo}/tags") == [{"tag_name": "v1", "target": "c" * 40}]
 
 
 async def test_someone_who_only_reads_a_workflow_writes_nothing_to_it(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     _workflow_repo(recorder, push=False)
     observer = AsUser(8, _credential())
@@ -1825,7 +1848,7 @@ async def test_someone_who_only_reads_a_workflow_writes_nothing_to_it(
 
 
 async def test_a_workflow_is_locked_for_the_platform_with_every_branch_and_version(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/ada/classic.workflow"
     recorder.on("GET", f"{repo}/branch_protections/**", ok({}, 404))
@@ -1844,7 +1867,7 @@ async def test_a_workflow_is_locked_for_the_platform_with_every_branch_and_versi
 
 
 async def test_a_spent_refresh_is_forbidden_and_a_wrong_registration_is_misconfigured(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "POST",
@@ -1859,7 +1882,7 @@ async def test_a_spent_refresh_is_forbidden_and_a_wrong_registration_is_misconfi
 
 
 async def test_a_sign_in_exchanges_the_code_and_reads_the_nonce(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     claims = base64.urlsafe_b64encode(b'{"nonce":"n-1"}').decode().rstrip("=")
     recorder.on(
@@ -1882,12 +1905,12 @@ async def test_a_sign_in_exchanges_the_code_and_reads_the_nonce(
     assert signed.nonce == "n-1"
     form = recorder.seen[0].content.decode()
     assert "code_verifier=v" in form and "client_secret=secret" in form
-    assert forgejo.identity.sign_up_url() == "http://forge.test/user/sign_up"
-    assert forgejo.identity.public_url() == "http://forge.test"
+    assert forgejo.identity.sign_up_url() == "http://forgejo.test/user/sign_up"
+    assert forgejo.identity.public_url() == "http://forgejo.test"
 
 
 async def test_a_deleted_person_loses_what_they_own_and_keeps_what_others_read(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [USER]}))
     recorder.on("GET", "/api/v1/users/ada/repos", ok([{"name": "classic.workflow"}]))
@@ -1907,30 +1930,8 @@ async def test_a_deleted_person_loses_what_they_own_and_keeps_what_others_read(
 CAROL = {"id": 9, "login": "carol", "full_name": "", "email": None}
 
 
-async def test_an_event_push_is_made_once_for_the_org(
-    forgejo: ForgejoForge, recorder: Recorder
-) -> None:
-    url = "http://backend:8000/api/v1/events/forge/acme"
-    recorder.on(
-        "GET",
-        "/api/v1/orgs/acme/hooks",
-        ok([]),
-        ok([{"id": 3, "config": {"url": url}}]),
-    )
-
-    await forgejo.orgs.create_event_push(OrgId("acme"), url=url, secret="s3cret")
-    await forgejo.orgs.create_event_push(OrgId("acme"), url=url, secret="s3cret")
-
-    assert recorder.calls().count("POST /api/v1/orgs/acme/hooks") == 1
-    (sent,) = recorder.sent("POST", "/api/v1/orgs/acme/hooks")
-    assert sent["type"] == "forgejo"
-    assert sent["active"] is True
-    assert sent["config"] == {"url": url, "content_type": "json", "secret": "s3cret"}
-    assert set(sent["events"]) >= {"push", "create", "delete", "issues", "issue_comment"}
-
-
 async def test_an_orgs_own_fields_are_read_as_the_platform(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -1951,7 +1952,7 @@ async def test_an_orgs_own_fields_are_read_as_the_platform(
 
 
 async def test_an_org_is_deleted_and_one_not_there_is_no_error(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/orgs/acme/repos", ok([]), ok([]), ok({}, 404))
     recorder.on("DELETE", "/api/v1/orgs/acme", httpx.Response(204), ok({}, 404))
@@ -1964,7 +1965,7 @@ async def test_an_org_is_deleted_and_one_not_there_is_no_error(
 
 
 async def test_an_org_that_still_holds_a_place_is_refused(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/orgs/acme/repos", ok([{"name": "spring.contest"}]))
 
@@ -1975,7 +1976,7 @@ async def test_an_org_that_still_holds_a_place_is_refused(
 
 
 async def test_a_place_is_deleted_with_its_own_teams_and_no_others(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -2007,7 +2008,7 @@ async def test_a_place_is_deleted_with_its_own_teams_and_no_others(
 
 
 async def test_a_place_whose_repository_stays_gets_its_teams_back_with_their_members(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     contest = [
         {"id": 1, "name": "acme.spring-admin"},
@@ -2046,7 +2047,7 @@ async def test_a_place_whose_repository_stays_gets_its_teams_back_with_their_mem
     ]
 
 
-async def test_a_place_not_there_is_no_error(forgejo: ForgejoForge, recorder: Recorder) -> None:
+async def test_a_place_not_there_is_no_error(forgejo: ForgejoGitHost, recorder: Recorder) -> None:
     recorder.on("GET", "/api/v1/orgs/acme/teams/search", ok({"data": []}))
     recorder.on("DELETE", "/api/v1/repos/acme/spring.contest", ok({}, 404))
 
@@ -2056,7 +2057,7 @@ async def test_a_place_not_there_is_no_error(forgejo: ForgejoForge, recorder: Re
 
 
 async def test_a_role_is_revoked_from_its_own_team_and_no_other(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -2075,7 +2076,7 @@ async def test_a_role_is_revoked_from_its_own_team_and_no_other(
 
 
 async def test_anyones_roles_are_read_in_one_listing_the_platform_asks_for_them(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, "id": 8, "login": "bob"}]}))
     recorder.on(
@@ -2099,7 +2100,7 @@ async def test_anyones_roles_are_read_in_one_listing_the_platform_asks_for_them(
 
 
 async def test_an_account_is_created_and_found_by_its_name(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("POST", "/api/v1/admin/users", ok(CAROL, 201))
     recorder.on("GET", "/api/v1/users/search", ok({"data": [CAROL]}))
@@ -2119,7 +2120,7 @@ async def test_an_account_is_created_and_found_by_its_name(
 
 
 async def test_a_name_goes_into_a_path_quoted_whole_and_a_dot_segment_reaches_nothing(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/bob/repos?x#y", ok({**USER, "login": "bob/repos?x#y"}))
     content = base64.b64encode(b"x").decode()
@@ -2146,7 +2147,7 @@ async def test_a_name_goes_into_a_path_quoted_whole_and_a_dot_segment_reaches_no
 
 
 async def test_a_version_is_read_at_its_tags_commit_whatever_its_name_spells(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     named, tagged = "a" * 40, "b" * 40
@@ -2163,7 +2164,7 @@ async def test_a_version_is_read_at_its_tags_commit_whatever_its_name_spells(
 
 
 async def test_a_workflows_files_but_no_link_are_listed_and_read_at_the_commit_given(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     commit = "c" * 40
@@ -2206,7 +2207,7 @@ async def test_a_workflows_files_but_no_link_are_listed_and_read_at_the_commit_g
 
 
 async def test_a_workflows_files_are_read_at_a_commit_and_never_at_a_name(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     recorder.on("GET", repo, ok({"name": "grading.workflow", "topics": ["unicon-workflow"]}))
@@ -2223,7 +2224,7 @@ async def test_a_workflows_files_are_read_at_a_commit_and_never_at_a_name(
 
 
 async def test_a_workflows_readme_start_is_read_as_a_range_of_its_media_at_a_commit(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     commit = "c" * 40
@@ -2246,7 +2247,7 @@ async def test_a_workflows_readme_start_is_read_as_a_range_of_its_media_at_a_com
 
 
 async def test_a_workflow_version_is_the_commit_its_tag_stands_at(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     recorder.on("GET", repo, ok({"name": "grading.workflow", "topics": ["unicon-workflow"]}))
@@ -2269,7 +2270,7 @@ async def test_a_workflow_version_is_the_commit_its_tag_stands_at(
 
 @pytest.mark.parametrize("user_id", [0, -1])
 async def test_an_id_no_user_can_have_is_no_user_and_asks_nothing(
-    forgejo: ForgejoForge, recorder: Recorder, user_id: int
+    forgejo: ForgejoGitHost, recorder: Recorder, user_id: int
 ) -> None:
     """Forgejo's search filters by `uid` only when it is above 0, so 0
     answers whoever comes first."""
@@ -2281,7 +2282,7 @@ async def test_an_id_no_user_can_have_is_no_user_and_asks_nothing(
 
 
 async def test_a_search_answering_another_user_is_no_user(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on("GET", "/api/v1/users/search", ok({"data": [USER]}))
 
@@ -2290,7 +2291,7 @@ async def test_a_search_answering_another_user_is_no_user(
 
 
 async def test_reading_a_folder_as_a_file_or_a_file_as_a_folder_is_not_found(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """Forgejo's contents answer a list for a folder and one entry for a
     file, so either asked as the other is not there, as the fake says."""
@@ -2305,7 +2306,7 @@ async def test_reading_a_folder_as_a_file_or_a_file_as_a_folder_is_not_found(
 
 
 async def test_a_file_over_forgejos_inline_size_is_read_whole_through_the_raw_endpoint(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """Forgejo's contents leave `content` empty past its largest inline blob
     (10 MiB by default), and so does its blobs endpoint, each with the right
@@ -2339,7 +2340,7 @@ async def test_a_file_over_forgejos_inline_size_is_read_whole_through_the_raw_en
 
 
 async def test_a_short_read_of_a_file_is_an_error_never_its_content(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """A file whose bytes do not come back whole is not read as fewer bytes."""
     repo = "/api/v1/repos/acme/spring.contest"
@@ -2355,10 +2356,10 @@ async def test_a_short_read_of_a_file_is_an_error_never_its_content(
 
 
 async def test_a_read_names_the_commit_holding_the_file_and_a_door_reads_it_there(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """A read names the commit that last changed the file, or the version it
-    was read at when the forge names none; the door is the media endpoint
+    was read at when Forgejo names none; the door is the media endpoint
     for the file at that commit, a large-file upload's bytes included, with
     each segment quoted and the person's own credential, and calls nothing.
     """
@@ -2384,11 +2385,11 @@ async def test_a_read_names_the_commit_holding_the_file_and_a_door_reads_it_ther
     assert len(recorder.seen) == seen
 
 
-async def test_a_read_at_a_name_the_forge_names_no_commit_for_names_no_version(
-    forgejo: ForgejoForge, recorder: Recorder
+async def test_a_read_at_a_name_the_git_host_names_no_commit_for_names_no_version(
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """A branch's or a tag's name moves, so a read at one with no commit
-    from the forge gives no version a download could be refused at."""
+    from Forgejo gives no version a download could be refused at."""
     repo = "/api/v1/repos/acme/spring.sum.task"
     recorder.on(
         "GET", f"{repo}/contents/data/a.txt", ok({"type": "file", "sha": "b-1", "content": "eA=="})
@@ -2402,7 +2403,7 @@ async def test_a_read_at_a_name_the_forge_names_no_commit_for_names_no_version(
 
 
 async def test_a_listing_names_the_commit_holding_each_file_as_listed(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
     commit = "e" * 40
@@ -2428,7 +2429,7 @@ async def test_a_listing_names_the_commit_holding_each_file_as_listed(
 
 
 async def test_a_listing_gives_each_files_blob_as_its_token_and_a_folder_none(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "GET",
@@ -2447,7 +2448,7 @@ async def test_a_listing_gives_each_files_blob_as_its_token_and_a_folder_none(
 
 
 async def test_blobs_are_read_many_to_a_call_within_the_urls_length(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     path = "/api/v1/repos/acme/spring.sum.task/git/blobs"
     shas = [f"{index:040x}" for index in range(100)]
@@ -2469,7 +2470,7 @@ async def test_blobs_are_read_many_to_a_call_within_the_urls_length(
         PLATFORM, TaskId("acme/spring/sum"), [ConflictToken(sha) for sha in shas]
     )
 
-    # 45 SHA-1s fit one URL, so 100 take three calls; one the forge did not
+    # 45 SHA-1s fit one URL, so 100 take three calls; one Forgejo did not
     # answer for is left out.
     asked = [request.url.params["shas"] for request in recorder.seen]
     assert len(asked) == 3
@@ -2480,7 +2481,7 @@ async def test_blobs_are_read_many_to_a_call_within_the_urls_length(
 
 
 async def test_an_account_whose_email_is_taken_is_a_conflict_as_a_taken_name_is(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     recorder.on(
         "POST",
@@ -2497,7 +2498,7 @@ async def test_an_account_whose_email_is_taken_is_a_conflict_as_a_taken_name_is(
 
 
 async def test_removing_a_file_with_no_token_is_a_conflict_while_it_is_there(
-    forgejo: ForgejoForge, recorder: Recorder
+    forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     """As the fake and the port say: no token means "not there", so a file
     that is there has moved since, and one that is not cannot be removed."""
@@ -2519,7 +2520,7 @@ async def test_removing_a_file_with_no_token_is_a_conflict_while_it_is_there(
 
 @pytest.mark.parametrize("query", ["", "needle"])
 async def test_workflow_search_filters_one_page_and_keeps_its_next_page(
-    forgejo: ForgejoForge, recorder: Recorder, query: str
+    forgejo: ForgejoGitHost, recorder: Recorder, query: str
 ) -> None:
     ada = AsUser(7, _credential())
     workflow = {
@@ -2549,3 +2550,41 @@ async def test_workflow_search_filters_one_page_and_keeps_its_next_page(
     assert "is_private" not in request.url.params
     assert request.url.params["q"] == (query or "unicon-workflow")
     assert request.url.params.get("topic") == ("true" if not query else None)
+
+
+PACKAGE_REPO = "/api/v1/repos/unicon/packages"
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        ok({"message": "branch already exists [name: lock-1]"}, 422),
+        ok({"message": LOST_PUSH}, 403),
+        ok({"message": "PushOutOfDate Error: exit status 1"}, 500),
+    ],
+    ids=["exists", "lost-push", "out-of-date"],
+)
+async def test_packages_another_save_names_at_the_same_moment_count_as_named(
+    forgejo: ForgejoGitHost, recorder: Recorder, answer: httpx.Response
+) -> None:
+    """Forgejo 17.0.1's three answers to the later of two."""
+    pieces = {"a" * 64: 5}
+    branch = f"{PACKAGE_REPO}/branches/lock-{hashlib.sha256(('a' * 64).encode()).hexdigest()}"
+    recorder.on("GET", branch, ok({}, 404), ok({"name": "lock"}))
+    recorder.on("POST", f"{PACKAGE_REPO}/contents", answer)
+
+    await forgejo.uploads.name_packages(pieces)
+
+    assert recorder.calls() == [f"GET {branch}", f"POST {PACKAGE_REPO}/contents", f"GET {branch}"]
+
+
+async def test_packages_that_could_not_be_named_are_no_success(
+    forgejo: ForgejoGitHost, recorder: Recorder
+) -> None:
+    pieces = {"a" * 64: 5}
+    branch = f"{PACKAGE_REPO}/branches/lock-{hashlib.sha256(('a' * 64).encode()).hexdigest()}"
+    recorder.on("GET", branch, ok({}, 404))
+    recorder.on("POST", f"{PACKAGE_REPO}/contents", ok({}, 502))
+
+    with pytest.raises(Unavailable):
+        await forgejo.uploads.name_packages(pieces)

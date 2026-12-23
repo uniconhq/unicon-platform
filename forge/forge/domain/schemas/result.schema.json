@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/uniconhq/runner/main/schemas/result.schema.json",
+  "$id": "https://raw.githubusercontent.com/uniconhq/forge/main/forge/domain/schemas/result.schema.json",
   "title": "Unicon grading result",
-  "description": "What a grading's result is, kept whole on its gradings row: a run task's, which the forge builds itself once the grading's pipeline has ended (result_v6).",
+  "description": "What a grading's result is, kept whole on its gradings row: a run task's, which forge builds itself once the grading's pipeline has ended (result_v6).",
   "type": "object",
   "required": ["schema_version"],
   "properties": {
@@ -25,7 +25,7 @@
       "additionalProperties": { "type": "number" }
     },
     "result_v6": {
-      "description": "A run task's result, which the forge builds itself once a grading's pipeline has ended, from what each step's outputs.json held, its own and the ones the store held for an item it would have done again. Every run the pipeline grades, with the reports its steps wrote; the reports of steps done once; and an error exactly when a run's state is system_error.",
+      "description": "A run task's result, which forge builds itself once a grading's pipeline has ended, from what each step's outputs.json held, its own and the ones the store held for an item it would have done again. Every run the pipeline grades, with the reports its steps wrote; the reports of steps done once; and an error exactly when a run's state is system_error.",
       "type": "object",
       "required": ["schema_version", "runs", "once", "error", "run_log"],
       "additionalProperties": false,
@@ -42,22 +42,16 @@
         },
         "once": { "$ref": "#/$defs/once_result" },
         "error": {
-          "description": "One sentence for staff naming the first step that faulted or gave nothing for a run, when one did, otherwise null. Never shown to an entrant.",
+          "description": "One sentence for organisers naming the first step that faulted or gave nothing for a run, when one did, otherwise null. Never shown to an entrant.",
           "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }]
         },
         "run_log": {
-          "description": "Where the run's log went, or null. A run task's steps' logs stay with the CI, so the forge writes null.",
+          "description": "Where the run's log went, or null. A run task's steps' logs stay with the CI, so forge writes null.",
           "type": ["string", "null"],
           "format": "uri"
         },
-        "packages": {
-          "description": "A save's steps that build packages and did not finish, each its build's log, which names the package; left out when every one finished.",
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string" }
-        },
         "checks": {
-          "description": "A save's pipeline's checks, one per check of the task in its order, each graded as an entrant's submission through the copies of the steps graded per submission, and left out when the task has none or packages did not build.",
+          "description": "A save's pipeline's checks, one per check of the task in its order, each graded as an entrant's submission through the copies of the steps graded per submission, and left out when the task has none.",
           "type": "array",
           "items": { "$ref": "#/$defs/check_result" }
         }

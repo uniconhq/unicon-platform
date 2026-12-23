@@ -1,53 +1,25 @@
-"""The leaderboard half of the structural check (SIMPLER-CORE.md 10.1, the
-leaderboards note's 5.3 to 5.5 and 6.2): a contest's leaderboards against
-the catalogue, as far as `contest.yaml` alone says. What needs a task's own
-file, such as whether `islands.solved` is one of its values, is checked
-across files (`forge.domain.leaderboard_checks`).
+"""The leaderboard half of the structural check: a contest's leaderboards
+against the catalogue, as far as `contest.yaml` alone says. What needs a
+task's own file is checked across files (`forge.domain.leaderboard_task_check`).
 
-- **Kinds.** Every node is a block the catalogue has in a form a leaderboard may
-  use (`Scope`), or a leaf a leaderboard reads; each input is given what it
-  takes: a number, a task's results (`{results: <task>}`), a submission's
-  results, either, or `best_each`'s value and directions. A pick gives a
-  submission's results, `otherwise` what both its inputs give, and every
-  other block a number.
-- **Names.** The contest's tasks, its leaderboard keys and a leaderboard's columns are
-  one set of names, so `a` in `a.b` is always known; two names that read
-  the same once each `-` is written `_` are refused too, since formula
-  text writes them so.
-- **`t.v`,** `{value: [<task>, <name>]}`, is read only inside a `where`, a
-  `by` or a fold's `of` of a block over that task's results, and means the
-  submission the innermost such block is looking at.
-- **No loops,** within a leaderboard or across leaderboards, and a column read from
-  another leaderboard is one that leaderboard has.
-- **`sort` and `display`:** each names a column of the leaderboard, once, never
-  a pick column, and every sort key is displayed.
-
-A leaderboard whose check finds anything, or that reads a column of such a
-leaderboard, is not worked out on read (`LeaderboardsCheck.readable`); the contest's
-save refuses it first. `LeaderboardsCheck.order` gives every column of the
-readable leaderboards after each column it reads, so they are worked out in one
-pass with no recursion between them. `LeaderboardsCheck.through` gives, for each
-column giving a submission's results, every value and fact any column of
-any leaderboard reads through it, which its picks read as well (guarantee 5);
-`LeaderboardsCheck.hiding` gives the same read by the leaderboards a read works out
-alone, which hide its picks where held back (stage 5 section 6, item 98).
-
-Each column's tree is at most `MOST_NODES` nodes and `MOST_DEPTH` deep,
-as a task's value is, a leaderboard has at most `MOST_COLUMNS` columns, and a
-contest at most `MOST_LEADERBOARDS` leaderboards, since every read of a leaderboard
-works out each column for each row.
+The contest's tasks, its leaderboard keys and a leaderboard's columns are one
+set of names, so `a` in `a.b` is always known; two names that read the same
+once each `-` is written `_` are refused too, since formula text writes them
+so.
 """
 
 from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from graphlib import CycleError, TopologicalSorter
 
 from forge.domain.blocks.catalogue import (
     ASC,
-    CATALOGUE,
     DESC,
     FACTS,
     PICKS,
     SKIP,
+    Block,
     BlockInput,
     Kind,
     Scope,
@@ -56,19 +28,18 @@ from forge.domain.blocks.check import (
     MOST_DEPTH,
     MOST_NODES,
     Found,
-    form_of,
-    forms_words,
+    block_given,
     leaf_of,
+    loop_from,
+    nodes_given,
     tree_size,
 )
-from forge.domain.blocks.formula_words import unreadable_problem
+from forge.domain.blocks.formula_words import NO_FORMULA, unreadable_problem
 from forge.domain.definitions import VALUE_NAME, Leaderboard
 from forge.domain.yaml_models import Path, is_number
 
 MOST_COLUMNS = 100
-"""The most columns one leaderboard has."""
 MOST_LEADERBOARDS = 20
-"""The most leaderboards a contest has."""
 
 ColumnRef = tuple[str, str]
 """A column by its leaderboard's key and its name."""
@@ -82,11 +53,8 @@ _LEAF_WORDS = (
 
 @dataclass(frozen=True, slots=True)
 class ColumnShape:
-    """What one column is, the same for every row: whether it gives a number
-    or a submission's results, and for the latter which tasks' submissions;
-    each task's value or fact it reads directly, through a pick or a
-    `best_each` included, by task; the tasks whose results it reads; and
-    the columns it reads, by leaderboard.
+    """What one column is, the same for every row. `reads` includes what it
+    reads through a pick or a `best_each`.
     """
 
     kind: Kind = Kind.NUMBER
@@ -99,12 +67,12 @@ class ColumnShape:
 @dataclass(frozen=True, slots=True)
 class LeaderboardsCheck:
     """Every problem with a contest's leaderboards, each at its path from
-    the top of `contest.yaml`; each column's shape, by leaderboard; the leaderboards
-    that are worked out on read; their columns in an order that has each
-    after every column it reads; for each column giving a submission's
-    results, the values and facts any column reads through it, from any
-    leaderboard, which its picks pass over a submission still waiting on
-    (guarantee 5); and the same by the leaderboard whose columns read them.
+    the top of `contest.yaml`, and what a read needs to work them out. A
+    leaderboard with a problem, or that reads a column of one, is not
+    `readable`. `order` has each column after every column it reads, so they
+    are worked out in one pass. `through` gives, for each column giving a
+    submission's results, the values and facts any column of any leaderboard
+    reads through it, which its picks pass over a submission still waiting on.
     """
 
     problems: Found
@@ -117,9 +85,9 @@ class LeaderboardsCheck:
     def hiding(self) -> dict[ColumnRef, frozenset[str]]:
         """What the leaderboards `order` works out read through each column giving
         a submission's results: a pick is hidden where one of these is held
-        back, so a leaderboard not read, staff's among them, hides no pick of a
-        leaderboard that is (item 98). Its picks still pass over a submission
-        waiting on anything in `through`, the same on every leaderboard."""
+        back, so a leaderboard not read, the organisers' among them, hides no pick of a
+        leaderboard that is. Its picks still pass over a submission waiting on
+        anything in `through`, the same on every leaderboard."""
         leaderboards = {leaderboard for leaderboard, _ in self.order}
         found: dict[ColumnRef, set[str]] = {}
         for leaderboard in leaderboards:
@@ -129,17 +97,17 @@ class LeaderboardsCheck:
 
     def reads(self, task: str, name: str) -> list[str]:
         """The leaderboards with a column reading `name` of `task`, directly or
-        through the columns it reads, another leaderboard's among them."""
+        through the columns it reads."""
         return self._leaderboards(lambda shape: (task, name) in shape.reads)
 
     def reading(self, task: str) -> list[str]:
         """The leaderboards with a column reading the results of `task`, directly
-        or through the columns it reads, another leaderboard's among them."""
+        or through the columns it reads."""
         return self._leaderboards(lambda shape: task in shape.tasks)
 
     def needed(self, leaderboards: Collection[str]) -> LeaderboardsCheck:
         """This, its `order` cut to the columns of `leaderboards` and every column
-        they read, so a read of some leaderboards works out no other."""
+        they read."""
         wanted = {
             (leaderboard, name)
             for leaderboard in leaderboards
@@ -155,7 +123,6 @@ class LeaderboardsCheck:
         return replace(self, order=tuple(each for each in self.order if each in wanted))
 
     def _leaderboards(self, hit: Callable[[ColumnShape], bool]) -> list[str]:
-        """The leaderboards with a column that `hit`s, or reads one that does."""
         found = {
             (leaderboard, name)
             for leaderboard, columns in self.shapes.items()
@@ -180,22 +147,18 @@ class LeaderboardsCheck:
 
 
 def column_at(leaderboard: str, named: object) -> ColumnRef:
-    """The column a `{column: ...}` leaf of `leaderboard` names: one of its own,
-    or `[<leaderboard>, <name>]` another's."""
     if isinstance(named, list) and len(named) == 2:
         return (str(named[0]), str(named[1]))
     return (leaderboard, str(named))
 
 
 def name_in_formula(name: str) -> str:
-    """A name as formula text writes it, each `-` as `_`."""
     return name.replace("-", "_")
 
 
 def check_leaderboards(
     leaderboards: Mapping[str, Leaderboard], tasks: Sequence[str]
 ) -> LeaderboardsCheck:
-    """Check a contest's `leaderboards`, by key, against its `tasks`, by id."""
     if len(leaderboards) > MOST_LEADERBOARDS:
         return LeaderboardsCheck(
             [
@@ -253,9 +216,6 @@ def column_label(leaderboard: str, column: ColumnRef) -> str:
 
 
 def _contest_names(leaderboards: Mapping[str, Leaderboard], tasks: Sequence[str]) -> Found:
-    """Leaderboard keys a formula would not read as a name, or that read
-    like a task or another key once `-` is `_`.
-    """
     found: Found = []
     seen: dict[str, str] = {}
     for task in tasks:
@@ -277,11 +237,9 @@ def _contest_names(leaderboards: Mapping[str, Leaderboard], tasks: Sequence[str]
 
 
 def _kinds(leaderboards: Mapping[str, Leaderboard]) -> dict[ColumnRef, tuple[Kind, frozenset[str]]]:
-    """What each column gives, read from its top block alone: a pick's
-    submission's results, with its task; what `otherwise` is given; another
-    column's; else a number. Read before the full check, so a column may be
-    read before the one it reads is checked; a loop reads as a number, and
-    is refused on its own.
+    """What each column gives, read from its top block alone. Read before the
+    full check, so a column may be read before the one it reads is checked; a
+    loop reads as a number, and is refused on its own.
     """
     found: dict[ColumnRef, tuple[Kind, frozenset[str]]] = {}
     for key, leaderboard in leaderboards.items():
@@ -318,13 +276,10 @@ def _kind_of(
 
 @dataclass(frozen=True, slots=True)
 class _Same:
-    """A tree that gives what another column gives."""
-
     column: ColumnRef
 
 
 def _top_kind(tree: object, leaderboard: str) -> tuple[Kind, frozenset[str]] | _Same:
-    """What a tree gives at its top, or the column it gives as it is."""
     node = tree
     while isinstance(node, dict):
         if "block" not in node:
@@ -508,8 +463,7 @@ class _Checker:
         self, at: Path, node: object, wanted: BlockInput, scope: tuple[str, ...]
     ) -> _Gives | None:
         """Check one node given to an input taking `wanted`, `scope` the tasks
-        whose results the blocks around it are looking at, innermost last;
-        what it gives, or none when it is refused.
+        whose results the blocks around it are looking at, innermost last.
         """
         match wanted.kind:
             case Kind.NAME:
@@ -536,6 +490,8 @@ class _Checker:
             case Kind.RESULTS:
                 self._results(at, node)
                 return None
+            case _:
+                pass
         gives = self.gives(at, node, scope)
         if gives is None:
             return None
@@ -589,6 +545,9 @@ class _Checker:
             return None
         if is_number(node):
             return _NUMBER
+        if not node:
+            self.refuse(at, NO_FORMULA)
+            return None
         if not isinstance(node, dict):
             self.refuse(at, _LEAF_WORDS)
             return None
@@ -710,31 +669,16 @@ class _Checker:
         return _Gives(kind, tasks)
 
     def _block(self, at: Path, node: Mapping[str, object], scope: tuple[str, ...]) -> _Gives | None:
-        name = node["block"]
-        block = CATALOGUE.get(name) if isinstance(name, str) else None
-        if block is None:
-            self.refuse(
-                (*at, "block"),
-                f"{name} is not a block Unicon has. The blocks are {', '.join(CATALOGUE)}.",
-            )
+        found = block_given(
+            at,
+            node,
+            Scope.TASK,
+            "a task's value, never a leaderboard's column, which reads the task's results.",
+            self.refuse,
+        )
+        if found is None:
             return None
-        form = form_of(block, node, Scope.TASK)
-        if form is None:
-            self.refuse(at, forms_words(block, Scope.TASK))
-            return None
-        if form.scope is Scope.TASK:
-            self.refuse(
-                at,
-                f"{block.name} given {form.given} is for a task's value, never a leaderboard's "
-                "column, which reads the task's results.",
-            )
-            return None
-        for key in node:
-            if key != "block" and key not in form.inputs:
-                self.refuse(
-                    (*at, str(key)),
-                    f"{block.name} has no input called {key}. It takes {', '.join(form.inputs)}.",
-                )
+        block, form = found
         over = form.goes_over
         inner = scope
         if over is not None and over in node:
@@ -752,7 +696,7 @@ class _Checker:
                     ok = False
                 continue
             got = self._given(
-                block.name, (*at, key), node[key], wanted, inner if wanted.per_run else scope
+                block, (*at, key), node[key], wanted, inner if wanted.per_run else scope
             )
             if got is None:
                 ok = False
@@ -812,48 +756,27 @@ class _Checker:
             self.reading.reads.update((task, each) for each in directions if isinstance(each, str))
 
     def _given(
-        self, block: str, at: Path, given: object, wanted: BlockInput, scope: tuple[str, ...]
+        self, block: Block, at: Path, given: object, wanted: BlockInput, scope: tuple[str, ...]
     ) -> list[_Gives] | None:
         if wanted.plain:
             if isinstance(given, bool) or not isinstance(given, int) or given < 1:
                 self.refuse(at, "Give a whole number written out here, at least 1, such as 4.")
                 return None
             return []
-        if wanted.least is None:
-            if isinstance(given, list):
-                self.refuse(at, f"This input of {block} takes one node, not a list.")
-                return None
-            got = self.node(at, given, wanted, scope)
-            if got is None and wanted.kind in (Kind.NUMBER, Kind.EITHER):
-                return None
-            return [got] if got is not None else []
-        if not isinstance(given, list):
-            self.refuse(at, f"This input of {block} takes a list of {_count(wanted)}.")
-            return None
-        ok = True
-        if len(given) < wanted.least or (wanted.most is not None and len(given) > wanted.most):
-            self.refuse(at, f"{block} takes {_count(wanted)} here, not {len(given)}.")
-            ok = False
+        nodes, ok = nodes_given(at, block, given, wanted, self.refuse)
         found: list[_Gives] = []
-        for index, each in enumerate(given):
-            got = self.node((*at, index), each, wanted, scope)
-            if got is None:
-                ok = False
-            else:
+        for each_at, each in nodes:
+            got = self.node(each_at, each, wanted, scope)
+            if got is not None:
                 found.append(got)
+            elif wanted.least is not None or wanted.kind in (Kind.NUMBER, Kind.EITHER):
+                ok = False
         return found if ok else None
-
-
-def _count(wanted: BlockInput) -> str:
-    if wanted.most == wanted.least:
-        return f"exactly {wanted.least} inputs"
-    return f"at least {wanted.least} inputs"
 
 
 def _loops(
     shapes: Mapping[str, Mapping[str, ColumnShape]],
 ) -> dict[ColumnRef, list[ColumnRef]]:
-    """Each column that reads itself, with the columns from it back to it."""
     reads = {
         (leaderboard, name): shape.columns
         for leaderboard, columns in shapes.items()
@@ -861,24 +784,15 @@ def _loops(
     }
     found: dict[ColumnRef, list[ColumnRef]] = {}
     for start in reads:
-        waiting: list[list[ColumnRef]] = [[start]]
-        seen: set[ColumnRef] = set()
-        while waiting:
-            path = waiting.pop()
-            for each in sorted(reads.get(path[-1], ())):
-                if each == start:
-                    found[start] = [*path, each]
-                    waiting = []
-                    break
-                if each not in seen:
-                    seen.add(each)
-                    waiting.append([*path, each])
+        path = loop_from(start, reads)
+        if path is not None:
+            found[start] = path
     return found
 
 
 def _submission_columns(tree: object, leaderboard: str) -> list[ColumnRef]:
-    """The columns a tree of `leaderboard` gives the submission of as it is: a
-    `{column: ...}` leaf, or one among `otherwise`'s inputs, at any depth."""
+    """The columns a tree of `leaderboard` gives the submission of as it is,
+    through `otherwise`'s inputs at any depth."""
     if not isinstance(tree, dict):
         return []
     if "block" in tree:
@@ -896,8 +810,7 @@ def _through(
     leaderboards: Mapping[str, Leaderboard], read: Mapping[ColumnRef, set[str]]
 ) -> dict[ColumnRef, frozenset[str]]:
     """What each column giving a submission's results has read through
-    it, `read` what each is read for directly, handed on to each column it
-    gives the submission of as it is (`_submission_columns`)."""
+    it, handed on to each column it gives the submission of as it is."""
     found = {column: set(names) for column, names in read.items()}
     grown = True
     while grown:
@@ -916,7 +829,6 @@ def _through(
 def _readable(
     shapes: Mapping[str, Mapping[str, ColumnShape]], troubled: Collection[str]
 ) -> frozenset[str]:
-    """The leaderboards with no problem that read only such leaderboards' columns."""
     good = {leaderboard for leaderboard in shapes if leaderboard not in troubled}
     grown = True
     while grown:
@@ -932,33 +844,18 @@ def _readable(
 def _order(
     shapes: Mapping[str, Mapping[str, ColumnShape]], readable: Collection[str]
 ) -> tuple[ColumnRef, ...]:
-    """Every column of the `readable` leaderboards, each after those it reads."""
     reads = {
         (leaderboard, name): shape.columns
         for leaderboard in shapes
         if leaderboard in readable
         for name, shape in shapes[leaderboard].items()
     }
+    place = {column: index for index, column in enumerate(reads)}
+    sorter = TopologicalSorter(reads)
+    with suppress(CycleError):
+        sorter.prepare()
     order: list[ColumnRef] = []
-    placed: set[ColumnRef] = set()
-    waiting = list(reads)
-    while waiting:
-        ready = [each for each in waiting if reads[each] <= placed]
-        if not ready:
-            break
-        order.extend(ready)
-        placed.update(ready)
-        waiting = [each for each in waiting if each not in placed]
+    while ready := sorted(sorter.get_ready(), key=lambda column: place.get(column, -1)):
+        order.extend(column for column in ready if column in place)
+        sorter.done(*ready)
     return tuple(order)
-
-
-__all__ = [
-    "MOST_COLUMNS",
-    "MOST_LEADERBOARDS",
-    "ColumnRef",
-    "ColumnShape",
-    "LeaderboardsCheck",
-    "check_leaderboards",
-    "column_at",
-    "name_in_formula",
-]

@@ -49,5 +49,4 @@ The run reports its `verdict` and `score`, the entrant's time, memory and
 how it ended, and the entrant's compile log, the same for every run.
 
 The rules are tested in `tests/test_interactive_verdict.py` on hand-written
-facts, and through both forms of exec on its image in
-`primitive-exec`'s image tests.
+facts, and in `tests/e2e/test_demo_workflows.py` on a running stack.

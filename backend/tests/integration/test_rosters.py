@@ -1,15 +1,13 @@
 """The routes of who is in an entrant: a member invites someone in, who joins
-by accepting the invite, both submit as the entrant, and one leaves; an
-organiser lists, renames, moves and takes out members, deletes an entrant
-and gives one more time. Forge's refusals come back with their codes, and a
-contestant cannot reach the organisers' routes.
+by accepting the invite; an organiser lists, renames, moves and takes out
+members, deletes an entrant and gives one more time.
 """
 
 import re
 from datetime import timedelta
 
 import httpx
-from forge.testing import FakeClock, FakeForge, Setup
+from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.integration.conftest import (
     CONTEST,
@@ -29,28 +27,28 @@ ORGANISE = f"{CONTEST}/organise/entrants"
 
 async def _entrants_of(
     client: httpx.AsyncClient,
-    forge: FakeForge,
+    fake: FakeAdapters,
     most: int = 2,
     *,
     ways: str = "[{invite: {}}, {signup: {approval: auto}}]",
 ) -> None:
     """acme/spring taking entrants of up to `most`, their rosters locking at
-    their first submission, by `ways`, written as an admin's change at the
-    forge would leave it: the contest is running already, and a save through
+    their first submission, by `ways`, written as an admin's change at
+    Forgejo would leave it: the contest is running already, and a save through
     the API no longer moves a started contest from everyone alone to teams.
     ada is signed in afterwards.
     """
-    await sign_in_as(client, forge, 7)
-    repo = forge.state.repos[("acme", "spring.contest")]
+    await sign_in_as(client, fake, 7)
+    repo = fake.state.repos[("acme", "spring.contest")]
     content = re.sub(r"(?m)^(registration|entrants):.*\n?", "", repo.files["contest.yaml"].decode())
     content = content.rstrip("\n") + (
         f"\nregistration: {{ways: {ways}}}\nentrants: {{most: {most}, locks: first_submission}}\n"
     )
-    forge.state.commit(repo, {"contest.yaml": content.encode()}, "Settings", 7)
+    fake.state.commit(repo, {"contest.yaml": content.encode()}, "Settings", 7)
 
 
-async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> httpx.Response:
-    made = await upload(client, forge, f"print({key!r})\n".encode())
+async def _submit(client: httpx.AsyncClient, fake: FakeAdapters, key: str) -> httpx.Response:
+    made = await upload(client, fake, f"print({key!r})\n".encode())
     return await client.post(
         f"{TASK}/submissions",
         json={
@@ -64,15 +62,15 @@ async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> http
     )
 
 
-async def _join(client: httpx.AsyncClient, forge: FakeForge, user_id: int) -> httpx.Response:
+async def _join(client: httpx.AsyncClient, fake: FakeAdapters, user_id: int) -> httpx.Response:
     """The user accepts the one invite waiting for them."""
-    await sign_in_as(client, forge, user_id)
+    await sign_in_as(client, fake, user_id)
     [waiting] = (await client.get("/api/v1/me/invites")).json()
     return await client.post(f"/api/v1/me/invites/{waiting['id']}/accept", headers=ORIGIN)
 
 
 async def test_an_entrant_forms_by_invite_and_submits_as_one(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup, clock: FakeClock
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup, clock: FakeClock
 ) -> None:
     await run_contest(client, visibility="everyone")
     await publish(client)
@@ -122,7 +120,7 @@ async def test_an_entrant_forms_by_invite_and_submits_as_one(
 
 
 async def test_a_member_leaves_before_the_roster_locks_and_withdraws_an_invite(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
     await _entrants_of(client, entered)
@@ -140,7 +138,7 @@ async def test_a_member_leaves_before_the_roster_locks_and_withdraws_an_invite(
 
 
 async def test_the_refusals_come_back_with_their_codes(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
     entered.add_user(22, "erin")
@@ -154,7 +152,7 @@ async def test_the_refusals_come_back_with_their_codes(
     await client.post(f"{MINE}/invites", json={"username": "dan"}, headers=ORIGIN)
     twice = await client.post(f"{MINE}/invites", json={"username": "dan"}, headers=ORIGIN)
     full = await client.post(f"{MINE}/invites", json={"username": "erin"}, headers=ORIGIN)
-    staff = await client.post(f"{MINE}/invites", json={"username": "ada"}, headers=ORIGIN)
+    organiser = await client.post(f"{MINE}/invites", json={"username": "ada"}, headers=ORIGIN)
 
     assert (twice.status_code, twice.json()["code"]) == (409, "already_invited")
     assert (full.status_code, full.json()["code"], full.json()["limit"]) == (
@@ -162,7 +160,7 @@ async def test_the_refusals_come_back_with_their_codes(
         "entrant_full",
         2,
     )
-    assert (staff.status_code, staff.json()["code"]) == (403, "is_staff")
+    assert (organiser.status_code, organiser.json()["code"]) == (403, "is_organiser")
 
     await sign_in_as(client, entered, 22)
     taken = await client.post(ENTRANTS, json={"name": "adders"}, headers=ORIGIN)
@@ -173,7 +171,7 @@ async def test_the_refusals_come_back_with_their_codes(
 
 
 async def test_an_organiser_lists_renames_moves_takes_out_and_deletes(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
     await enter(client, entered, held_setup, 21)
@@ -201,7 +199,7 @@ async def test_an_organiser_lists_renames_moves_takes_out_and_deletes(
 
 
 async def test_an_organiser_puts_someone_straight_into_an_entrant_by_invite(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
     await _entrants_of(client, entered)
@@ -209,7 +207,7 @@ async def test_an_organiser_puts_someone_straight_into_an_entrant_by_invite(
 
     made = await client.post(
         f"{CONTEST}/invites",
-        json={"grants": "contestant", "username": "dan", "entrant": carols["id"]},
+        json={"grants": "entrant", "username": "dan", "entrant": carols["id"]},
         headers=ORIGIN,
     )
     joined = await _join(client, entered, 21)
@@ -222,7 +220,7 @@ async def test_an_organiser_puts_someone_straight_into_an_entrant_by_invite(
 
 
 async def test_an_organiser_gives_an_entrant_more_time_on_a_task(
-    client: httpx.AsyncClient, entered: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, entered, 7)
     [entrant] = (await client.get(ORGANISE)).json()

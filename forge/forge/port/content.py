@@ -1,8 +1,7 @@
 """Contest and task content: the places that hold the files defining them,
-made and kept protected as the platform, as workflows are kept too, and the
-files themselves, read as the caller and written by the platform alone, with
-the organiser who saved named as each change's author (#443), and a conflict
-check on every write.
+and the files themselves, read as the caller and written by the platform
+alone, with the organiser who saved named as each change's author, and a
+conflict check on every write.
 """
 
 from collections.abc import Collection, Mapping
@@ -34,8 +33,8 @@ class ContentPort(Protocol):
 
     async def secure(self, place: ContentPlace | WorkflowPlace) -> int:
         """Give the place what keeps it right, as the platform: its files
-        are written by the platform alone, so no role at the forge changes
-        them there (#443), and its history cannot be rewritten. A contest and
+        are written by the platform alone, so no role at the git host changes
+        them there, and its history cannot be rewritten. A contest and
         a task are reached by the roles of their contest and, for a task, of
         the task itself. A task and a workflow can be changed only through
         the platform, and all their versions are reserved for it; the CI runs
@@ -59,7 +58,7 @@ class ContentPort(Protocol):
         ...
 
     async def may_write(self, place: ContentPlace, user_id: int) -> bool:
-        """Whether the person currently has write access at the forge.
+        """Whether the person currently has write access at the git host.
 
         Every write naming an author checks this permission in the adapter,
         so callers cannot omit the check. Platform writes without an author
@@ -99,7 +98,7 @@ class ContentPort(Protocol):
         """Where one file's bytes at a version are read whole, an upload's
         as the bytes its pointer names, and what to present there as `as_`,
         for the proxy to fetch them from and stream to the person. Nothing is
-        read here: the forge checks `as_` may read the file, and that it is
+        read here: the git host checks `as_` may read the file, and that it is
         there, when the proxy asks.
         """
         ...
@@ -118,7 +117,7 @@ class ContentPort(Protocol):
         """Write one file and return the version it made. `expected` is the
         token the file was read with, or none to create it; `Conflict` when
         the file has changed since, or exists when none was expected.
-        `author`, a person by the forge's id for them, is who the change is
+        `author`, a person by the git host's id for them, is who the change is
         recorded as made by when the platform writes it for them.
         """
         ...
@@ -167,7 +166,7 @@ class ContentPort(Protocol):
     ) -> Mapping[ConflictToken, bytes]:
         """The content of each file the place holds, by its token, as its
         commit holds it, an upload as its pointer, in as few calls as the
-        forge allows; a token the place does not hold is left out. Meant for
+        git host allows; a token the place does not hold is left out. Meant for
         small files: each is read whole.
         """
         ...

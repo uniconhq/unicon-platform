@@ -1,16 +1,12 @@
 """Every state-changing request must say it came from the platform's own
-origin, in `Origin` or, failing that, in `Referer`. Reads are not checked.
-Whether the request carries a session makes no difference: the check runs
-before anything looks at the cookie, so a cookie the parser cannot read
-cannot hide a session from it, and a route that changes state without a
-session is covered the day it exists. The platform's origin is asked of
-forge on the first request that is checked, not when the app is built, so an
-app forge was never started for can still be built.
+origin, in `Origin` or, failing that, in `Referer`. The check runs whether
+or not the request carries a session, so a cookie the parser cannot read
+cannot hide one from it, and a route that changes state without a session
+is covered the day it exists. The origin is asked of forge on the first
+checked request, so an app forge was never started for can still be built.
 
-One door is let through, called by a machine with no browser and no
-session, so with no origin to claim: the one the forge pushes an org's
-events to, forge's `EVENTS_PATH` followed by the org's name. A signature
-over the request is what admits it, and no cookie is read there.
+The events hook's door (`EVENTS_PATH`) is let through: Forgejo calls it
+with no origin to claim, and a signature over the request admits it.
 """
 
 from urllib.parse import urlsplit
@@ -58,16 +54,8 @@ def _is_checked(scope: Scope) -> bool:
     return (
         scope["type"] == "http"
         and scope["method"] in UNSAFE_METHODS
-        and not _is_forge_event(scope["path"])
+        and scope["path"] != EVENTS_PATH
     )
-
-
-def _is_forge_event(path: str) -> bool:
-    """A push from the forge: one org name after the events path, and
-    nothing more.
-    """
-    org = path.removeprefix(f"{EVENTS_PATH}/")
-    return org != path and org != "" and "/" not in org
 
 
 def _headers(scope: Scope) -> dict[str, str]:

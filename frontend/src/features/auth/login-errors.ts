@@ -13,12 +13,12 @@ const WORDS = {
     title: 'That sign in expired',
     message: 'The sign in took too long or was started in another tab.',
   },
-  forge_unavailable: {
+  forgejo_unavailable: {
     title: 'Forgejo did not answer',
     message:
       'Reading works; signing in, submitting and posting will resume when it is back.',
   },
-  forge_misconfigured: {
+  forgejo_misconfigured: {
     title: 'Forgejo is not set up for Unicon',
     message: 'A platform admin has to fix the connection before anyone can sign in.',
   },

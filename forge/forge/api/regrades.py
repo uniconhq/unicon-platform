@@ -1,20 +1,17 @@
 """What a regrade of many changed, for the organisers of a contest: each
-task's latest regrade summed up, taking one off the contest's page, and a
-regrade's gradings each with what it did to its submission, a task's
-regrade by the values it changed; and the types they come
-back as.
+task's latest regrade summed up, and a regrade's gradings each with what it
+did to its submission.
 """
 
 from forge.domain.regrades import (
     CellDiff,
     ChangeKind,
-    Compared,
     LeaderboardDiff,
     RegradeCause,
     RowDiff,
     ValueChange,
 )
-from forge.services.regrades import (
+from forge.services.results.regrades import (
     RunSummary,
     SubmissionChange,
     Summary,
@@ -23,20 +20,3 @@ from forge.services.regrades import (
     latest,
     run_summary,
 )
-
-__all__ = [
-    "CellDiff",
-    "ChangeKind",
-    "Compared",
-    "LeaderboardDiff",
-    "RegradeCause",
-    "RowDiff",
-    "RunSummary",
-    "SubmissionChange",
-    "Summary",
-    "ValueChange",
-    "dismiss",
-    "gradings_of",
-    "latest",
-    "run_summary",
-]

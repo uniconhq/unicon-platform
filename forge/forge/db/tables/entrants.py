@@ -1,15 +1,8 @@
-"""Entrants and their members, one contest at a time. An entrant is one or
-more people who enter a contest together, from its registration to its
-removal; it has no object at the forge, since its workspace is named by its
-id (`EntrantOwner`) and who may reach it is each member's own access, given
+"""Entrants and their members, one contest at a time. An entrant has no
+object at the git host, since its workspace is named by its id
+(`EntrantOwner`) and who may reach it is each member's own access, given
 and taken away as the membership changes. A registration before approval has
-nothing at the forge either, which is why the rows exist.
-
-`entrants` holds the registration, the decision on it and the extension, the
-entrant's alone. `entrant_members` holds a row for each time someone was in
-an entrant: the way they came in by, what let them through, and when they
-joined and left. A person is a member of one entrant in a contest at most,
-held by the database.
+nothing at the git host either, which is why the rows exist.
 """
 
 import uuid
@@ -23,7 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from forge.db.base import Base, Timestamped
 from forge.domain.definitions import Approval
 from forge.domain.entrants import MemberStatus
-from forge.domain.ids import new_id
+from forge.domain.ids import ContestId, new_id
 from forge.domain.registration import Status, WayKind
 
 STATUSES = tuple(status.value for status in Status)
@@ -36,11 +29,11 @@ class Entrant(Base, Timestamped):
     __tablename__ = "entrants"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
-    contest_id: Mapped[str]
+    contest_id: Mapped[ContestId]
     name: Mapped[str | None]
     """None for an entrant of one in a contest whose entrants are one person
     each, shown under its member's username."""
-    status: Mapped[str]
+    status: Mapped[Status]
     registered_at: Mapped[datetime]
     registered_by_user_id: Mapped[int | None] = mapped_column(BigInteger)
     """Who registered it: its first member, or none for one an organiser
@@ -72,18 +65,18 @@ class EntrantMember(Base, Timestamped):
     entrant_id: Mapped[uuid.UUID]
     """The entrant, which may be gone: a deleted entrant's members keep their
     rows, `left`, so each person's uploads afterwards are told from its."""
-    contest_id: Mapped[str]
+    contest_id: Mapped[ContestId]
     user_id: Mapped[int] = mapped_column(BigInteger)
     """Who, kept once their account is gone."""
-    status: Mapped[str]
+    status: Mapped[MemberStatus]
     joined_at: Mapped[datetime]
     left_at: Mapped[datetime | None]
     way: Mapped[int | None]
     """The index in `registration.ways` of the way they came in by, as the
     ways stood then; none for someone an organiser put in."""
     way_name: Mapped[str | None]
-    way_kind: Mapped[str]
-    approval: Mapped[str]
+    way_kind: Mapped[WayKind]
+    approval: Mapped[Approval]
     """Whether that way approved straight away, as it stood then."""
     eligibility: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     """What let them through: the invite, the code, the address."""

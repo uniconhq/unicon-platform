@@ -1,16 +1,15 @@
-"""The two definition files, `contest.yaml` and `task.yaml`: the format's own
-examples and the starters validate, every key the format no longer has is
-refused at that key with the sentence that says what replaced it, the checks
-each file makes of itself (a task entry's timeline, C1; a leaderboard's rules,
-C3) refuse at the path that is wrong, and a save names the admin-only keys
-it changes.
+"""The two definition files, `contest.yaml` and `task.yaml`: examples and
+starters validate, and the checks each file makes of itself refuse at the
+path that is wrong.
 """
 
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
+from forge.domain import exact_json
 from forge.domain.definitions import (
     CONTEST_ADMIN_KEYS,
     DEFAULT_RATE,
@@ -19,6 +18,7 @@ from forge.domain.definitions import (
     Approval,
     ContestVisibility,
     Entrants,
+    Form,
     InviteWay,
     Locks,
     Registration,
@@ -28,6 +28,7 @@ from forge.domain.definitions import (
     State,
     Way,
     admin_only_changes,
+    form_limits,
     form_problems,
     letters,
     parse_contest,
@@ -89,7 +90,7 @@ leaderboards:
         of: [{value: [{column: picked}, score]}, 0]
     sort: [{score: desc}]
     display: [{score: {decimals: 2}}]
-hold: {from: 2026-06-01T13:00:00Z, until: staff}
+freeze: {from: 2026-06-01T13:00:00Z, until: organisers}
 tasks:
   - {id: sum-of-two}
   - id: shortest
@@ -142,7 +143,6 @@ END = datetime(2026, 6, 1, 14, tzinfo=UTC)
 
 
 def contest_problems(text: str) -> list[Problem]:
-    """What `text` is refused with."""
     with pytest.raises(InvalidDefinition) as refused:
         parse_contest(text)
     return refused.value.errors
@@ -198,10 +198,10 @@ def test_the_format_documents_example_contest_parses() -> None:
         10,
     )
     assert (standings.sort, standings.display) == ((("score", "desc"),), (("score", 2),))
-    assert contest.hold is not None
-    assert (contest.hold.from_, contest.hold.until) == (
+    assert contest.freeze is not None
+    assert (contest.freeze.from_, contest.freeze.until) == (
         datetime(2026, 6, 1, 13, tzinfo=UTC),
-        "staff",
+        "organisers",
     )
     shortest = contest.tasks[1]
     assert shortest.due == datetime(2026, 6, 1, 12, tzinfo=UTC)
@@ -226,11 +226,11 @@ def test_a_contest_leaves_the_optional_blocks_to_their_defaults() -> None:
         leaderboard.sort,
     ) == (
         None,
-        "staff",
+        "organisers",
         "all",
         (),
     )
-    assert (leaderboard.columns, leaderboard.display, contest.hold) == ({}, (), None)
+    assert (leaderboard.columns, leaderboard.display, contest.freeze) == ({}, (), None)
     entry = contest.tasks[0]
     assert (entry.release_at, entry.due, entry.closes, entry.marks) == (None, None, None, None)
     assert contest.release_of(entry) == START
@@ -261,7 +261,7 @@ def test_a_label_is_the_entrys_place_as_a_letter() -> None:
         ("leaderboards: {b: {audience: {who: public}}}\n", "leaderboards.b.audience.who"),
         ("leaderboards: {b: {audience: {rows: 0}}}\n", "leaderboards.b.audience.rows"),
         ("leaderboards: {Big: {}}\n", "leaderboards.Big"),
-        ("hold: {from: 2026-06-01T13:00:00Z, until: never}\n", "hold.until"),
+        ("freeze: {from: 2026-06-01T13:00:00Z, until: never}\n", "freeze.until"),
         ("tasks: [{id: Big-Task}]\n", "tasks[0].id"),
         ("tasks: [{id: abcdefghijklmnopqrstuvwxy}]\n", "tasks[0].id"),
         ("entrants: {most: 0}\n", "entrants.most"),
@@ -314,9 +314,10 @@ def test_a_label_is_the_entrys_place_as_a_letter() -> None:
         ("registration: {ways: [{door: {}}]}\n", "registration.ways[0].door"),
         ("registration: {ways: [{invite: {}}, {invite: {}}]}\n", "registration.ways[1].invite"),
         (
-            "registration: {ways: [{signup: {name: A}}, {signup: {name: A, code: x}}]}\n",
+            "registration: {ways: [{signup: {name: A}}, {signup: {name: A, domains: [a.edu]}}]}\n",
             "registration.ways[1].signup.name",
         ),
+        ("registration: {ways: [{signup: {code: sesame7}}]}\n", "registration.ways[0].signup.code"),
         (
             "registration: {opens: 2026-05-02T00:00:00Z, closes: 2026-05-01T00:00:00Z}\n",
             "registration.closes",
@@ -373,18 +374,18 @@ _DECIMALS = (
             "and underscores (_), starting with a letter or a digit.",
         ),
         (
-            "hold: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T13:00:00Z}\n",
-            "hold.until",
-            "The hold must end after it starts.",
+            "freeze: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T13:00:00Z}\n",
+            "freeze.until",
+            "The freeze must end after it starts.",
         ),
         (
-            "hold: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T12:00:00Z}\n",
-            "hold.until",
-            "The hold must end after it starts.",
+            "freeze: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T12:00:00Z}\n",
+            "freeze.until",
+            "The freeze must end after it starts.",
         ),
     ],
 )
-def test_a_leaderboard_or_hold_refused_at_the_parse_names_its_path(
+def test_a_leaderboard_or_freeze_refused_at_the_parse_names_its_path(
     extra: str, path: str, sentence: str
 ) -> None:
     found = contest_problems(HEAD + extra)
@@ -436,7 +437,7 @@ def test_the_contest_admin_keys_leave_start_and_end_to_the_managers() -> None:
     assert "start" not in CONTEST_ADMIN_KEYS and "end" not in CONTEST_ADMIN_KEYS
 
 
-# C1 within contest.yaml
+# A task entry's timeline within contest.yaml
 
 
 def entry_problems(entry: str, leaderboards: str = "") -> list[Problem]:
@@ -668,10 +669,12 @@ def test_form_details_fit_the_inputs_type_and_the_workflows_options() -> None:
     assert form_problems({"default": "yes"}, "boolean", None) == [
         (("default",), "The default must be true or false.")
     ]
-    assert form_problems({"max_size": "3GB"}, "file", None) == [
+    assert form_problems({"max_size": "3GB"}, "file", None) == []
+    assert form_limits(Form.model_validate({"max_size": "3GB"})) == [
         (("max_size",), "This must be at most 2GB, the largest file Unicon takes.")
     ]
     assert form_problems({"max_size": "2GB", "label": "Data"}, "folder", None) == []
+    assert form_limits(Form.model_validate({"max_size": "2GB", "label": "Data"})) == []
     assert form_problems({"max_size": "1MB"}, "text", None) == [
         (("max_size",), "A text input does not take a largest size. Remove it.")
     ]
@@ -820,6 +823,21 @@ def test_weights_keys_take_the_type_of_the_repeated_values() -> None:
     task = task_of(request)
 
     assert task.scoring.values["score"]["weights"] == {"seed": {1: 2}}
+
+
+def test_weights_keys_match_a_decimal_run_value_as_a_number() -> None:
+    weights = '{block: count, over: {runs: all}, weights: {size: {"0.5": 3, "2": 4}}}'
+    text = task_text("runs: [{size: 0.5}, {size: 2}]\n")
+    request = exact_json.loads(
+        exact_json.dumps(
+            load_yaml(text.replace("scoring: {}", f"scoring: {{values: {{score: {weights}}}}}"))
+        )
+    )
+    assert isinstance(request, dict)
+
+    task = task_of(request)
+
+    assert task.scoring.values["score"]["weights"] == {"size": {Decimal("0.5"): 3, 2: 4}}
 
 
 def test_a_way_written_bare_takes_its_defaults_and_none_at_all_lets_nobody_in() -> None:

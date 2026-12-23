@@ -8,7 +8,6 @@ type Params = {
 };
 type Kind = keyof Params;
 
-/** A place of one of the kinds `K`. */
 export type At<K extends Kind> = { [P in K]: { kind: P } & Params[P] }[K];
 
 const PARAMS: { [P in Kind]: (place: At<P>) => Params[P] } = {
@@ -20,8 +19,7 @@ const PARAMS: { [P in Kind]: (place: At<P>) => Params[P] } = {
 };
 
 /**
- * Runs the route of the place's kind with the place's path params. Each
- * route names its own address, so openapi-fetch types it; the table must
+ * Each route names its own address, so openapi-fetch types it; the table must
  * have a route for every kind the place can be.
  */
 export function byPlace<K extends Kind, R>(

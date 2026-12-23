@@ -1,23 +1,7 @@
-"""An organiser's program's manifest, its `program.yaml` (SIMPLER-CORE.md 7.3,
-13.1): the values the program writes in its outbox when `exec` runs it, on
-either form, given the manifest, each a `number`, the type when none is given, with
-which way is better and its bounds, both inclusive, a `text`, or an
-`outcome`, one of the words it lists, each with the colour it is shown in,
-and each `optional` or not; no other key.
-
-```yaml
-values:
-  passed: {type: outcome, outcomes: {yes: green, no: red}}
-  score: {better: higher, at_least: 0, at_most: 1}
-```
-
-A value becomes an output of its name, so its name follows the
-primitive's own rule (`REPORT_NAME`) and is none of the names the primitive
-gives itself: its own outputs, the one form's (`EXEC_OWN_NAMES`) or the
-programs form's (`PROGRAMS_OWN_NAMES`), read from exec's declaration. So
-the save refuses what the primitive would.
-exec reads the file as forge reads YAML, and its `read_manifest` checks
-it again, filling in what the file leaves out.
+"""An organiser's program's manifest, its `program.yaml`: the values the
+program writes in its outbox when `exec` runs it. A value becomes an output of
+its name, so the save refuses a name the primitive would. exec's own
+`read_manifest` checks the file again, filling in what it leaves out.
 """
 
 import math
@@ -43,27 +27,25 @@ from forge.domain.yaml_models import (
 
 PROGRAM_FILE = "program.yaml"
 MAX_MANIFEST = 256 * 1024
-"""The most bytes a `program.yaml` may hold."""
 TOO_LARGE = f"A program.yaml can be at most {MAX_MANIFEST // 1024} KB. Make it smaller."
-_ONE = exec_declaration().forms["one"]
-_PROGRAMS = exec_declaration().forms["programs"]
-EXEC_OWN_NAMES = frozenset({*_ONE.outputs, "stdout"})
-"""What no value of a program `exec` runs may be named: the one form's
-outputs and `stdout`, the file in its outbox that holds what it printed."""
-PROGRAMS_OWN_NAMES = frozenset(
-    {*(_PROGRAMS.inputs[PROGRAMS].outputs or {}), *_PROGRAMS.outputs, "stdout"}
-)
-"""What no value of a program on `exec`'s programs form may be named: what
-that form gives of each program, its own outputs and `stdout`."""
+
+
+def exec_own_names() -> frozenset[str]:
+    """What no value of a program `exec` runs may be named; `stdout` is the
+    file in its outbox that holds what it printed."""
+    return frozenset({*exec_declaration().forms["one"].outputs, "stdout"})
+
+
+def programs_own_names() -> frozenset[str]:
+    form = exec_declaration().forms["programs"]
+    return frozenset({*(form.inputs[PROGRAMS].outputs or {}), *form.outputs, "stdout"})
+
 
 Flag = Annotated[bool, Field(strict=True)]
 
 
 class Value(Model):
-    """One value a program declares: a `number`, with which way is better
-    and its bounds, a `text`, or an `outcome`, with its words and their
-    colours; and whether the program may leave it out.
-    """
+    """One value a program declares; bounds are inclusive."""
 
     type: Literal["number", "text", "outcome"] = "number"
     outcomes: Outcomes | None = None
@@ -74,10 +56,6 @@ class Value(Model):
 
 
 class ProgramManifest(Model):
-    """A `program.yaml`: the values the program declares, by name, in the
-    order the file gives them.
-    """
-
     values: dict[str, Value]
 
     @model_validator(mode="after")
@@ -136,7 +114,6 @@ def _written(key: object) -> str:
 
 
 def _name_problems(values: object, own_names: Collection[str]) -> list[Problem]:
-    """Each value whose name breaks `REPORT_NAME` or is one of `own_names`."""
     problems: list[Problem] = []
     for name in values if isinstance(values, dict) else {}:
         where: Path = ("values", _written(name))
@@ -160,13 +137,9 @@ def _name_problems(values: object, own_names: Collection[str]) -> list[Problem]:
 
 
 def parse_program(text: bytes | str, path: str, *, own_names: Collection[str]) -> ProgramManifest:
-    """The `program.yaml` in `text`, found at `path`, for a program run by
-    the primitive whose own names are `own_names` (`EXEC_OWN_NAMES` or
-    `PROGRAMS_OWN_NAMES`). Raises `InvalidDefinition` naming `path` and
-    listing every problem at its YAML path, a value's under
-    `values.<name>`, each naming the value. A value whose name is not
-    text, a number say, is refused for its name alone: its settings are
-    checked once it has one. One over `MAX_MANIFEST` is refused unread.
+    """A value whose name is not text, a number say, is refused for its name
+    alone: its settings are checked once it has one. One over `MAX_MANIFEST`
+    is refused unread.
     """
     if len(text.encode() if isinstance(text, str) else text) > MAX_MANIFEST:
         raise InvalidDefinition(path, [Problem(path=(), message=TOO_LARGE)])

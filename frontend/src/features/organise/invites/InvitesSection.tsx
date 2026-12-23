@@ -3,7 +3,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useChange } from '@/api/change';
 import { queryView } from '@/api/query';
 import { isApiError } from '@/api/problem';
-import type { Grant, Invite, OfferedGrant } from '@/api/types';
+import type { Invite } from '@/api/schema';
+import type { Grant, OfferedGrant } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { RadioGroup } from '@/ui/RadioGroup';
@@ -12,23 +13,22 @@ import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { Group, Stack } from '@/ui/layout';
 import { formatDateTime } from '@/lib/time';
-import { ROLE_LABEL, type RolePlace } from '../roles';
+import { ROLE_LABEL, type RolePlace } from '../shared/roles';
 import { invitesQuery, useInviteChanges, useInvites } from './invites';
 import tableClasses from '@/ui/table.module.css';
 import classes from './invites.module.css';
 
 /**
- * Whose invites a section is about: the organisers', with a role to choose,
- * on the people section, or the entrants', each a place in the contest, on
- * the contest's How people enter. A contest's one list holds both. The
- * entrants' list also holds the invites members of a team made into it,
- * which organisers see, send again and withdraw.
+ * The organisers', on the people section, or the entrants', on the contest's
+ * How people enter. A contest's one list holds both. The entrants' list also
+ * holds the invites members of a team made into it, which organisers see,
+ * send again and withdraw.
  */
-type Audience = 'organisers' | 'contestants';
+type Audience = 'organisers' | 'entrants';
 
 const GRANT_LABEL: Record<Grant, string> = {
   ...ROLE_LABEL,
-  contestant: 'A place in the contest',
+  entrant: 'A place in the contest',
   member: 'A place in a team',
 };
 
@@ -39,18 +39,18 @@ const MAIL: Record<Invite['mail_status'], string> = {
   off: 'Not sent: no mail server',
 };
 
-/** Refusals that mean the list is behind: the invite was decided or lapsed. */
+/** Refusals that mean the list is behind: the invite was decided or has expired. */
 const BEHIND = new Set(['wrong_status', 'invite_expired']);
 
 /** How long an invite stands, the backend's default, since the form sets none. */
 const STANDS_DAYS = 14;
 
 function shownTo(audience: Audience, invite: Invite): boolean {
-  const place = invite.grants === 'contestant' || invite.grants === 'member';
-  return place === (audience === 'contestants');
+  const place = invite.grants === 'entrant' || invite.grants === 'member';
+  return place === (audience === 'entrants');
 }
 
-/** Where a place leads: into a team by name, or a place of their own. */
+/** Into a team by name, or a place of their own. */
 function intoText(invite: Invite): string {
   if (invite.entrant !== null) {
     return invite.grants === 'member'
@@ -60,7 +60,7 @@ function intoText(invite: Invite): string {
   return 'An entry of their own';
 }
 
-/** Where an invite stands, a lapsed one apart from one still open. */
+/** Where an invite stands, an expired one apart from one still open. */
 function standing(invite: Invite): string {
   if (invite.status !== 'pending') {
     return { accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn' }[
@@ -70,13 +70,13 @@ function standing(invite: Invite): string {
   return invite.expired ? 'Expired' : 'Pending';
 }
 
-/** The date beside the standing: when it lapses or lapsed, or when it was decided. */
+/** The date beside the standing: when it expires or expired, or when it was decided. */
 function standingDate(invite: Invite): string {
   if (invite.status === 'pending') {
-    const at = formatDateTime(new Date(invite.expires_at));
+    const at = formatDateTime(invite.expires_at);
     return invite.expired ? `Expired ${at}` : `Expires ${at}`;
   }
-  return invite.decided_at === null ? '' : formatDateTime(new Date(invite.decided_at));
+  return invite.decided_at === null ? '' : formatDateTime(invite.decided_at);
 }
 
 function who(invite: Invite): string {
@@ -151,8 +151,8 @@ function InviteRow({
           </span>
           <BodyText tone="secondary">
             {invite.invited_by === null
-              ? formatDateTime(new Date(invite.created_at))
-              : `By ${invite.invited_by.username}, ${formatDateTime(new Date(invite.created_at))}`}
+              ? formatDateTime(invite.created_at)
+              : `By ${invite.invited_by.username}, ${formatDateTime(invite.created_at)}`}
           </BodyText>
         </Stack>
       </th>
@@ -171,9 +171,7 @@ function InviteRow({
         <Stack gap={2}>
           <span>{MAIL[invite.mail_status]}</span>
           {invite.mail_status === 'sent' && invite.mailed_at !== null && (
-            <BodyText tone="secondary">
-              {formatDateTime(new Date(invite.mailed_at))}
-            </BodyText>
+            <BodyText tone="secondary">{formatDateTime(invite.mailed_at)}</BodyText>
           )}
         </Stack>
       </td>
@@ -210,7 +208,6 @@ function InviteRow({
   );
 }
 
-/** Someone invited to a role here or to a place in the contest. */
 function InviteSomeone({
   place,
   grants,
@@ -221,7 +218,7 @@ function InviteSomeone({
   const queryClient = useQueryClient();
   const { create } = useInviteChanges(place);
   const [grant, setGrant] = useState<OfferedGrant>(
-    grants.includes('manager') ? 'manager' : (grants[0] ?? 'contestant'),
+    grants.includes('manager') ? 'manager' : (grants[0] ?? 'entrant'),
   );
   const [tried, setTried] = useState('');
   const [made, setMade] = useState<string | null>(null);
@@ -239,7 +236,7 @@ function InviteSomeone({
   };
 
   const meansOf = (offer: OfferedGrant) =>
-    offer === 'contestant' ? 'Accepting registers them for this contest. ' : '';
+    offer === 'entrant' ? 'Accepting registers them for this contest. ' : '';
 
   return (
     <InviteForm
@@ -279,12 +276,9 @@ function InviteSomeone({
 }
 
 /**
- * The invites made here and, for a manager, the form that makes one: who
- * each is for, what it grants, where it stands, lapsed apart from pending,
- * and what became of its mail. A manager sends a pending one again, which
- * mails a new link, and withdraws one; an invite to the admin role only by
- * an admin, as the forge has it. An observer reads the list alone. While a
- * mail is still waiting to go out, the list is read again every few seconds.
+ * The invites made here and, for a manager, the form that makes one. Sending
+ * a pending one again mails a new link. An invite to the admin role is only
+ * by an admin, as the server has it. An observer reads the list alone.
  */
 export function InvitesSection({
   place,
@@ -295,13 +289,12 @@ export function InvitesSection({
   place: RolePlace;
   audience: Audience;
   manages: boolean;
-  /** Whether the server says the caller may give the admin role here. */
   giveAdmin: boolean;
 }) {
   const view = queryView(useInvites(place));
   const grants: OfferedGrant[] =
-    audience === 'contestants'
-      ? ['contestant']
+    audience === 'entrants'
+      ? ['entrant']
       : giveAdmin
         ? ['admin', 'manager', 'observer']
         : ['manager', 'observer'];

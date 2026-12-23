@@ -1,18 +1,12 @@
 """The CI in memory: its grading area over its own records, sharing the
 world's clock, record of calls and outage switch with the other fakes.
 
-Each run it starts is kept with what it was started with, waiting for a
-machine until a test moves it: `begin` has a machine begin it, `end`
-ends it with a status, `forget` makes it answer 404, and `upload` adds an
-artifact, which `expire` marks expired. Each status change is the run's
-last change, and the artifacts are listed newest first. `refuse_starts`
-makes that many starts answer without a run, and `lose_start_answer`
-starts the next run and then fails as if its answer were lost. Each
-grading's token is kept in `tokens` with the one repo it reads, until it
-is dropped. Its runners are kept in `runners`, each by id with the org it
-belongs to, none for the platform's own: one of the platform's to begin
-with, of `FAKE_SPEC`, which `machine` adds more to as a test needs, and
-`declare` starts one made by `create` with its labels.
+Each pipeline it starts is kept with what it was started with, waiting for a
+machine until a test moves it. A second start of one grading cancels the
+pipeline of the first, as the files' `concurrency` has Forgejo do.
+`refuse_starts` makes that many starts answer without a pipeline, and
+`lose_start_answer` starts the next one and then fails as if its answer were
+lost.
 """
 
 import secrets
@@ -22,11 +16,19 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from forge.adapters.fake_world import FakeWorld
-from forge.adapters.ids import parse_publication, parse_submission
+from forge.adapters.ids import parse_publication, parse_submission, pipeline_ended
 from forge.domain.errors import NotFound, Rejected, Unavailable
-from forge.domain.grading import Artifact, Dispatch, Run, RunInput, RunState
+from forge.domain.grading import (
+    BLOCKED,
+    DONE_STATUSES,
+    Artifact,
+    Dispatch,
+    PipelineEnded,
+    PipelineInput,
+    PipelineState,
+)
 from forge.domain.identity import PLATFORM
-from forge.domain.ids import OrgId, RunId, TaskId
+from forge.domain.ids import OrgId, PipelineId, TaskId
 from forge.domain.machines import OURS, Machine, Registration, Spec, labels_of
 
 CHUNK = 64 * 1024
@@ -38,29 +40,20 @@ RUNNING = "running"
 
 
 @dataclass
-class StartedRun:
-    """A run the fake CI started: what it was started with, its `run`
-    input as sent, its number among its task's runs, its status, when a
-    machine began it and when its status last changed, and its artifacts
-    by id.
-    """
-
+class StartedPipeline:
     task: TaskId
     dispatch: Dispatch
-    run: RunInput
+    run: PipelineInput
     text: str
-    number: int
-    updated: datetime
     status: str = WAITING
     started: datetime | None = None
+    jobs: tuple[str, ...] = ()
     gone: bool = False
     artifacts: dict[int, tuple[Artifact, bytes]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
 class Token:
-    """A grading's token: its value and the one repo it reads."""
-
     value: str
     repo: str
 
@@ -71,7 +64,7 @@ class FakeCi:
     """
 
     def __init__(self, world: FakeWorld) -> None:
-        self.runs: dict[RunId, StartedRun] = {}
+        self.pipelines: dict[PipelineId, StartedPipeline] = {}
         self.tokens: dict[uuid.UUID, Token] = {}
         self.refuse_starts = 0
         self.lose_start_answer = False
@@ -105,36 +98,48 @@ class FakeCi:
         org, held = self.runners[machine]
         self.runners[machine] = (org, replace(held, online=True, labels=frozenset(labels)))
 
-    def begin(self, run: RunId) -> None:
+    def begin(self, run: PipelineId) -> None:
         """A machine begins the run now."""
-        found = self.runs[run]
+        found = self.pipelines[run]
         found.status = RUNNING
-        found.started = found.updated = self._world.clock.now()
+        found.started = self._world.clock.now()
 
-    def end(self, run: RunId, status: str = "success") -> None:
+    def end(self, run: PipelineId, status: str = "success") -> None:
         """The run ends now as `status`."""
-        found = self.runs[run]
-        found.status = status
-        found.updated = self._world.clock.now()
+        self.pipelines[run].status = status
 
-    def forget(self, run: RunId) -> None:
+    def abandon(self) -> None:
+        """Every run no machine took is cancelled, as the CI's own timeout
+        for waiting jobs does."""
+        for found in self.pipelines.values():
+            if found.status == WAITING:
+                found.status = "cancelled"
+
+    def strand(self, run: PipelineId) -> None:
+        """The run's machine died mid-job: that job failed, the next is
+        left blocked."""
+        found = self.pipelines[run]
+        found.status = BLOCKED
+        found.jobs = ("failure", BLOCKED)
+
+    def forget(self, run: PipelineId) -> None:
         """The CI no longer has the run."""
-        self.runs[run].gone = True
+        self.pipelines[run].gone = True
 
-    def upload(self, run: RunId, name: str, content: bytes) -> int:
+    def upload(self, run: PipelineId, name: str, content: bytes) -> int:
         """The run uploads the artifact `name`; its id."""
         self._artifacts += 1
         made = Artifact(self._artifacts, name, len(content))
-        self.runs[run].artifacts[made.id] = (made, content)
+        self.pipelines[run].artifacts[made.id] = (made, content)
         return made.id
 
     def reads(self, token: str, repo: str) -> bool:
         """Whether `token` reads `repo`."""
         return any(held == Token(token, repo) for held in self.tokens.values())
 
-    def expire(self, run: RunId, name: str) -> None:
+    def expire(self, run: PipelineId, name: str) -> None:
         """The run's artifact `name` expires."""
-        found = self.runs[run].artifacts
+        found = self.pipelines[run].artifacts
         for key, (artifact, content) in list(found.items()):
             if artifact.name == name:
                 found[key] = (Artifact(key, name, artifact.size, expired=True), content)
@@ -145,7 +150,7 @@ class FakeGrading:
         self._ci = ci
         self._world = world
 
-    async def start(self, row: Dispatch, run: RunInput) -> Run:
+    async def start(self, row: Dispatch, run: PipelineInput) -> PipelineId:
         self._world.record(
             "start",
             PLATFORM,
@@ -167,16 +172,28 @@ class FakeGrading:
             self._ci.refuse_starts -= 1
             raise Rejected("the CI answered without a run")
         try:
-            text = run.text(repo, commit, token)
+            text = run.text(row.grading, repo, commit, token)
         except ValueError as exc:
             raise Rejected(str(exc)) from None
-        number = 1 + sum(1 for found in self._ci.runs.values() if found.task == task.id)
-        made = RunId(str(len(self._ci.runs) + 1))
-        self._ci.runs[made] = StartedRun(task.id, row, run, text, number, self._world.clock.now())
+        for found in self._ci.pipelines.values():
+            if found.dispatch.grading == row.grading and found.status not in DONE_STATUSES:
+                found.status = "cancelled"
+        made = PipelineId(str(len(self._ci.pipelines) + 1))
+        self._ci.pipelines[made] = StartedPipeline(task.id, row, run, text)
         if self._ci.lose_start_answer:
             self._ci.lose_start_answer = False
             raise Unavailable("the CI's answer to the start was lost")
-        return Run(made, number)
+        return made
+
+    async def cancel(self, task: TaskId, pipeline: PipelineId) -> None:
+        self._world.record("cancel", PLATFORM, task=task, pipeline=pipeline)
+        self._world.check_up()
+        held = self._ci.pipelines.get(pipeline)
+        if held is not None and held.task == task and held.status not in DONE_STATUSES:
+            held.status = "cancelled"
+
+    def read_event(self, kind: str, body: bytes) -> PipelineEnded | None:
+        return pipeline_ended(kind, body)
 
     async def token_holders(self) -> list[uuid.UUID]:
         self._world.record("token_holders", PLATFORM)
@@ -188,21 +205,21 @@ class FakeGrading:
         self._world.check_up()
         self._ci.tokens.pop(grading, None)
 
-    async def run_state(self, task: TaskId, run: RunId) -> RunState:
-        self._world.record("run_state", PLATFORM, task=task, run=run)
-        held = self._held(task, run)
-        return RunState(held.status, held.started, held.updated)
+    async def pipeline_state(self, task: TaskId, pipeline: PipelineId) -> PipelineState:
+        self._world.record("pipeline_state", PLATFORM, task=task, pipeline=pipeline)
+        held = self._held(task, pipeline)
+        return PipelineState(held.status, held.started, held.jobs if held.status == BLOCKED else ())
 
-    async def artifacts(self, task: TaskId, run: RunId) -> list[Artifact]:
-        self._world.record("artifacts", PLATFORM, task=task, run=run)
+    async def artifacts(self, task: TaskId, pipeline: PipelineId) -> list[Artifact]:
+        self._world.record("artifacts", PLATFORM, task=task, pipeline=pipeline)
         # Newest first, as Forgejo lists them.
-        held = self._held(task, run).artifacts.values()
+        held = self._held(task, pipeline).artifacts.values()
         return [artifact for artifact, _ in reversed(held)]
 
     async def artifact_zip(self, task: TaskId, artifact: int) -> AsyncGenerator[bytes]:
         self._world.record("artifact_zip", PLATFORM, task=task, artifact=artifact)
         self._world.check_up()
-        for held in self._ci.runs.values():
+        for held in self._ci.pipelines.values():
             if held.task == task and not held.gone and artifact in held.artifacts:
                 found, content = held.artifacts[artifact]
                 if found.expired:
@@ -212,11 +229,11 @@ class FakeGrading:
                 return
         raise NotFound(f"no artifact {artifact}")
 
-    def _held(self, task: TaskId, run: RunId) -> StartedRun:
+    def _held(self, task: TaskId, pipeline: PipelineId) -> StartedPipeline:
         self._world.check_up()
-        held = self._ci.runs.get(run)
+        held = self._ci.pipelines.get(pipeline)
         if held is None or held.gone or held.task != task:
-            raise NotFound(f"no run {run}")
+            raise NotFound(f"no pipeline {pipeline}")
         return held
 
 

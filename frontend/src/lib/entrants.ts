@@ -1,18 +1,23 @@
-import type { EntrantMember, EntrantStatus, MyEntry } from '@/api/types';
+import type { MyEntry } from '@/api/schema';
+import type { EntrantMember, EntrantStatus } from '@/api/types';
 
 /** A contest says "team" only when an entrant may hold more than one person. */
 export function inTeams(sizes: Pick<MyEntry, 'most'>): boolean {
   return sizes.most > 1;
 }
 
-export function wayText(member: Pick<EntrantMember, 'way_kind' | 'way_name'>): string {
+/** `adder` is who added them, as the reader knows them: "an organiser" to an entrant. */
+export function wayText(
+  member: Pick<EntrantMember, 'way_kind' | 'way_name'>,
+  adder: 'an organiser' | 'a manager',
+): string {
   switch (member.way_kind) {
     case 'invite':
       return 'Invited';
     case 'signup':
       return member.way_name === null ? 'Signed up' : `Signed up: ${member.way_name}`;
     case 'organiser':
-      return 'Added by an organiser';
+      return `Added by ${adder}`;
   }
 }
 

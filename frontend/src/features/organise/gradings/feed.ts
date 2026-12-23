@@ -1,20 +1,15 @@
-import type {
-  FeedEntry,
-  GradingStatus,
-  RegradeChangeKind,
-  Submitter,
-} from '@/api/types';
+import type { FeedEntry, GradingStatus, Submitter } from '@/api/schema';
+import type { RegradeChangeKind } from '@/api/types';
 
 /**
  * A grading that went wrong on Unicon's side (`system_error`), not through
- * anything the submission did: one name for it on every page.
+ * anything the submission did.
  */
 export const FAILED_WORDS = 'Failed on Unicon’s side';
 
 /**
- * Each status as the feed and its filter name it. A queued grading is not
- * yet sent to a machine; a dispatched one is sent and waits for a machine
- * to take it.
+ * A queued grading is not yet sent to a machine; a dispatched one is sent
+ * and waits for a machine to take it.
  */
 export const STATUS: Record<GradingStatus, string> = {
   queued: 'Not sent to a machine yet',
@@ -26,30 +21,18 @@ export const STATUS: Record<GradingStatus, string> = {
   over_limit: 'Over the limit',
 };
 
-export const STATUSES = Object.keys(STATUS) as GradingStatus[];
+const GOING: readonly GradingStatus[] = ['queued', 'dispatched', 'running'];
 
-export const UNFINISHED = new Set<GradingStatus>(['queued', 'dispatched', 'running']);
-
-/**
- * How often gradings are read again while the live stream is down and one of
- * them is still to finish, and otherwise. The stream makes them stale on
- * every grading's change while it is open. A grading takes seconds to
- * minutes, and an organiser watching for stuck ones needs no faster.
- */
-const WAITING_MS = 10_000;
-const MEANWHILE_MS = 60_000;
-
-export function readAgainIn(live: boolean, entries: FeedEntry[] | undefined): number {
-  return !live && entries?.some((entry) => UNFINISHED.has(entry.grading.status))
-    ? WAITING_MS
-    : MEANWHILE_MS;
+export function isGoing(entry: FeedEntry): boolean {
+  return GOING.includes(entry.grading.status);
 }
+
+export const STATUSES = Object.keys(STATUS) as GradingStatus[];
 
 function isStatus(value: string): value is GradingStatus {
   return Object.hasOwn(STATUS, value);
 }
 
-/** Each kind of change a regrade made, as the feed reads it by regrade. */
 const CHANGES: readonly RegradeChangeKind[] = [
   'regraded',
   'new',
@@ -63,11 +46,11 @@ function isChange(value: string): value is RegradeChangeKind {
 }
 
 /**
- * The filters, each a search parameter of the page, so a link keeps them.
+ * Each filter is a search parameter of the page, so a link keeps them.
  * `latest` keeps each submission's latest attempt alone, as the contest
  * page's count of failed gradings counts them; null for every attempt.
  * `regrade` lists one regrade's submissions instead, each once with what it
- * changed, narrowed to one kind by `change` (#448); task, status and latest
+ * changed, narrowed to one kind by `change`; task, status and latest
  * do not apply with it.
  */
 export type Filters = {
@@ -100,10 +83,9 @@ export function readFilters(search: URLSearchParams): Filters {
   };
 }
 
-/** The gradings that failed and wait for a retry or for staff, as the queue's `failed` counts them. */
+/** The gradings that failed and wait for a retry or for a manager, as the queue's `failed` counts them. */
 export const FAILED_SEARCH = 'status=system_error&latest=true';
 
-/** The filters with one changed, as a search the page navigates to. */
 export function withFilter(
   search: URLSearchParams,
   key: FilterKey,
@@ -116,10 +98,7 @@ export function withFilter(
   return next;
 }
 
-/**
- * The filters as the feed's query, leaving out the ones not set, and those
- * a regrade's listing does not read.
- */
+/** Leaves out the filters not set, and those a regrade's listing does not read. */
 export function feedQuery({
   task,
   entrant,
@@ -155,7 +134,6 @@ export function submitterOf(by: Submitter): string {
     : `${entrant} (${by.username})`;
 }
 
-/** A task by its letter and name, or its name alone where it has no letter. */
 export function titleOf(task: string, label: string | null): string {
   return label === null ? task : `${label} · ${task}`;
 }
@@ -169,9 +147,8 @@ export function nameOf(entry: FeedEntry): string {
 
 /**
  * A submission's attempts together, the highest first, in the order the feed
- * gives them, which is newest first. A submission is its task, its entrant
- * and its number, since each entrant numbers its own; the time it was made
- * plays no part.
+ * gives them. A submission is its task, its entrant and its number, since
+ * each entrant numbers its own; the time it was made plays no part.
  */
 export function bySubmission(
   entries: FeedEntry[],

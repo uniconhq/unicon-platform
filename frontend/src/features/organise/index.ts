@@ -7,7 +7,7 @@ import {
   ContestSettingsPage,
 } from './contest/ContestSections';
 import { GradingsFeedPage } from './gradings/GradingsFeedPage';
-import { OrganisedLeaderboardsPage } from './leaderboards/OrganisedLeaderboardsPage';
+import { OrganisedLeaderboardsPage } from './contest/leaderboards/OrganisedLeaderboardsPage';
 import { OrgMachinesPage, OrgOrganisersPage, OrgSettingsPage } from './org/OrgSections';
 import {
   TaskAnnouncementsPage,
@@ -16,19 +16,19 @@ import {
   TaskPublicationsPage,
   TaskSettingsPage,
 } from './task/TaskSections';
-import { TaskQueuePage } from './task/QueuePage';
+import { TaskMarkingPage } from './task/MarkingPage';
 import { ContestEntryPage } from './contest/EntryPage';
 import { EntrantsPage } from './entrants/EntrantsPage';
-import { InboxPage } from './threads/Clarifications';
+import { InboxPage } from './threads/Questions';
 
-export { OrgsPage } from './orgs/OrgsPage';
-export { NewOrgPage } from './orgs/NewOrgPage';
+export { OrgsPage } from './org/OrgsPage';
+export { NewOrgPage } from './org/NewOrgPage';
 export { OrgPage } from './org/OrgPage';
 export { ContestPage } from './contest/ContestPage';
 export { TaskPage } from './task/TaskPage';
 export { RegradePage } from './gradings/RegradePage';
-export { WorkflowsPage } from './workflows/WorkflowsPage';
-export { WorkflowPage } from './workflows/WorkflowPage';
+export { WorkflowsPage } from './workflow/WorkflowsPage';
+export { WorkflowPage } from './workflow/WorkflowPage';
 
 /**
  * Each section's page, by its key in its level's list, so the route table
@@ -46,7 +46,7 @@ export const CONTEST_SECTION_PAGES: Record<ContestSectionKey, ComponentType> = {
   entry: ContestEntryPage,
   entrants: EntrantsPage,
   gradings: GradingsFeedPage,
-  boards: OrganisedLeaderboardsPage,
+  leaderboards: OrganisedLeaderboardsPage,
   announcements: ContestAnnouncementsPage,
   questions: ContestQuestionsPage,
   organisers: ContestOrganisersPage,
@@ -54,7 +54,7 @@ export const CONTEST_SECTION_PAGES: Record<ContestSectionKey, ComponentType> = {
 
 export const TASK_SECTION_PAGES: Record<TaskSectionKey, ComponentType> = {
   gradings: TaskGradingsPage,
-  marking: TaskQueuePage,
+  marking: TaskMarkingPage,
   publications: TaskPublicationsPage,
   announcements: TaskAnnouncementsPage,
   organisers: TaskOrganisersPage,

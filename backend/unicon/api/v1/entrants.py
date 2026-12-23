@@ -1,14 +1,7 @@
 """Entrants: the one kind of entry a contest has, one or more people who enter
-together. The caller registers a new entrant, reads their registration
-panel, invites people into their entrant and withdraws those invites, leaves
-it and renames it with a session and no role, since forge checks they are in
-it and that its roster is still open. The contest's organisers list every
-entrant with the observer role at the contest, and approve, reject, take a
-rejection back, remove, extend, rename, take a member out, move one to
-another entrant and delete an entrant with manager, whatever the roster's
-lock. Joining an entrant is accepting an invite (`/me/invites`). Every
-refusal comes back with forge's code, such as `contest_full`,
-`roster_locked`, `entrant_full` or `entrant_incomplete`.
+together. The caller's own entrant needs a session and no role, since forge
+checks they are in it; the organisers' routes work whatever the roster's
+lock. Joining an entrant is accepting an invite (`/me/invites`).
 """
 
 import uuid
@@ -21,8 +14,9 @@ from forge.api.access import Organiser
 from forge.api.types import ContestId, Role, ScopeKind
 
 from unicon.api.deps import CurrentSession
-from unicon.api.guard import PREFIX, ContestAtPath, require
+from unicon.api.guard import PREFIX, ContestAtPath, ContestSeen, require
 from unicon.schemas.entrants import (
+    ApproveRequest,
     Entrant,
     ExtensionRequest,
     MemberInviteRequest,
@@ -49,7 +43,6 @@ ContestManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.CO
 
 
 def _contest(organiser: Organiser) -> ContestId:
-    """The contest the guard checked the organiser at."""
     return contests.contest_id_of(organiser.scope)
 
 
@@ -63,17 +56,11 @@ def _contest(organiser: Organiser) -> ContestId:
     status_code=CREATED,
     response_model=Entrant,
 )
-async def register(
-    session: CurrentSession, scope: ContestAtPath, body: RegisterRequest
-) -> entrants.Entrant:
+async def register(seen: ContestSeen, body: RegisterRequest) -> entrants.Entrant:
     """Pending until an organiser decides it, or approved at once when it is
-    complete and the caller came in by a way that approves straight away. A
-    registration the contest's rules refuse comes back with the rule's code,
-    such as `registration_closed`, `wrong_invite_code` or `contest_full`.
+    complete and the caller came in by a way that approves straight away.
     """
-    return await entrants.register(
-        session, contests.contest_id_of(scope), name=body.name, code=body.code
-    )
+    return await entrants.register(seen, name=body.name, code=body.code)
 
 
 @router.get(
@@ -83,9 +70,7 @@ async def register(
     response_model=MyEntry,
 )
 async def get_mine(session: CurrentSession, scope: ContestAtPath) -> entrants.Mine:
-    """Their entrant, null when they are in none, their invites into the
-    contest's entrants, and whether and how they may register.
-    """
+    """The entrant is null when they are in none."""
     return await entrants.mine(session, contests.contest_id_of(scope))
 
 
@@ -99,9 +84,7 @@ async def get_mine(session: CurrentSession, scope: ContestAtPath) -> entrants.Mi
 async def invite_into_mine(
     session: CurrentSession, scope: ContestAtPath, body: MemberInviteRequest
 ) -> invites.Invite:
-    """By username or by email address; the mail goes out after the answer.
-    The members and the invites waiting count against the contest's most.
-    """
+    """The members and the invites waiting count against the contest's most."""
     return await entrants.invite(
         session, contests.contest_id_of(scope), username=body.username, email=body.email
     )
@@ -155,9 +138,7 @@ async def rename_mine(
     response_model=list[OrganisedEntrant],
 )
 async def list_entrants(organiser: ContestObserver) -> tuple[entrants.Entrant, ...]:
-    """The earliest registered first, each with its members and the way
-    each came in by.
-    """
+    """The earliest registered first."""
     return await entrants.list_entrants(organiser, _contest(organiser))
 
 
@@ -167,11 +148,19 @@ async def list_entrants(organiser: ContestObserver) -> tuple[entrants.Entrant, .
     summary="Approve a pending entrant",
     response_model=OrganisedEntrant,
 )
-async def approve(organiser: ContestManager, entrant_id: uuid.UUID) -> entrants.Entrant:
-    """Refused as `entrant_incomplete` while it has fewer members than the
-    contest asks. Its workspace starts being made at once.
+async def approve(
+    organiser: ContestManager, entrant_id: uuid.UUID, body: ApproveRequest | None = None
+) -> entrants.Entrant:
+    """An entrant whose extension would let it submit after hidden results
+    were shown asks with `confirmation_required` and `hiding`, as an
+    extension does; `confirm` approves it.
     """
-    return await entrants.approve(organiser, _contest(organiser), entrant_id)
+    return await entrants.approve(
+        organiser,
+        _contest(organiser),
+        entrant_id,
+        confirm=body is not None and body.confirm,
+    )
 
 
 @router.post(
@@ -194,9 +183,9 @@ async def reject(
     response_model=OrganisedEntrant,
 )
 async def reopen(organiser: ContestManager, entrant_id: uuid.UUID) -> entrants.Entrant:
-    """The reason goes, and the entrant waits for a decision again. It takes
-    a place again, so a full contest refuses it with `contest_full`, and a
-    member who holds a role at the contest by now with `is_staff`.
+    """It takes a place again, so a full contest refuses it with
+    `contest_full`, and a member who holds a role at the contest by now with
+    `is_organiser`.
     """
     return await entrants.reopen(organiser, _contest(organiser), entrant_id)
 
@@ -223,12 +212,10 @@ async def remove(organiser: ContestManager, entrant_id: uuid.UUID) -> entrants.E
 async def extend(
     organiser: ContestManager, entrant_id: uuid.UUID, body: ExtensionRequest
 ) -> entrants.Entrant:
-    """It moves the entrant's due and close on the named tasks, or on every
-    task when none are named, in place of any extension it had; zero takes
-    it away. An extension allowing submissions after hidden results were
-    shown asks with `confirmation_required` and `hiding`; `confirm` saves it.
-    Unknown tasks, or shortening an extension past an existing submission
-    or its due time, remain `invalid_extension`.
+    """On the named tasks, or on every task when none are named, in place of
+    any extension it had; zero takes it away. An extension allowing
+    submissions after hidden results were shown asks with
+    `confirmation_required` and `hiding`; `confirm` saves it.
     """
     return await entrants.extend(
         organiser,
@@ -259,9 +246,7 @@ async def rename(
     status_code=NO_CONTENT,
 )
 async def delete(organiser: ContestManager, entrant_id: uuid.UUID) -> Response:
-    """Every member's access to its workspace goes, and the invites into it
-    are withdrawn; one that has submitted is `entrant_has_submissions`.
-    """
+    """The invites into it are withdrawn."""
     await entrants.delete(organiser, _contest(organiser), entrant_id)
     return Response(status_code=NO_CONTENT)
 
@@ -275,8 +260,9 @@ async def delete(organiser: ContestManager, entrant_id: uuid.UUID) -> Response:
 async def remove_member(
     organiser: ContestManager, entrant_id: uuid.UUID, user_id: int
 ) -> entrants.Entrant | None:
-    """Their access to its workspace goes. Null when that leaves the entrant
-    with nobody and no submissions, which goes too.
+    """Null when that leaves the entrant with nobody and no submissions,
+    which goes too. The last member of an entrant that has submitted is
+    refused with `entrant_has_submissions`: remove the entrant instead.
     """
     return await entrants.remove_member(organiser, _contest(organiser), entrant_id, user_id)
 
@@ -290,9 +276,8 @@ async def remove_member(
 async def move_member(
     organiser: ContestManager, entrant_id: uuid.UUID, user_id: int, body: MoveRequest
 ) -> entrants.Entrant:
-    """Answers with the entrant they are in now. Refused as `entrant_full`
-    when it has no room, and as `entrant_has_submissions` for the last
-    member of an entrant that has submitted, whose results would have
+    """Answers with the entrant they are in now. The last member of an
+    entrant that has submitted is refused, since its results would have
     nobody.
     """
     return await entrants.move_member(organiser, _contest(organiser), entrant_id, user_id, body.to)

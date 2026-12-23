@@ -1,13 +1,9 @@
 """A C++ solution that does not compile, graded on the running compose
-stack through a pipeline the forge builds, on the dev runners.
+stack, on the dev runners.
 
-An organiser makes an org, a contest and a task on its own copy of
-`judgekit/classic@v1` through the API: two runs, every run and the compile
-log shown at once. An entrant submits C++ that names a variable it never declares. exec
-compiles it once for the step, in a box of its own, and runs nothing: no
-run gets a verdict or a score, the grading says it did not compile, and the
-entrant's page says "Did not compile" on the submission's row and shows the
-compiler's log, which names the variable, on the submission's own page.
+exec compiles it once for the step, in a box of its own, and runs nothing:
+no run gets a verdict or a score, and the entrant's page shows the
+compiler's log, which names the variable.
 """
 
 from __future__ import annotations

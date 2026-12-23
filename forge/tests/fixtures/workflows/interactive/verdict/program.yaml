@@ -1,0 +1,13 @@
+# What the verdict script writes in its outbox, read by exec as its
+# manifest: the run's verdict and its score, 1 when accepted.
+values:
+  verdict:
+    type: outcome
+    outcomes:
+      accepted: green
+      wrong_answer: red
+      time_limit: amber
+      memory_limit: amber
+      output_limit: amber
+      runtime_error: red
+  score: {better: higher, at_least: 0, at_most: 1}

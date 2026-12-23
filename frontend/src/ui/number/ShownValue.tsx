@@ -1,4 +1,4 @@
-import type { Outcome } from '@/api/types';
+import type { Outcome } from '@/api/schema';
 import { formatExact } from '@/lib/exact';
 import { StatusBadge } from '@/ui/StatusBadge';
 import { BEING_CHECKED, MISSING } from './words';

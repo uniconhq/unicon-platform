@@ -1,17 +1,11 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { $api } from '@/api/query';
+import { useSendKey } from '@/api/send-key';
 import { type ApiError, toApiError } from '@/api/problem';
 import { arrival, hashOf, mustBeVerified, sendAndComplete } from '@/api/upload/door';
 import { wasCut } from '@/api/upload/transfer';
-import type { InputField, Submission, Upload } from '@/api/types';
+import type { InputField, Submission, Upload } from '@/api/schema';
 import { checkDraft, pathOf, submittedInputs, uploadsOf, type Draft } from './draft';
-
-// `randomUUID` needs a secure origin; a hall's own network may serve plain http.
-function newKey(): string {
-  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
 
 /** Hashing is its own phase: a large file takes seconds, and the panel says so. */
 export type Phase = 'idle' | 'hashing' | 'uploading' | 'resending' | 'submitting';
@@ -63,7 +57,15 @@ export function useSubmit({
   const [sent, setSent] = useState<ReadonlyMap<File, number>>(new Map());
   const [refusal, setRefusal] = useState<ApiError | null>(null);
   const busy = useRef(false);
-  const attempt = useRef<{ draft: Draft; key: string } | null>(null);
+  /** The page was left, which asks first: then nothing more is sent. */
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+    };
+  }, []);
+  const sendKey = useSendKey<Draft>();
   const uploaded = useRef<ByInput<string>>(new Map());
   const uploadOf = (input: string, file: File) =>
     uploaded.current.get(input)?.get(file);
@@ -105,7 +107,7 @@ export function useSubmit({
 
   const sendUntilThere = async (slot: Slot, file: File, kept: boolean) => {
     for (let send = 1; ; send += 1) {
-      // The bytes may have arrived after all, or the forge already holds the file.
+      // The bytes may have arrived after all, or Forgejo already holds the file.
       const arrived = kept || send > 1 ? await arrival(completeSlot(slot)) : null;
       if (arrived !== null) return arrived;
       progress(file, 0);
@@ -135,7 +137,9 @@ export function useSubmit({
     try {
       status = await sendUntilThere(slot, file, kept !== undefined);
     } catch (error) {
-      if (kept !== undefined) pending.current.get(input.id)?.delete(file);
+      if (kept !== undefined && toApiError(error).code !== 'not_ready') {
+        pending.current.get(input.id)?.delete(file);
+      }
       throw error;
     }
     pending.current.get(input.id)?.delete(file);
@@ -167,10 +171,7 @@ export function useSubmit({
         setRefusal(local);
         return null;
       }
-      if (attempt.current?.draft !== draft) {
-        attempt.current = { draft, key: newKey() };
-      }
-      const { key } = attempt.current;
+      const key = sendKey.keyFor(draft);
 
       const files = uploadsOf(inputs, draft);
       setPhase('uploading');
@@ -185,6 +186,7 @@ export function useSubmit({
       for (const { input, file, part } of files) {
         if (uploadOf(input.id, file) !== undefined) continue;
         put(uploaded.current, input.id, file, await upload(input, file, part));
+        if (left.current) return null;
       }
 
       setPhase('submitting');
@@ -199,7 +201,7 @@ export function useSubmit({
           ),
         },
       });
-      attempt.current = null;
+      sendKey.forget();
       uploaded.current = new Map();
       pending.current = new Map();
       return submission;

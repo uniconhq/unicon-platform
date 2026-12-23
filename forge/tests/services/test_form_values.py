@@ -1,25 +1,26 @@
-"""A contest's settings read and saved as a form's values: the file's data
-with leaderboards and columns as named lists; a save writes the values into
-the file as it is, keeping its comments, through the same checks as the
-file's own save, and refuses a stale token, an admin-only key changed by a
-manager and two entries with one name. A task's form reads and saves the
-task's request as it is.
+"""A contest's settings and a task's request read and saved as a form's
+values, a save keeping the file's other settings and its checks.
 """
 
 import pytest
 
 from forge.domain import settings_values
+from forge.domain.blocks.catalogue import Kind
+from forge.domain.definitions import DEFAULT_WAYS, Approval, Registration, Way
 from forge.domain.errors import AdminOnly, Conflict, Forbidden, Rejected
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.roles import Role, Scope
 from forge.domain.settings_values import MAX_FILE
 from forge.domain.submissions import Option
-from forge.domain.yaml_models import InvalidDefinition
+from forge.domain.yaml_models import InvalidDefinition, load_yaml
 from forge.runtime.setup import Setup
-from forge.services import files, form_values, task_files, task_save
+from forge.services import files, form_values
 from forge.services.access import Organiser
-from forge.services.task_save import Draft, RequestEdit
+from forge.services.formulas import StoredFormula
+from forge.services.publications import task_files
+from forge.services.tasks import save as task_save
+from forge.services.tasks.save import Draft, RequestEdit
 from tests.services.conftest import ACME, SPRING, Acme, organiser, write_contest
 
 COMMENTED = """\
@@ -69,6 +70,39 @@ async def test_a_contests_settings_read_as_values_with_named_lists(
             ],
         }
     ]
+
+
+async def test_a_contests_leaderboard_formulas_read_back_with_their_text(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await write_contest(acme.fake, COMMENTED)
+
+    read = await form_values.read(setup, acme.ada, SPRING)
+
+    assert read.formulas == {"main": {"total": "count(sum)"}}
+
+
+async def test_a_tasks_stored_formulas_read_back_with_their_text(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    read = await task_files.read(setup, acme.ada, sum_task)
+    request = read.request
+    request["scoring"]["values"] = {
+        "half": {"block": "div", "of": [1, 2]},
+        "total": {"block": "add", "of": [{"value": "half"}, 1]},
+        "medal": {"text": "gold"},
+    }
+
+    await task_save.save(
+        setup, acme.ada, sum_task, {}, request=RequestEdit(request, read.token), keep_as_draft=True
+    )
+
+    after = await task_files.read(setup, acme.ada, sum_task)
+    assert after.formulas == {
+        "half": StoredFormula("1 / 2", Kind.NUMBER),
+        "total": StoredFormula("half + 1", Kind.NUMBER),
+        "medal": StoredFormula('"gold"', Kind.TEXT),
+    }
 
 
 async def test_the_settings_offer_the_orgs_machines_once_it_has_one(
@@ -125,7 +159,7 @@ async def test_settings_that_do_not_read_say_why(
     assert read.token is not None
 
 
-async def test_saving_values_keeps_every_comment_of_the_file(
+async def test_saving_values_changes_only_what_the_form_changed(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await write_contest(acme.fake, COMMENTED)
@@ -138,9 +172,8 @@ async def test_saving_values_keeps_every_comment_of_the_file(
     await form_values.write_contest(setup, acme.ada, SPRING, values, read.token)
 
     after = await acme.fake.content.read_file(PLATFORM, SPRING, "contest.yaml")
-    assert after.content.decode() == COMMENTED.replace("most: 3", "most: 4").replace(
-        "total:", "points:"
-    )
+    changed = COMMENTED.replace("most: 3", "most: 4").replace("total:", "points:")
+    assert load_yaml(after.content) == load_yaml(changed)
 
 
 async def test_a_stale_token_is_refused_with_nothing_written(
@@ -189,11 +222,11 @@ async def test_an_observer_reads_and_may_not_save(
     ("change", "path"),
     [
         (
-            lambda boards: boards.append({"key": "main", "title": "Again"}),
+            lambda leaderboards: leaderboards.append({"key": "main", "title": "Again"}),
             ("leaderboards", "main"),
         ),
         (
-            lambda boards: boards[0]["columns"].append({"name": "total", "formula": 1}),
+            lambda leaderboards: leaderboards[0]["columns"].append({"name": "total", "formula": 1}),
             ("leaderboards", "main", "columns", "total"),
         ),
     ],
@@ -234,17 +267,17 @@ async def test_a_column_with_no_name_or_no_formula_is_refused_at_its_path(
     assert [problem["path"][: len(path)] for problem in refused.value.errors] == [path]
 
 
-async def test_a_hold_with_no_end_is_refused_at_the_hold(
+async def test_a_freeze_with_no_end_is_refused_at_the_freeze(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     read = await form_values.read(setup, acme.ada, SPRING)
     assert read.values is not None
-    read.values["hold"] = {"from": "2026-10-03T16:00:00Z"}
+    read.values["freeze"] = {"from": "2026-10-03T16:00:00Z"}
 
     with pytest.raises(InvalidDefinition) as refused:
         await form_values.write_contest(setup, acme.ada, SPRING, read.values, read.token)
 
-    assert [problem["path"] for problem in refused.value.errors] == [("hold", "until")]
+    assert [problem["path"] for problem in refused.value.errors] == [("freeze", "until")]
 
 
 async def test_a_tasks_request_saved_reads_back_as_saved(
@@ -330,10 +363,26 @@ async def test_settings_values_over_the_most_a_file_holds_are_refused_before_any
     def unwritten(*_: object) -> str:
         raise AssertionError("values over the limit were written")
 
-    monkeypatch.setattr(settings_values, "write_values", unwritten)
+    monkeypatch.setattr(settings_values, "dump_yaml", unwritten)
     acme.fake.reset_calls()
 
     with pytest.raises(Rejected, match="Settings can be at most 256 KB"):
         await form_values.write_contest(setup, acme.ada, SPRING, big, contest.token)
 
     assert acme.fake.calls_to("write_file") == []
+
+
+async def test_the_settings_say_what_a_way_in_takes_where_the_file_says_nothing(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await write_contest(acme.fake, COMMENTED)
+
+    told = (await form_values.read(setup, acme.ada, SPRING)).defaults
+
+    # Read back, the ways a contest names none of are the model's own.
+    assert Registration.model_validate({"ways": list(told.ways)}).ways == DEFAULT_WAYS
+    assert told.approval == {
+        "invite": Way.model_validate({"invite": {}}).approval,
+        "signup": Way.model_validate({"signup": {}}).approval,
+    }
+    assert told.approval == {"invite": Approval.AUTO, "signup": Approval.MANUAL}

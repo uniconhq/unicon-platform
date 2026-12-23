@@ -26,7 +26,7 @@ class WorkflowPort(Protocol):
         ...
 
     async def require_workflow_write(self, as_: Identity, workflow: WorkflowId) -> None:
-        """Refuse unless the caller currently has write access at the forge."""
+        """Refuse unless the caller currently has write access at the git host."""
         ...
 
     async def search_workflows(
@@ -39,7 +39,7 @@ class WorkflowPort(Protocol):
         limit: int,
         org: str | None = None,
     ) -> tuple[tuple[Workflow, ...], int | None]:
-        """One page of workflows visible at the forge, with the next page if present.
+        """One page of workflows visible at the git host, with the next page if present.
 
         `scope` is mine or orgs, or none for every one. An org filter must be one of the
         caller's own orgs. Filtering a word-search page may leave it short.
@@ -129,7 +129,7 @@ class WorkflowPort(Protocol):
         `ContentPort.media_door` opens one for a task. `NotFound` for a
         version's name, as for `workflow_files`; `Forbidden` when the
         identity may not read the workflow. Whether the file is there is the
-        forge's to answer when the proxy asks.
+        git host's to answer when the proxy asks.
         """
         ...
 

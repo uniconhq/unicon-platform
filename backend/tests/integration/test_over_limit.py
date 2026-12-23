@@ -1,20 +1,18 @@
-"""A delayed submission held to the most submissions, over HTTP (#445): one
-retried once its entrant has no room left ends `over_limit`, which the
-organisers' list says beforehand, the retry answers, and its contestant
-reads with the most they reached.
+"""A delayed submission held to the most submissions, over HTTP: one
+retried once its entrant has no room left ends `over_limit`.
 """
 
 import httpx
-from forge.testing import FakeClock, FakeForge
+from forge.testing import FakeAdapters, FakeClock
 
-from tests.integration.conftest import ORIGIN, TASK, edit_task, sign_in_as, stuck, upload
+from tests.integration.conftest import MACHINES, ORIGIN, TASK, edit_task, sign_in_as, stuck, upload
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 
 
-async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> str:
+async def _submit(client: httpx.AsyncClient, fake: FakeAdapters, key: str) -> str:
     """A submission of acme/spring/sum by whoever is signed in; its grading."""
-    made = await upload(client, forge, SOURCE)
+    made = await upload(client, fake, SOURCE)
     submitted = await client.post(
         f"{TASK}/submissions",
         json={
@@ -27,12 +25,13 @@ async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> str:
         headers=ORIGIN,
     )
     assert submitted.status_code == 201, submitted.text
+    await MACHINES[client].setup.settle()
     grading: str = submitted.json()["grading"]["id"]
     return grading
 
 
 async def test_a_delayed_submission_retried_without_room_ends_over_the_limit(
-    client: httpx.AsyncClient, entered: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     await sign_in_as(client, entered, 7)
     await edit_task(client, "scoring:", "submissions: {max: 1}\nscoring:")

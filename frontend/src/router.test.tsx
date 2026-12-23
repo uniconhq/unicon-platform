@@ -12,15 +12,11 @@ import { routes } from './router';
 
 describe('routes', () => {
   it.each([
-    '/orgs/acme/contests/spring/boards',
-    '/orgs/acme/contests/spring/contestants',
-    '/orgs/acme/contests/spring/teams',
-    '/orgs/acme/contests/spring/files',
-    '/orgs/acme/contests/spring/tasks/sum/statement',
-    '/orgs/acme/contests/spring/tasks/sum/files',
-    '/orgs/acme/contests/spring/tasks/sum/queue',
-    '/contests/acme/spring/boards',
-  ])('answers the old address %s with the not-found page', async (path) => {
+    '/orgs/acme/nowhere',
+    '/orgs/acme/contests/spring/nowhere',
+    '/orgs/acme/contests/spring/tasks/sum/nowhere',
+    '/contests/acme/spring/nowhere',
+  ])('answers %s, an address no page has, with the not-found page', async (path) => {
     server.use(signedIn);
     const { router } = renderApp(path);
 

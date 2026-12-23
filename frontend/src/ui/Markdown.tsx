@@ -2,9 +2,10 @@ import { useMemo } from 'react';
 import { Typography } from '@mantine/core';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { publicPathOf, taskPictureHref, type TaskWhere } from '@/lib/task-pictures';
+import { publicPathOf, taskFileHref, type TaskWhere } from '@/lib/task-pictures';
 import { OutLink } from './OutLink';
 import classes from './Markdown.module.css';
+import tableClasses from './table.module.css';
 
 const NONE_STAGED: ReadonlyMap<string, string> = new Map();
 
@@ -21,30 +22,44 @@ function componentsFor(
   task: TaskWhere | null,
   staged: ReadonlyMap<string, string>,
 ): Components {
+  /** Where the task serves its own `public/` file; null for any other address. */
+  const own = (target: string): string | null => {
+    const parts = publicPathOf(target);
+    const waiting = parts === null ? undefined : staged.get(parts.join('/'));
+    return waiting ?? (task === null ? null : taskFileHref(task, target));
+  };
   return {
     h1: 'h2',
     h2: 'h3',
     h3: 'h4',
     h4: 'h5',
     h5: 'h6',
-    a: ({ href, children }) =>
-      href === undefined ? (
-        <span>{children}</span>
-      ) : (
-        <OutLink href={href} newTab={external(href)}>
+    table: ({ children }) => (
+      <div className={tableClasses.scroll}>
+        <table>{children}</table>
+      </div>
+    ),
+    a: ({ href, children }) => {
+      if (href === undefined) return <span>{children}</span>;
+      const file = own(href);
+      return (
+        <OutLink href={file ?? href} newTab={file !== null || external(href)}>
           {children}
         </OutLink>
-      ),
+      );
+    },
     img: ({ src, alt }) => {
       const target = typeof src === 'string' ? src : undefined;
-      const parts = target === undefined ? null : publicPathOf(target);
-      const waiting = parts === null ? undefined : staged.get(parts.join('/'));
-      const own =
-        waiting ??
-        (task === null || target === undefined ? null : taskPictureHref(task, target));
-      if (own !== null) {
+
+      const picture = target === undefined ? null : own(target);
+      if (picture !== null) {
         return (
-          <img src={own} alt={alt ?? ''} loading="lazy" className={classes.picture} />
+          <img
+            src={picture}
+            alt={alt ?? ''}
+            loading="lazy"
+            className={classes.picture}
+          />
         );
       }
       const text = alt !== undefined && alt !== '' ? alt : target;

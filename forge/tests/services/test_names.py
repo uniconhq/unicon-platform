@@ -1,15 +1,12 @@
 """Orgs, contests and tasks are filed under keys, and their names are labels.
-Most tests file things under their names, so their ids read as names; these
-make random keys, as a deployment does, so a name and the key it is filed
-under can be told apart. A name freed and taken again is a new thing, an
-address resolves to keys or names what is missing, and a workflow name that
-has come to mean another workflow is refused at the save.
+Most tests file things under their names; these make random keys, as a
+deployment does, so a name and its key can be told apart.
 """
 
 import pytest
 from sqlalchemy import update
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.db.tables import Name
 from forge.domain.content import Edit
 from forge.domain.errors import Forbidden, NotFound
@@ -21,19 +18,19 @@ from forge.domain.workflow_definition import parse_workflow_ref
 from forge.domain.yaml_models import load_mapping, path_text
 from forge.runtime.setup import Setup
 from forge.services import contests, identity, names, orgs, roles, tasks
-from forge.services.task_save import Draft, Published
+from forge.services.tasks.save import Draft, Published
 from forge.testing import CLASSIC, head_request, prepared, request_text, save_task
 from tests.services.conftest import Acme, checked, organiser, signed_in
 
 KEY_LENGTH = 26
 
 
-async def _org(setup: Setup, fake: FakeForge) -> Scope:
+async def _org(setup: Setup, fake: FakeAdapters) -> Scope:
     await orgs.create_by_operator(setup, "acme", description="Acme", admin_username="ada")
     return await names.scope_at(setup, "acme")
 
 
-async def _contest_and_task(setup: Setup, fake: FakeForge) -> tuple[Scope, Scope]:
+async def _contest_and_task(setup: Setup, fake: FakeAdapters) -> tuple[Scope, Scope]:
     org = await _org(setup, fake)
     ada = await organiser(setup, fake, 7, org, Role.ADMIN)
     await contests.create(setup, ada, OrgId(org.org), "spring")
@@ -43,7 +40,7 @@ async def _contest_and_task(setup: Setup, fake: FakeForge) -> tuple[Scope, Scope
 
 
 async def test_an_org_a_contest_and_a_task_are_filed_under_keys_and_named_by_labels(
-    setup_with_random_keys: Setup, fake: FakeForge
+    setup_with_random_keys: Setup, fake: FakeAdapters
 ) -> None:
     setup = setup_with_random_keys
     contest, task = await _contest_and_task(setup, fake)
@@ -67,7 +64,7 @@ async def test_an_org_a_contest_and_a_task_are_filed_under_keys_and_named_by_lab
 
 
 async def test_the_names_of_a_role_and_of_where_it_is_held_are_shown(
-    setup_with_random_keys: Setup, fake: FakeForge
+    setup_with_random_keys: Setup, fake: FakeAdapters
 ) -> None:
     setup = setup_with_random_keys
     contest, _ = await _contest_and_task(setup, fake)
@@ -81,7 +78,7 @@ async def test_the_names_of_a_role_and_of_where_it_is_held_are_shown(
 
 
 async def test_a_name_freed_and_taken_again_names_a_new_contest(
-    setup_with_random_keys: Setup, fake: FakeForge
+    setup_with_random_keys: Setup, fake: FakeAdapters
 ) -> None:
     setup = setup_with_random_keys
     org = await _org(setup, fake)
@@ -112,7 +109,7 @@ async def test_a_name_freed_and_taken_again_names_a_new_contest(
     ],
 )
 async def test_an_address_with_a_part_not_there_is_refused_in_the_words_a_hidden_one_gets(
-    setup_with_random_keys: Setup, fake: FakeForge, address: tuple[str, ...], missing: str
+    setup_with_random_keys: Setup, fake: FakeAdapters, address: tuple[str, ...], missing: str
 ) -> None:
     await _contest_and_task(setup_with_random_keys, fake)
 
@@ -121,7 +118,7 @@ async def test_an_address_with_a_part_not_there_is_refused_in_the_words_a_hidden
 
 
 async def test_a_refusal_names_the_scope_by_its_names_not_its_keys(
-    setup_with_random_keys: Setup, fake: FakeForge
+    setup_with_random_keys: Setup, fake: FakeAdapters
 ) -> None:
     setup = setup_with_random_keys
     contest, _ = await _contest_and_task(setup, fake)
@@ -133,7 +130,7 @@ async def test_a_refusal_names_the_scope_by_its_names_not_its_keys(
         await organiser(setup, fake, 8, contest, Role.OBSERVER)
 
 
-async def _bob_workflow(fake: FakeForge) -> None:
+async def _bob_workflow(fake: FakeAdapters) -> None:
     """bob's own public workflow `bob/sorting` at `v1`, the built-in one under
     his name.
     """
@@ -195,7 +192,7 @@ async def test_the_same_workflow_saved_again_publishes(
 
 
 async def test_a_workflow_named_by_its_org_is_read_from_the_org_key(
-    setup_with_random_keys: Setup, fake: FakeForge
+    setup_with_random_keys: Setup, fake: FakeAdapters
 ) -> None:
     setup = setup_with_random_keys
     org = await _org(setup, fake)

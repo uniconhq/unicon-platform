@@ -1,9 +1,6 @@
-"""Leaderboards written as block trees (SIMPLER-CORE.md 10 and 10.1, the
-leaderboards note's 5.3 to 5.10): SIMPLER-CORE.md 10's gradebook, olympiad
-and ICPC leaderboards parse, pass the check and work out their rows; each leaderboard
-block works out as 5.3 and 5.4 say, ties to the oldest and missing
-skipped; each refusal of the leaderboard check; a column's bounds and its
-self-reported parts; and the hold.
+"""Leaderboards written as block trees: the gradebook, olympiad and ICPC leaderboards,
+who sees what, each leaderboard block, each refusal of the leaderboard check, a column's
+bounds and its self-reported parts, and the freeze.
 """
 
 import uuid
@@ -30,7 +27,7 @@ from forge.domain.blocks.numbers import Better
 from forge.domain.definitions import (
     ALWAYS,
     ContestDefinition,
-    Hold,
+    Freeze,
     InvalidDefinition,
     Leaderboard,
     parse_contest,
@@ -40,12 +37,12 @@ from forge.domain.leaderboard_task_check import (
     Scored,
     across,
     check_contest,
-    hold_hiding,
-    hold_problems,
+    freeze_hiding,
+    freeze_problems,
     marks_of,
 )
 from forge.domain.leaderboards import (
-    STAFF,
+    ORGANISER,
     Counted,
     Header,
     LeaderboardCell,
@@ -53,12 +50,12 @@ from forge.domain.leaderboards import (
     Loaded,
     Row,
     Viewer,
+    as_frozen,
     counted_in,
     entries_open,
+    frozen_since,
     grading_seen,
     headers_of,
-    held_back,
-    holding,
     leaderboards_read,
     listed_now,
     read_leaderboards,
@@ -182,7 +179,7 @@ def _icpc_task(task: str) -> str:
 
 ICPC = (
     """\
-hold: {from: 2026-06-01T13:00:00Z, until: staff}
+freeze: {from: 2026-06-01T13:00:00Z, until: organisers}
 tasks:
   - id: a
   - id: b
@@ -267,7 +264,7 @@ def read(of: object, name: str) -> dict[str, list[object]]:
     return {"value": [of, name]}
 
 
-# SIMPLER-CORE.md 10's leaderboards
+# The gradebook, olympiad and ICPC leaderboards
 
 
 def test_the_gradebook_works_out_a_marked_or_latest_score_and_the_best_reward() -> None:
@@ -443,10 +440,10 @@ def read_as(
     text: str,
     key: str,
     rows: list[tuple[int, str, dict[str, list[Submitted]]]],
-    viewer: Viewer = STAFF,
+    viewer: Viewer = ORGANISER,
     *,
     released: list[str] | None = None,
-    held: Mapping[int, Mapping[str, int]] | None = None,
+    frozen: Mapping[int, Mapping[str, int]] | None = None,
 ) -> tuple[LeaderboardView, ...]:
     """The leaderboard `key` as `viewer` reads it, each row given by its entrant,
     name and results as the viewer reads them; empty when they see none."""
@@ -458,7 +455,7 @@ def read_as(
             owner(entrant),
             name,
             work_out_row(settings.leaderboards, found, lists, {}),
-            (held or {}).get(entrant, {}),
+            (frozen or {}).get(entrant, {}),
             still_grading(lists),
         )
         for entrant, name, lists in rows
@@ -487,7 +484,7 @@ def test_the_three_leaderboards_rank_rows_with_shared_places() -> None:
         )
     )
 
-    # Guarantee 7: ties share a place, 1, 1, 3, listed by name.
+    # Ties share a place, 1, 1, 3, listed by name.
     assert [(each.name, each.place) for each in standings.rows] == [
         ("al", 1),
         ("bo", 1),
@@ -516,15 +513,15 @@ def test_a_missing_sort_key_sorts_last_whichever_way() -> None:
     assert [(each.name, each.place) for each in ranking.rows] == [
         ("r3", 1),
         ("r2", 2),
-        ("r1", 3),
+        ("r1", None),
     ]
 
 
-# Who sees what (SIMPLER-CORE.md 10.2, the leaderboards note's 5.1)
+# Who sees what
 
 
 def test_a_row_reads_only_its_own_entrant() -> None:
-    # Guarantee 1: another row submitting moves no cell of this one.
+    # Another row submitting moves no cell of this one.
     alone = one(read_as(GRADEBOOK, "cartpole_ranking", [rewards(1, 10), rewards(2)]))
     beaten = one(read_as(GRADEBOOK, "cartpole_ranking", [rewards(1, 10), rewards(2, 500)]))
 
@@ -537,19 +534,19 @@ def hidden_sub(number: int, *names: str, **numbers: Any) -> Submitted:
 
 
 def test_a_cell_is_hidden_when_a_pick_compared_a_value_not_shown() -> None:
-    # Guarantee 2: the highest reward is picked by comparing every reward,
+    # The highest reward is picked by comparing every reward,
     # so one hidden reward hides the cell, and what it counted with it.
     lists = {"cartpole": [sub(1, reward=10), hidden_sub(2, "reward")]}
     seen = one(read_as(GRADEBOOK, "cartpole_ranking", [(1, "r1", lists)], Viewer()))
-    staff = one(read_as(GRADEBOOK, "cartpole_ranking", [(1, "r1", lists)]))
+    organisers = one(read_as(GRADEBOOK, "cartpole_ranking", [(1, "r1", lists)]))
 
-    # Why it has no number is told on no row but the viewer's own (item 127).
+    # Why it has no number is told on no row but the viewer's own.
     assert seen.rows[0].cells == (LeaderboardCell("reward", None),)
-    assert staff.rows[0].cells[0].number == 10
+    assert organisers.rows[0].cells[0].number == 10
 
 
 def test_a_fold_is_hidden_when_its_where_or_its_of_read_a_value_not_shown() -> None:
-    # Guarantee 2: a fold tests its where and folds its of over each
+    # A fold tests its where and folds its of over each
     # submission, so one hidden value hides it.
     lists = {"a": [sub(1, score=3), hidden_sub(2, "score")]}
     where = {"block": "gt", "of": [read("a", "score"), 1]}
@@ -562,7 +559,7 @@ def test_a_fold_is_hidden_when_its_where_or_its_of_read_a_value_not_shown() -> N
 
 
 def test_best_each_is_hidden_when_a_value_it_reads_is_not_shown_on_any_submission() -> None:
-    # Guarantee 2: best_each compares each value its value reads.
+    # best_each compares each value its value reads.
     tree = {
         "block": "best_each",
         "from": results("a"),
@@ -582,7 +579,7 @@ def test_best_each_is_hidden_when_a_value_it_reads_is_not_shown_on_any_submissio
 
 
 def test_a_pick_is_hidden_by_a_value_read_through_it_on_a_submission_it_did_not_take() -> None:
-    # Item 85: the latest submission is taken, but the total read through
+    # The latest submission is taken, but the total read through
     # the pick is hidden on the one before, so the cell is hidden.
     latest = read({"block": "latest", "from": results("a")}, "total")
     hidden = column("p", "c", {"a": [hidden_sub(1, "total"), sub(2, total=50)]}, latest)
@@ -635,7 +632,8 @@ def test_the_kaggle_private_leaderboard_is_hidden_until_private_is_shown() -> No
     # A hidden key is no sort key: no places until it is shown.
     assert before.dropped == ("score",) and before.sort == ()
     assert [row.place for row in before.rows] == [None, None]
-    assert [row.place for row in after.rows] == [1, 2]
+    # A row with no score has no place.
+    assert [row.place for row in after.rows] == [1, None]
     assert public.rows[0].cells[0].number == 80
 
 
@@ -707,12 +705,12 @@ def test_a_value_listed_always_but_not_yet_shown_waits_and_one_not_listed_is_hid
     rows = [(1, "r1", {"k": [kaggle(1, 80, 70, shown=True)]}), (2, "r2", {"k": [late]})]
     leaderboard = one(read_as(KAGGLE, "private", rows, Viewer()))
     assert leaderboard.dropped == ()
-    assert [(row.name, row.place) for row in leaderboard.rows] == [("r1", 1), ("r2", 2)]
+    assert [(row.name, row.place) for row in leaderboard.rows] == [("r1", 1), ("r2", None)]
     assert leaderboard.rows[1].cells == (LeaderboardCell("score", None),)
 
 
 def test_a_sort_key_hidden_on_one_row_drops_places_for_every_row() -> None:
-    # Guarantee 3: rows are never ordered by what the viewer is not shown.
+    # Rows are never ordered by what the viewer is not shown.
     rows = [
         rewards(1, 10),
         (2, "r2", {"cartpole": [hidden_sub(1, "reward")]}),
@@ -731,7 +729,7 @@ def test_a_sort_key_hidden_on_one_row_drops_places_for_every_row() -> None:
 
 
 def test_a_sort_key_hidden_on_a_row_past_a_top_n_still_drops_it() -> None:
-    # Item 92: which rows are served depends on the sort, so a key is
+    # Which rows are served depends on the sort, so a key is
     # judged on every row before the cut.
     text = GRADEBOOK.replace("audience: {who: everyone}", "audience: {who: everyone, rows: 1}")
     rows = [rewards(1, 10), (2, "r2", {"cartpole": [hidden_sub(1, "reward")]})]
@@ -742,10 +740,10 @@ def test_a_sort_key_hidden_on_a_row_past_a_top_n_still_drops_it() -> None:
 
 
 def test_a_value_reading_an_entered_mark_waits_by_show_and_compiled_not_listed_is_hidden() -> None:
-    # Guarantee 6: a submission still grading waits only on what its
+    # A submission still grading waits only on what its
     # entrant may be shown, so a waiting count never tells of the rest. A
     # value reading a mark is read by `show` alone: a cell reads it only on
-    # a submission it counted (item 117).
+    # a submission it counted.
     text = ISLANDS_TASK.replace(
         "    total:\n",
         "    review: {block: entered, at_least: 0, at_most: 10}\n"
@@ -769,7 +767,7 @@ def test_a_value_reading_an_entered_mark_waits_by_show_and_compiled_not_listed_i
 
 
 def test_compiled_listed_by_its_name_reads_on_a_leaderboard_with_no_group_shown() -> None:
-    # Item 124: show lists compiled among its outputs, so a leaderboard reads
+    # show lists compiled among its outputs, so a leaderboard reads
     # it, and it waits while the submission grades, with no run entry shown.
     text = ISLANDS_TASK.replace(
         ISLANDS_ALWAYS, "    always:\n      values: [sample_score]\n      outputs: [compiled]\n"
@@ -787,7 +785,7 @@ def test_compiled_listed_by_its_name_reads_on_a_leaderboard_with_no_group_shown(
 
 
 def test_what_the_cells_counted_is_listed_by_row_number_leaderboard_and_column() -> None:
-    # What the grading queue lists, and when an entry may show (#505).
+    # What the grading queue lists, and when an entry may show.
     text = GRADEBOOK + (
         "  latest:\n    audience: {who: everyone}\n"
         "    columns:\n"
@@ -797,20 +795,20 @@ def test_what_the_cells_counted_is_listed_by_row_number_leaderboard_and_column()
     )
     marked = [sub(1, score=0.9, marked=1), sub(2, score=0.5, marked=0)]
     rows = [(1, "r1", {"search": marked}), (2, "r2", {"search": [sub(1, score=0.4)]})]
-    staff = read_as(text, "gradebook", rows) + read_as(text, "latest", rows)
+    organisers = read_as(text, "gradebook", rows) + read_as(text, "latest", rows)
     entrant = read_as(text, "gradebook", rows, Viewer(own=owner(1))) + read_as(
         text, "latest", rows, Viewer(own=owner(1))
     )
 
     # Only displayed cells count, `tries` among none, and only the task's.
-    assert counted_in(staff, "search") == {
+    assert counted_in(organisers, "search") == {
         owner(1): {
             1: (("gradebook", "search_mark"), ("gradebook", "total")),
             2: (("latest", "score"),),
         },
         owner(2): {1: (("gradebook", "search_mark"), ("gradebook", "total"), ("latest", "score"))},
     }
-    assert counted_in(staff, "cartpole") == {}
+    assert counted_in(organisers, "cartpole") == {}
     # A row whose counts are not told counts nothing.
     assert counted_in(entrant, "search") == {
         owner(1): {
@@ -829,24 +827,23 @@ def test_a_hidden_cell_counts_nothing() -> None:
     )
     rows = [(1, "r1", {"a": [hidden_sub(1, "private", x=1), hidden_sub(2, "private", x=2)]})]
 
-    staff = [(1, "r1", {"a": [sub(1, private=5, x=1), sub(2, private=3, x=2)]})]
+    organisers = [(1, "r1", {"a": [sub(1, private=5, x=1), sub(2, private=3, x=2)]})]
 
     entrant = read_as(text, "s", rows, Viewer(own=owner(1)))
     assert entrant[0].rows[0].cells[0].hidden
     assert counted_in(entrant, "a") == {}
-    assert counted_in(read_as(text, "s", staff), "a") == {owner(1): {1: (("s", "best"),)}}
+    assert counted_in(read_as(text, "s", organisers), "a") == {owner(1): {1: (("s", "best"),)}}
 
 
 @pytest.mark.parametrize(("number", "served"), [(1, True), (2, False), (3, False)])
 def test_an_entry_shows_only_once_a_shown_cell_counted_it(number: int, served: bool) -> None:
-    # 1 a shown cell counted, 2 only a hidden or staff's cell, 3 no cell:
+    # 1 a shown cell counted, 2 only a hidden or an organiser's cell, 3 no cell:
     # neither opens, after the reveal too, so the one with no mark tells
     # nothing of which a hidden cell chose.
     assert entries_open(number, {1}) is served
 
 
 def test_a_cell_is_an_exact_fraction() -> None:
-    # Guarantee 4.
     text = (
         "tasks: [{id: a}]\nleaderboards:\n  s:\n    audience: {who: everyone}\n"
         "    columns:\n      third: {block: div, of: [{block: count, over: {results: a}}, 3]}\n"
@@ -866,21 +863,19 @@ leaderboards:
       score: {value: [last, public]}
     sort: [{score: desc}]
     display: [score]
-  staffs:
+  organisers:
     columns:
       theirs: {column: [public, last]}
       secret: {value: [theirs, private]}
     display: [secret]
 """
 """A leaderboard for everyone reading its latest submission's public score, and
-staff's reading the private score through that pick."""
+the organisers' reading the private score through that pick."""
 
 
-def test_a_staff_leaderboard_reading_through_a_public_leaderboards_pick_hides_nothing_of_it() -> (
-    None
-):
-    # Item 98: only what the leaderboards read for a viewer read through a pick
-    # hides it, so staff's private read hides no public cell, while the
+def test_an_organisers_leaderboard_reading_through_a_public_ones_pick_hides_none_of_it() -> None:
+    # Only what the leaderboards read for a viewer read through a pick
+    # hides it, so the organisers' private read hides no public cell, while the
     # pick takes the same submission on every leaderboard.
     settings = contest(THROUGH_PUBLIC)
     found = checked(settings)
@@ -915,10 +910,10 @@ def test_a_staff_leaderboard_reading_through_a_public_leaderboards_pick_hides_no
         ("r1", 1, Fraction(80)),
         ("r2", 2, Fraction(70)),
     ]
-    # Read with staff's leaderboard worked out too, its private read hides the pick.
+    # Read with the organisers' leaderboard worked out too, its private read hides the pick.
     assert public(found).dropped == ("score",)
     # Once private is listed, a newest submission whose private still waits
-    # is passed over on the public leaderboard as on staff's.
+    # is passed over on the public leaderboard as on the organisers'.
     newest = results_seen(
         2,
         {},
@@ -933,29 +928,27 @@ def test_a_staff_leaderboard_reading_through_a_public_leaderboards_pick_hides_no
 
 
 def test_a_hidden_value_still_waiting_changes_no_cell_reading_shown_ones() -> None:
-    # Guarantee 5.
     lists = {"k": [kaggle(1, 80, 70, shown=False), sub(2, public=90, waiting=("private",))]}
     found = one(read_as(KAGGLE, "public", [(1, "r1", lists)], Viewer()))
 
     assert found.rows[0].cells[0].number == 90
 
 
-def test_waiting_is_told_only_to_the_rows_own_entrant_and_staff() -> None:
-    # Guarantee 6.
+def test_waiting_is_told_only_to_the_rows_own_entrant_and_organisers() -> None:
     lists = {"cartpole": [sub(1, reward=10), sub(2, waiting=("reward",))]}
     rows = [(1, "r1", lists), (2, "r2", lists)]
     entrant = one(read_as(GRADEBOOK, "cartpole_ranking", rows, Viewer(own=owner(1))))
-    staff = one(read_as(GRADEBOOK, "cartpole_ranking", rows))
+    organisers = one(read_as(GRADEBOOK, "cartpole_ranking", rows))
 
     mine, other = entrant.rows
     assert mine.told and mine.cells[0].waiting == (Counted("cartpole", 2),)
     assert mine.cells[0].counted == (Counted("cartpole", 1),)
     assert not other.told and other.cells == (LeaderboardCell("reward", Fraction(10)),)
-    assert all(row.cells[0].waiting == (Counted("cartpole", 2),) for row in staff.rows)
+    assert all(row.cells[0].waiting == (Counted("cartpole", 2),) for row in organisers.rows)
 
 
-def test_the_own_row_and_staff_are_told_how_many_submissions_still_grade() -> None:
-    # Plan step 8: a count with no where reads no value, so no cell says
+def test_the_own_row_and_organisers_are_told_how_many_submissions_still_grade() -> None:
+    # A count with no where reads no value, so no cell says
     # a submission waits; the row's count of those still grading does, over
     # the tasks the leaderboard reads.
     text = (
@@ -965,38 +958,38 @@ def test_the_own_row_and_staff_are_told_how_many_submissions_still_grade() -> No
     lists = {"a": [sub(1, score=1), sub(2, waiting=("score",))], "b": [sub(1, waiting=("x",))]}
     rows = [(1, "r1", lists), (2, "r2", lists)]
     entrant = one(read_as(text, "s", rows, Viewer(own=owner(1))))
-    staff = one(read_as(text, "s", rows))
+    organisers = one(read_as(text, "s", rows))
 
     assert [(row.grading, row.cells[0].waiting) for row in entrant.rows] == [(1, ()), (0, ())]
-    assert [row.grading for row in staff.rows] == [1, 1]
+    assert [row.grading for row in organisers.rows] == [1, 1]
 
 
 def test_a_column_reading_only_tasks_not_released_is_not_listed() -> None:
-    # Guarantee 8: neither its header nor its cells tell of the task.
+    # Neither its header, its cells nor a sort key dropped tell of the task.
     text = GRADEBOOK.replace(
         "    sort: [{reward: desc}]\n    display: [reward]\n",
         "      tries: 3\n    sort: [{reward: desc}]\n    display: [reward, tries]\n",
     )
     rows = [rewards(1, 10)]
     seen = one(read_as(text, "cartpole_ranking", rows, Viewer(), released=["search"]))
-    staff = one(read_as(text, "cartpole_ranking", rows, released=["search"]))
+    organisers = one(read_as(text, "cartpole_ranking", rows, released=["search"]))
 
     assert [header.name for header in seen.headers] == ["tries"]
     assert [cell.column for cell in seen.rows[0].cells] == ["tries"]
-    assert seen.dropped == ("reward",)
-    assert [header.name for header in staff.headers] == ["reward", "tries"]
+    assert (seen.sort, seen.dropped, seen.rows[0].place) == ((), (), None)
+    assert [header.name for header in organisers.headers] == ["reward", "tries"]
 
 
-HOLD_FROM = datetime(2026, 6, 1, 13, tzinfo=UTC)
+FREEZE_FROM = datetime(2026, 6, 1, 13, tzinfo=UTC)
 
 
 def made(hour: int, minute: int, results: Submitted) -> Loaded:
     return Loaded(datetime(2026, 6, 1, hour, minute, tzinfo=UTC), results)
 
 
-def test_the_hold_keeps_what_was_made_before_from_and_counts_the_rest_held() -> None:
-    # Guarantee 9: others read the row as it stood at `from`, told how
-    # many it holds, compile errors among them; its own entrant reads it
+def test_the_freeze_keeps_what_was_made_before_from_and_counts_the_rest() -> None:
+    # Others read the row as it stood at `from`, told how
+    # many are frozen, compile errors among them; its own entrant reads it
     # whole.
     lists = {
         "search": [
@@ -1006,54 +999,54 @@ def test_the_hold_keeps_what_was_made_before_from_and_counts_the_rest_held() -> 
         ]
     }
     open_text = GRADEBOOK.replace("{who: entrants, rows: own}", "{who: everyone}")
-    held, counts = held_back(lists, HOLD_FROM, {})
-    whole, none = held_back(lists, None, {})
-    others = one(read_as(open_text, "gradebook", [(1, "r1", held)], Viewer(), held={1: counts}))
+    frozen, counts = as_frozen(lists, FREEZE_FROM, {})
+    whole, none = as_frozen(lists, None, {})
+    others = one(read_as(open_text, "gradebook", [(1, "r1", frozen)], Viewer(), frozen={1: counts}))
     own = one(read_as(open_text, "gradebook", [(1, "r1", whole)], Viewer(own=owner(1))))
 
     assert counts == {"search": 2} and none == {}
-    assert others.rows[0].held == 2
-    # The search mark reads `marked`, which may change under the hold.
+    assert others.rows[0].frozen == 2
+    # The search mark reads `marked`, which may change under the freeze.
     assert others.rows[0].cell("search_mark") == LeaderboardCell("search_mark", None)
     assert others.rows[0].cell("cartpole_best") == LeaderboardCell("cartpole_best", Fraction(0))
-    assert own.rows[0].held == 0
+    assert own.rows[0].frozen == 0
     assert own.rows[0].cell("search_mark") == LeaderboardCell(
         "search_mark", Fraction(1, 2), (Counted("search", 1),)
     )
 
 
-def test_a_rows_held_count_on_a_leaderboard_counts_only_the_tasks_it_reads() -> None:
-    # Item 91: the ranking reads cartpole alone, so search's held
+def test_a_rows_frozen_count_on_a_leaderboard_counts_only_the_tasks_it_reads() -> None:
+    # The ranking reads cartpole alone, so search's frozen
     # submissions are not counted on it.
     rows = [rewards(1, 10)]
-    held = {1: {"cartpole": 1, "search": 2}}
-    ranking = one(read_as(GRADEBOOK, "cartpole_ranking", rows, Viewer(), held=held))
+    frozen = {1: {"cartpole": 1, "search": 2}}
+    ranking = one(read_as(GRADEBOOK, "cartpole_ranking", rows, Viewer(), frozen=frozen))
 
-    assert ranking.rows[0].held == 1
+    assert ranking.rows[0].frozen == 1
 
 
-def test_the_hold_holds_from_its_from_until_its_until_or_an_early_end() -> None:
-    by_time = Hold.model_validate(
-        {"from": HOLD_FROM, "until": datetime(2026, 6, 1, 15, tzinfo=UTC)}
+def test_the_freeze_is_on_from_its_from_until_its_until_or_an_early_end() -> None:
+    by_time = Freeze.model_validate(
+        {"from": FREEZE_FROM, "until": datetime(2026, 6, 1, 15, tzinfo=UTC)}
     )
-    by_staff = Hold.model_validate({"from": HOLD_FROM, "until": "staff"})
+    by_manager = Freeze.model_validate({"from": FREEZE_FROM, "until": "organisers"})
 
-    assert holding(by_time, datetime(2026, 6, 1, 12, 59, tzinfo=UTC), False) is None
-    assert holding(by_time, HOLD_FROM, False) == HOLD_FROM
-    assert holding(by_time, datetime(2026, 6, 1, 15, tzinfo=UTC), False) is None
-    assert holding(by_staff, datetime(2026, 6, 2, tzinfo=UTC), False) == HOLD_FROM
-    assert holding(by_staff, datetime(2026, 6, 2, tzinfo=UTC), True) is None
-    assert holding(None, HOLD_FROM, False) is None
+    assert frozen_since(by_time, datetime(2026, 6, 1, 12, 59, tzinfo=UTC), False) is None
+    assert frozen_since(by_time, FREEZE_FROM, False) == FREEZE_FROM
+    assert frozen_since(by_time, datetime(2026, 6, 1, 15, tzinfo=UTC), False) is None
+    assert frozen_since(by_manager, datetime(2026, 6, 2, tzinfo=UTC), False) == FREEZE_FROM
+    assert frozen_since(by_manager, datetime(2026, 6, 2, tzinfo=UTC), True) is None
+    assert frozen_since(None, FREEZE_FROM, False) is None
 
 
 def test_the_gradebook_shows_an_entrant_only_their_own_row_with_no_place() -> None:
     rows = [rewards(1, 10), rewards(2, 20)]
     entrant = one(read_as(GRADEBOOK, "gradebook", rows, Viewer(own=owner(1))))
-    staff = one(read_as(GRADEBOOK, "gradebook", rows))
+    organisers = one(read_as(GRADEBOOK, "gradebook", rows))
 
     assert [(row.name, row.place) for row in entrant.rows] == [("r1", None)]
     assert read_as(GRADEBOOK, "gradebook", rows, Viewer()) == ()
-    assert [(row.name, row.place) for row in staff.rows] == [("r2", 1), ("r1", 2)]
+    assert [(row.name, row.place) for row in organisers.rows] == [("r2", 1), ("r1", 2)]
 
 
 def test_top_3_keeps_the_rows_tied_at_3_and_the_viewers_own() -> None:
@@ -1073,8 +1066,23 @@ def test_top_3_keeps_the_rows_tied_at_3_and_the_viewers_own() -> None:
     assert [row.name for row in visitor.rows] == ["r1", "r2", "r3", "r4"]
 
 
+def test_a_top_3_with_fewer_scores_lists_three_rows_and_places_only_the_scored() -> None:
+    text = GRADEBOOK.replace("audience: {who: everyone}", "audience: {who: everyone, rows: 3}")
+    rows = [rewards(1, 50), rewards(2, 40), *(rewards(entrant) for entrant in range(3, 9))]
+    visitor = one(read_as(text, "cartpole_ranking", rows, Viewer()))
+    organisers = one(read_as(text, "cartpole_ranking", rows))
+
+    assert [(row.name, row.place) for row in visitor.rows] == [
+        ("r1", 1),
+        ("r2", 2),
+        ("r3", None),
+    ]
+    assert len(organisers.rows) == 8
+    assert {row.place for row in organisers.rows[2:]} == {None}
+
+
 def test_a_public_column_reading_the_gradebook_shows_only_on_the_viewers_own_row() -> None:
-    # Rule 5: a column is shown no wider than the leaderboard it reads.
+    # A column is shown no wider than the leaderboard it reads.
     text = GRADEBOOK + (
         "  mine:\n    audience: {who: everyone}\n"
         "    columns:\n      total: {column: [gradebook, total]}\n"
@@ -1082,17 +1090,17 @@ def test_a_public_column_reading_the_gradebook_shows_only_on_the_viewers_own_row
     )
     rows = [rewards(1, 475), rewards(2, 0)]
     entrant = one(read_as(text, "mine", rows, Viewer(own=owner(1))))
-    staff = one(read_as(text, "mine", rows))
+    organisers = one(read_as(text, "mine", rows))
 
     assert entrant.rows[0].cells[0].number == Fraction(1, 2)
     assert entrant.rows[1].cells[0] == LeaderboardCell("total", None)
-    assert [row.cells[0].number for row in staff.rows] == [Fraction(1, 2), Fraction(0)]
+    assert [row.cells[0].number for row in organisers.rows] == [Fraction(1, 2), Fraction(0)]
 
 
 def test_leaderboards_reading_each_other_read_a_leaderboard_not_read_yet_as_serving_no_row() -> (
     None
 ):
-    # Item 89: neither leaderboard can be read first, so the first in the file
+    # Neither leaderboard can be read first, so the first in the file
     # reads the other's column hidden on every row; the second reads the
     # first once it is read.
     text = (
@@ -1107,14 +1115,14 @@ def test_leaderboards_reading_each_other_read_a_leaderboard_not_read_yet_as_serv
     rows = [(1, "r1", {"a": [sub(1)]})]
     first = one(read_as(text, "one", rows, Viewer()))
     second = one(read_as(text, "two", rows, Viewer()))
-    staff = one(read_as(text, "one", rows))
+    organisers = one(read_as(text, "one", rows))
 
     assert first.rows[0].cells == (LeaderboardCell("n", Fraction(1)), LeaderboardCell("x", None))
     assert second.rows[0].cells == (
         LeaderboardCell("m", Fraction(1)),
         LeaderboardCell("y", Fraction(1)),
     )
-    assert [cell.number for cell in staff.rows[0].cells] == [1, 1]
+    assert [cell.number for cell in organisers.rows[0].cells] == [1, 1]
 
 
 def test_the_gradebooks_headers_carry_bounds_and_the_self_reported_mark_no_cell_does() -> None:
@@ -1149,7 +1157,7 @@ def test_the_gradebooks_headers_carry_bounds_and_the_self_reported_mark_no_cell_
 
 
 def test_a_header_names_no_self_reported_value_of_a_task_not_released() -> None:
-    # Rule 8: a column over a released task and one not yet released keeps
+    # A column over a released task and one not yet released keeps
     # its header, which names no value of the task not released.
     text = (
         "tasks: [{id: a}, {id: b}]\nleaderboards:\n  s:\n    audience: {who: everyone}\n"
@@ -1173,7 +1181,7 @@ def test_a_header_names_no_self_reported_value_of_a_task_not_released() -> None:
         return leaderboard.headers[0]
 
     assert header(Viewer()).self_reported == (("a", "score"),)
-    assert header(STAFF).self_reported == (("a", "score"), ("b", "reward"))
+    assert header(ORGANISER).self_reported == (("a", "score"), ("b", "reward"))
 
 
 def test_a_text_column_is_shown_and_not_sorted_folded_or_given_decimals() -> None:
@@ -1223,7 +1231,7 @@ def test_a_leaderboard_compares_a_text_value_to_text() -> None:
 
 
 def test_every_leaderboard_block_has_a_test() -> None:
-    # otherwise is a task value's too (item 128), its leaderboard meaning tested
+    # otherwise is a task value's too, its leaderboard meaning tested
     # in test_otherwise_and_sum_best_and_missing_spreading.
     leaderboard = {
         name
@@ -1264,7 +1272,7 @@ def test_each_pick_takes_its_submission_ties_to_the_oldest(block: str, expected:
 
 
 def test_a_missing_by_makes_a_pick_missing_unless_its_missing_says_otherwise() -> None:
-    # Item 127: one missing state passes through, the way round written.
+    # One missing state passes through, the way round written.
     highest = {"block": "highest", "from": results("a"), "by": read("a", "score")}
     skip = {**highest, "missing": "skip"}
     as_ten = {**highest, "missing": 10}
@@ -1292,7 +1300,7 @@ def test_count_over_nothing_is_0_and_a_missing_input_makes_a_fold_missing() -> N
 
     listed = {"a": [sub(1, score=2), sub(2)]}
     assert column("p", "c", {}, count).number == 0
-    # Item 127: a missing where makes the count missing, counting the
+    # A missing where makes the count missing, counting the
     # submission, unless missing says to leave it out or what it counts as.
     missing = column("p", "c", listed, where)
     assert missing.number is None
@@ -1368,7 +1376,7 @@ def test_best_each_works_the_value_out_again_from_the_best_of_each_it_reads() ->
 
 
 def test_a_missing_input_makes_best_each_missing_unless_its_missing_says_otherwise() -> None:
-    # Item 127: submission 1 has no st2, so the best of st2 is unknown.
+    # Submission 1 has no st2, so the best of st2 is unknown.
     tree = best_each("total")
     listed = {"a": [sub(1, st1=1), sub(2, st1=0, st2=1)]}
 
@@ -1416,7 +1424,7 @@ def test_a_missing_pick_stays_missing_through_otherwise_so_an_if_testing_it_is_m
 
 
 def test_otherwise_over_a_value_still_grading_leaves_its_submission_out() -> None:
-    # A task's otherwise waits when its first waits (item 128); on a leaderboard
+    # A task's otherwise waits when its first waits; on a leaderboard
     # the block looking at the submission leaves it out, so it is never
     # both counted and waiting, and the fallback is never taken for it.
     listed = {"a": [sub(1, time=5, attempt=1), sub(2, attempt=2, waiting=("time",))]}
@@ -1473,10 +1481,10 @@ def test_the_three_leaderboards_of_simpler_core_10_pass_the_check() -> None:
         assert problems(text) == []
 
 
-def test_a_leaderboard_with_no_audience_is_staffs() -> None:
+def test_a_leaderboard_with_no_audience_is_the_organisers() -> None:
     settings = contest("tasks: [{id: a}]\nleaderboards:\n  standings: {}\n")
 
-    assert settings.leaderboards["standings"].audience.who == "staff"
+    assert settings.leaderboards["standings"].audience.who == "organisers"
     assert settings.leaderboards["standings"].title_or("standings") == "standings"
 
 
@@ -1530,7 +1538,7 @@ COUNT = {"block": "count", "over": results("a")}
         ({"c": {"block": "count", "over": results("z")}}, {}, "leaderboards.s.columns.c.over"),
         # A task's value's blocks.
         ({"c": {"block": "count", "over": {"runs": "all"}}}, {}, "leaderboards.s.columns.c"),
-        ({"c": {"block": "entered", "at_least": 0, "at_most": 1}}, {}, "leaderboards.s.columns.c"),
+        ({"c": {"block": "entered", "at_least": 0}}, {}, "leaderboards.s.columns.c"),
         # Names shared with a task, a leaderboard, or alike once - is _.
         ({"a": COUNT}, {}, "leaderboards.s.columns.a"),
         ({"s": COUNT}, {}, "leaderboards.s.columns.s"),
@@ -1859,69 +1867,69 @@ def test_a_column_over_two_tasks_names_the_one_value_that_is_self_reported() -> 
     assert [header.self_reported for header in headers] == [(("b", "score"),), (("b", "score"),)]
 
 
-# The hold
+# The freeze
 
 
-def test_a_hold_is_from_a_time_until_a_time_or_staff() -> None:
-    held = contest("hold: {from: 2026-06-01T13:00:00Z, until: staff}\n")
-    assert held.hold is not None and held.hold.until == "staff"
+def test_a_freeze_is_from_a_time_until_a_time_or_a_manager_ends_it() -> None:
+    frozen = contest("freeze: {from: 2026-06-01T13:00:00Z, until: organisers}\n")
+    assert frozen.freeze is not None and frozen.freeze.until == "organisers"
     for wrong in (
-        "hold: {from: 1h before close, until: staff}\n",
-        "hold: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T12:00:00Z}\n",
-        "hold: {from: 2026-06-01T13:00:00Z, until: later}\n",
+        "freeze: {from: 1h before close, until: organisers}\n",
+        "freeze: {from: 2026-06-01T13:00:00Z, until: 2026-06-01T12:00:00Z}\n",
+        "freeze: {from: 2026-06-01T13:00:00Z, until: later}\n",
         "freeze_at: 2026-06-01T13:00:00Z\n",
     ):
         with pytest.raises(InvalidDefinition):
             contest(wrong)
 
 
-def _hold(from_: str, start: str = "09:00", end: str = "14:00") -> ContestDefinition:
+def _freeze(from_: str, start: str = "09:00", end: str = "14:00") -> ContestDefinition:
     head = HEAD.replace("09:00", start).replace("14:00", end)
-    return parse_contest(head + f"hold: {{from: 2026-06-01T{from_}:00Z, until: staff}}\n")
+    return parse_contest(head + f"freeze: {{from: 2026-06-01T{from_}:00Z, until: organisers}}\n")
 
 
 EARLY = datetime(2026, 6, 1, 7, tzinfo=UTC)
 
 
 @pytest.mark.parametrize("from_", ["08:00", "09:00", "14:00", "14:30"])
-def test_a_hold_from_outside_the_contest_is_refused_at_its_from(from_: str) -> None:
-    found = hold_problems(None, _hold(from_), EARLY)
+def test_a_freeze_from_outside_the_contest_is_refused_at_its_from(from_: str) -> None:
+    found = freeze_problems(None, _freeze(from_))
 
-    assert [path for path, _ in found] == [("hold", "from")]
+    assert [path for path, _ in found] == [("freeze", "from")]
     assert "after the contest's start" in found[0][1]
 
 
-def test_moving_the_end_or_the_start_past_the_holds_from_is_refused_naming_the_hold() -> None:
-    before = _hold("13:00")
+def test_moving_the_end_or_the_start_past_the_freezes_from_is_refused_naming_the_freeze() -> None:
+    before = _freeze("13:00")
 
-    ended = hold_problems(before, _hold("13:00", end="12:30"), EARLY)
-    started = hold_problems(before, _hold("13:00", start="13:30"), EARLY)
+    ended = freeze_problems(before, _freeze("13:00", end="12:30"))
+    started = freeze_problems(before, _freeze("13:00", start="13:30"))
 
     assert ended == [
         (
             ("end",),
-            "The leaderboards' hold starts on 1 June 2026 at 13:00 UTC, so the contest must end "
-            "after it. Move the hold's from first, or take the hold out.",
+            "The leaderboards' freeze starts on 1 June 2026 at 13:00 UTC, so the contest must end "
+            "after it. Move the freeze's start first, or take the freeze out.",
         )
     ]
     assert [path for path, _ in started] == [("start",)]
-    assert hold_problems(before, _hold("13:00", end="16:00"), EARLY) == []
+    assert freeze_problems(before, _freeze("13:00", end="16:00")) == []
 
 
-def test_a_hold_set_or_moved_to_a_time_passed_is_refused_and_one_left_as_it_was_is_not() -> None:
+def test_a_freeze_set_or_moved_to_a_time_passed_is_refused_and_one_left_as_it_was_is_not() -> None:
     now = datetime(2026, 6, 1, 12, 30, tzinfo=UTC)
-    standing = _hold("12:00")
+    standing = _freeze("12:00")
 
-    assert hold_problems(standing, _hold("12:00"), now) == []
-    assert hold_problems(standing, _hold("13:00"), now) == []
-    assert hold_hiding(standing, _hold("12:00"), now) == ()
-    assert hold_hiding(standing, _hold("13:00"), now) == ()
-    assert len(hold_hiding(None, _hold("12:30"), now)) == 1
-    for before in (None, contest(""), _hold("13:00")):
-        assert hold_problems(before, _hold("12:00"), now) == []
-        assert hold_hiding(before, _hold("12:00"), now) == (
-            "A hold from 1 June 2026 at 12:00 UTC hides leaderboard submissions shown since then. "
-            "Other entrants may have seen or kept them.",
+    assert freeze_problems(standing, _freeze("12:00")) == []
+    assert freeze_problems(standing, _freeze("13:00")) == []
+    assert freeze_hiding(standing, _freeze("12:00"), now) == ()
+    assert freeze_hiding(standing, _freeze("13:00"), now) == ()
+    assert len(freeze_hiding(None, _freeze("12:30"), now)) == 1
+    for before in (None, contest(""), _freeze("13:00")):
+        assert freeze_problems(before, _freeze("12:00")) == []
+        assert freeze_hiding(before, _freeze("12:00"), now) == (
+            "A freeze from 1 June 2026 at 12:00 UTC hides leaderboard submissions shown since "
+            "then. Other entrants may have seen or kept them.",
         )
 
 
@@ -1989,8 +1997,8 @@ LATEST = {"block": "latest", "from": results("a")}
         (
             {"p": {"block": "highest", "from": results("a"), "by": read("a", "review")}},
             "leaderboards.s.columns.p.by",
-            "highest chooses which submission of a counts by review, which reads a mark staff "
-            "enter, so the grading queue, which lists the submissions each cell counts for "
+            "highest chooses which submission of a counts by review, which reads a mark a manager "
+            "enters, so the grading queue, which lists the submissions each cell counts for "
             "marking, would wait on the mark itself. Choose by a value that reads no mark.",
         ),
         (
@@ -2046,7 +2054,7 @@ LATEST = {"block": "latest", "from": results("a")}
             "min chooses",
         ),
         # A sum told to skip a submission whose of is missing would never
-        # count one not yet marked (item 127).
+        # count one not yet marked.
         (
             {
                 "c": {
@@ -2082,7 +2090,7 @@ LATEST = {"block": "latest", "from": results("a")}
             "right. Give best_each a value that reads only other values and numbers.",
         ),
         ({"c": best_each("fast")}, "leaderboards.s.columns.c.value", "a group's runs"),
-        ({"c": best_each("review")}, "leaderboards.s.columns.c.value", "a mark staff enter"),
+        ({"c": best_each("review")}, "leaderboards.s.columns.c.value", "a mark a manager enters"),
         (
             {"c": best_each("total", st1="desc")},
             "leaderboards.s.columns.c.directions",
@@ -2092,7 +2100,7 @@ LATEST = {"block": "latest", "from": results("a")}
         (
             {"c": best_each("graded", total="desc", review="desc")},
             "leaderboards.s.columns.c.value",
-            "and review reads a mark staff enter",
+            "and review reads a mark a manager enters",
         ),
         ({"c": best_each("nope")}, "leaderboards.s.columns.c.value", "no value called nope"),
         (
@@ -2148,7 +2156,7 @@ def test_what_reads_a_mark_without_choosing_by_it_and_a_task_not_resolved_pass()
         "picked": {"block": "otherwise", "of": [read(marked_pick, "graded"), 0]},
         "best": best_each("total"),
         # A sum of marks, missing while one is still to come, every
-        # submission counted (item 127).
+        # submission counted.
         "marks": {"block": "sum", "over": results("a"), "of": read("a", "review")},
         # Facts of any task, and b-c, whose live publication is not known.
         "tries": {"block": "count", "over": results("a"), "where": read("a", "compiled")},
@@ -2177,3 +2185,9 @@ def test_a_refusal_across_files_says_at_a_tasks_save_which_leaderboard_and_colum
         "The leaderboard s reads total of a in its column c, so a must keep a value called "
         "total. Take it out of that column first."
     )
+
+
+def test_a_block_for_a_tasks_value_only_is_named_so_in_a_column() -> None:
+    found = problems(leaderboard({"c": {"block": "entered", "at_least": 0}}))
+
+    assert found == [("leaderboards.s.columns.c", "entered is for a task's value only.")]

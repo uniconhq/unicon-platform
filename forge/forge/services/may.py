@@ -1,7 +1,5 @@
 """What a person may do at an org, a contest or a task, for a page to show
-its buttons by. Each flag asks what its action's own check asks: the same
-role through `holds`, at the same scope. The actions still check; a flag
-only decides what a page shows.
+its buttons by. The actions still check; a flag only decides what a page shows.
 """
 
 from collections.abc import Iterable
@@ -14,11 +12,8 @@ from forge.services import roles
 
 @dataclass(frozen=True, slots=True)
 class OrgMay:
-    """At an org: change what it says about itself (`orgs.update`), make a
-    contest in it (`contests.create`), read, change and give admin to its
-    organisers (`roles.holders`, `roles.grant` and `roles.revoke`), and
-    add, list and remove its machines (`machines`).
-    """
+    """At an org: edit it, make a contest in it, see, change and give admin
+    to its organisers, and manage its machines."""
 
     edit: bool
     create_contest: bool
@@ -30,11 +25,9 @@ class OrgMay:
 
 @dataclass(frozen=True, slots=True)
 class PlaceMay:
-    """At a contest or a task: change it (`files.write`, `task_save.save`
-    and every other manager's action there), change its admin-only
-    settings, and read, change and give admin to its organisers.
-    `locked_keys` are the settings file's top keys a save of theirs may not
-    change: the admin-only ones, unless they are an admin.
+    """At a contest or a task. `locked_keys` are the settings file's top keys
+    a save of theirs may not change: the admin-only ones, unless they are an
+    admin.
     """
 
     manage: bool

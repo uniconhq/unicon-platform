@@ -1,11 +1,8 @@
-"""The names people give things, and the rules they follow. A name is lower
-case letters, digits, hyphens and underscores, starts with a letter or a
-digit, and is at most 24 characters for a contest or task and 40 for
-anything else, an org included. It is a handle, not a title: it sits in a URL, and the
-title people read is in the thing's own settings. An org, a contest and a
-task are filed under a key (`forge.domain.keys`), and their name is only a
-label for it; the rules also hold for a key, so a test that files a thing
-under its name gets a key the forge takes.
+"""The names people give things, and the rules they follow. A name is a
+handle, not a title: it sits in a URL. An org, a contest and a task are
+filed under a key (`forge.domain.keys`), and their name is only a label for
+it; the rules also hold for a key, so a test that files a thing under its
+name gets a key the git host takes.
 """
 
 import re
@@ -47,22 +44,19 @@ USERNAME_MAX = 40
 
 
 def is_username(value: str) -> bool:
-    """Whether `value` can be someone's username at the forge, by Forgejo's
-    rule: letters, digits, `-`, `_` and `.`, beginning and ending with a
-    letter or a digit, no two of `-`, `_` and `.` side by side, and at most
-    `USERNAME_MAX` characters.
+    """Whether `value` can be someone's username at the git host, by Forgejo's
+    rule: no two of `-`, `_` and `.` side by side.
     """
     return len(value) <= USERNAME_MAX and USERNAME.fullmatch(value) is not None
 
 
 @dataclass(frozen=True, slots=True)
 class EntrantOwner:
-    """A workspace owned by an entrant, named by the entrant's id, which its
-    members reach while they are in it (`services/entrants.py`): `entrant.`
-    and the id's 32 hex digits, without the hyphens, so the longest name a
-    workspace's repository takes stays within the forge's limit. Never by a
-    person's username, which they can change at the forge and someone else
-    can then take, nor by a name an entrant can change.
+    """A workspace owned by an entrant, named `entrant.` and the id's 32 hex
+    digits, without the hyphens, so the longest name a workspace's
+    repository takes stays within the git host's limit. Never by a person's
+    username, which they can change at the git host and someone else can then
+    take, nor by a name an entrant can change.
     """
 
     entrant_id: uuid.UUID
@@ -73,16 +67,11 @@ class EntrantOwner:
 
 
 WorkspaceOwner = EntrantOwner
-"""Whoever owns a workspace: always an entrant."""
 
 ENTRANT_ID = re.compile(r"[0-9a-f]{32}")
-"""An entrant's id as a segment writes it: its 32 hex digits."""
 
 
 def entrant_owner(segment: str) -> EntrantOwner | None:
-    """The entrant a segment, `entrant.<id>`, names, or none for anything
-    else.
-    """
     digits = segment.removeprefix(ENTRANT_PREFIX)
     if segment.startswith(ENTRANT_PREFIX) and ENTRANT_ID.fullmatch(digits):
         return EntrantOwner(uuid.UUID(hex=digits))
@@ -91,9 +80,7 @@ def entrant_owner(segment: str) -> EntrantOwner | None:
 
 @dataclass(frozen=True, slots=True)
 class OrgProfile:
-    """An org's own fields at the forge, which its admin changes: the name it
-    is shown under, none while it has none of its own, and its description.
-    """
+    """An org's own fields at the git host, which its admin changes."""
 
     display_name: str | None
     description: str
@@ -101,7 +88,7 @@ class OrgProfile:
 
 @dataclass(frozen=True, slots=True)
 class Named:
-    """An org, a contest or a task by its id, with the name people call it."""
+    """An org, a contest or a task by its id."""
 
     id: str
     name: str
@@ -110,8 +97,7 @@ class Named:
 @dataclass(frozen=True, slots=True)
 class ScopeNames:
     """The names of the org, the contest and the task a scope reaches, as far
-    down as it does, in the shape of an address: `acme`, `acme/spring`,
-    `acme/spring/sum`.
+    down as it does: `acme`, `acme/spring`, `acme/spring/sum`.
     """
 
     org: str

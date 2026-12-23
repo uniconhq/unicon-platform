@@ -1,15 +1,11 @@
-"""What a signed-in person reads of a contest, over HTTP: the list of contests
-they see with their entrant's status, a contest's home with their
-registration panel and its released tasks, each
-with when it closes for them, and a released task's page with
-its statement, its submission caps and the form of its inputs. A contest
-they may not see and a task that is not visible answer as not found.
+"""What a signed-in person reads of a contest over HTTP: the list of
+contests, a contest's home and a released task's page.
 """
 
 from dataclasses import dataclass
 
 import httpx
-from forge.testing import FakeForge
+from forge.testing import FakeAdapters
 
 from tests.integration.conftest import (
     CONTEST,
@@ -25,7 +21,7 @@ from unicon.schemas.contest_home import InputField
 
 
 async def test_a_signed_in_person_reads_the_home_and_a_released_task(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="signed-in")
     await publish(client)
@@ -82,7 +78,7 @@ async def test_a_signed_in_person_reads_the_home_and_a_released_task(
 
 
 async def test_an_input_the_task_gives_no_label_reads_as_its_key(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="signed-in")
     await publish(client)
@@ -103,7 +99,7 @@ async def test_an_input_the_task_gives_no_label_reads_as_its_key(
 
 
 async def test_the_home_carries_the_callers_registration(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     await sign_in_as(client, world, 20)
@@ -118,7 +114,7 @@ async def test_the_home_carries_the_callers_registration(
 
 
 async def test_a_hidden_contest_and_an_unreleased_task_are_not_found(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     # A task made once the contest is open, not published yet.
     await run_contest(client, visibility="signed-in")
@@ -174,8 +170,8 @@ def test_a_task_page_keeps_each_parts_title_and_largest_size() -> None:
     assert shown["max_size"] == 50 * 1024 * 1024
 
 
-async def test_the_contestant_reads_need_a_session(
-    client: httpx.AsyncClient, world: FakeForge
+async def test_the_entrant_reads_need_a_session(
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     client.cookies.clear()
 

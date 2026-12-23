@@ -3,14 +3,7 @@ import { screen } from '@testing-library/react';
 import { formatExact } from '@/lib/exact';
 import { renderWithProviders } from '@/test/render';
 import { ShownValue } from './ShownValue';
-import {
-  BEING_CHECKED,
-  MISSING,
-  NOT_GIVEN,
-  RESULTS_AFTER,
-  gradingCount,
-  heldCount,
-} from './words';
+import { BEING_CHECKED, MISSING } from './words';
 
 function shown(props: Parameters<typeof ShownValue>[0]) {
   renderWithProviders(<ShownValue {...props} />);
@@ -47,18 +40,5 @@ describe('ShownValue', () => {
   it('says being checked while a value waits', () => {
     shown({ number: '5', waiting: true });
     expect(screen.getByText(BEING_CHECKED)).toBeInTheDocument();
-  });
-
-  it('says how many are grading and how many are held', () => {
-    expect(gradingCount(1)).toBe('1 grading');
-    expect(heldCount(3)).toBe('3 held');
-  });
-
-  it('says a submitted result is shown after the contest', () => {
-    expect(RESULTS_AFTER).toBe('Submitted, results after the contest');
-  });
-
-  it('says a skipped run was not given', () => {
-    expect(NOT_GIVEN).toBe('Not given');
   });
 });

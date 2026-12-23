@@ -223,6 +223,8 @@ async function stubWorkflowApi(page: Page) {
       name: 'tuned',
       versions: [],
       editable: true,
+      description: '',
+      yanked: {},
     }),
   );
   await serveDraft(page, CLASSIC);
@@ -231,7 +233,7 @@ async function stubWorkflowApi(page: Page) {
   );
 }
 
-/** kenny/tuned's draft read from `text`, each save answered as the forge would. */
+/** kenny/tuned's draft read from `text`, each save answered as the server would. */
 async function serveDraft(page: Page, text: string) {
   let saves = 0;
   await page.route('**/api/v1/workflows/kenny/tuned/draft', (route) => {
@@ -404,6 +406,8 @@ test('a version’s box opens in the editor’s drawer, clear of the box, with e
         name: 'tuned',
         versions: ['v1'],
         editable: false,
+        description: '',
+        yanked: {},
       }),
     }),
   );
@@ -540,6 +544,28 @@ test('while a wire is dragged, a number output greys out a file port', async ({
   await expect(saveButton(page)).toBeDisabled();
 });
 
+test('a wire dropped by the top of a closed box, where links end, goes to a port of the box', async ({
+  page,
+}) => {
+  await stubWorkflowApi(page);
+  await stubOpenProgram(page);
+  // Tall enough that nothing scrolls during the drag.
+  await page.setViewportSize({ width: 1600, height: 1400 });
+  await page.goto('/workflows/kenny/tuned');
+  await openBox(page, 'run');
+
+  await handle(page, 'step:1', 'out:output').hover();
+  await page.mouse.down();
+  const to = await page.getByRole('group', { name: 'Step check' }).boundingBox();
+  if (to === null) throw new Error('check is not drawn');
+  await page.mouse.move(to.x + to.width / 2, to.y + 12, { steps: 12 });
+  await page.mouse.up();
+
+  const ports = await written(page);
+  expect(ports).toContain('program: ["${{ steps.run.output }}"]');
+  expect(ports).not.toContain('in: ${{ steps.run.output }}');
+});
+
 test('an optional output dropped on a required port is written, and the check says why it is wrong', async ({
   page,
 }) => {
@@ -600,7 +626,7 @@ test('an optional output dropped on a required port is written, and the check sa
   ).toBeVisible();
 });
 
-test('a refused wire’s message covers no port, and goes on a click, on Escape or by itself (M53)', async ({
+test('a refused wire’s message covers no port, and goes on a click, on Escape or by itself', async ({
   page,
 }) => {
   await stubWorkflowApi(page);
@@ -619,7 +645,9 @@ test('a refused wire’s message covers no port, and goes on a click, on Escape 
   // It sits clear of every port, the refused one marked where it is.
   const said = await refused.boundingBox();
   if (said === null) throw new Error('the message is not drawn');
-  for (const port of await page.locator('.react-flow__handle').all()) {
+  // Where a link ends at a box's top is a hidden handle, not a port.
+  const ports = page.locator('.react-flow__handle:not([data-handleid="link:in"])');
+  for (const port of await ports.all()) {
     const at = await port.boundingBox();
     if (at === null) continue;
     const apart =
@@ -921,6 +949,22 @@ test('every port of a step opens its menu with the mouse', async ({ page }) => {
   ).toBeVisible();
 });
 
+test('what a port says stays on its own row, cut short, and is whole on hover', async ({
+  page,
+}) => {
+  await stubWorkflowApi(page);
+  await page.goto('/workflows/kenny/tuned');
+  await openBox(page, 'run');
+  const row = page
+    .getByRole('group', { name: 'Step run' })
+    .getByTitle(/^cpu_time_limit · number · .*time_limit from the inputs$/);
+  const said = row.getByText(/^number · /);
+  const [line, text] = await Promise.all([row.boundingBox(), said.boundingBox()]);
+  if (line === null || text === null) throw new Error('The row is not drawn.');
+  expect(text.height).toBeLessThan(line.height);
+  expect(text.x + text.width).toBeLessThanOrEqual(line.x + line.width);
+});
+
 test('a box opens two levels in, and a problem opens the step inside', async ({
   page,
 }) => {
@@ -958,7 +1002,6 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
     ],
     newer_version: null,
     description: null,
-    run: true,
   };
   await page.route('**/api/v1/time', (route) =>
     json(route, { now: '2026-10-09T10:00:00Z' } satisfies Schemas['ServerTime']),
@@ -982,12 +1025,16 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
         name: 'inner',
         versions: ['v1'],
         editable: true,
+        description: '',
+        yanked: {},
       },
       {
         owner: 'kenny',
         name: 'deep',
         versions: ['v1'],
         editable: true,
+        description: '',
+        yanked: {},
       },
     ]),
   );
@@ -1004,6 +1051,8 @@ test('a box opens two levels in, and a problem opens the step inside', async ({
       name: 'tuned',
       versions: [],
       editable: true,
+      description: '',
+      yanked: {},
     }),
   );
   await serveDraft(page, draft);

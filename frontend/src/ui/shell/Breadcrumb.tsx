@@ -1,7 +1,7 @@
 import { Link, useLocation, useParams } from 'react-router';
 import { $api } from '@/api/query';
 import { useSession } from '@/session';
-import { contestHomePath, isContestantPath, taskPagePath } from '@/lib/contest-paths';
+import { contestHomePath, isEntrantPath, taskPagePath } from '@/lib/contest-paths';
 import {
   NEW_ORG_PATH,
   ORGS_PATH,
@@ -38,16 +38,25 @@ type Names = { org: string; contest: string; task: string };
 
 const HELD = { enabled: false } as const;
 
+function useOrgName(org: string): string {
+  const { data } = $api.useQuery(
+    'get',
+    '/api/v1/orgs/{org}',
+    { params: { path: { org } } },
+    HELD,
+  );
+  const name = data?.display_name;
+  return name === undefined || name === null || name === '' ? org : name;
+}
+
 /**
  * The org's, contest's and task's names from what the pages have already
  * read: the trail never asks the server itself. Until a name is in, a part
  * is called by its address.
  */
 function useNames({ org = '', contest = '', task = '' }: Params): Names {
-  const inOrg = { params: { path: { org } } };
   const inContest = { params: { path: { org, contest } } };
   const inTask = { params: { path: { org, contest, task } } };
-  const profile = $api.useQuery('get', '/api/v1/orgs/{org}', inOrg, HELD).data;
   const home = $api.useQuery(
     'get',
     '/api/v1/orgs/{org}/contests/{contest}/home',
@@ -78,12 +87,8 @@ function useNames({ org = '', contest = '', task = '' }: Params): Names {
     statement?.task ??
     home?.tasks.find((found) => found.name === task) ??
     shown?.tasks.find((found) => found.name === task);
-  const displayName = profile?.display_name;
   return {
-    org:
-      displayName === null || displayName === undefined || displayName === ''
-        ? org
-        : displayName,
+    org: useOrgName(org),
     contest: home?.name ?? shown?.name ?? contest,
     task: named === undefined ? task : headingOf(named),
   };
@@ -146,7 +151,7 @@ function organiserTrail(
   ];
 }
 
-function contestantTrail(
+function entrantTrail(
   pathname: string,
   { org, contest, task }: Params,
   names: Names,
@@ -182,7 +187,7 @@ function belowHome(pathname: string, params: Params, names: Names): Segment[] {
   // Only the not-found route matches `*`.
   if (params['*'] !== undefined) return [{ label: 'Page not found' }];
   if (isOrganiserPath(pathname)) return organiserTrail(pathname, params, names);
-  if (isContestantPath(pathname)) return contestantTrail(pathname, params, names);
+  if (isEntrantPath(pathname)) return entrantTrail(pathname, params, names);
   const { owner, name } = params;
   if (
     pathname.startsWith(`${WORKFLOWS_PATH}/`) &&

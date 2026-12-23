@@ -1,35 +1,24 @@
-import type { GradingResult, RunShown } from '@/api/types';
+import type { RunShown } from '@/api/schema';
+import type { GradingResult } from '@/api/types';
+import { lastPart } from '@/lib/last-part';
+import { counted } from '@/lib/counted';
 
 /** The runs under each entry's `of`, in the order they first come. */
 export function groupsOf<Run extends { group: string }>(
   runs: Run[],
 ): { name: string; runs: Run[] }[] {
-  const order: string[] = [];
-  const by = new Map<string, Run[]>();
-  for (const run of runs) {
-    const list = by.get(run.group);
-    if (list === undefined) {
-      order.push(run.group);
-      by.set(run.group, [run]);
-    } else {
-      list.push(run);
-    }
-  }
-  return order.map((name) => ({ name, runs: by.get(name) ?? [] }));
+  const groups = new Map<string, Run[]>();
+  for (const run of runs)
+    groups.set(run.group, [...(groups.get(run.group) ?? []), run]);
+  return [...groups].map(([name, of]) => ({ name, runs: of }));
 }
 
-/** What a run is called: its place under its entry. */
 export function runTitle(run: { place: number }): string {
-  return `Test ${String(run.place)}`;
-}
-
-/** A number of submissions in words: "1 submission", "10 submissions". */
-export function submissionsWords(count: number): string {
-  return `${String(count)} ${count === 1 ? 'submission' : 'submissions'}`;
+  return `Run ${String(run.place)}`;
 }
 
 /**
- * How a run names the test it came from: the inputs shown, joined with
+ * What sets a run apart from the others: the inputs shown, joined with
  * " · ", a number as "seed 2" and a file or folder by its name.
  */
 export function keyLine(key: RunShown['key']): string {
@@ -39,7 +28,6 @@ export function keyLine(key: RunShown['key']): string {
     .join(' · ');
 }
 
-/** How a shown output is named: its title, and its unit in parentheses. */
 export function reportLabel(title: string, unit: string | null): string {
   return unit !== null && unit !== '' ? `${title} (${unit})` : title;
 }
@@ -59,7 +47,7 @@ export function shownPath(value: unknown): { path: string; folder: boolean } | n
 
 /** The last part of a path, a folder's with its slash. */
 export function pathName(found: { path: string; folder: boolean }): string {
-  const name = found.path.replace(/\/+$/, '').split('/').pop() ?? found.path;
+  const name = lastPart(found.path.replace(/\/+$/, ''));
   return found.folder ? `${name}/` : name;
 }
 
@@ -81,18 +69,18 @@ function keyText(name: string, value: unknown): string {
 }
 
 /**
- * Why a submission past the task's limit was not graded (#445), said to the
+ * Why a submission past the task's limit was not graded, said to the
  * entrant ("you") or of them ("the entrant"): it was graded again after a
  * delay, when they already had as many submissions with a result as the
  * task takes.
  */
 export function overLimitSentence(who: string, limit: number | null): string {
-  const most = limit === null ? 'submissions' : submissionsWords(limit);
+  const most = limit === null ? 'submissions' : counted(limit, 'submission');
   return `Not graded: ${who} had reached the limit of ${most} for this task.`;
 }
 
 /**
- * What an entrant reads under a delayed grading's badge (#442): the grading
+ * What an entrant reads under a delayed grading's badge: the grading
  * failed on Unicon's side, which says nothing of their submission, so no
  * more than the wait already says of a hidden step.
  */

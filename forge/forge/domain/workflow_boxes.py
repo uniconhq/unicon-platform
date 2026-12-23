@@ -1,15 +1,9 @@
 """A run workflow that uses another as a step, expanded into one flat list of
-primitive steps (SIMPLER-CORE.md 7.4).
+primitive steps, each named by its path (`build/compile`).
 
-A box's `use:` names a run workflow at a version. `flatten` walks every box
-depth first and writes one `RunWorkflow` whose steps are the primitive
-steps, each named by its path (`build/compile`). Steps one workflow links
-become one step of exec's programs form, named by their ids joined with
-`+` (`entrant+judge`), placed after every step they read. A workflow with
-no box and no link is left as it was written. The checker then reads that
-flat workflow, and `placed` maps a problem back onto the written file: one
-inside a box lands on the outermost box, with `step` holding the path, and
-one in a linked group on the step it is about.
+Steps one workflow links become one step of exec's programs form, named by
+their ids joined with `+` (`entrant+judge`). The checker reads the flat
+workflow, and `placed` maps a problem back onto the written file.
 """
 
 from collections.abc import Mapping
@@ -41,9 +35,8 @@ _DROP = object()
 
 @dataclass(frozen=True, slots=True)
 class BoxGiven:
-    """One box as the checker reads its `with:`: its path, the written step
-    it hangs from, the flat index of its first primitive step, its inner
-    inputs as ports, and the `with:` rewritten into the flat workflow.
+    """`place` is the written step it hangs from; `first` the flat index of
+    its first primitive step.
     """
 
     path: str
@@ -56,11 +49,9 @@ class BoxGiven:
 
 @dataclass(frozen=True, slots=True)
 class FlatWorkflow:
-    """A run workflow expanded into primitive steps. `places` maps each flat
-    step's path to the index of the outermost written step it comes from.
-    `pins` is the `use:` of pins 1 onwards, in the order each version was
-    first met. `linked` holds each linked group's steps by its id, in the
-    order its programs run.
+    """`places` maps each flat step's path to the index of the outermost
+    written step it comes from. `pins` is the `use:` of pins 1 onwards, in
+    the order each version was first met.
     """
 
     workflow: RunWorkflow
@@ -71,19 +62,15 @@ class FlatWorkflow:
 
     @property
     def rewritten(self) -> bool:
-        """Whether the flat workflow differs from the written one."""
         return bool(self.boxes or self.linked)
 
 
 def port_of(given: RunInput) -> Port:
-    """The port a box's input is checked as: its type, options and whether
-    it may be left out. Who gives it is the task's, and is not part of this."""
+    """Who gives it is the task's, and is not part of this."""
     return Port(type=given.type, options=given.options, optional=given.optional)
 
 
 class _Rewrite:
-    """Rewrites one workflow's references into the flat workflow's names."""
-
     def __init__(
         self,
         workflow: RunWorkflow,
@@ -133,7 +120,7 @@ class _Rewrite:
             return self._input(reference.name, raw)
         if reference.kind == "steps":
             return self._step(reference, raw)
-        if reference.kind == "workflow" and self.pin:
+        if self.pin:
             return str(replace(reference, pin=self.pin))
         return raw
 
@@ -189,10 +176,9 @@ def flatten(
     inners: Mapping[str, RunWorkflow],
     pins: Mapping[str, int],
 ) -> FlatWorkflow | list[Problem]:
-    """The flat workflow of `outer`, or the problems that refuse it. `inners`
-    maps a box's `use:` to the run workflow it names, and `pins` maps that
-    `use:` to its pin, from 1 in the order the versions were first met. A
-    workflow with no box and no link is returned as it was written.
+    """`pins` maps a box's `use:` to its pin, from 1 in the order the
+    versions were first met. A workflow with no box and no link is returned
+    as it was written.
     """
     places: dict[str, int]
     if not outer.links and not any(str(step.use) in inners for step in outer.steps):
@@ -291,10 +277,6 @@ def flatten(
 
 
 class _Groups:
-    """The flat steps with each linked group made one step of exec's
-    programs form, and every reference to one of its steps rewritten to
-    that step's program in it."""
-
     def __init__(
         self,
         groups: list[tuple[str, ...]],
@@ -311,7 +293,6 @@ class _Groups:
         index = {step.id: at for at, step in enumerate(steps)}
         self.members: dict[str, tuple[str, ...]] = {}
         self.of: dict[str, tuple[str, str]] = {}
-        """Each linked step's group and its program's name there."""
         for group in groups:
             ordered = tuple(sorted(group, key=index.__getitem__))
             prefix, _, _ = ordered[0].rpartition("/")
@@ -327,8 +308,6 @@ class _Groups:
         self.order = run_order(self.reads, self.group_of)
 
     def problems(self) -> list[Problem]:
-        """A linked step reading a step it is linked with, and a step reading
-        a linked step whose group waits for it."""
         needed = needs(self.reads, self.group_of)
         readers: list[tuple[str, int, str, object]] = [
             (step.id, self.places[step.id], step.id, step.with_) for step in self.flat
@@ -385,7 +364,6 @@ class _Groups:
         return tuple(found)
 
     def relinked(self, raw: Any) -> Any:
-        """`raw` with each reference to a linked step read from its group."""
         if isinstance(raw, dict):
             return {key: self.relinked(each) for key, each in raw.items()}
         if isinstance(raw, list):
@@ -400,8 +378,6 @@ class _Groups:
         return str(Reference("steps", group_id, found.output, name))
 
     def boxes(self, boxes: list[BoxGiven]) -> tuple[BoxGiven, ...]:
-        """Each box with its first step's index in the steps kept, and its
-        `with:` read from the groups."""
         position = {key: at for at, key in enumerate(self.order)}
         kept = [position[self.group_of.get(step.id, step.id)] for step in self.flat]
         return tuple(
@@ -421,7 +397,6 @@ def _problem(step: str, at: int, keys: Path, message: str) -> Problem:
 
 
 def _waits(needed: Mapping[str, tuple[int, set[str]]], start: str, goal: str) -> bool:
-    """Whether `start` waits, step by step, for `goal`."""
     seen: set[str] = set()
     left = [start]
     while left:
@@ -437,8 +412,8 @@ def _waits(needed: Mapping[str, tuple[int, set[str]]], start: str, goal: str) ->
 def _box_with(
     step: RunStep, inner: RunWorkflow, use: str, path: str, place: int
 ) -> tuple[list[Problem], dict[str, object]]:
-    """The keys of the box's `with:` against the inner inputs. The values
-    are still as the box wrote them; the caller rewrites them."""
+    """The values are still as the box wrote them; the caller rewrites
+    them."""
     problems: list[Problem] = []
     names = set(inner.inputs)
     for key in step.with_:
@@ -466,7 +441,6 @@ def _box_with(
 
 
 def _from(value: object) -> str | None:
-    """The step output an entry names, or none when it is not one."""
     if isinstance(value, str):
         return value
     if isinstance(value, RunOutput):
@@ -505,17 +479,14 @@ def _located(problems: list[Problem], path: Path) -> list[Problem]:
 
 
 def _step_of(path: Path) -> int | None:
-    """The flat step's index a path under `steps` names, or none."""
     if len(path) >= 2 and path[0] == "steps" and isinstance(path[1], int):
         return path[1]
     return None
 
 
 def place(flat: FlatWorkflow, path: Path) -> Path:
-    """The written file's path for a path into the flat workflow. One under
-    a step inside a box is the outermost box's step and nothing after it,
-    since the box has no `with` of that inner key. A box's own `with:` keeps
-    its key. Inputs, reports and `steps` as a whole are unchanged.
+    """One under a step inside a box is the outermost box's step and nothing
+    after it, since the box has no `with` of that inner key.
     """
     index = _step_of(path)
     if index is None:
@@ -540,9 +511,8 @@ def place(flat: FlatWorkflow, path: Path) -> Path:
 
 
 def _member(flat: FlatWorkflow, group: str, rest: Path) -> tuple[str | None, Path]:
-    """The linked step a path into its group's step is about, and the path
-    in that step; none for the group's links. A path about the group as a
-    whole lands on its last step."""
+    """None for the group's links. A path about the group as a whole lands
+    on its last step."""
     members = flat.linked[group]
     if rest[:2] == ("with", "links"):
         return None, ()
@@ -554,8 +524,8 @@ def _member(flat: FlatWorkflow, group: str, rest: Path) -> tuple[str | None, Pat
 
 
 def _box_input(flat: FlatWorkflow, index: int, rest: Path) -> Path | None:
-    """The written path of a box's own `with:` key, checked at its first
-    flat step. None when `rest` is a key of the step inside the box.
+    """A box's own `with:` is checked at its first flat step. None when
+    `rest` is a key of the step inside the box.
     """
     if len(rest) < 2 or rest[0] != "with":
         return None
@@ -566,11 +536,12 @@ def _box_input(flat: FlatWorkflow, index: int, rest: Path) -> Path | None:
 
 
 def placed(check: RunWorkflowCheck, flat: FlatWorkflow) -> RunWorkflowCheck:
-    """`check` with every path mapped back onto the written file. A problem
-    at a step inside a box names that step, and its words start with the path.
+    """A problem at a step inside a box names that step, and its words
+    start with the path.
     """
     return RunWorkflowCheck(
         [_placed_problem(flat, problem) for problem in check.problems],
+        [_placed_problem(flat, problem) for problem in check.refused],
         check.steps,
         check.reports,
         {
@@ -605,9 +576,7 @@ def _placed_problem(flat: FlatWorkflow, problem: Problem) -> Problem:
 
 
 def over_cap(count: int) -> Problem | None:
-    """The expansion's cap, 32 distinct `use:` references at every level
-    together. None when `count` is within it.
-    """
+    """Distinct `use:` references count at every level together."""
     if count <= MAX_USES:
         return None
     return Problem(

@@ -12,11 +12,34 @@ const apiProxyTarget = process.env.VITE_API_PROXY ?? 'http://localhost:8080';
  */
 const noBackend = apiProxyTarget === 'none';
 
+/**
+ * For an upload or a download the backend answers with where nginx finds the
+ * file and the credential to read it with, both for nginx alone. A backend with
+ * no nginx in front would hand them to the browser, so such an answer stops here.
+ */
+const keepForNginx: NonNullable<ProxyOptions['configure']> = (proxy) => {
+  proxy.on('proxyRes', ({ headers }, _request, response) => {
+    if ('x-accel-redirect' in headers || 'x-forgejo-authorization' in headers) {
+      response
+        .writeHead(502, { 'content-type': 'text/plain' })
+        .end('Uploads and downloads need the deploy stack: see the README.\n');
+    }
+  });
+};
+
 /** What a proxied path does: go through to the backend, or answer 404 with none. */
 function proxied(extra: Omit<ProxyOptions, 'target'> = {}): ProxyOptions {
   return noBackend
     ? { target: 'http://127.0.0.1', bypass: () => false }
-    : { target: apiProxyTarget, changeOrigin: false, ...extra };
+    : {
+        target: apiProxyTarget,
+        changeOrigin: false,
+        ...extra,
+        configure: (proxy, options) => {
+          keepForNginx(proxy, options);
+          extra.configure?.(proxy, options);
+        },
+      };
 }
 
 const apiPublicOrigin = process.env.VITE_API_ORIGIN ?? 'http://localhost:8080';
@@ -48,12 +71,13 @@ export default defineConfig({
     proxy: {
       '/api': proxied({ configure: presentDevServerAsApiOrigin }),
       // A file goes through the upload door, a path on the app's own origin
-      // that the proxy in `deploy` puts through to the forge's large-file
+      // that the proxy in `deploy` puts through to Forgejo's large-file
       // store once the backend has said the upload may start.
       '/-/uploads': proxied({ configure: presentDevServerAsApiOrigin }),
       // Part signatures name the API origin, including its Host header.
       '/unicon-uploads': proxied({ changeOrigin: true }),
-      // A submitted file comes back through the download door the same way.
+      // The backend says who may download a file and where it is, and the proxy
+      // in `deploy` reads it from Forgejo.
       '/-/downloads': proxied({ configure: presentDevServerAsApiOrigin }),
       '/healthz': proxied(),
       '/readyz': proxied(),

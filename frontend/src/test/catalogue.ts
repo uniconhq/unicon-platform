@@ -1,9 +1,5 @@
-import type { components } from '@/api/schema';
-import type { Catalogue } from '@/features/organise/formula/catalogue';
+import type { Block, BlockForm, BlockInput, Catalogue } from '@/api/schema';
 
-type Block = components['schemas']['Block'];
-type BlockForm = components['schemas']['BlockForm'];
-type BlockInput = components['schemas']['BlockInput'];
 type Kind = BlockInput['kind'];
 
 function input(kind: Kind, extra: Partial<BlockInput> = {}): BlockInput {
@@ -83,7 +79,7 @@ function pickBlock(name: string, words: string, by: boolean, task: boolean): Blo
 
 /**
  * The blocks a value or a column may use, in the catalogue's order, with
- * the same forms the forge serves. Symbols (`+`, `==`) are not blocks;
+ * the same forms the server serves. Symbols (`+`, `==`) are not blocks;
  * they compile to `add`, `eq` and the rest.
  */
 export function specCatalogue(): Catalogue {

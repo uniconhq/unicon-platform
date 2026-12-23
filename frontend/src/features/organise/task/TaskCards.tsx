@@ -1,26 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import { BodyText } from '@/ui/BodyText';
-import { useLiveConnected } from '@/live';
-import { readAgainIn } from '../gradings/feed';
-import { count } from '../hub/count';
-import { AnnouncementsLine, Line } from '../hub/lines';
+import { counted } from '@/lib/counted';
+import { useTaskQueue } from '../gradings/queue-depth';
+import { Line } from '../shared/Line';
 import { announcementsQuery } from '../threads/announcements';
 import { publishedLine } from './published';
-import { UNPUBLISHED, isUnpublished, retryQueue } from './queue';
+import { UNPUBLISHED, isUnpublished } from './marking';
+import { AnnouncementsLine } from '../threads/AnnouncementsLine';
 
 type TaskPath = { org: string; contest: string; task: string };
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
 
-export function QueueCard({ path }: { path: TaskPath }) {
+export function MarkingCard({ path }: { path: TaskPath }) {
   const view = queryView(
-    $api.useQuery(
-      'get',
-      `${TASK}/organise/queue`,
-      { params: { path } },
-      { retry: retryQueue },
-    ),
+    $api.useQuery('get', `${TASK}/organise/queue`, { params: { path } }),
   );
   if (isUnpublished(view)) return <BodyText>{UNPUBLISHED}</BodyText>;
   return (
@@ -34,33 +29,21 @@ export function QueueCard({ path }: { path: TaskPath }) {
           ).length;
         return pending === 0
           ? 'Nothing is waiting for a mark.'
-          : `${count(pending, 'submission', 'submissions')} waiting for marks`;
+          : `${counted(pending, 'submission')} waiting for marks`;
       }}
     />
   );
 }
 
 export function GradingsCard({ path }: { path: TaskPath }) {
-  const live = useLiveConnected();
-  const view = queryView(
-    $api.useQuery(
-      'get',
-      `${TASK}/gradings`,
-      { params: { path } },
-      { refetchInterval: (query) => readAgainIn(live, query.state.data) },
-    ),
-  );
+  const view = queryView(useTaskQueue(path));
   return (
     <Line
       view={view}
-      say={(gradings) => {
-        if (gradings.length === 0) return 'Nothing has been graded yet.';
-        const running = gradings.filter((entry) =>
-          ['queued', 'dispatched', 'running'].includes(entry.grading.status),
-        ).length;
-        return running === 0
-          ? `${count(gradings.length, 'grading', 'gradings')}, none still running.`
-          : `${count(gradings.length, 'grading', 'gradings')}, ${String(running)} still running.`;
+      say={({ total, queued, dispatched }) => {
+        if (total === 0) return 'Nothing has been graded yet.';
+        const waiting = queued + dispatched;
+        return `${counted(total, 'grading')}, ${waiting === 0 ? 'none' : String(waiting)} waiting to be graded.`;
       }}
     />
   );

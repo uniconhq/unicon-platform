@@ -33,6 +33,15 @@ function loadingAbove(element: Element): boolean {
   );
 }
 
+/** Empty for one that cannot be read, such as `#100%` in an address typed by hand. */
+function idIn(hash: string): string {
+  try {
+    return decodeURIComponent(hash.slice(1));
+  } catch {
+    return '';
+  }
+}
+
 /**
  * Scrolls to the address's anchor (`#file`) once nothing above it is still
  * loading, so it stays in place; and again each time a link names it.
@@ -40,14 +49,14 @@ function loadingAbove(element: Element): boolean {
 export function useAnchor() {
   const { hash, key } = useLocation();
   useEffect(() => {
-    const id = decodeURIComponent(hash.slice(1));
+    const id = idIn(hash);
     if (id === '') return;
     return whenDrawn(
       () => {
         const found = document.getElementById(id);
         return found === null || loadingAbove(found) ? null : found;
       },
-      (found) => found.scrollIntoView?.({ block: 'start' }),
+      (found) => found.scrollIntoView({ block: 'start' }),
     );
   }, [hash, key]);
 }

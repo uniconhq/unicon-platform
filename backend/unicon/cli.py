@@ -1,23 +1,11 @@
-"""`unicon api` and `unicon openapi`, and the operator's three commands. The
-container runs `api` and CI runs `openapi`. The database is migrated by the
-forge package's own command, `unicon-forge migrate`.
-
-`unicon create-org` and `unicon create-account` are what only the operator
-does, run on the stack itself with the stack's `UNICON_*` settings; no route
-does either. `create-org` makes an org whatever `UNICON_ORG_CREATION_OPEN`
-says and names its first admin, an existing user at the forge, and refuses
-a description over 255 characters before forge is called; it makes the
-whole org before it returns, and a step that fails is a refusal like any
-other, after which the operator runs it again. `create-account` makes a
-person's account at the forge for a deployment whose sign-up is closed, and
-prints its first password once. `add-machine` makes a grading machine of
-the platform's own under the name given, the same way an org's admin adds
-one of the org's, and prints the line to run on it and, apart, the token it
-asks for, once. A refusal prints its reason and exits 1.
+"""`unicon api` and `unicon openapi`, and the operator's commands, run on the
+stack itself with its `UNICON_*` settings; no route does what they do. The
+database is migrated by forge's own command, `unicon-forge migrate`.
 """
 
 import argparse
 import asyncio
+import gc
 import json
 import sys
 from collections.abc import Awaitable, Callable
@@ -48,13 +36,13 @@ def main(argv: list[str] | None = None) -> int:
 
     create_org = commands.add_parser("create-org", help="make an org and name its first admin")
     create_org.add_argument("name")
-    create_org.add_argument("--admin", required=True, help="an existing user at the forge")
+    create_org.add_argument("--admin", required=True, help="an existing user at Forgejo")
     create_org.add_argument(
         "--description", default="", help=f"at most {DESCRIPTION_MAX} characters"
     )
 
     create_account = commands.add_parser(
-        "create-account", help="make a person's account at the forge"
+        "create-account", help="make a person's account at Forgejo"
     )
     create_account.add_argument("username")
     create_account.add_argument("--email", required=True)
@@ -71,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         if len(args.description) > DESCRIPTION_MAX:
             print(
                 f"The description is longer than {DESCRIPTION_MAX} characters, "
-                "the most the forge takes.",
+                "the most Forgejo takes.",
                 file=sys.stderr,
             )
             return REFUSED
@@ -87,8 +75,12 @@ def _serve(host: str, port: int) -> int:
     log.setup()
     import uvicorn
 
+    app = create_app()
+    # A full collection stops every request while it runs. What is loaded by now
+    # stays for good, so no collection needs to look at it again.
+    gc.freeze()
     uvicorn.run(
-        create_app(),
+        app,
         host=host,
         port=port,
         loop=f"{__name__}:event_loop",
@@ -104,11 +96,10 @@ def _serve(host: str, port: int) -> int:
 
 
 def event_loop() -> asyncio.AbstractEventLoop:
-    """The loop the server runs on, named to uvicorn as a factory: uvicorn
-    picks its own loop and ignores the process's policy, so this is the one
-    way to choose. psycopg cannot run asynchronously on Windows' default
-    proactor loop, so Windows gets the selector loop. Everywhere else it is
-    uvicorn's own choice, which is uvloop where that is installed.
+    """Named to uvicorn as a factory: uvicorn picks its own loop and ignores
+    the process's policy, so this is the one way to choose. psycopg cannot
+    run asynchronously on Windows' default proactor loop, so Windows gets the
+    selector loop.
     """
     if sys.platform == "win32":
         return asyncio.SelectorEventLoop()
@@ -118,9 +109,6 @@ def event_loop() -> asyncio.AbstractEventLoop:
 
 
 def _as_operator(command: Callable[[], Awaitable[int]]) -> int:
-    """Run one operator command with forge started around it, on the loop
-    the server would use.
-    """
     log.setup()
 
     async def run() -> int:
@@ -153,7 +141,7 @@ async def _create_account(username: str, email: str) -> int:
 async def _add_machine(name: str) -> int:
     added = await machines.add_ours(name)
     print(f"Machine {added.name} made. Run this on it as root:")
-    print(added.command)
+    print(added.commands.strict)
     print(f"Token, which it asks for: {added.token}")
     print("It is shown only this once.")
     return 0

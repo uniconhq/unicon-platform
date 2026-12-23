@@ -1,17 +1,12 @@
-"""Registering an entrant and deciding it, over HTTP. A registration leaves a
-pending entrant with the caller its only member, and a refused one answers
-with the rule's code; the caller's registration panel shows their entrant,
-whether and how they may register, and the reason after a rejection. A
-manager lists, approves, rejects, reopens a rejection, removes and extends,
-each answer being the entrant as it now stands, and a contestant is refused
-every one of those. A refusal of a decision carries its code.
+"""Registering an entrant and deciding it, over HTTP: the caller's
+registration panel, and a manager's approve, reject, reopen, remove and extend.
 """
 
 import re
 from datetime import timedelta
 
 import httpx
-from forge.testing import FakeClock, FakeForge, Setup
+from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.integration.conftest import CONTEST, ORIGIN, run_contest, sign_in_as
 
@@ -21,17 +16,15 @@ ORGANISE = f"{CONTEST}/organise/entrants"
 
 
 async def _register_carol(
-    client: httpx.AsyncClient, world: FakeForge, **body: str
+    client: httpx.AsyncClient, world: FakeAdapters, **body: str
 ) -> httpx.Response:
     await sign_in_as(client, world, 20)
     return await client.post(ENTRANTS, json=body, headers=ORIGIN)
 
 
-async def _settings(client: httpx.AsyncClient, world: FakeForge, extra: str) -> None:
-    """acme/spring's settings with `extra` added, written as an admin's
-    change at the forge would leave it: the contest is running already, and
-    a save through the API no longer changes a started contest's entrant
-    sizes. ada is signed in afterwards.
+async def _settings(client: httpx.AsyncClient, world: FakeAdapters, extra: str) -> None:
+    """Written at Forgejo, since a save through the API no longer changes
+    a started contest's entrant sizes. ada is signed in afterwards.
     """
     await sign_in_as(client, world, 7)
     repo = world.state.repos[("acme", "spring.contest")]
@@ -42,7 +35,7 @@ async def _settings(client: httpx.AsyncClient, world: FakeForge, extra: str) -> 
 
 
 async def test_a_registration_is_pending_and_the_caller_reads_it_back(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
 
@@ -63,7 +56,7 @@ async def test_a_registration_is_pending_and_the_caller_reads_it_back(
 
 
 async def test_a_second_registration_answers_with_its_code(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     await _register_carol(client, world)
@@ -74,19 +67,19 @@ async def test_a_second_registration_answers_with_its_code(
     assert again.json()["code"] == "already_registered"
 
 
-async def test_an_organiser_registering_is_staff(
-    client: httpx.AsyncClient, world: FakeForge
+async def test_an_organiser_registering_is_refused_as_one(
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
 
     refused = await client.post(ENTRANTS, json={}, headers=ORIGIN)
 
     assert refused.status_code == 403
-    assert refused.json()["code"] == "is_staff"
+    assert refused.json()["code"] == "is_organiser"
 
 
 async def test_a_contest_the_caller_may_not_see_is_not_found(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="hidden")
 
@@ -97,7 +90,7 @@ async def test_a_contest_the_caller_may_not_see_is_not_found(
 
 
 async def test_someone_in_no_entrant_is_told_they_may_register(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     await sign_in_as(client, world, 20)
@@ -115,17 +108,17 @@ async def test_someone_in_no_entrant_is_told_they_may_register(
 
 
 async def test_a_code_is_asked_for_only_when_a_code_would_let_the_caller_in(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     await _settings(
-        client, world, "registration:\n  ways: [{signup: {name: Guests, code: sesame}}]\n"
+        client, world, "registration:\n  ways: [{signup: {name: Guests, code: opensesame}}]\n"
     )
     await sign_in_as(client, world, 20)
 
     asked = (await client.get(MINE)).json()
     wrong = await client.post(ENTRANTS, json={"code": "open"}, headers=ORIGIN)
-    right = await client.post(ENTRANTS, json={"code": "sesame"}, headers=ORIGIN)
+    right = await client.post(ENTRANTS, json={"code": "opensesame"}, headers=ORIGIN)
 
     assert (asked["can_register"], asked["asks_code"]) == (True, True)
     assert (wrong.status_code, wrong.json()["code"]) == (403, "wrong_invite_code")
@@ -134,7 +127,7 @@ async def test_a_code_is_asked_for_only_when_a_code_would_let_the_caller_in(
 
 
 async def test_a_name_is_needed_for_an_entrant_of_several_and_refused_for_one_of_one(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
 
@@ -149,7 +142,7 @@ async def test_a_name_is_needed_for_an_entrant_of_several_and_refused_for_one_of
 
 
 async def test_a_manager_decides_and_the_caller_reads_the_reason(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     entrant = (await _register_carol(client, world)).json()["id"]
@@ -176,7 +169,7 @@ async def test_a_manager_decides_and_the_caller_reads_the_reason(
 
 
 async def test_a_rejection_is_taken_back_and_then_approved(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     entrant = (await _register_carol(client, world)).json()["id"]
@@ -195,7 +188,7 @@ async def test_a_rejection_is_taken_back_and_then_approved(
 
 
 async def test_an_approved_entrant_is_given_time_and_removed(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     await run_contest(client, visibility="everyone")
     entrant = (await _register_carol(client, world)).json()["id"]
@@ -229,7 +222,7 @@ async def test_an_approved_entrant_is_given_time_and_removed(
 
 
 async def test_an_entrant_that_is_not_there_is_not_found_and_an_id_that_is_not_one_is_refused(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
 
@@ -242,8 +235,8 @@ async def test_an_entrant_that_is_not_there_is_not_found_and_an_id_that_is_not_o
     assert (malformed.status_code, malformed.json()["code"]) == (422, "validation_error")
 
 
-async def test_a_contestant_is_refused_every_decision(
-    client: httpx.AsyncClient, world: FakeForge
+async def test_an_entrant_is_refused_every_decision(
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await run_contest(client, visibility="everyone")
     entrant = (await _register_carol(client, world)).json()["id"]
@@ -267,7 +260,7 @@ async def test_a_contestant_is_refused_every_decision(
     ] * 10
 
 
-async def test_registering_needs_a_session(client: httpx.AsyncClient, world: FakeForge) -> None:
+async def test_registering_needs_a_session(client: httpx.AsyncClient, world: FakeAdapters) -> None:
     client.cookies.clear()
 
     assert (await client.post(ENTRANTS, json={}, headers=ORIGIN)).status_code == 401
@@ -276,7 +269,7 @@ async def test_registering_needs_a_session(client: httpx.AsyncClient, world: Fak
 
 
 async def test_an_extension_warning_reaches_the_client_and_confirmation_saves_it(
-    client: httpx.AsyncClient, world: FakeForge, clock: FakeClock
+    client: httpx.AsyncClient, world: FakeAdapters, clock: FakeClock
 ) -> None:
     await run_contest(client, visibility="everyone")
     entrant = (await _register_carol(client, world)).json()["id"]
@@ -296,3 +289,50 @@ async def test_an_extension_warning_reaches_the_client_and_confirmation_saves_it
     saved = await client.put(f"{one}/extension", json={**body, "confirm": True}, headers=ORIGIN)
     assert saved.status_code == 200, saved.text
     assert saved.json()["time_extension"] == 7200
+
+
+async def test_an_approval_warning_reaches_the_client_and_confirmation_approves(
+    client: httpx.AsyncClient, world: FakeAdapters, clock: FakeClock
+) -> None:
+    await run_contest(client, visibility="everyone")
+    entrant = (await _register_carol(client, world)).json()["id"]
+    await sign_in_as(client, world, 7)
+    one = f"{ORGANISE}/{entrant}"
+    given = await client.put(
+        f"{one}/extension", json={"seconds": 7200, "tasks": ["sum"]}, headers=ORIGIN
+    )
+    assert given.status_code == 200, given.text
+    clock.advance(timedelta(hours=3, minutes=15))
+    await sign_in_as(client, world, 7)
+
+    asked = await client.post(f"{one}/approve", headers=ORIGIN)
+    assert (asked.status_code, asked.json()["code"]) == (409, "confirmation_required")
+    assert "sum's hidden results were shown since" in asked.json()["hiding"][0]
+    assert (await client.get(ORGANISE)).json()[0]["status"] == "pending"
+    approved = await client.post(f"{one}/approve", json={"confirm": True}, headers=ORIGIN)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["status"] == "approved"
+
+
+async def test_the_panel_says_what_the_caller_may_change_of_their_entrant_and_why_not(
+    client: httpx.AsyncClient, world: FakeAdapters
+) -> None:
+    await run_contest(client, visibility="everyone")
+    await sign_in_as(client, world, 20)
+    outside = (await client.get(MINE)).json()
+
+    await _register_carol(client, world)
+    panel = (await client.get(MINE)).json()
+    refused = await client.put(f"{MINE}/name", json={"name": "Adders"}, headers=ORIGIN)
+    stays = await client.post(f"{MINE}/leave", headers=ORIGIN)
+
+    assert outside["may"] == {
+        "rename": "Everyone enters this contest alone, so there is no team name to give.",
+        "invite": "Everyone enters this contest alone, so there is no team to invite anyone into.",
+        "leave": "You have not entered this contest.",
+        "move": None,
+    }
+    assert outside["leaving_deletes"] is False
+    assert panel["may"]["leave"] == stays.json()["detail"]
+    assert panel["may"]["rename"] == refused.json()["detail"]
+    assert panel["leaving_deletes"] is True

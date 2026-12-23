@@ -3,5 +3,3 @@ record the host writes.
 """
 
 from forge.log import Logger, get_logger, setup
-
-__all__ = ["Logger", "get_logger", "setup"]

@@ -1,41 +1,16 @@
 """What a contest's leaderboards ask of `contest.yaml` and of each task they
-read (SIMPLER-CORE.md 10.1, the leaderboards note's 6.2), checked at the
-contest's save and at the save of every task a leaderboard reads.
+read, checked at the contest's save and at the save of every task a
+leaderboard reads. Nothing is stored from the checks.
 
-- **Within `contest.yaml`** (`check_contest`): each leaderboard against the
-  catalogue (`forge.domain.blocks.leaderboard_shape_check`), a loop across leaderboards
-  among it; and a task's `marks` given only while a leaderboard reads that
-  task's `marked`, since a mark changes nothing else. A row may mark the
-  entry's `marks` submissions of a task, or one when a leaderboard reads its
-  `marked` and the entry gives none (`marks_of`).
-- **The hold** (`hold_problems`): its `from` after the contest's `start`
-  and before its `end`, checked again whenever either moves, so neither
-  can move past it; and never set or moved to a time already passed,
-  which would hide submissions others already saw.
-- **Across files** (`across`), against each task scored by its runs whose
-  publication is known (`Scored`): every value a column reads is one the
-  task gives, or a fact; no block that chooses which submission counts
-  chooses by a value reading a mark staff enter, directly or through other
-  values or columns (#505, widened by #512), since the grading queue would
-  wait on the mark itself; and `best_each` works out again a value that
-  reads only other values and numbers directly, each given a direction. The
-  blocks that choose are a pick, by its `where` and `by`; a fold over a
-  task's results, by its `where`, and `max`, `min` and `sum` by their `of`
-  too, since `max` and `min` count the oldest submission reaching the result
-  and `sum` counts only the submissions whose `of` is there, so one waiting
-  on a mark would never be counted; and `best_each`, by the values it takes
-  the best of. What a pick reads through it only to skip a submission still
-  waiting (guarantee 5) is no choice. The contest's save resolves each task
-  against its live publication, and against its newest too while a save row
-  still checks that one, since it then takes over with no save to check the
-  leaderboards again (`forge.services.leaderboards`). A task with neither is not
-  resolved there; its first save is checked against the leaderboards instead, so
-  every name is resolved by one save or the other.
+No block that chooses which submission counts may choose by a value reading
+a mark a manager enters, directly or through other values or columns, since the
+grading queue would wait on the mark itself. What a pick reads only to skip
+a submission still waiting is no choice.
 
-Each refusal across files names its leaderboard and column and carries its path
-from the top of `contest.yaml`, so the editor can point at it, and the
-words a task's save says when the task would break the leaderboard (`Across`).
-Nothing is stored from the checks.
+The contest's save resolves each task against its live publication, and
+against its newest too while a save row still checks that one, since it then
+takes over with no save to check the leaderboards again. A task with neither
+is checked at its first save instead.
 """
 
 from collections.abc import Mapping
@@ -67,18 +42,16 @@ from forge.domain.yaml_models import Path
 
 @dataclass(frozen=True, slots=True)
 class Scored:
-    """A task scored by its runs as a leaderboard's names resolve against it: its
-    values' trees in one publication of it, by name."""
+    """A task's values' trees in one publication of it, by name."""
 
     values: Mapping[str, object]
 
 
 @dataclass(frozen=True, slots=True)
 class Across:
-    """One refusal across files: the leaderboard and column it is in, by key and
-    name; its path from the top of `contest.yaml`; the task, and the value
-    of it, it is about; what the contest's save says; and what the task's
-    save says, when it is the task that would break the leaderboard."""
+    """`at` is from the top of `contest.yaml`, so the editor can point at
+    it. `saved` is what the task's save says, when it is the task that would
+    break the leaderboard."""
 
     leaderboard: str
     column: str
@@ -90,16 +63,14 @@ class Across:
 
 
 def leaderboards_of(settings: ContestDefinition) -> LeaderboardsCheck:
-    """The contest's leaderboards checked, as they are read."""
     return check_leaderboards(settings.leaderboards, [task.id for task in settings.tasks])
 
 
 def check_contest(
     settings: ContestDefinition, tasks: Mapping[str, Scored] | None = None
 ) -> tuple[Found, LeaderboardsCheck]:
-    """Every problem with the contest's leaderboards, each at its path, and a
-    task's `marks` that no leaderboard reads; with `tasks`, each refusal across
-    files against them (`across`); and the leaderboards as checked."""
+    """A task's `marks` is a problem when no leaderboard reads its `marked`,
+    since a mark changes nothing else."""
     checked = leaderboards_of(settings)
     found = list(checked.problems)
     for index, entry in enumerate(settings.tasks):
@@ -116,51 +87,49 @@ def check_contest(
     return found, checked
 
 
-def hold_problems(
-    before: ContestDefinition | None, after: ContestDefinition, now: datetime
-) -> Found:
-    """The hold's `from` inside the contest of `after`, said at the date
-    that moved past it when the hold stayed as it was. A past start is
-    a hiding warning (`hold_hiding`), not a structural problem."""
-    hold = after.hold
-    if hold is None:
+def freeze_problems(before: ContestDefinition | None, after: ContestDefinition) -> Found:
+    """Said at the date that moved past the freeze when the freeze stayed as
+    it was. A past start is a hiding warning (`freeze_hiding`), not a
+    structural problem."""
+    freeze = after.freeze
+    if freeze is None:
         return []
-    old = before.hold if before is not None else None
-    moved = old is None or old.from_ != hold.from_
+    old = before.freeze if before is not None else None
+    moved = old is None or old.from_ != freeze.from_
     found: Found = []
-    if not after.start < hold.from_ < after.end:
+    if not after.start < freeze.from_ < after.end:
         if moved:
             found.append(
                 (
-                    ("hold", "from"),
-                    f"The hold starts on {in_words(hold.from_)}, which must be after the "
+                    ("freeze", "from"),
+                    f"The freeze starts on {in_words(freeze.from_)}, which must be after the "
                     f"contest's start, {in_words(after.start)}, and before its end, "
-                    f"{in_words(after.end)}: a hold elsewhere holds nothing of the contest.",
+                    f"{in_words(after.end)}: a freeze elsewhere freezes nothing of the contest.",
                 )
             )
         else:
-            late = hold.from_ >= after.end
+            late = freeze.from_ >= after.end
             found.append(
                 (
                     ("end",) if late else ("start",),
-                    f"The leaderboards' hold starts on {in_words(hold.from_)}, so the contest "
-                    f"must {'end after' if late else 'start before'} it. Move the hold's from "
-                    "first, or take the hold out.",
+                    f"The leaderboards' freeze starts on {in_words(freeze.from_)}, so the contest "
+                    f"must {'end after' if late else 'start before'} it. Move the freeze's "
+                    "start first, or take the freeze out.",
                 )
             )
     return found
 
 
-def hold_hiding(
+def freeze_hiding(
     before: ContestDefinition | None, after: ContestDefinition, now: datetime
 ) -> tuple[str, ...]:
-    """Moving a hold into the past hides submissions that others could see."""
-    hold = after.hold
-    old = before.hold if before is not None else None
-    if hold is not None and (old is None or old.from_ != hold.from_) and hold.from_ <= now:
+    """Moving a freeze into the past hides submissions that others could see."""
+    freeze = after.freeze
+    old = before.freeze if before is not None else None
+    if freeze is not None and (old is None or old.from_ != freeze.from_) and freeze.from_ <= now:
         return (
-            f"A hold from {in_words(hold.from_)} hides leaderboard submissions shown since then. "
-            "Other entrants may have seen or kept them.",
+            f"A freeze from {in_words(freeze.from_)} hides leaderboard submissions shown since "
+            "then. Other entrants may have seen or kept them.",
         )
     return ()
 
@@ -168,9 +137,8 @@ def hold_hiding(
 def across(
     settings: ContestDefinition, checked: LeaderboardsCheck, tasks: Mapping[str, Scored]
 ) -> list[Across]:
-    """Each refusal across files of the leaderboards whose own check found
-    nothing, against `tasks`, by name; a task not among them is not
-    resolved."""
+    """Only leaderboards whose own check found nothing; a task not among
+    `tasks` is not resolved."""
     marked = {name: using(scored.values, ENTERED) for name, scored in tasks.items()}
     found: list[Across] = []
     for key, leaderboard in settings.leaderboards.items():
@@ -189,16 +157,14 @@ _CHOOSE = {
     "sum": ("where",),
     "count": ("where",),
 }
-"""What a fold over a task's results chooses the submissions it counts by:
-a sum counts every submission its `where` keeps, a missing `of` making it
-missing and counting the submission too, so it may add up marks (stage 5
-section 6, item 127), but not with `missing: skip`, which leaves out a
+"""What a fold over a task's results chooses the submissions it counts by.
+`max` and `min` count the oldest submission reaching the result. A sum
+counts every submission its `where` keeps, a missing `of` making it missing,
+so it may add up marks, but not with `missing: skip`, which leaves out a
 submission whose mark is still to come."""
 
 
 class _Walk:
-    """One column's tree walked for what it asks of the tasks it reads."""
-
     def __init__(
         self,
         checked: LeaderboardsCheck,
@@ -259,8 +225,7 @@ class _Walk:
                 self.node((*at, key), given)
 
     def given(self, of: object) -> frozenset[str]:
-        """The tasks whose submission `of`, the first part of a `{value:
-        [...]}` leaf, gives: a task's own, a pick column's, or a node's."""
+        """`of` is the first part of a `{value: [...]}` leaf."""
         if isinstance(of, str):
             if of in self.ids:
                 return frozenset({of})
@@ -286,7 +251,6 @@ class _Walk:
         return frozenset()
 
     def resolve(self, at: Path, task: str, name: str) -> None:
-        """`name` of `task` is a fact, or a value the task gives."""
         scored = self.tasks.get(task)
         if name in FACTS or scored is None:
             return
@@ -303,8 +267,6 @@ class _Walk:
             )
 
     def choice(self, block: str, at: Path, given: object) -> None:
-        """What `block` chooses the submissions it counts by, at `at`, reads
-        no value reading a mark."""
         for task, value in sorted(self.reads_in(given)):
             if value in self.marked.get(task, frozenset()):
                 self.refuse(
@@ -312,19 +274,17 @@ class _Walk:
                     task,
                     value,
                     f"{block} chooses which submission of {task} counts by {value}, which reads "
-                    "a mark staff enter, so the grading queue, which lists the submissions each "
-                    "cell counts for marking, would wait on the mark itself. Choose by a value "
-                    "that reads no mark.",
+                    "a mark a manager enters, so the grading queue, which lists the submissions "
+                    "each cell counts for marking, would wait on the mark itself. Choose by a "
+                    "value that reads no mark.",
                     f"The leaderboard {self.title} chooses which submission of {task} counts by "
-                    f"{value} in its column {self.column}, so {value} cannot read a mark staff "
-                    "enter: the grading queue would wait on the mark itself. Change that column "
+                    f"{value} in its column {self.column}, so {value} cannot read a mark a manager "
+                    "enters: the grading queue would wait on the mark itself. Change that column "
                     "first.",
                 )
                 return
 
     def reads_in(self, tree: object) -> set[tuple[str, str]]:
-        """Each task's value or fact a tree reads, through the columns it
-        reads too, by task."""
         found: set[tuple[str, str]] = set()
         columns: set[ColumnRef] = set()
         for node in leaves(tree, into=lambda block: block["block"] != "best_each"):
@@ -346,7 +306,6 @@ class _Walk:
         return found | self.through_columns(columns)
 
     def through_columns(self, columns: set[ColumnRef]) -> set[tuple[str, str]]:
-        """What `columns` read, and the columns they read, by task."""
         found: set[tuple[str, str]] = set()
         seen: set[ColumnRef] = set()
         waiting = list(columns)
@@ -410,18 +369,16 @@ class _Walk:
                     task,
                     each,
                     f"best_each chooses the submissions of {task} it counts by the best of each "
-                    f"value {value} reads, and {each} reads a mark staff enter, so the grading "
-                    "queue would wait on the mark itself. Give best_each a value that reads no "
-                    "mark.",
-                    f"{works}, so {each} cannot read a mark staff enter: the grading queue "
+                    f"value {value} reads, and {each} reads a mark a manager enters, so the "
+                    "grading queue would wait on the mark itself. Give best_each a value that "
+                    "reads no mark.",
+                    f"{works}, so {each} cannot read a mark a manager enters: the grading queue "
                     "would wait on the mark itself. Change that column first.",
                 )
                 return
 
 
 def _best_each_reads(node: Mapping[str, object]) -> set[tuple[str, str]]:
-    """The task's value a `best_each` works out again, and each value its
-    directions name, by task."""
     source, named, directions = node.get("from"), node.get("value"), node.get("directions")
     if not (isinstance(source, dict) and isinstance(named, dict)):
         return set()
@@ -444,19 +401,6 @@ def _values_of(values: Mapping[str, object]) -> str:
 
 
 def marks_of(settings: ContestDefinition, entry: ContestTask) -> int | None:
-    """How many submissions a row may mark: the entry's, or 1 when a leaderboard
-    reads the task's `marked`, or none."""
     if entry.marks is not None:
         return entry.marks
     return 1 if leaderboards_of(settings).reads(entry.id, MARKED) else None
-
-
-__all__ = [
-    "Across",
-    "Scored",
-    "across",
-    "check_contest",
-    "hold_problems",
-    "leaderboards_of",
-    "marks_of",
-]

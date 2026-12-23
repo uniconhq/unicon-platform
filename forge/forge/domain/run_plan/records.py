@@ -1,22 +1,18 @@
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, PlainValidator
+from pydantic import Field
 
 from forge.domain.definitions import AFTER_RELEASE, ALWAYS
 from forge.domain.plan_basics import FLAT_STEP_ID
 from forge.domain.run_task import RUN_ID
 from forge.domain.workflow_definition import EXEC
-from forge.domain.yaml_models import is_number
 
-SCHEMA_VERSION: Literal[6] = 6
 StepClass = Literal["save_once", "save_per_run", "grading_once", "grading_per_run"]
 PipelineKind = Literal["save", "grading", "score"]
 PIPELINES: tuple[PipelineKind, ...] = ("save", "grading", "score")
 EXEC_USE = str(EXEC)
 
 
-EXEC_IMPLICIT = frozenset({"environment"})
-"""exec's inputs the planner supplies, never wired by a workflow author."""
 BUILT = ("program", "language", "entry")
 """The inputs a program is compiled from, which the `build` form of
 `EXEC_USE` takes as the step it checks was given them."""
@@ -38,8 +34,6 @@ _READS: dict[StepClass, tuple[bool, bool]] = {
     "grading_once": (True, False),
     "grading_per_run": (True, True),
 }
-"""What a step of each class reads: the entrant's inputs, and an input
-set for each run."""
 SHOWN_DURING = (ALWAYS, AFTER_RELEASE)
 """The moments of `show` that count as during the contest: a release has no
 time, so it is refused as if shown `always`, though it makes no run early."""
@@ -48,13 +42,7 @@ PROGRAM_MB = 32
 of it each run box takes."""
 PAGE_KB = 4
 BOX_MEMORY = "memory_limit"
-"""The input, of exec or of each of its programs, that gives a
-box's memory limit in MB."""
 COMPILE_ERROR = "compile_error"
-FINISHED = "finished"
-"""The outcome of an item that ended cleanly, whose run goes on to later
-steps."""
-COMPILED = "compiled"
 _UNSHOWN = ", which entrants are not shown during the contest, so {entry} could tell them about it"
 PIPELINE_WORDS: dict[PipelineKind, str] = {
     "save": "The steps done at the save",
@@ -63,116 +51,7 @@ PIPELINE_WORDS: dict[PipelineKind, str] = {
 }
 BLOB_ID = r"^[0-9a-f]{40}$"
 COMMIT = r"^[0-9a-f]{40}([0-9a-f]{24})?$"
-OUTPUT = r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$"
 
 
-def _file_value(value: object) -> bool:
-    """A task file, or a workflow file of the outer pin or of pin k."""
-    if not isinstance(value, dict):
-        return False
-    keys = set(value)
-    if keys == {"task"} or keys == {"workflow"}:
-        return isinstance(value.get("task", value.get("workflow")), str)
-    pin = value.get("pin")
-    return (
-        keys == {"workflow", "pin"}
-        and isinstance(value.get("workflow"), str)
-        and isinstance(pin, int)
-        and not isinstance(pin, bool)
-        and pin >= 1
-    )
-
-
-def _entrant_value(value: object) -> bool:
-    if not isinstance(value, dict) or not isinstance(value.get("entrant"), str):
-        return False
-    part = value.get("part")
-    return set(value) == {"entrant"} or (
-        set(value) == {"entrant", "part"}
-        and isinstance(part, int)
-        and not isinstance(part, bool)
-        and part >= 1
-    )
-
-
-def _output_value(value: object) -> bool:
-    return (
-        isinstance(value, dict)
-        and set(value) == {"step", "output"}
-        and all(isinstance(value[key], str) for key in value)
-    )
-
-
-def _runs_value(value: object) -> bool:
-    return (
-        isinstance(value, dict)
-        and set(value) == {"runs"}
-        and isinstance(value["runs"], list)
-        and bool(value["runs"])
-        and all(isinstance(each, str) and RUN_ID.fullmatch(each) for each in value["runs"])
-        and len(set(value["runs"])) == len(value["runs"])
-    )
-
-
-def _run_value(value: object) -> dict[str, Any]:
-    """One value of a step's inputs, in exactly one of the plan's shapes."""
-    if not isinstance(value, dict):
-        raise ValueError("a value is a mapping")
-    keys = set(value)
-    if keys == {"environment"}:
-        from forge.domain.environment import EnvironmentLock
-
-        EnvironmentLock.model_validate(value["environment"])
-        return value
-    if keys == {"value"} and (isinstance(value["value"], str | bool) or is_number(value["value"])):
-        return value
-    if _file_value(value) or _entrant_value(value) or _output_value(value):
-        return value
-    if (
-        keys == {"template", "parts"}
-        and isinstance(value["template"], str)
-        and isinstance(value["parts"], list)
-        and value["parts"]
-        and all(_entrant_value(part) for part in value["parts"])
-    ):
-        return value
-    if keys == {"files"} and isinstance(value["files"], dict):
-        for each in value["files"].values():
-            if not (
-                _file_value(each)
-                or _entrant_value(each)
-                or _output_value(each)
-                or _runs_value(each)
-            ):
-                raise ValueError(f"{each!r} is not a file a plan holds")
-        return value
-    if keys == {"items"} and isinstance(value["items"], list) and value["items"]:
-        for each in value["items"]:
-            if not (_file_value(each) or _entrant_value(each) or _output_value(each)):
-                raise ValueError(f"{each!r} is not a file a plan holds")
-        return value
-    if keys == {"programs"} and isinstance(value["programs"], dict) and value["programs"]:
-        for inputs in value["programs"].values():
-            if not isinstance(inputs, dict):
-                raise ValueError("a program's inputs are a mapping")
-            for each in inputs.values():
-                _run_value(each)
-        return value
-    if keys == {"links"} and isinstance(value["links"], list):
-        return value
-    raise ValueError(f"{value!r} is not a value a plan holds")
-
-
-def _taint(value: object) -> dict[str, Any]:
-    if isinstance(value, dict) and set(value) == {"beside"} and _file_value(value["beside"]):
-        return value
-    if isinstance(value, dict) and set(value) == {"reads"} and isinstance(value["reads"], str):
-        return value
-    raise ValueError(f"{value!r} is not why a step is tainted")
-
-
-Value = Annotated[dict[str, Any], PlainValidator(_run_value)]
-Inputs = dict[str, Value]
-Taint = Annotated[dict[str, Any], PlainValidator(_taint)]
 RunId = Annotated[str, Field(pattern=RUN_ID.pattern)]
 StepId = Annotated[str, Field(pattern=FLAT_STEP_ID)]

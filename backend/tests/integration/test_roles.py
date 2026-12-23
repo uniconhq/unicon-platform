@@ -1,12 +1,10 @@
-"""The role routes list the holders at a scope with where each holds it,
-grant, move and remove holders, and pass forge's three refusals through
-with their codes: a manager granting admin, the last admin leaving, and a
-contestant of the contest being given a role.
+"""The role routes list, grant, move and remove holders at a scope, and pass
+forge's three refusals through with their codes.
 """
 
 import httpx
 from forge.api.types import ContestId, Role, Scope
-from forge.testing import FakeForge, Setup, register_entrant
+from forge.testing import FakeAdapters, Setup, register_entrant
 
 from tests.integration.conftest import (
     ACME,
@@ -23,14 +21,15 @@ from tests.integration.conftest import (
 ORG_ROLES = f"{ORG}/roles"
 CONTEST_ROLES = f"{CONTEST}/roles"
 TASK_ROLES = f"{TASK}/roles"
+ABILITIES = "/api/v1/roles/abilities"
 
 
-def _held(forge: FakeForge, user_id: int) -> set[tuple[Scope, Role]]:
-    return {held for held, members in forge.state.orgs["acme"].roles.items() if user_id in members}
+def _held(fake: FakeAdapters, user_id: int) -> set[tuple[Scope, Role]]:
+    return {held for held, members in fake.state.orgs["acme"].roles.items() if user_id in members}
 
 
 async def test_the_holders_at_a_task_say_where_each_holds_their_role_and_who_the_caller_may_change(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await world.orgs.grant_role(8, SPRING, Role.MANAGER)
     await world.orgs.grant_role(20, SUM, Role.OBSERVER)
@@ -57,7 +56,7 @@ async def test_the_holders_at_a_task_say_where_each_holds_their_role_and_who_the
                 "id": 20,
                 "username": "carol",
                 "name": "Carol",
-                "avatar_url": "http://forge.test/avatars/carol",
+                "avatar_url": "http://forgejo.test/avatars/carol",
             },
             "role": "observer",
             "at_names": {"org": "acme", "contest": "spring", "task": "sum"},
@@ -67,7 +66,7 @@ async def test_the_holders_at_a_task_say_where_each_holds_their_role_and_who_the
 
 
 async def test_an_admin_grants_moves_and_removes_a_holder(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await sign_in(client, world)
 
@@ -89,7 +88,7 @@ async def test_an_admin_grants_moves_and_removes_a_holder(
 
 
 async def test_a_manager_granting_admin_is_refused(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await world.orgs.grant_role(8, SPRING, Role.MANAGER)
     await sign_in_as(client, world, 8)
@@ -105,7 +104,7 @@ async def test_a_manager_granting_admin_is_refused(
 
 
 async def test_removing_the_last_admin_is_refused_naming_the_scope(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await sign_in(client, world)
 
@@ -117,8 +116,8 @@ async def test_removing_the_last_admin_is_refused_naming_the_scope(
     assert _held(world, 7) == {(ACME, Role.ADMIN)}
 
 
-async def test_a_contestant_is_given_no_role_in_their_contest(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+async def test_an_entrant_is_given_no_role_in_their_contest(
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     await register_entrant(held_setup, ContestId("acme/spring"), 8)
     await sign_in(client, world)
@@ -128,13 +127,13 @@ async def test_a_contestant_is_given_no_role_in_their_contest(
     )
 
     assert refused.status_code == 409
-    assert refused.json()["code"] == "contestant_conflict"
+    assert refused.json()["code"] == "entrant_conflict"
     assert refused.json()["contests"] == ["acme/spring"]
     assert _held(world, 8) == set()
 
 
-async def test_a_user_the_forge_does_not_know_is_not_found(
-    client: httpx.AsyncClient, world: FakeForge
+async def test_a_user_forgejo_does_not_know_is_not_found(
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await sign_in(client, world)
 
@@ -147,7 +146,7 @@ async def test_a_user_the_forge_does_not_know_is_not_found(
 
 
 async def test_a_role_that_does_not_exist_is_a_validation_error(
-    client: httpx.AsyncClient, world: FakeForge
+    client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     await sign_in(client, world)
 
@@ -157,3 +156,25 @@ async def test_a_role_that_does_not_exist_is_a_validation_error(
 
     assert refused.status_code == 422
     assert refused.json()["code"] == "validation_error"
+
+
+async def test_anyone_signed_in_reads_what_each_role_does_at_each_kind_of_place(
+    client: httpx.AsyncClient, acme: FakeAdapters
+) -> None:
+    acme.add_user(9, "carol")
+    await sign_in_as(client, acme, 9)
+
+    answer = await client.get(ABILITIES)
+    client.cookies.clear()
+    refused = await client.get(ABILITIES)
+
+    assert answer.status_code == 200, answer.text
+    told = answer.json()
+    assert set(told) == {"org", "contest", "task"}
+    assert [(role, told["task"][role]["below"]) for role in told["task"]] == [
+        ("observer", None),
+        ("manager", "observer"),
+        ("admin", "manager"),
+    ]
+    assert "Make contests." in told["org"]["manager"]["adds"]
+    assert refused.status_code == 401

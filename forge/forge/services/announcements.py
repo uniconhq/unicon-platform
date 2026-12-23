@@ -1,44 +1,29 @@
-"""Announcements: an organiser's message to a contest or to one of its tasks,
-held at the forge as a thread labelled `announcement` on the contest's or
-the task's own repository.
+"""Announcements: an organiser's message to a contest or one of its tasks,
+held at the git host as a thread labelled `announcement`, posted as the organiser
+so the record says who wrote it. There is no delete: a message people have
+read and acted on is closed, and stays readable.
 
-An organiser managing the place posts, edits, closes and reopens one, each
-at the forge as themselves, with their own credential, so the record says
-who wrote it. There is no delete anywhere: a message people have read and
-acted on is closed, and stays readable; one closed by mistake is reopened,
-and its readers see it again. An organiser observing the place reads
-every one of its announcements, closed ones included (`manage`).
-
-A signed-in person reads the open announcements of a contest they see,
-together with those of each task released to them (`contest`), and of one
-released task on its page (`task`), read live from the forge as the
-platform on the request with nothing kept, since a contestant reaches no
-repository at the forge. A task not released to them contributes nothing,
-the same as a task that is not there.
-
-An announcement made from a clarification's answer (`clarifications.
-answer_publicly`) points back at the question with a line the platform adds
-and reads back, which a person's own text can never carry: a reader learns
-only that it answers a question, and an organiser which one.
+Entrants read them live from the git host as the platform, since an entrant
+reaches no repository there. Each carries a line only the platform reads: the
+question it answers, or the key it was posted once by (`sent_once`).
 """
 
 import re
 from dataclasses import dataclass
 from datetime import datetime
 
-from forge.domain import release as rules
-from forge.domain.errors import InvalidMessage, NotFound
+from forge.domain.errors import AnnouncementChanged, InvalidMessage, NotFound
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.names import ScopeNames
-from forge.domain.roles import Role, Scope, ScopeKind, contest_id_of, task_scope
-from forge.domain.sessions import Session
+from forge.domain.roles import Role, Scope, ScopeKind, task_scope
 from forge.domain.threads import Thread, ThreadKind, ThreadPlace
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrant_view, names, release
+from forge.services import names, release, sent_once
 from forge.services.access import Organiser, require
+from forge.services.release import SeenContest, SeenTask
 
 log = get_logger(__name__)
 
@@ -51,20 +36,21 @@ ANSWERS = re.compile(r"\n*<!-- unicon:answers (entrant\.[0-9a-f]{32})#(\d+) -->\
 
 @dataclass(frozen=True, slots=True)
 class AnsweredQuestion:
-    """The clarification an announcement answers: whose desk it is in, the
-    asking entrant's `entrant.<id>`, and the question's number there.
-    """
+    """The asking entrant's `entrant.<id>` and the question's number there."""
 
     asker: str
     number: int
 
 
 @dataclass(frozen=True, slots=True)
+class AnnouncementText:
+    title: str
+    body: str
+
+
+@dataclass(frozen=True, slots=True)
 class Announcement:
-    """One announcement: where it is, by the names of its contest and task,
-    its number there, what it says, when it was posted, whether it is
-    closed, whether it answers a question, and, for an organiser, which.
-    """
+    """`answers` is set only for an organiser."""
 
     where: ScopeNames
     number: int
@@ -84,18 +70,48 @@ async def post(
     *,
     title: str,
     body: str,
-    answers: AnsweredQuestion | None = None,
+    idempotency_key: str,
 ) -> Announcement:
-    """Post an announcement on the contest or task `scope` names, as the
-    organiser. Needs the manager role there.
-    """
+    """One sent again with its key is the one posted, as it reads now. Needs
+    the manager role at `scope`."""
     require(organiser, scope, Role.MANAGER)
     title, body = checked(title, body)
-    if answers is not None:
-        body += f"\n\n<!-- unicon:answers {answers.asker}#{answers.number} -->"
+    body = sent_once.keyed(body, idempotency_key)
+    where = await names.scope_names(ctx, scope)
+    by = organiser.identity
+    await ctx.let_go()
+    await sent_once.one_press(ctx, by, idempotency_key)
+    for posted in await ctx.adapters.threads.list_threads(
+        by, place_of(scope), ThreadKind.ANNOUNCEMENT, comments=False
+    ):
+        if sent_once.sent(posted.author_id, posted.body, by, idempotency_key):
+            return announcement(posted, where, organiser=True)
+    return await _post(ctx, organiser, scope, where, title=title, body=body)
+
+
+async def answer(
+    ctx: Context,
+    organiser: Organiser,
+    scope: Scope,
+    question: AnsweredQuestion,
+    *,
+    title: str,
+    body: str,
+) -> Announcement:
+    """A question's public answer, which `questions.answer_publicly` posts once
+    by the question it names. Needs the manager role at `scope`."""
+    require(organiser, scope, Role.MANAGER)
+    title, body = checked(title, body)
+    body += f"\n\n<!-- unicon:answers {question.asker}#{question.number} -->"
     where = await names.scope_names(ctx, scope)
     await ctx.let_go()
-    thread = await ctx.forge.threads.post_thread(
+    return await _post(ctx, organiser, scope, where, title=title, body=body)
+
+
+async def _post(
+    ctx: Context, organiser: Organiser, scope: Scope, where: ScopeNames, *, title: str, body: str
+) -> Announcement:
+    thread = await ctx.adapters.threads.post_thread(
         organiser.identity, place_of(scope), ThreadKind.ANNOUNCEMENT, title=title, body=body
     )
     log.info("announcements.posted", place=scope.path, number=thread.number, by=organiser.user.id)
@@ -104,58 +120,81 @@ async def post(
 
 @action
 async def edit(
+    ctx: Context,
+    organiser: Organiser,
+    scope: Scope,
+    number: int,
+    *,
+    title: str,
+    body: str,
+    seen: AnnouncementText,
+) -> Announcement:
+    """`AnnouncementChanged` when it no longer says `seen`, what the organiser
+    was shown, unless it already says what was sent. Needs the manager role at
+    its place."""
+    require(organiser, scope, Role.MANAGER)
+    wanted = AnnouncementText(*checked(title, body))
+    await ctx.let_go()
+    # Edits of one take turns, since each reads it before it writes.
+    await sent_once.one_at_a_time(ctx, f"{scope.path}#{number}")
+    now = await _shown(ctx, organiser, scope, number)
+    says = AnnouncementText(now.title, now.body)
+    if says == wanted:
+        return now
+    if says != seen:
+        raise AnnouncementChanged(
+            "Someone changed this announcement after you opened it. Look at what it says now, "
+            "then save yours again if it should still change.",
+            now={"title": says.title, "body": says.body},
+        )
+    return await rewrite(ctx, organiser, scope, number, title=title, body=body)
+
+
+async def rewrite(
     ctx: Context, organiser: Organiser, scope: Scope, number: int, *, title: str, body: str
 ) -> Announcement:
-    """Change an announcement's title and text, as the organiser, keeping
-    what it answers. Needs the manager role at its place.
-    """
+    """Whatever it says now. Keeps the platform's own line in its text. Needs
+    the manager role at its place."""
     require(organiser, scope, Role.MANAGER)
     title, body = checked(title, body)
     found = await _found(ctx, organiser, scope, number)
-    kept = ANSWERS.search(found.body)
+    kept = ANSWERS.search(found.body) or sent_once.KEY.search(found.body)
     if kept is not None:
-        body += f"\n\n<!-- unicon:answers {kept.group(1)}#{kept.group(2)} -->"
-    await ctx.forge.threads.edit_thread(organiser.identity, found.id, title=title, body=body)
+        body += kept.group(0)
+    await ctx.adapters.threads.edit_thread(organiser.identity, found.id, title=title, body=body)
     log.info("announcements.edited", place=scope.path, number=number, by=organiser.user.id)
     return await _shown(ctx, organiser, scope, number)
 
 
 @action
 async def close(ctx: Context, organiser: Organiser, scope: Scope, number: int) -> Announcement:
-    """Close an announcement, as the organiser; it stays readable. Closing a
-    closed one changes nothing. Needs the manager role at its place.
-    """
+    """It stays readable. Needs the manager role at its place."""
     require(organiser, scope, Role.MANAGER)
     found = await _found(ctx, organiser, scope, number)
     if not found.closed:
-        await ctx.forge.threads.close_thread(organiser.identity, found.id)
+        await ctx.adapters.threads.close_thread(organiser.identity, found.id)
         log.info("announcements.closed", place=scope.path, number=number, by=organiser.user.id)
     return await _shown(ctx, organiser, scope, number)
 
 
 @action
 async def reopen(ctx: Context, organiser: Organiser, scope: Scope, number: int) -> Announcement:
-    """Open a closed announcement again, as the organiser, so its readers see
-    it once more. Reopening an open one changes nothing. Needs the manager
-    role at its place.
-    """
+    """Needs the manager role at its place."""
     require(organiser, scope, Role.MANAGER)
     found = await _found(ctx, organiser, scope, number)
     if found.closed:
-        await ctx.forge.threads.reopen_thread(organiser.identity, found.id)
+        await ctx.adapters.threads.reopen_thread(organiser.identity, found.id)
         log.info("announcements.reopened", place=scope.path, number=number, by=organiser.user.id)
     return await _shown(ctx, organiser, scope, number)
 
 
 @action
 async def manage(ctx: Context, organiser: Organiser, scope: Scope) -> tuple[Announcement, ...]:
-    """Every announcement of the contest or task, closed ones included,
-    oldest first, read as the organiser. Needs the observer role there.
-    """
+    """Closed ones included, oldest first. Needs the observer role there."""
     require(organiser, scope, Role.OBSERVER)
     where = await names.scope_names(ctx, scope)
     await ctx.let_go()
-    threads = await ctx.forge.threads.list_threads(
+    threads = await ctx.adapters.threads.list_threads(
         organiser.identity, place_of(scope), ThreadKind.ANNOUNCEMENT, comments=False
     )
     return tuple(announcement(thread, where, organiser=True) for thread in threads)
@@ -164,14 +203,11 @@ async def manage(ctx: Context, organiser: Organiser, scope: Scope) -> tuple[Anno
 async def answering(
     ctx: Context, organiser: Organiser, scope: Scope, question: AnsweredQuestion
 ) -> tuple[Announcement, ...]:
-    """Every announcement at the contest or task that answers `question`,
-    closed ones included, oldest first, read as the organiser. Needs the
-    observer role there.
-    """
+    """Closed ones included, oldest first. Needs the observer role there."""
     require(organiser, scope, Role.OBSERVER)
     where = await names.scope_names(ctx, scope)
     await ctx.let_go()
-    threads = await ctx.forge.threads.list_threads(
+    threads = await ctx.adapters.threads.list_threads(
         organiser.identity, place_of(scope), ThreadKind.ANNOUNCEMENT, comments=False
     )
     found = (announcement(thread, where, organiser=True) for thread in threads)
@@ -179,17 +215,12 @@ async def answering(
 
 
 @action
-async def contest(ctx: Context, session: Session, contest: ContestId) -> tuple[Announcement, ...]:
+async def contest(ctx: Context, seen: SeenContest) -> tuple[Announcement, ...]:
     """The open announcements of a contest the person sees and of each of its
-    tasks released to them, oldest first within the contest's and then each
-    task's in the contest's order. `NotFound` for a contest they may not see.
+    tasks released to them.
     """
-    settings, _ = await release.seen(ctx, session, contest)
-    tasks = [
-        task
-        for task in await entrant_view.tasks(ctx, contest, settings)
-        if rules.visible(settings, task.name, ctx.now)
-    ]
+    contest = seen.contest
+    tasks = await release.tasks_shown(ctx, seen)
     where = await names.places_named(ctx, [contest, *(task.id for task in tasks)])
     await ctx.let_go()
     found = list(await _open(ctx, contest, where[contest]))
@@ -199,26 +230,14 @@ async def contest(ctx: Context, session: Session, contest: ContestId) -> tuple[A
 
 
 @action
-async def task(ctx: Context, session: Session, task: TaskId) -> tuple[Announcement, ...]:
-    """The open announcements of a task released to the person, oldest first.
-    `NotFound` for a task that is not, or in a contest they may not see.
-    """
-    contest = contest_id_of(task_scope(task))
-    try:
-        settings, _ = await release.seen(ctx, session, contest)
-    except NotFound as exc:
-        raise NotFound(entrant_view.NO_SUCH_TASK) from exc
-    found = await entrant_view.task(ctx, task, settings)
-    if found is None or not rules.visible(settings, found.name, ctx.now):
-        raise NotFound(entrant_view.NO_SUCH_TASK)
-    where = await names.scope_names(ctx, task_scope(task))
+async def task(ctx: Context, seen: SeenTask) -> tuple[Announcement, ...]:
+    where = await names.scope_names(ctx, task_scope(seen.task))
     await ctx.let_go()
-    return await _open(ctx, task, where)
+    return await _open(ctx, seen.task, where)
 
 
 def checked(title: str, body: str) -> tuple[str, str]:
-    """The title and the text as they are kept: trimmed, with any line the
-    platform reads back taken out, and each within its length. An empty or
+    """Trimmed, with any line the platform reads back taken out. An empty or
     too long one is `InvalidMessage`, naming it.
     """
     title, body = _unmarked(title), _unmarked(body)
@@ -238,8 +257,8 @@ def checked(title: str, body: str) -> tuple[str, str]:
 
 
 def _unmarked(text: str) -> str:
-    """The text with every marker taken out, again until none is left, so
-    one hidden inside another cannot come out whole.
+    """Repeats until no marker is left, so one hidden inside another cannot
+    come out whole.
     """
     while True:
         bare = MARK.sub("", text)
@@ -249,7 +268,6 @@ def _unmarked(text: str) -> str:
 
 
 def place_of(scope: Scope) -> ThreadPlace:
-    """The contest or task a scope names, as the place its threads live."""
     if scope.kind is ScopeKind.CONTEST:
         return ContestId(scope.path)
     if scope.kind is ScopeKind.TASK:
@@ -258,15 +276,15 @@ def place_of(scope: Scope) -> ThreadPlace:
 
 
 def announcement(thread: Thread, where: ScopeNames, *, organiser: bool) -> Announcement:
-    """The thread as an announcement, its pointer back to a question read and
-    taken out of its text, and named only to an organiser.
+    """The platform's own line is taken out of its text, and the question it
+    answers named only to an organiser.
     """
     answers = ANSWERS.search(thread.body)
     return Announcement(
         where=where,
         number=thread.number,
         title=thread.title,
-        body=ANSWERS.sub("", thread.body).rstrip(),
+        body=sent_once.unkeyed(ANSWERS.sub("", thread.body)).rstrip(),
         posted_at=thread.created_at,
         closed=thread.closed,
         answers_question=answers is not None,
@@ -277,7 +295,7 @@ def announcement(thread: Thread, where: ScopeNames, *, organiser: bool) -> Annou
 
 
 async def _open(ctx: Context, place: ThreadPlace, where: ScopeNames) -> tuple[Announcement, ...]:
-    threads = await ctx.forge.threads.list_threads(
+    threads = await ctx.adapters.threads.list_threads(
         PLATFORM, place, ThreadKind.ANNOUNCEMENT, comments=False
     )
     return tuple(
@@ -286,13 +304,11 @@ async def _open(ctx: Context, place: ThreadPlace, where: ScopeNames) -> tuple[An
 
 
 async def _found(ctx: Context, organiser: Organiser, scope: Scope, number: int) -> Thread:
-    """The announcement numbered `number` at the place, read as the
-    organiser. `NotFound` for none, or a thread of another kind.
-    """
+    """`NotFound` for none, or a thread of another kind."""
     await ctx.let_go()
     try:
-        found = await ctx.forge.threads.read_thread(
-            organiser.identity, ctx.forge.threads.thread_of(place_of(scope), number)
+        found = await ctx.adapters.threads.read_thread(
+            organiser.identity, ctx.adapters.threads.thread_of(place_of(scope), number)
         )
     except NotFound:
         raise NotFound(NO_SUCH_ANNOUNCEMENT) from None

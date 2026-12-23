@@ -1,14 +1,6 @@
-"""Staff releasing a task's results and taking a release back
-(SIMPLER-CORE.md 9.4, stage 5 section 6 items 2 and 10): what `after_release`
-lists is shown to entrants, its values and runs, only while the
-results are released, and an entrant reads the runs their grading showed
-alone until the reveal but while released; a take-back warns before it hides;
-each action is a row with who and when, added only when it changes the state;
-gradings made while released take the split that shows `after_release` and
-runs it first, and a grading keeps the split it was made with; an extension, or a later close,
-is refused while released and allowed after a take-back; a save may not drop what a
-release shows while it stands, nor have a value shown during the contest
-read fewer runs; and only a manager or admin of the task acts.
+"""A manager releasing a task's results and taking a release back: what
+`after_release` lists is shown to entrants, its values and runs, only while
+the results are released, and only a manager or admin of the task acts.
 """
 
 from datetime import timedelta
@@ -34,21 +26,16 @@ from forge.domain.roles import Role, Scope, task_scope
 from forge.domain.yaml_models import path_text
 from forge.runtime.context import Context
 from forge.runtime.setup import Setup
-from forge.services import (
-    entrants,
-    gradings,
-    landing,
-    results,
-    run_read,
-    tasks,
-    timelines,
-)
-from forge.services.results import ResultsState
-from forge.services.task_save import Draft, Published
-from forge.services.task_save.records import Preparing
+from forge.services import entrants, grading, landing, tasks
+from forge.services.grading import read_artifacts
+from forge.services.publications import timelines
+from forge.services.results import releases
+from forge.services.results.releases import ResultsState
+from forge.services.tasks.save import Draft, Published
+from forge.services.tasks.save.records import Preparing
 from forge.testing import FakeClock, prepared, save_task
 from tests.services.conftest import SPRING, Acme
-from tests.services.test_pipelines import (
+from tests.services.test_publication_checks import (
     AFTER_CLOSE,
     BEFORE_CLOSE,
     ISLANDS,
@@ -89,11 +76,11 @@ SAMPLES = {"samples/1.in", "samples/2.in"}
 
 
 async def _release(setup: Setup, acme: Acme, task: TaskId) -> bool:
-    return await results.release(setup, acme.ada, task, confirmed=True)
+    return await releases.release(setup, acme.ada, task, confirmed=True)
 
 
 async def _hide(setup: Setup, acme: Acme, task: TaskId) -> bool:
-    return await results.hide_again(setup, acme.ada, task, confirmed=True)
+    return await releases.hide_again(setup, acme.ada, task, confirmed=True)
 
 
 async def _file(setup: Setup, task: TaskId, path: str) -> bytes | None:
@@ -147,7 +134,7 @@ async def test_an_entrant_reads_the_runs_its_grading_showed_alone_until_the_reve
         return _values(await _grading(setup, session, islands))["st1"]
 
     # From the runs this grading showed st1 reads tests/3.in's, which it did not show,
-    # so it is missing (item 134); from every run, 1.
+    # so it is missing; from every run, 1.
     assert await st1() is None
     await _release(setup, acme, islands.task)
     assert await st1() == 1
@@ -164,7 +151,7 @@ async def test_each_action_asks_first_and_changes_nothing_unconfirmed(
     islands = await _checked(setup, acme, RELEASING)
 
     with pytest.raises(ConfirmationRequired) as asked:
-        await results.release(setup, acme.ada, islands.task)
+        await releases.release(setup, acme.ada, islands.task)
     assert asked.value.extra == {"action": "release"}
     assert asked.value.detail == (
         "Every entrant of islands will be shown, from now on, what its scoring's show lists "
@@ -176,7 +163,7 @@ async def test_each_action_asks_first_and_changes_nothing_unconfirmed(
 
     await _release(setup, acme, islands.task)
     with pytest.raises(ConfirmationRequired) as warned:
-        await results.hide_again(setup, acme.ada, islands.task)
+        await releases.hide_again(setup, acme.ada, islands.task)
     assert warned.value.extra == {"action": "hide_again"}
     assert warned.value.detail == (
         "Entrants may already have seen these results; hiding them again won't undo that."
@@ -191,15 +178,15 @@ async def test_each_action_is_kept_with_who_and_when_and_one_that_changes_nothin
     islands = await _checked(setup, acme, RELEASING)
     first = clock.now()
 
-    assert await results.hide_again(setup, acme.ada, islands.task) is False
+    assert await releases.hide_again(setup, acme.ada, islands.task) is False
     assert await _release(setup, acme, islands.task) is True
-    assert await results.release(setup, acme.ada, islands.task) is False
+    assert await releases.release(setup, acme.ada, islands.task) is False
     clock.advance(timedelta(minutes=2))
     assert await _hide(setup, acme, islands.task) is True
     assert await _hide(setup, acme, islands.task) is False
 
     state = (await tasks.state(setup, acme.ada, islands.task)).results
-    assert state == await results.state(setup, acme.ada, islands.task)
+    assert state == await releases.state(setup, acme.ada, islands.task)
     assert not state.released
     assert [(each.action, each.by, each.by_name, each.at) for each in state.history] == [
         ("released", 7, "ada", first),
@@ -215,14 +202,14 @@ async def test_a_grading_keeps_the_split_it_was_made_with(
 
     async def early_runs(row: Grading) -> set[str]:
         async with setup.unit_of_work() as ctx:
-            plan, _ = await run_read.plan_of(ctx, row)
+            plan, _ = await read_artifacts.plan_of(ctx, row)
             return {str(run.key["input"]) for run in plan.runs if run.early}
 
     await _submit(setup, acme, islands, user=8)
     await _release(setup, acme, islands.task)
     acme.fake.add_user(9, "carol")
     await _submit(setup, acme, islands, user=9)
-    by = {row.submitted_by: row for row in await _rows(setup, "grading")}
+    by = {row.submission.submitted_by: row for row in await _rows(setup, "grading")}
     before, during = by[8], by[9]
     assert (before.released_split, during.released_split) == (False, True)
     assert await early_runs(before) == SAMPLES
@@ -232,13 +219,13 @@ async def test_a_grading_keeps_the_split_it_was_made_with(
     await _hide(setup, acme, islands.task)
     acme.fake.add_user(10, "dee")
     await _submit(setup, acme, islands, user=10)
-    after = {row.submitted_by: row for row in await _rows(setup, "grading")}[10]
+    after = {row.submission.submitted_by: row for row in await _rows(setup, "grading")}[10]
     assert after.released_split is False
     assert await early_runs(after) == SAMPLES
 
     # A regrade made while released takes the released split.
     await _release(setup, acme, islands.task)
-    await gradings.rejudge(setup, acme.ada, islands.task)
+    await grading.rejudge(setup, acme.ada, islands.task)
     again = [row for row in await _rows(setup, "grading") if row.attempt == 2]
     assert again and all(row.released_split for row in again)
 
@@ -273,12 +260,12 @@ async def test_a_manager_of_the_contest_releases_and_an_observer_is_refused(
 
     for scope in (ISLANDS, CONTEST):
         with pytest.raises(Forbidden):
-            await results.release(
+            await releases.release(
                 setup, _held(acme, scope, Role.OBSERVER), islands.task, confirmed=True
             )
     manager = _held(acme, CONTEST, Role.MANAGER)
-    assert await results.release(setup, manager, islands.task, confirmed=True)
-    state = await results.state(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
+    assert await releases.release(setup, manager, islands.task, confirmed=True)
+    state = await releases.state(setup, _held(acme, ISLANDS, Role.OBSERVER), islands.task)
     assert state.released
     assert [each.by for each in state.history] == [9]
 
@@ -539,7 +526,7 @@ async def test_a_release_during_package_preparation_does_not_publish_unconfirmed
 
     from forge.domain.environment import Asked, EnvironmentLock
     from forge.port.packages import PreparedEnvironment
-    from forge.services.task_save import preparing
+    from forge.services.tasks.save import prepare
 
     clock.set(BEFORE_CLOSE)
     islands, _ = await _graded_submission(setup, acme, RELEASING)
@@ -577,8 +564,9 @@ async def test_a_release_during_package_preparation_does_not_publish_unconfirmed
     await _release(setup, acme, islands.task)
     released.set()
     await setup.settle()
-    state = await preparing.read(setup, acme.ada, islands.task)
-    assert state.status == "refused" and "shown" in (state.reason or ""), state
+    state = await prepare.read(setup, acme.ada, islands.task)
+    assert state is not None
+    assert (state.status, state.reason) == ("refused", prepare.ASKS_AGAIN)
     assert await acme.fake.workspaces.list_publications(islands.task) == before
     with pytest.raises(ConfirmationRequired) as changed:
         await save_task(setup, acme.ada, islands.task, {})

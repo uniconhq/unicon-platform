@@ -1,6 +1,6 @@
 """The grading results store over S3, as Garage serves it beside Forgejo.
 
-Everything a person uploads goes into the forge's own large-file store
+Everything a person uploads goes into the git host's own large-file store
 through the upload door (`adapters.git.forgejo.uploads`) and never passes
 through here.
 
@@ -17,7 +17,6 @@ thread. Signing makes no call at all.
 import asyncio
 from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import IO, TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -35,6 +34,7 @@ from forge.domain.errors import (
     Unavailable,
 )
 from forge.port.objects import Part
+from forge.settings import S3Settings
 
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
@@ -42,39 +42,18 @@ if TYPE_CHECKING:
 CHUNK = 1024 * 1024
 WRITING = TransferConfig(use_threads=False)
 """One part at a time, so a write holds one part in memory."""
-NO_STORE = "the platform is running without an object store"
 MISSING = frozenset({"NoSuchKey", "NoSuchUpload", "NoSuchBucket", "404", "NotFound"})
 REFUSED = frozenset({"InvalidPart", "InvalidPartOrder", "EntityTooSmall", "MalformedXML"})
 DENIED = frozenset({"AccessDenied", "403", "InvalidAccessKeyId", "SignatureDoesNotMatch"})
 
 
-@dataclass(frozen=True, slots=True)
-class StorageConfig:
-    """Where the store is and how the platform signs in to it: the internal
-    endpoint, its region, the key, the bucket run logs go in, and the
-    address a grading machine reaches the platform at, Forgejo's own,
-    which is what a signature for it is made for.
-    """
-
-    endpoint: str
-    region: str
-    access_key: str
-    secret_key: str = field(repr=False)
-    results_bucket: str
-    machine_url: str
-    uploads_bucket: str = "unicon-uploads"
-    public_url: str | None = None
-
-
-def _client(
-    config: StorageConfig, endpoint: str, access_key: str, secret_key: str, *, short: bool = False
-) -> S3Client:
+def _client(config: S3Settings, endpoint: str, *, short: bool = False) -> S3Client:
     client: S3Client = boto3.client(
         "s3",
         endpoint_url=endpoint.rstrip("/"),
         region_name=config.region,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
+        aws_access_key_id=config.access_key,
+        aws_secret_access_key=config.secret_key.get_secret_value(),
         config=Config(
             signature_version="s3v4",
             s3={"addressing_style": "path"},
@@ -87,7 +66,6 @@ def _client(
 
 
 def _refusal(exc: Exception) -> PortError:
-    """What a failure of the store is, as one of the port's errors."""
     if isinstance(exc, ClientError):
         error: dict[str, Any] = dict(exc.response.get("Error") or {})
         code = str(error.get("Code", ""))
@@ -111,18 +89,18 @@ class _InOrder:
 
 
 class S3Objects:
-    def __init__(self, config: StorageConfig) -> None:
-        self._internal = _client(config, config.endpoint, config.access_key, config.secret_key)
-        self._machines = _client(config, config.machine_url, config.access_key, config.secret_key)
-        self._uploads = _client(
-            config, config.public_url or config.machine_url, config.access_key, config.secret_key
-        )
-        self._upload_internal = _client(
-            config, config.endpoint, config.access_key, config.secret_key, short=True
-        )
+    def __init__(self, config: S3Settings, *, public_url: str, machine_url: str) -> None:
+        """`machine_url` is where a grading machine reaches the platform,
+        Forgejo's own address, which a signature for it is made for.
+        """
+        endpoint = str(config.endpoint)
+        self._internal = _client(config, endpoint)
+        self._machines = _client(config, machine_url)
+        self._uploads = _client(config, public_url)
+        self._upload_internal = _client(config, endpoint, short=True)
         self._uploads_bucket = config.uploads_bucket
         self._bucket = config.results_bucket
-        machines = urlsplit(config.machine_url)
+        machines = urlsplit(machine_url)
         self._origin = f"{machines.scheme}://{machines.netloc}"
 
     async def write(self, key: str, content: IO[bytes]) -> None:
@@ -183,26 +161,16 @@ class S3Objects:
         )
 
     async def list_parts(self, key: str, upload: str) -> list[Part]:
-        found: list[Part] = []
-        marker = 0
-        while True:
-            page = await self._call(
-                self._upload_internal.list_parts,
-                Bucket=self._uploads_bucket,
-                Key=key,
-                UploadId=upload,
-                PartNumberMarker=marker,
-            )
-            found.extend(
-                Part(int(part["PartNumber"]), str(part["ETag"]), int(part["Size"]))
+        pages = self._upload_internal.get_paginator("list_parts").paginate(
+            Bucket=self._uploads_bucket, Key=key, UploadId=upload
+        )
+        return await self._call(
+            lambda: [
+                Part(part["PartNumber"], part["ETag"], part["Size"])
+                for page in pages
                 for part in page.get("Parts", [])
-            )
-            if not page.get("IsTruncated"):
-                return found
-            next_marker = int(page["NextPartNumberMarker"])
-            if next_marker <= marker:
-                raise Unavailable("the store's parts page did not advance")
-            marker = next_marker
+            ]
+        )
 
     async def complete_multipart(self, key: str, upload: str, parts: Sequence[Part]) -> None:
         # Joining a large upload takes the store a while: the normal client's
@@ -252,45 +220,3 @@ class S3Objects:
             return await asyncio.to_thread(function, **arguments)
         except (ClientError, BotoCoreError) as exc:
             raise _refusal(exc) from exc
-
-
-class NoStore:
-    """The object store of a forge joined without one, as a test of another
-    area joins it: every call is `Misconfigured`.
-    """
-
-    async def write(self, key: str, content: IO[bytes]) -> None:
-        raise Misconfigured(NO_STORE)
-
-    def get_url(self, key: str, *, expires_in: timedelta) -> str:
-        raise Misconfigured(NO_STORE)
-
-    def link_origin(self) -> str:
-        raise Misconfigured(NO_STORE)
-
-    async def read(self, key: str, *, max_size: int | None = None) -> bytes:
-        raise Misconfigured(NO_STORE)
-
-    async def create_multipart(self, key: str) -> str:
-        raise Misconfigured(NO_STORE)
-
-    def part_url(self, key: str, upload: str, number: int, *, expires_in: timedelta) -> str:
-        raise Misconfigured(NO_STORE)
-
-    async def list_parts(self, key: str, upload: str) -> list[Part]:
-        raise Misconfigured(NO_STORE)
-
-    async def complete_multipart(self, key: str, upload: str, parts: Sequence[Part]) -> None:
-        raise Misconfigured(NO_STORE)
-
-    async def abort_multipart(self, key: str, upload: str) -> None:
-        raise Misconfigured(NO_STORE)
-
-    async def head_upload(self, key: str) -> int:
-        raise Misconfigured(NO_STORE)
-
-    def stream_upload(self, key: str) -> AsyncGenerator[bytes]:
-        raise Misconfigured(NO_STORE)
-
-    async def delete_upload(self, key: str) -> None:
-        raise Misconfigured(NO_STORE)

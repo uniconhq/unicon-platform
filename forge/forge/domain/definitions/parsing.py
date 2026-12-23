@@ -1,5 +1,6 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -9,7 +10,8 @@ from forge.domain.definitions.basics import (
     STARTER_STATEMENT,
     STATEMENT_FILE,
     TASK_FILE,
-    _yaml_text,
+    ContestVisibility,
+    State,
 )
 from forge.domain.definitions.contest import ContestDefinition
 from forge.domain.definitions.task import ENTRANT, FILE_CEILING, Form, TaskDefinition
@@ -17,7 +19,9 @@ from forge.domain.definitions.weights import retyped
 from forge.domain.yaml_models import (
     Path,
     Problem,
+    dump_yaml,
     is_number,
+    joined,
     load_mapping,
     problems_of,
     read_time,
@@ -25,24 +29,25 @@ from forge.domain.yaml_models import (
     validate,
 )
 
+TITLE_MOST = 60
 
+
+@lru_cache(maxsize=256)
 def parse_contest(text: bytes | str) -> ContestDefinition:
-    """The `contest.yaml` in `text`. Raises `InvalidDefinition` listing every
-    problem with its YAML path.
-    """
+    """Raises `InvalidDefinition` listing every problem with its YAML path.
+    Every reader of a contest parses the same text, and nobody changes what it
+    gives."""
     document = load_mapping(CONTEST_FILE, text)
     return validate(ContestDefinition, CONTEST_FILE, document)
 
 
 def parse_task(text: bytes | str) -> TaskDefinition:
-    """The task request written as YAML in `text`, as `task_of` reads it."""
     return task_of(load_mapping(TASK_FILE, text))
 
 
 def task_of(request: Mapping[str, Any]) -> TaskDefinition:
-    """The task request (6.7). A task with no `scoring`, or `scoring` left
-    empty, is refused at that key. Raises `InvalidDefinition` listing every
-    problem with its path.
+    """A task with no `scoring`, or `scoring` left empty, is refused at that
+    key. Raises `InvalidDefinition` listing every problem with its path.
     """
     document = retyped(request)
     if "scoring" in document and document["scoring"] is None:
@@ -67,11 +72,7 @@ _ADMIN_ONLY_WORDS = {
 
 
 def admin_only_refusal(scope: str, keys: list[str]) -> str:
-    """The sentence refusing a manager's change to admin-only `keys` at the
-    scope named `scope`, each key named by what it is.
-    """
-    named = [_ADMIN_ONLY_WORDS.get(key, key) for key in keys]
-    listed = named[0] if len(named) == 1 else f"{', '.join(named[:-1])} and {named[-1]}"
+    listed = joined([_ADMIN_ONLY_WORDS.get(key, key) for key in keys])
     return f"Only an admin of {scope} can change {listed}. Ask one of them to make this change."
 
 
@@ -81,10 +82,7 @@ _MISSING = object()
 def admin_only_changes(
     kind: Literal["contest", "task"], old: Mapping[str, Any], new: Mapping[str, Any]
 ) -> list[str]:
-    """The admin-only top-level keys whose values differ between `old` and
-    `new`, in the order the keys are listed. A key added or removed counts
-    as changed.
-    """
+    """A key added or removed counts as changed."""
     keys = CONTEST_ADMIN_KEYS if kind == "contest" else TASK_ADMIN_KEYS
     return [
         key
@@ -94,9 +92,7 @@ def admin_only_changes(
 
 
 def _compared(value: object) -> object:
-    """`value` with every text that is a date and time with a timezone read
-    as that moment, so one time written two ways is the same value.
-    """
+    """So one time written two ways is the same value."""
     if isinstance(value, dict):
         return {key: _compared(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -109,51 +105,44 @@ def _compared(value: object) -> object:
 
 
 def title_of(title: str | None, name: str) -> str:
-    """The title a new contest or task is created with: the one asked for,
-    or its name when none is given or the one given is blank, so the starter
+    """Its name when none is given or the one given is blank, so the starter
     file is valid as written.
     """
     return title if title and title.strip() else name
 
 
 def stamp(moment: datetime) -> str:
-    """A moment as `contest.yaml` writes one, in UTC to the second."""
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def starter_contest(name: str, now: datetime) -> bytes:
-    """The `contest.yaml` a new contest is created with: titled `name`, a
-    draft seen by anyone signed in, open to register with manual approval,
-    starting on the first full hour at least seven days after `now` and
-    running five hours, with no leaderboards and no tasks, since a leaderboard's
-    columns read tasks the contest does not have yet.
+    """No leaderboards and no tasks, since a leaderboard's columns read tasks
+    the contest does not have yet.
     """
     week_on = now.astimezone(UTC) + timedelta(days=7)
     start = week_on.replace(minute=0, second=0, microsecond=0)
     if start < week_on:
         start += timedelta(hours=1)
     end = start + timedelta(hours=5)
-    return f"""\
-# The contest's settings. The format is TASK-FORMAT.md, section 1.1.
-name: {_yaml_text(name)}
-start: {stamp(start)}
-end: {stamp(end)}
-state: draft
-visibility: signed-in
-""".encode()
+    settings = {
+        "name": " ".join(name.split()),
+        "start": stamp(start),
+        "end": stamp(end),
+        "state": State.DRAFT,
+        "visibility": ContestVisibility.SIGNED_IN,
+    }
+    return dump_yaml(settings)
 
 
 def starter_task(name: str) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """What a new task is created with: a request holding its title `name`
-    alone, so its organiser picks the workflow it runs, and a placeholder
-    statement (`STARTER_STATEMENT`)."""
+    """A request holding its title alone, so its organiser picks the workflow
+    it runs, and a placeholder statement."""
     return {"name": name}, {STATEMENT_FILE: STARTER_STATEMENT}
 
 
 def statement_written(content: bytes | None) -> bool:
-    """Whether a task's `statement.md` holds a statement: it is there, it is
-    not blank, and it is not the starter's placeholder, compared with its
-    spaces and line endings at either end left out.
+    """Whether a task's `statement.md` holds a statement other than the
+    starter's placeholder.
     """
     if content is None:
         return False
@@ -162,10 +151,7 @@ def statement_written(content: bytes | None) -> bool:
 
 
 def request_shape_problems(request: Mapping[str, Any]) -> list[Problem]:
-    """Each place a task request holds a key the format has not or a value
-    of another kind than it takes there, an entrant input's form details
-    among them. A draft may leave anything out, but holds nothing of the
-    wrong shape."""
+    """A draft may leave anything out, but holds nothing of the wrong shape."""
     found = shape_problems(request, TaskDefinition)
     inputs = request.get("inputs")
     for name, given in inputs.items() if isinstance(inputs, dict) else ():
@@ -177,10 +163,7 @@ def request_shape_problems(request: Mapping[str, Any]) -> list[Problem]:
 def form_problems(
     form: Mapping[str, Any], kind: str, workflow_options: tuple[str, ...] | None
 ) -> list[tuple[Path, str]]:
-    """What is wrong with a contestant input's form details, given the
-    input's type and, for an enum, the workflow's options; each with its
-    path below the input.
-    """
+    """Each problem with its path below the input."""
     try:
         details = Form.model_validate(form)
     except ValidationError as error:
@@ -206,8 +189,6 @@ def details_problems(
         )
     if details.min is not None and details.max is not None and details.max < details.min:
         found.append((("max",), "The maximum must be at least the minimum."))
-    if details.max_size is not None and details.max_size > FILE_CEILING:
-        found.append((("max_size",), "This must be at most 2GB, the largest file Unicon takes."))
     if details.options is not None and workflow_options is not None:
         extra = [option for option in details.options if option not in workflow_options]
         if extra:
@@ -229,10 +210,6 @@ def details_problems(
             found.append(
                 ((*at, "max_size"), f"A {_KIND_WORDS[kind]} input's part takes no size. Remove it.")
             )
-        elif part.max_size is not None and part.max_size > FILE_CEILING:
-            found.append(
-                ((*at, "max_size"), "This must be at most 2GB, the largest file Unicon takes.")
-            )
         if part.title is not None and part.title in titles:
             found.append(
                 (
@@ -242,6 +219,25 @@ def details_problems(
             )
         if part.title is not None:
             titles.add(part.title)
+    return found
+
+
+def form_limits(details: Form) -> list[tuple[Path, str]]:
+    """What only a save refuses the form for, with its path below the input."""
+    found: list[tuple[Path, str]] = []
+    too_large = "This must be at most 2GB, the largest file Unicon takes."
+    if details.max_size is not None and details.max_size > FILE_CEILING:
+        found.append((("max_size",), too_large))
+    for index, part in enumerate(details.parts or []):
+        if part.max_size is not None and part.max_size > FILE_CEILING:
+            found.append((("parts", index, "max_size"), too_large))
+        if part.title is not None and len(part.title) > TITLE_MOST:
+            found.append(
+                (
+                    ("parts", index),
+                    f"A title is at most {TITLE_MOST} characters. Make it shorter.",
+                )
+            )
     return found
 
 
@@ -284,4 +280,5 @@ def _default_problem(
         case "enum":
             offered = details.options or workflow_options or ()
             return None if value in offered else f"The default must be one of {', '.join(offered)}."
-    return None
+        case _:
+            return None

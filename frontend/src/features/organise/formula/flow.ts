@@ -1,11 +1,16 @@
-import { namesIn, type Ast } from './parse';
 import type { GraphBox, GraphWire } from '../flow/graph';
 
-export function sourcesOf(node: Ast | null, names: ReadonlySet<string>): string[] {
-  if (node === null) return [];
+/**
+ * Of the names a line reads, as written, the ones of `names` it reads, in
+ * the order it first reads each: `small.score` reads the group `small`.
+ */
+export function sourcesOf(
+  read: readonly string[],
+  names: ReadonlySet<string>,
+): string[] {
   return [
     ...new Set(
-      namesIn(node)
+      read
         .map((name) => (names.has(name) ? name : name.split('.')[0]))
         .filter((name): name is string => name !== undefined && names.has(name)),
     ),
@@ -16,11 +21,11 @@ export type FlowAbout = { name: string; kind: string; description?: string };
 
 /** The names first read on the left, with one wire each into this formula. */
 export function flowOf(
-  tree: Ast | null,
+  read: readonly string[],
   names: ReadonlyMap<string, Omit<FlowAbout, 'name'>>,
   about: FlowAbout,
 ): { boxes: GraphBox[]; wires: GraphWire[] } {
-  const sources = sourcesOf(tree, new Set(names.keys()));
+  const sources = sourcesOf(read, new Set(names.keys()));
   return {
     boxes: [
       ...sources.map((name): GraphBox => ({
@@ -41,16 +46,13 @@ export function flowOf(
       },
     ],
     wires: sources.map((name) => {
-      const fields =
-        tree === null
-          ? []
-          : [
-              ...new Set(
-                namesIn(tree)
-                  .filter((read) => read.startsWith(`${name}.`))
-                  .map((read) => read.slice(name.length + 1)),
-              ),
-            ];
+      const fields = [
+        ...new Set(
+          read
+            .filter((each) => each.startsWith(`${name}.`))
+            .map((each) => each.slice(name.length + 1)),
+        ),
+      ];
       return {
         from: `source:${name}`,
         fromPort: name,

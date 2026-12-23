@@ -1,12 +1,6 @@
-"""Whether the signed-in person sees a task and may submit to it, read from
-the task's entry in `contest.yaml`, the latest publication, the clock and the
-extension of the person's entrant. A task with no publication is not released,
-nor one the contest does not list, nor one before its contest's start or its
-entry's `release_at`; a released task stays visible after it closes until
-the contest is archived; and it is open until the entry's close plus the
-entrant's extension on that task, refused after with `task_closed` and the
-reason `closed`. The contest's own visibility comes first: someone it is
-hidden from is told there is no such task.
+"""Whether the signed-in person sees a task and may submit to it, read from the
+task's entry in `contest.yaml`, the latest publication, the clock and the extension of
+the person's entrant.
 """
 
 from datetime import timedelta
@@ -24,9 +18,10 @@ from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
 from forge.services import entrants, release, submissions
+from forge.services.names import NO_SUCH_CONTEST, NO_SUCH_TASK
 from forge.services.release import TaskRelease
 from forge.testing import FakeClock, register_entrant
-from tests.services.conftest import SPRING, Acme, organiser, publish, signed_in, upload
+from tests.services.conftest import SPRING, Acme, organiser, publish, reached, signed_in, upload
 
 CONTEST = """\
 name: Spring 2026
@@ -40,7 +35,6 @@ tasks:
 SUM = "  - id: sum\n"
 
 OPEN = TaskRelease(released=True, visible=True, open=True, closed=None)
-NOT_RELEASED = TaskRelease(released=False, visible=False, open=False, closed=Closed.NOT_RELEASED)
 
 
 async def _contest(
@@ -68,12 +62,15 @@ async def ada(setup: Setup, acme: Acme) -> Session:
     return await signed_in(setup, acme.fake, 7)
 
 
-async def test_a_task_with_no_publication_is_not_released(
+async def test_a_task_with_no_publication_reads_as_one_that_is_not_there(
     setup: Setup, acme: Acme, sum_task: TaskId, bob: Session
 ) -> None:
     await _contest(acme)
 
-    assert await release.of_task(setup, bob, sum_task) == NOT_RELEASED
+    with pytest.raises(NotFound, match=NO_SUCH_TASK):
+        await reached(setup, bob, sum_task)
+    with pytest.raises(NotFound, match=NO_SUCH_TASK):
+        await reached(setup, bob, TaskId("acme/spring/nowhere"))
 
 
 async def test_a_published_task_of_a_running_contest_is_released_visible_and_open(
@@ -83,7 +80,7 @@ async def test_a_published_task_of_a_running_contest_is_released_visible_and_ope
     await publish(setup, acme, sum_task)
     acme.fake.reset_calls()
 
-    assert await release.of_task(setup, bob, sum_task) == OPEN
+    assert await release.of_task(setup, await reached(setup, bob, sum_task)) == OPEN
     assert {call.identity for call in acme.fake.calls} == {PLATFORM}
 
 
@@ -97,7 +94,7 @@ async def test_a_published_task_of_a_running_contest_is_released_visible_and_ope
     ],
     ids=["before-start", "release-at", "no-tasks", "not-listed"],
 )
-async def test_a_task_before_its_release_or_not_listed_is_not_released(
+async def test_a_task_before_its_release_or_not_listed_reads_as_one_that_is_not_there(
     setup: Setup,
     acme: Acme,
     sum_task: TaskId,
@@ -111,7 +108,8 @@ async def test_a_task_before_its_release_or_not_listed_is_not_released(
     await _contest(acme, tasks=tasks)
     clock.advance(moved)
 
-    assert await release.of_task(setup, bob, sum_task) == NOT_RELEASED
+    with pytest.raises(NotFound, match=NO_SUCH_TASK):
+        await reached(setup, bob, sum_task)
 
 
 async def test_a_future_release_at_hides_the_task_until_it_passes(
@@ -121,11 +119,11 @@ async def test_a_future_release_at_hides_the_task_until_it_passes(
     await publish(setup, acme, sum_task)
 
     clock.advance(timedelta(minutes=59, seconds=59))
-    before = await release.of_task(setup, bob, sum_task)
+    with pytest.raises(NotFound, match=NO_SUCH_TASK):
+        await reached(setup, bob, sum_task)
     clock.advance(timedelta(seconds=1))
-    at = await release.of_task(setup, bob, sum_task)
 
-    assert (before, at) == (NOT_RELEASED, OPEN)
+    assert await release.of_task(setup, await reached(setup, bob, sum_task)) == OPEN
 
 
 async def test_the_latest_publication_decides_and_not_the_files_saved_since(
@@ -142,7 +140,7 @@ async def test_the_latest_publication_decides_and_not_the_files_saved_since(
         message="Not published",
     )
 
-    assert await release.of_task(setup, bob, sum_task) == OPEN
+    assert await release.of_task(setup, await reached(setup, bob, sum_task)) == OPEN
 
 
 async def test_after_the_close_the_task_stays_visible_and_is_open_only_within_an_extension(
@@ -152,9 +150,9 @@ async def test_after_the_close_the_task_stays_visible_and_is_open_only_within_an
     await publish(setup, acme, sum_task)
     clock.advance(timedelta(hours=3, minutes=30))
 
-    closed = await release.of_task(setup, bob, sum_task)
+    closed = await release.of_task(setup, await reached(setup, bob, sum_task))
     await register_entrant(setup, SPRING, 8, time_extension=timedelta(hours=1))
-    extended = await release.of_task(setup, bob, sum_task)
+    extended = await release.of_task(setup, await reached(setup, bob, sum_task))
 
     assert closed == TaskRelease(released=True, visible=True, open=False, closed=Closed.CLOSED)
     assert extended == OPEN
@@ -167,9 +165,9 @@ async def test_a_task_closes_at_its_own_close_before_the_contest_ends(
     await publish(setup, acme, sum_task)
 
     clock.advance(timedelta(minutes=59, seconds=59))
-    before = await release.of_task(setup, bob, sum_task)
+    before = await release.of_task(setup, await reached(setup, bob, sum_task))
     clock.advance(timedelta(seconds=1))
-    at = await release.of_task(setup, bob, sum_task)
+    at = await release.of_task(setup, await reached(setup, bob, sum_task))
 
     assert before == OPEN
     assert at == TaskRelease(released=True, visible=True, open=False, closed=Closed.CLOSED)
@@ -190,7 +188,9 @@ async def test_an_extension_on_a_task_opens_that_task_alone_past_its_close(
     made_for = {}
     for user_id in (8, 20):
         session = await signed_in(setup, acme.fake, user_id)
-        made_for[user_id] = (await entrants.register(setup, session, SPRING)).id
+        made_for[user_id] = (
+            await entrants.register(setup, await release.seen(setup, session, SPRING))
+        ).id
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     for user_id in (8, 20):
         await entrants.approve(setup, manager, SPRING, made_for[user_id])
@@ -203,8 +203,7 @@ async def test_an_extension_on_a_task_opens_that_task_alone_past_its_close(
     made = await upload(setup, acme.fake, bob, sum_task, b"print(1)\n")
     submitted = await submissions.submit(
         setup,
-        bob,
-        sum_task,
+        await reached(setup, bob, sum_task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -215,8 +214,13 @@ async def test_an_extension_on_a_task_opens_that_task_alone_past_its_close(
         await upload(setup, acme.fake, cyd, sum_task, b"print(2)\n")
 
     assert submitted.number == 1
-    assert (refused.value.code, refused.value.extra) == ("task_closed", {"reason": "closed"})
-    assert await release.of_task(setup, cyd, sum_task) == TaskRelease(
+    assert (refused.value.code, refused.value.detail) == (
+        "task_closed",
+        "This task closed for you on 26 September 2026 at 13:00 UTC, so it takes no more "
+        "submissions from you.",
+    )
+    assert refused.value.extra == {"reason": "closed", "closed_at": "2026-09-26T13:00:00+00:00"}
+    assert await release.of_task(setup, await reached(setup, cyd, sum_task)) == TaskRelease(
         released=True, visible=True, open=False, closed=Closed.CLOSED
     )
 
@@ -228,37 +232,41 @@ async def test_an_archived_contest_closes_the_task_and_shows_it_to_its_organiser
     await publish(setup, acme, sum_task)
 
     await _contest(acme, state="archived")
-    archived = await release.of_task(setup, ada, sum_task)
+    archived = await release.of_task(setup, await reached(setup, ada, sum_task))
 
     assert archived == TaskRelease(released=True, visible=False, open=False, closed=Closed.ARCHIVED)
     with pytest.raises(NotFound):
-        await release.of_task(setup, bob, sum_task)
+        await release.of_task(setup, await reached(setup, bob, sum_task))
 
 
-async def test_a_draft_contest_is_no_such_task_to_anyone_but_its_organisers(
+async def test_a_draft_contests_task_is_not_there_for_anyone(
     setup: Setup, acme: Acme, sum_task: TaskId, bob: Session, ada: Session
 ) -> None:
     await _contest(acme, state="draft")
     await publish(setup, acme, sum_task)
     await register_entrant(setup, SPRING, 8)
 
-    with pytest.raises(NotFound):
-        await release.of_task(setup, bob, sum_task)
-    assert await release.of_task(setup, ada, sum_task) == NOT_RELEASED
+    with pytest.raises(NotFound, match=NO_SUCH_CONTEST):
+        await release.seen(setup, bob, SPRING)
+    assert (await release.seen(setup, ada, SPRING)).person.organises
+    for session in (bob, ada):
+        with pytest.raises(NotFound, match=NO_SUCH_TASK):
+            await reached(setup, session, sum_task)
 
 
-async def test_a_hidden_contest_shows_its_tasks_to_its_contestants_alone(
+async def test_a_hidden_contest_shows_itself_once_entered_and_its_tasks_once_approved(
     setup: Setup, acme: Acme, sum_task: TaskId, bob: Session
 ) -> None:
     await _contest(acme, visibility="hidden")
     await publish(setup, acme, sum_task)
 
-    with pytest.raises(NotFound):
-        await release.of_task(setup, bob, sum_task)
+    with pytest.raises(NotFound, match=NO_SUCH_CONTEST):
+        await release.seen(setup, bob, SPRING)
     entrant = await register_entrant(setup, SPRING, 8, status="pending")
-    with pytest.raises(NotFound):
-        await release.of_task(setup, bob, sum_task)
+    await release.seen(setup, bob, SPRING)
+    with pytest.raises(NotFound, match=NO_SUCH_TASK):
+        await reached(setup, bob, sum_task)
 
     async with setup.unit_of_work() as ctx:
         await ctx.db.execute(update(Entrant).where(Entrant.id == entrant).values(status="approved"))
-    assert await release.of_task(setup, bob, sum_task) == OPEN
+    assert await release.of_task(setup, await reached(setup, bob, sum_task)) == OPEN

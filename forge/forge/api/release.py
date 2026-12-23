@@ -1,8 +1,14 @@
-"""Whether the signed-in person sees a task and may submit to it now, and why
-not.
+"""Whether the signed-in person sees a contest or a task, what the check read of
+it, handed on to the entrants' reads, and whether they may submit to it now.
 """
 
-from forge.domain.release import Closed
-from forge.services.release import TaskRelease, of_task
-
-__all__ = ["Closed", "TaskRelease", "of_task"]
+from forge.domain.release import reached, released, visible
+from forge.services.release import (
+    Rule,
+    SeenContest,
+    SeenTask,
+    TaskRelease,
+    of_task,
+    seen,
+    seen_task,
+)

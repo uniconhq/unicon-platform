@@ -1,8 +1,6 @@
-"""Who a session belongs to and which roles they hold. The identity is read
-from the host with the session's credential; the roles are read live and
-never stored. `current` is what the host's guard calls before every route's
-action: it checks the session and keeps its credential fresh, so the action
-that follows reads a credential that is good for minutes yet.
+"""Who a session belongs to and which roles they hold; the roles are read
+live and never stored. `current` runs before every route's action and keeps
+the session's credential fresh.
 """
 
 import uuid
@@ -24,13 +22,9 @@ log = get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Me:
-    """The signed-in user and their roles at every scope, each with the names
-    of where it is held; the orgs a role of theirs reaches, at the org or
-    inside it, by name; the contests a role of theirs is held at or inside,
-    and the tasks one is held at, by name only, for the pages to name where
-    a list they may not read is; and the owners they may make a workflow
-    under (`workflows.owners`). `degraded` is set when the host did not
-    answer and the identity comes from the session alone.
+    """The signed-in user and their roles at every scope, with where each is
+    held by name. `degraded` is set when the host did not answer and the
+    identity comes from the session alone.
     """
 
     user: User
@@ -47,7 +41,7 @@ async def whoami(ctx: Context, session: Session) -> Me:
     try:
         credential = await sessions.credential_for(ctx, session.id)
         await ctx.let_go()
-        user = await ctx.forge.identity.user_of(credential)
+        user = await ctx.adapters.identity.user_of(credential)
     except Forbidden as exc:
         log.warning("identity.credential_refused", user_id=session.user_id)
         sessions.revoke_at_end(ctx, session.id)
@@ -56,7 +50,7 @@ async def whoami(ctx: Context, session: Session) -> Me:
         user = User(id=session.user_id, username=session.username)
         return Me(user, (), True, (), tuple(workflows.owners((), user.username, ())))
     try:
-        roles = await ctx.forge.orgs.roles_of(AsUser(user.id, credential))
+        roles = await ctx.adapters.orgs.roles_of(AsUser(user.id, credential))
     except Unavailable:
         return Me(user, (), True, (), tuple(workflows.owners((), user.username, ())))
     held = await names.held_roles(ctx, roles)
@@ -77,11 +71,9 @@ async def whoami(ctx: Context, session: Session) -> Me:
 
 
 async def current(session_id: uuid.UUID, *, setup: ActionSetup | None = None) -> Session:
-    """The session behind an id, checked for its lifetimes, with its
-    credential refreshed when it is close to expiry. Each step is a
-    transaction of its own and the host is asked while none is open, so the
-    refresh, which must land whatever the route's action does, never waits
-    on the pool while holding a connection from it.
+    """The session behind an id, checked, with its credential refreshed when
+    close to expiry. The host is asked while no transaction is open, so the
+    refresh never waits on the pool while holding a connection from it.
     """
     on = setup_or_held(setup)
     session, due = await _checked(on, session_id)

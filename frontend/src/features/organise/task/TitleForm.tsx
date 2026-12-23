@@ -1,50 +1,68 @@
 import { useState } from 'react';
+import type { TaskRequest } from '@/api/schema';
 import { queryView } from '@/api/query';
+import { LeaveGuard } from '@/ui/LeaveGuard';
 import { UnsavedNote } from '@/ui/UnsavedNote';
 import { Button } from '@/ui/Button';
 import { TextInput } from '@/ui/TextInput';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { Group } from '@/ui/layout';
-import { FieldBox } from '../contest/ContestFile';
-import { useOpenedField } from '../contest/opened';
-import { SaveOutcome } from '../files/SaveOutcome';
-import { usePlaceMay } from '../may';
-import { readTask, writeTask } from '../forms/task-values';
-import { copyOf, type Values } from '../forms/values';
-import { taskRequestQuery, type TaskPlace } from '../files/place';
-import { useOwnRead } from '../forms/settings-hooks';
-import { useTaskSave, type TaskSave } from './build-save';
-import { taskPlaceOf } from './places';
-import shared from '../organise.module.css';
+import { useFocusKept } from '@/lib/use-focus-kept';
+import { FieldBox } from '../shared/FieldBox';
+import { useOpenedField } from '../shared/opened-field';
+import { usePlaceMay } from '../shared/may';
+import { readTask, writeTask } from './task-values';
+import { copyOf } from '../shared/values';
+import { taskRequestQuery, type TaskPlace } from '../shared/place';
+import { useEditedText } from './use-edited-text';
+import { useOwnRead } from '../shared/use-own-read';
+import { useTaskSave, writtenBy, type TaskSave } from './use-task-save';
+import { TaskSaveAnswer } from './TaskSaveAnswer';
+import shared from '../shared/organise.module.css';
+
+const titleOf = ({ request }: Pick<TaskRequest, 'request'>) =>
+  readTask(request, []).name;
+
+/** The title the last save wrote, or null when none has. */
+function titleWritten({ state }: TaskSave): string | null {
+  const request = writtenBy(state)?.request;
+  return request ? titleOf(request) : null;
+}
 
 function Form({
-  stored,
-  token,
+  request,
   admin,
   saving,
 }: {
-  stored: Values;
-  token: string;
+  request: TaskRequest;
   admin: boolean;
   saving: TaskSave;
 }) {
-  const [read] = useState(() => readTask(stored, []));
-  const [name, setName] = useState(read.name);
+  const {
+    base,
+    text: name,
+    setText: setName,
+    changed,
+  } = useEditedText(request, titleOf, titleWritten(saving));
   useOpenedField(true);
-  const busy = saving.state.stage !== 'idle';
-  const asking =
-    saving.outcome?.kind === 'refused' &&
-    saving.outcome.error.code === 'confirmation_required';
-  const changed = name !== read.name;
+  const asking = saving.state.stage === 'asking';
+  const locked = saving.busy || asking;
+  const keepFocus = useFocusKept(locked);
   return (
     <form
       className={shared.form}
       aria-label="Title"
+      onFocus={keepFocus}
       onSubmit={(event) => {
         event.preventDefault();
+        const { request: stored, token } = base;
         const fresh = copyOf(stored);
+        const read = readTask(stored, []);
         writeTask(fresh, read, { ...read, name }, { admin });
-        void saving.save({ request: { request: fresh, token }, planned: [] });
+        void saving.send({
+          request: { request: fresh, read: stored, token },
+          planned: [],
+        });
       }}
     >
       <FieldBox name="name">
@@ -53,14 +71,14 @@ function Form({
           value={name}
           onChange={setName}
           description="What entrants see the task called, on its pages and in the contest."
-          disabled={!admin || asking}
+          disabled={!admin || locked}
         />
       </FieldBox>
       {admin && (
         <Group gap="xs">
           <Button
             type="submit"
-            loading={busy}
+            loading={saving.busy}
             disabled={!changed || asking || name.trim() === ''}
           >
             Save title
@@ -68,6 +86,7 @@ function Form({
           {changed && <UnsavedNote />}
         </Group>
       )}
+      <LeaveGuard dirty={changed} what="Your changes to the title" />
     </form>
   );
 }
@@ -80,31 +99,23 @@ function Form({
 export function TitleForm({ place }: { place: TaskPlace }) {
   const admin = usePlaceMay(place).edit_admin_settings;
   const request = useOwnRead(taskRequestQuery(place));
-  const saving = useTaskSave(place, () => undefined);
+  const saving = useTaskSave(place);
+  /** How many times theirs was taken in place of what was typed here. */
+  const [taken, setTaken] = useState(0);
   return (
     <Loaded view={queryView(request)} rows={2}>
       {(read) => (
         <div>
-          <Form
-            key={read.token}
-            stored={read.request}
-            token={read.token}
-            admin={admin}
+          <Form key={taken} request={read} admin={admin} saving={saving} />
+          <TaskSaveAnswer
             saving={saving}
+            onDiscard={() => {
+              saving.drop();
+              void request.refetch().then(({ isSuccess }) => {
+                if (isSuccess) setTaken((before) => before + 1);
+              });
+            }}
           />
-          {saving.outcome !== null && (
-            <SaveOutcome
-              outcome={saving.outcome}
-              placeOf={taskPlaceOf(place.org, place.contest, place.task)}
-              onConfirm={(body, asked) => saving.again(body, { confirm: true, asked })}
-              onKeepAsDraft={(body) => saving.again(body, { keep_as_draft: true })}
-              onCancel={saving.forget}
-              onReload={() => {
-                saving.forget();
-                void request.refetch();
-              }}
-            />
-          )}
         </div>
       )}
     </Loaded>

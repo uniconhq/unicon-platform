@@ -3,8 +3,8 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { formatExact } from '@/lib/exact';
 import { renderWithProviders } from '@/test/render';
-import { grading } from '@/test/contestant';
-import { RESULTS_AFTER } from '@/ui/number/words';
+import { grading } from '@/test/entrant';
+import { ApiError } from '@/api/problem';
 import { uniconTokens } from '@/theme/theme';
 import { ScoredResult } from './ScoredResult';
 
@@ -56,7 +56,7 @@ describe('a run’s values', () => {
 
   it('says nothing while a submission still waits for its grading', () => {
     renderWithProviders(<ScoredResult grading={grading({ status: 'queued' })} />);
-    expect(screen.queryByText(RESULTS_AFTER)).toBeNull();
+    expect(screen.queryByText('Submitted, results after the contest')).toBeNull();
     expect(screen.queryByLabelText('Values')).toBeNull();
   });
 });
@@ -100,7 +100,7 @@ describe('a run task’s result', () => {
     );
 
     expect(screen.getByRole('region', { name: 'Group samples' })).toHaveTextContent(
-      'Test 1',
+      'Run 1',
     );
     expect(screen.getByText('big.txt · seed 2')).toBeVisible();
     expect(screen.queryByRole('columnheader', { name: 'State' })).toBeNull();
@@ -109,7 +109,7 @@ describe('a run task’s result', () => {
     expect(screen.queryByText(/self-reported/)).toBeNull();
   });
 
-  it('tells staff why a value’s program gave no number, beside its blank', () => {
+  it('tells organisers why a value’s program gave no number, beside its blank', () => {
     renderWithProviders(
       <ScoredResult
         grading={grading({
@@ -178,7 +178,7 @@ describe('a run task’s result', () => {
         })}
       />,
     );
-    expect(screen.getByText(RESULTS_AFTER)).toBeVisible();
+    expect(screen.getByText('Submitted, results after the contest')).toBeVisible();
     expect(screen.getByText(/Results at /)).toBeVisible();
   });
 
@@ -369,7 +369,7 @@ describe('what an entry of show names', () => {
       />,
     );
     const samples = screen.getByRole('region', { name: 'Group samples' });
-    expect(samples).toHaveTextContent('Test 1seed 2');
+    expect(samples).toHaveTextContent('Run 1seed 2');
     expect(
       within(samples)
         .getAllByRole('columnheader')
@@ -418,7 +418,7 @@ describe('what an entry of show names', () => {
     const all = screen.getByRole('region', { name: 'Group all' });
     expect(all).toHaveTextContent('big/');
     await userEvent.click(
-      within(all).getByRole('button', { name: 'Files of tests, all Test 1' }),
+      within(all).getByRole('button', { name: 'Files of tests, all Run 1' }),
     );
     expect(await within(all).findByRole('link', { name: '2.in' })).toHaveAttribute(
       'href',
@@ -428,5 +428,54 @@ describe('what an entry of show names', () => {
       { group: null, place: null, name: 'checker' },
       { group: 'all', place: 1, name: 'tests' },
     ]);
+  });
+});
+
+describe('a text opened from a result', () => {
+  const withLog = (id: string) =>
+    grading({
+      id,
+      status: 'graded',
+      once: {
+        reports: {},
+        outcomes: {},
+        texts: { log: { name: null, output: null } },
+      },
+    });
+
+  it('goes once another grading is shown in its place, a retry as well as another submission', async () => {
+    let log = 'first log';
+    const readText = () => Promise.resolve(log);
+    const { rerender } = renderWithProviders(
+      <ScoredResult grading={withLog('g1')} readText={readText} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Show log' }));
+    expect(await screen.findByText('first log')).toBeVisible();
+
+    log = 'second log';
+    rerender(<ScoredResult grading={withLog('g2')} readText={readText} />);
+    expect(screen.queryByText('first log')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Show log' }));
+    expect(await screen.findByText('second log')).toBeVisible();
+  });
+
+  it('says in the server’s words why it could not be read', async () => {
+    renderWithProviders(
+      <ScoredResult
+        grading={withLog('g1')}
+        readText={() =>
+          Promise.reject(
+            new ApiError({
+              code: 'not_found',
+              status: 404,
+              title: 'Not found',
+              detail: 'The log is no longer kept.',
+            }),
+          )
+        }
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Show log' }));
+    expect(await screen.findByText('The log is no longer kept.')).toBeVisible();
   });
 });

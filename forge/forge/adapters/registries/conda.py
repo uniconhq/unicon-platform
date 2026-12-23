@@ -1,16 +1,18 @@
 """One fixed channel, explicit machine facts and a persistent repodata gateway."""
 
 import json
+import re
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 
 import rattler
-from rattler.exceptions import GatewayError, SolverError
+from packaging.utils import canonicalize_name
+from rattler.exceptions import ExtractError, GatewayError, SolverError
 from rattler.networking import RetryMiddleware
 
 from forge.domain.environment import PLATFORMS, CondaPiece
-from forge.domain.environment.tools import COMPANIONS, TOOLS
+from forge.domain.environment.tools import toolchains
 from forge.domain.errors import Rejected, Unavailable
 
 CHANNEL = "https://conda.anaconda.org/conda-forge"
@@ -19,13 +21,38 @@ ARCH = {"linux-64": "x86_64", "linux-aarch64": "aarch64"}
 # hold a preparation until its 15-minute limit rather than retry.
 REQUEST_TIMEOUT_S = 120
 
+PYTHON_PACKAGE = re.compile(
+    r"(?:^|/)site-packages/([^/-]+)-([^/-]+)[^/]*\.(?:dist|egg)-info(?:/|$)"
+)
+"""A file of a Python package's metadata folder, which its name and version
+name, such as `site-packages/h5py-3.16.0.dist-info/METADATA`."""
+
+
+def python_packages(files: rattler.PathsJson) -> dict[str, str]:
+    """The version of each Python package a conda package installs, by its PyPI
+    name, as the list of `files` it carries tells."""
+    named = (PYTHON_PACKAGE.search(each.relative_path.as_posix()) for each in files.paths)
+    return {canonicalize_name(found[1]): found[2] for found in named if found}
+
+
+def files_of(archive: Path) -> rattler.PathsJson:
+    try:
+        return rattler.PathsJson.from_package_archive(archive)
+    except ExtractError as error:
+        raise Rejected(f"{archive.name} could not be inspected as a conda package.") from error
+
 
 class CondaRegistry:
     def __init__(self, cache: Path) -> None:
-        self.gateway = rattler.Gateway(
-            cache_dir=cache,
-            client=rattler.Client([RetryMiddleware(3)], timeout=REQUEST_TIMEOUT_S),
-        )
+        self.client = rattler.Client([RetryMiddleware(3)], timeout=REQUEST_TIMEOUT_S)
+        self.gateway = rattler.Gateway(cache_dir=cache, client=self.client)
+
+    async def python_packages(self, piece: CondaPiece) -> dict[str, str]:
+        try:
+            files = await rattler.PathsJson.from_remote_url(self.client, piece.url)
+        except (OSError, ExtractError) as error:
+            raise Unavailable(f"Could not read {piece.file_name} on conda-forge.") from error
+        return python_packages(files) if files is not None else {}
 
     async def solve(
         self,
@@ -34,9 +61,10 @@ class CondaRegistry:
         newest_before: datetime | None,
         cuda: int | None,
     ) -> dict[str, list[CondaPiece]]:
-        named = [TOOLS[language]]
-        if companion := COMPANIONS.get(language):
-            named.append(TOOLS[companion])
+        held = toolchains()
+        named = [held[language].tool]
+        if companion := held[language].companion:
+            named.append(held[companion].tool)
         limits: dict[str, str] = {}
         while True:
             found: dict[str, list[CondaPiece]] = {}

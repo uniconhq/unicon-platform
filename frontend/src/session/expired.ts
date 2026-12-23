@@ -22,9 +22,10 @@ export function useSessionExpired(): boolean {
   return useSyncExternalStore(subscribe, isSessionExpired, () => false);
 }
 
+/** As `/me` answers, which also ends an expiry: someone is signed in again, or known not to be. */
 export function armSessionExpiry(signedIn: boolean): void {
   armed = signedIn;
-  if (!signedIn && open) {
+  if (open) {
     open = false;
     emit();
   }

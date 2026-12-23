@@ -1,15 +1,10 @@
 """Rank one contest on a leaderboard that reads a value hidden until the
 close, on the running compose stack.
 
-The organiser starts the task on the org's classic as `api.SUM`, builds its
-two runs on the Runs card, and on the Scoring card a group for each and the
-values: `main_points` and `final_points`, 50 for each run's score, and
-`total`, their sum. In the grid of what entrants see, `main_tests`'s runs
-and `main_points` are shown always, and `final_tests`'s runs, `final_points` and `total`
-after the deadline, which is the task's close; `SUM`'s runs of all and its
-`score` are turned off. The contest's leaderboard reads `total`. Before the
-close an entrant sees a dash there, not the points so far, and staff see the
-number. After the close the entrant sees it too.
+The contest's leaderboard reads `total`, shown after the deadline, which is
+the task's close. Before the close an entrant sees a dash there, not the
+points so far, and organisers see the number. After the close the entrant sees it
+too.
 """
 
 from __future__ import annotations
@@ -132,7 +127,65 @@ def add_group(
     moment(scoring, f"score of {name}", when).check()
 
 
-def test_a_hidden_total_is_a_dash_until_the_close_and_staff_see_it(
+def score_a_hidden_final(organiser: Page) -> None:
+    """Add a second run whose verdict, and the total it counts in, entrants see
+    only after the deadline."""
+    runs = organiser.get_by_role("region", name="Runs")
+    runs.get_by_role("button", name="Add a row").click()
+    upload_run_file(organiser, 2, "input", "final.in", b"5 7\n")
+    upload_run_file(organiser, 2, "answer", "final.ans", b"12\n")
+
+    scoring = organiser.get_by_role("region", name="Scoring")
+    # SUM shows every run's verdict and score always, Final's among them.
+    scoring.get_by_role("button", name="Remove the runs of all").click()
+    # A run is named by its test's files, each by its path: a file the page
+    # takes goes in a folder of its own, under its row and input.
+    add_group(organiser, scoring, "main_tests", ["1.in, 1.ans"], "Always")
+    add_group(
+        organiser,
+        scoring,
+        "final_tests",
+        ["runs/2/input/final.in, runs/2/answer/final.ans"],
+        "After the deadline",
+    )
+    add_value(organiser, scoring, "50 * sum(main_tests.score)", "main_points", "Always")
+    add_value(
+        organiser,
+        scoring,
+        "50 * sum(final_tests.score)",
+        "final_points",
+        "After the deadline",
+    )
+    add_value(
+        organiser, scoring, "main_points + final_points", "total", "After the deadline"
+    )
+    moment(scoring, "score", "Always").uncheck()
+
+
+def add_total_leaderboard(organiser: Page, org: str) -> None:
+    """A public leaderboard, `IOI`, of each entrant's latest total."""
+    open_page(organiser, f"{APP}/orgs/{org}/contests/spring/leaderboards")
+    organiser.get_by_role("button", name="Add a leaderboard").click()
+    organiser.get_by_role(
+        "region", name="Leaderboard leaderboard", exact=True
+    ).get_by_role("textbox", name="Name", exact=True).first.fill("IOI")
+    leaderboard = organiser.get_by_role("region", name="Leaderboard ioi", exact=True)
+    leaderboard.get_by_role("radio", name="Anyone").check()
+    formula(
+        organiser,
+        leaderboard.get_by_role("group", name="points").get_by_role(
+            "textbox", name="points"
+        ),
+        "latest(sum).total",
+    )
+    save_until(
+        organiser,
+        organiser.get_by_role("button", name="Save", exact=True),
+        organiser.get_by_text("Saved.", exact=True),
+    )
+
+
+def test_a_hidden_total_is_a_dash_until_the_close_and_organisers_see_it(
     browser: Browser,
 ) -> None:
     stamp = secrets.token_hex(3)
@@ -160,53 +213,12 @@ def test_a_hidden_total_is_a_dash_until_the_close_and_staff_see_it(
     reload_page(organiser)
     task_page = organiser.url
 
-    runs = organiser.get_by_role("region", name="Runs")
-    runs.get_by_role("button", name="Add a row").click()
-    upload_run_file(organiser, 2, "input", "final.in", b"5 7\n")
-    upload_run_file(organiser, 2, "answer", "final.ans", b"12\n")
-
-    scoring = organiser.get_by_role("region", name="Scoring")
-    # SUM shows every run's verdict and score always, Final's among them.
-    scoring.get_by_role("button", name="Remove the runs of all").click()
-    # A run is named by its test's files.
-    add_group(organiser, scoring, "main_tests", ["1.in, 1.ans"], "Always")
-    add_group(
-        organiser, scoring, "final_tests", ["final.in, final.ans"], "After the deadline"
-    )
-    add_value(organiser, scoring, "50 * sum(main_tests.score)", "main_points", "Always")
-    add_value(
-        organiser,
-        scoring,
-        "50 * sum(final_tests.score)",
-        "final_points",
-        "After the deadline",
-    )
-    add_value(
-        organiser, scoring, "main_points + final_points", "total", "After the deadline"
-    )
-    moment(scoring, "score", "Always").uncheck()
+    score_a_hidden_final(organiser)
     submission_rate(organiser, 10, 60)
     save_task(organiser)
     write_statement(organiser, task_page, STATEMENT)
 
-    open_page(organiser, f"{APP}/orgs/{org}/contests/spring/leaderboards")
-    organiser.get_by_role("button", name="Add a leaderboard").click()
-    organiser.get_by_role(
-        "region", name="Leaderboard leaderboard", exact=True
-    ).get_by_role("textbox", name="Name", exact=True).first.fill("IOI")
-    board = organiser.get_by_role("region", name="Leaderboard ioi", exact=True)
-    board.get_by_role("radio", name="Anyone").check()
-    formula(
-        organiser,
-        board.get_by_role("group", name="points").get_by_role("textbox", name="points"),
-        "latest(sum).total",
-    )
-    save_until(
-        organiser,
-        organiser.get_by_role("button", name="Save", exact=True),
-        organiser.get_by_text("Saved.", exact=True),
-    )
-
+    add_total_leaderboard(organiser, org)
     now = datetime.now(UTC).replace(second=0, microsecond=0)
     contest_settings(
         organiser,

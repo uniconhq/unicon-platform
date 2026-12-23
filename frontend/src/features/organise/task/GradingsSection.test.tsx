@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import type { FeedEntry, Grading, OrganisedSubmission, Submitter } from '@/api/types';
+import type { FeedEntry, Grading, OrganisedSubmission, Submitter } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
 import {
@@ -22,9 +22,31 @@ const ada: Submitter = {
   username: 'ada',
 };
 
+/**
+ * What the route says a manager may do to a grading: only one a system
+ * error stopped may be cancelled.
+ */
+function mayOf(grading: Grading): FeedEntry['may'] {
+  return {
+    retry: null,
+    score_again: null,
+    cancel:
+      grading.status === 'system_error'
+        ? null
+        : `Only a grading that failed with a system error can be cancelled, and this one is ${grading.status}.`,
+  };
+}
+
 /** A grading of sum, the contest's task B, as the route answers it. */
 function entry(grading: Grading, by: Submitter = ada): FeedEntry {
-  return { task: 'sum', label: 'B', by, grading, may_manage: true };
+  return {
+    task: 'sum',
+    label: 'B',
+    by,
+    grading,
+    may_manage: true,
+    may: mayOf(grading),
+  };
 }
 
 /** The task's gradings as the route answers them, each by ada. */
@@ -71,7 +93,7 @@ const stuck: Grading = {
   regrade: null,
   change: null,
   last_good: null,
-  submitted_by: null,
+  submitted_by: 7,
   scored: false,
 };
 
@@ -97,7 +119,44 @@ describe("the task's gradings", () => {
     );
   });
 
-  it('offers Cancel on a system error alone', async () => {
+  it('says how many there are, and shows older ones a page at a time', async () => {
+    const user = userEvent.setup();
+    const all = Array.from({ length: 101 }, (_, at) =>
+      entry({ ...stuck, id: `g-${String(at)}`, submission_number: 101 - at }),
+    );
+    const asked: (string | null)[] = [];
+    let refuses = true;
+    open(null, [
+      http.get(`${TASK_API}/gradings/queue`, () =>
+        HttpResponse.json({ queued: 0, dispatched: 0, failed: 101, total: 101 }),
+      ),
+      http.get(`${TASK_API}/gradings`, ({ request }) => {
+        const before = new URL(request.url).searchParams.get('before');
+        asked.push(before);
+        if (before === null) return HttpResponse.json(all.slice(0, 100));
+        if (refuses) return problem(429, 'rate_limited');
+        const from = all.findIndex((each) => each.grading.id === before) + 1;
+        return HttpResponse.json(all.slice(from));
+      }),
+    ]);
+
+    expect(await screen.findByText('The newest 100 of 101 gradings.')).toBeVisible();
+    const table = screen.getByRole('table', { name: 'Gradings' });
+    expect(within(table).queryByText('Submission 1')).toBeNull();
+    const more = screen.getByRole('button', { name: 'Show more' });
+    await user.click(more);
+    expect(await screen.findByText('rate_limited detail')).toBeVisible();
+    expect(within(table).getByText('Submission 101')).toBeVisible();
+
+    refuses = false;
+    await user.click(more);
+    expect(await within(table).findByText('Submission 1')).toBeVisible();
+    expect(within(table).getByText('Submission 101')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+    expect(asked).toEqual([null, 'g-99', 'g-99']);
+  });
+
+  it('offers Cancel on a system error alone, and says why not on the others', async () => {
     const finished: Grading = {
       ...stuck,
       id: '0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c35',
@@ -111,13 +170,14 @@ describe("the task's gradings", () => {
       await screen.findByRole('button', {
         name: 'Cancel B submission 3 by ada, attempt 1',
       }),
-    ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Cancel B submission 4 by ada, attempt 1' }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: 'Cancel B submission 5 by ada, attempt 1' }),
-    ).toBeNull();
+    ).toBeEnabled();
+    const done = screen.getByRole('button', {
+      name: 'Cancel B submission 5 by ada, attempt 1',
+    });
+    expect(done).toHaveAttribute('aria-disabled', 'true');
+    expect(done).toHaveAccessibleDescription(
+      'Only a grading that failed with a system error can be cancelled, and this one is done.',
+    );
   });
 
   it("lists a submission's attempts together, the earlier ones to read", async () => {
@@ -270,7 +330,7 @@ describe("the task's gradings", () => {
   });
 
   it('offers a finished attempt a retry and no regrade from scratch', async () => {
-    // #625: a retry reuses nothing and runs every step, so there is no
+    // A retry reuses nothing and runs every step, so there is no
     // regrade from scratch beside it.
     open([stuck]);
 
@@ -371,7 +431,7 @@ describe("the organisers' scored view of a submission", () => {
     const view = await screen.findByRole('region', { name: 'Submission 3, scored' });
     expect(asked[0]?.get('entrant')).toBe('e-ada');
     const main = within(view).getByRole('region', { name: 'Group main' });
-    expect(main).toHaveTextContent('Test 1');
+    expect(main).toHaveTextContent('Run 1');
     expect(
       within(main).getByRole('columnheader', { name: 'Run time (ms)' }),
     ).toBeVisible();

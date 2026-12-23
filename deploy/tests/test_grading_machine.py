@@ -1,13 +1,7 @@
-"""`machine/setup.py` makes a machine one grading machine: the labels it
-measures, the same table bootstrap's dev runner carries; the wall on the
-throwaway user's uid alone; the server's name pinned; the daemon's and the
-runner's settings and units; the cache's cap and what is left of the disk;
-the cgroup option that keeps a box's memory kill off its step; a GPU
-machine's GPUs, as a job sees them, given to every job. It refuses
-what it is given wrong before anything changes, asks for the token once,
-sets a machine up closed, the runner disabled first and enabled only once
-the self-test passes, and bounds the exec images a machine pulls, with
-what each runs stubbed.
+"""`machine/setup.py` makes a machine one grading machine. It refuses what
+it is given wrong before anything changes, asks for the token once, and sets
+a machine up closed, the runner disabled first and enabled only once the
+self-test passes.
 """
 
 from __future__ import annotations
@@ -25,7 +19,7 @@ from typing import Any
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "machine" / "setup.py"
-SERVER = "https://forge.example.org"
+SERVER = "https://forgejo.example.org"
 UUID = "4f2c1e8a-9b3d-4c5e-8f7a-1b2c3d4e5f60"
 CGROUP_LINE = (
     "35 24 0:30 / /sys/fs/cgroup rw,nosuid,nodev,noexec,relatime shared:9 "
@@ -41,6 +35,19 @@ def machine() -> ModuleType:
     sys.modules["machine_setup"] = module
     spec.loader.exec_module(module)
     return module
+
+
+def test_the_script_loads_where_there_is_no_pwd_module(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "pwd", None)
+    spec = importlib.util.spec_from_file_location("machine_setup_no_pwd", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "machine_setup_no_pwd", module)
+    spec.loader.exec_module(module)
+
+    assert module.label_names(module.Spec(1024, 1, 1), "ours")[0] == "mem-1gb"
 
 
 def told(machine: ModuleType, **changed: str) -> Any:
@@ -112,8 +119,8 @@ def test_the_gpus_are_read_from_the_measure(machine: ModuleType) -> None:
 @pytest.mark.parametrize(
     ("changed", "refusal"),
     [
-        ({"server": "forge.example.org"}, "not an http"),
-        ({"server": "ftp://forge.example.org"}, "not an http"),
+        ({"server": "forgejo.example.org"}, "not an http"),
+        ({"server": "ftp://forgejo.example.org"}, "not an http"),
         ({"uuid": "runner-1"}, "not a uuid"),
         ({"owner": "org 7"}, "not a label"),
         ({"owner": "-org"}, "not a label"),
@@ -131,9 +138,9 @@ def test_the_server_is_reached_at_its_pinned_address_and_port(
 ) -> None:
     pinned = told(machine, address="203.0.113.12")
 
-    assert pinned.host == "forge.example.org"
+    assert pinned.host == "forgejo.example.org"
     assert pinned.target == machine.Target("203.0.113.12", 443)
-    plain = told(machine, server="http://forge.example.org:3000/", address="::1")
+    plain = told(machine, server="http://forgejo.example.org:3000/", address="::1")
     assert str(plain.target) == "[::1]:3000"
     assert plain.target.family == "ip6"
 
@@ -146,11 +153,10 @@ def test_the_wall_holds_the_throwaway_users_traffic_alone(machine: ModuleType) -
         "delete table inet unicon-wall",
         "table inet unicon-wall {",
     ]
-    assert "    meta skuid != 1001 accept" in table
     assert "    ip daddr 203.0.113.12 tcp dport 443 accept" in table
     # Everything else of the user's is refused, after the allowed one.
     lines = table.splitlines()
-    assert lines.index("    reject") > max(
+    assert lines.index("    meta skuid 1001 reject") > max(
         i for i, line in enumerate(lines) if "accept" in line
     )
 
@@ -159,18 +165,18 @@ def test_the_pinned_names_replace_their_own_block_and_nothing_else(
     machine: ModuleType,
 ) -> None:
     first = machine.pinned_hosts(
-        "127.0.0.1 localhost\n", {"forge.example.org": "203.0.113.12"}
+        "127.0.0.1 localhost\n", {"forgejo.example.org": "203.0.113.12"}
     )
-    again = machine.pinned_hosts(first, {"forge.example.org": "203.0.113.13"})
+    again = machine.pinned_hosts(first, {"forgejo.example.org": "203.0.113.13"})
 
     assert again == (
         "127.0.0.1 localhost\n"
         "\n"
         "# unicon machine names: begin\n"
-        "203.0.113.13 forge.example.org\n"
+        "203.0.113.13 forgejo.example.org\n"
         "# unicon machine names: end\n"
     )
-    assert machine.pinned_hosts(again, {"forge.example.org": "203.0.113.13"}) == again
+    assert machine.pinned_hosts(again, {"forgejo.example.org": "203.0.113.13"}) == again
 
 
 def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
@@ -190,8 +196,8 @@ def test_the_daemon_asks_nowhere_and_bounds_each_containers_log(
         # /etc outlives a reboot, so the spec is there when the daemon starts.
         "cdi-spec-dirs": ["/etc/cdi"],
     }
-    plain = json.loads(machine.daemon_json(1001, "http://forge.lan:8080/"))
-    assert plain["insecure-registries"] == ["forge.lan:8080"]
+    plain = json.loads(machine.daemon_json(1001, "http://forgejo.lan:8080/"))
+    assert plain["insecure-registries"] == ["forgejo.lan:8080"]
     unit = machine.daemon_unit()
     assert "--config-file %h/.config/docker/daemon.json\n" in unit
     assert "Delegate=yes\n" in unit and "Type=notify\n" in unit
@@ -224,7 +230,7 @@ def test_the_runner_connects_as_its_runner_with_its_labels(
     assert container["privileged"] is True
     assert container["valid_volumes"] == ["unicon-cache"]
     # A job's lookups go nowhere, so it finds the server by its pinned address.
-    assert container["options"] == "--add-host=forge.example.org:203.0.113.12"
+    assert container["options"] == "--add-host=forgejo.example.org:203.0.113.12"
 
 
 def test_a_gpu_machines_runner_gives_every_job_every_gpu(
@@ -236,7 +242,7 @@ def test_a_gpu_machines_runner_gives_every_job_every_gpu(
     document = json.loads(machine.runner_config(pinned, "the-token", spec, 2**33))
 
     assert document["container"]["options"] == (
-        "--add-host=forge.example.org:203.0.113.12 --device nvidia.com/gpu=all"
+        "--add-host=forgejo.example.org:203.0.113.12 --device nvidia.com/gpu=all"
     )
     assert "gpu-1" in document["server"]["connections"]["forgejo"]["labels"]
 
@@ -474,7 +480,7 @@ def test_only_a_user_setup_made_is_taken_again(
     taken: bool,
 ) -> None:
     found = SimpleNamespace(pw_uid=uid, pw_shell="/usr/sbin/nologin", pw_dir=home)
-    monkeypatch.setattr(machine.pwd, "getpwnam", lambda _: found)
+    monkeypatch.setattr(pwd, "getpwnam", lambda _: found)
     wanted = Path("/home/unicon-grader") if not system else machine.RUNNER_STATE
 
     assert machine.taken("unicon-x", wanted, system=system) is taken
@@ -520,60 +526,67 @@ def test_old_exec_images_go_daily_but_the_newest_two_and_the_self_tests(
 # Setup's order, with everything it runs stubbed.
 
 
+class Recorded:
+    """Each command and step setup takes in changing the machine, in order,
+    in place of taking it."""
+
+    def __init__(self, folder: Path) -> None:
+        self.done: list[tuple[str, ...]] = []
+        self.folder = folder
+
+    def run(self, *command: str, **_: object) -> subprocess.CompletedProcess[str]:
+        self.done.append(command)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    def docker(self, *arguments: str, **_: object) -> str:
+        """Two containers running, and, asked about a daemon that has
+        stopped, the empty line the CLI prints."""
+        self.done.append(("docker", *arguments))
+        if arguments[0] == "ps":
+            return "c1 c2\n"
+        if arguments[-1] == "{{.DockerRootDir}}":
+            return f"{self.folder}\n"
+        if arguments[:2] == ("volume", "inspect"):
+            return f"{self.folder / 'cache'}\n"
+        return "\n"
+
+    def as_user(self, uid: int, *command: str, **_: object) -> str:
+        self.done.append(("as", *command))
+        return ""
+
+    def getpass(self, prompt: str) -> str:
+        self.done.append(("getpass",))
+        return "the-token\n"
+
+    def step(self, name: str, answer: object = None) -> Any:
+        def stub(*_: object, **__: object) -> object:
+            self.done.append((name,))
+            return answer
+
+        return stub
+
+
 @pytest.fixture
 def stubbed(
     machine: ModuleType,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> list[tuple[str, ...]]:
-    """setup's way of changing the machine replaced by a record of each
-    command and step, in order, and its files moved under `tmp_path`. The
-    machine has 64 GiB, 8 CPUs, and 60 GiB free of 100 under Docker's data
-    root, 5 of it already the cache's."""
-    done: list[tuple[str, ...]] = []
-
-    def run(*command: str, **_: object) -> subprocess.CompletedProcess[str]:
-        done.append(command)
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    def docker(*arguments: str, **_: object) -> str:
-        """Two containers running, and, asked about a daemon that has
-        stopped, the empty line the CLI prints."""
-        done.append(("docker", *arguments))
-        if arguments[0] == "ps":
-            return "c1 c2\n"
-        if arguments[-1] == "{{.DockerRootDir}}":
-            return f"{tmp_path}\n"
-        if arguments[:2] == ("volume", "inspect"):
-            return f"{tmp_path / 'cache'}\n"
-        return "\n"
-
-    def as_user(uid: int, *command: str, **_: object) -> str:
-        done.append(("as", *command))
-        return ""
-
-    def step(name: str, answer: object = None) -> Any:
-        def stub(*_: object, **__: object) -> object:
-            done.append((name,))
-            return answer
-
-        return stub
-
-    def asked(prompt: str) -> str:
-        done.append(("getpass",))
-        return "the-token\n"
-
-    monkeypatch.setattr(machine, "run", run)
-    monkeypatch.setattr(machine, "docker", docker)
+    """Setup's changes to the machine only recorded, and its files moved under
+    `tmp_path`. The machine has 64 GiB, 8 CPUs, and 60 GiB free of 100 under
+    Docker's data root, 5 of it already the cache's."""
+    recorded = Recorded(tmp_path)
+    monkeypatch.setattr(machine, "run", recorded.run)
+    monkeypatch.setattr(machine, "docker", recorded.docker)
     monkeypatch.setattr(
         machine,
         "docker_done",
         lambda *a, **_: subprocess.CompletedProcess(a, 1, "", ""),
     )
-    monkeypatch.setattr(machine, "as_user", as_user)
-    monkeypatch.setattr(machine.getpass, "getpass", asked)
+    monkeypatch.setattr(machine, "as_user", recorded.as_user)
+    monkeypatch.setattr(machine.getpass, "getpass", recorded.getpass)
     grader = SimpleNamespace(pw_uid=1001, pw_gid=1001, pw_dir=str(tmp_path))
-    monkeypatch.setattr(machine, "make_users", step("make users", grader))
+    monkeypatch.setattr(machine, "make_users", recorded.step("make users", grader))
     for name in (
         "disable_root_docker",
         "allow_rootlesskit",
@@ -583,7 +596,7 @@ def stubbed(
         "clear_leftovers",
         "install_runner",
     ):
-        monkeypatch.setattr(machine, name, step(name))
+        monkeypatch.setattr(machine, name, recorded.step(name))
     monkeypatch.setattr(machine, "address_of", lambda _: "203.0.113.12")
     monkeypatch.setattr(machine, "memory_total", lambda: 2**36)
     monkeypatch.setattr(machine, "used", lambda _: 5 * 2**30)
@@ -592,7 +605,6 @@ def stubbed(
         "disk_usage",
         lambda _: SimpleNamespace(total=100 * 2**30, free=60 * 2**30),
     )
-    monkeypatch.setattr(machine, "architecture", lambda: "aarch64")
     monkeypatch.setattr(machine.os, "geteuid", lambda: 0)
     monkeypatch.setattr(machine.os, "chown", lambda *_, **__: None)
     monkeypatch.setattr(machine.shutil, "which", lambda tool: f"/usr/bin/{tool}")
@@ -606,7 +618,7 @@ def stubbed(
             pw_uid=uid, pw_gid=uid, pw_shell="/usr/sbin/nologin", pw_dir=home
         )
 
-    monkeypatch.setattr(machine.pwd, "getpwnam", getpwnam)
+    monkeypatch.setattr(pwd, "getpwnam", getpwnam)
     for name in ("UNITS", "WALL_FILE", "TOLD", "SOCKET_TMPFILES", "HOSTS"):
         monkeypatch.setattr(machine, name, tmp_path / name.lower())
     state = tmp_path / "runner_state"
@@ -619,7 +631,7 @@ def stubbed(
     (tmp_path / "docker.sock").touch()
     monkeypatch.setattr(machine, "DAEMON_SOCKET", tmp_path / "docker.sock")
     monkeypatch.setattr(machine, "NVIDIA_DRIVER", tmp_path / "no-nvidia")
-    return done
+    return recorded.done
 
 
 DISABLE_RUNNER = ("systemctl", "disable", "--now", "unicon-runner.service")
@@ -675,7 +687,7 @@ def test_setup_run_again_looks_forgejo_up_past_its_old_pin(
 ) -> None:
     hosts = tmp_path / "hosts"
     hosts.write_text(
-        machine.pinned_hosts(hosts.read_text(), {"forge.example.org": "198.51.100.1"})
+        machine.pinned_hosts(hosts.read_text(), {"forgejo.example.org": "198.51.100.1"})
     )
     seen: list[str] = []
 
@@ -689,7 +701,32 @@ def test_setup_run_again_looks_forgejo_up_past_its_old_pin(
     machine.setup(told(machine))
 
     assert "198.51.100.1" not in seen[0]
-    assert "203.0.113.12 forge.example.org\n" in hosts.read_text()
+    assert "203.0.113.12 forgejo.example.org\n" in hosts.read_text()
+
+
+def test_setup_that_cannot_look_forgejo_up_leaves_its_pin_as_it_was(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The runner of the earlier setup goes on, and needs it."""
+    hosts = tmp_path / "hosts"
+    pinned = machine.pinned_hosts(
+        "127.0.0.1 localhost\n", {"forgejo.example.org": "198.51.100.1"}
+    )
+    hosts.write_text(pinned)
+
+    def address_of(host: str) -> str:
+        raise machine.MachineError(f"cannot look up {host}")
+
+    monkeypatch.setattr(machine, "address_of", address_of)
+
+    with pytest.raises(machine.MachineError, match="cannot look up"):
+        machine.setup(told(machine))
+
+    assert hosts.read_text() == pinned
+    assert DISABLE_RUNNER not in stubbed
 
 
 def test_setup_writes_what_it_measured_and_what_it_was_told(
@@ -714,7 +751,7 @@ def test_setup_writes_what_it_measured_and_what_it_was_told(
         "owner": "org-7",
         "address": "203.0.113.12",
     }
-    assert "203.0.113.12 forge.example.org\n" in (tmp_path / "hosts").read_text()
+    assert "203.0.113.12 forgejo.example.org\n" in (tmp_path / "hosts").read_text()
     assert (tmp_path / "wall_file").read_text() == machine.wall_table(
         1001, [machine.Target("203.0.113.12", 443)]
     )
@@ -772,26 +809,13 @@ def test_setup_keeps_the_wall_up_when_the_daemon_will_not_stop(
 
 @pytest.mark.parametrize(
     "changed",
-    [{"uuid": "runner-1"}, {"server": "forge.example.org"}, {"owner": "org 7"}],
+    [{"uuid": "runner-1"}, {"server": "forgejo.example.org"}, {"owner": "org 7"}],
 )
 def test_setup_given_something_wrong_changes_nothing(
     machine: ModuleType, stubbed: list[tuple[str, ...]], changed: dict[str, str]
 ) -> None:
     with pytest.raises(machine.MachineError):
         machine.setup(told(machine, **changed))
-
-    assert stubbed == []
-
-
-def test_setup_changes_nothing_on_a_machine_the_runner_is_not_pinned_for(
-    machine: ModuleType,
-    stubbed: list[tuple[str, ...]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(machine, "architecture", lambda: "riscv64")
-
-    with pytest.raises(machine.MachineError, match="no runner is pinned"):
-        machine.setup(told(machine))
 
     assert stubbed == []
 
@@ -880,6 +904,32 @@ def test_setup_refuses_a_gpu_machine_whose_spec_is_not_written(
         machine.setup(told(machine))
 
     assert ("start_daemon",) not in stubbed
+
+
+@pytest.mark.parametrize(
+    ("release", "refused"),
+    [
+        ("5.15.0-91-generic", True),
+        ("5.4.0", True),
+        ("5.19.0", False),
+        ("6.8.0-49-generic", False),
+    ],
+)
+def test_setup_refuses_a_kernel_exec_cannot_grade_on(
+    machine: ModuleType,
+    stubbed: list[tuple[str, ...]],
+    monkeypatch: pytest.MonkeyPatch,
+    release: str,
+    refused: bool,
+) -> None:
+    monkeypatch.setattr(machine.os, "uname", lambda: SimpleNamespace(release=release))
+
+    if refused:
+        with pytest.raises(machine.MachineError, match=f"{release}.*5.19 or newer"):
+            machine.setup(told(machine))
+        assert stubbed == []
+    else:
+        machine.check_machine()
 
 
 def test_setup_refuses_a_gpu_machine_without_the_toolkit(

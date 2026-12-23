@@ -1,12 +1,16 @@
+import { lazy, Suspense, type ComponentType, type ReactNode } from 'react';
 import {
   createBrowserRouter,
   Outlet,
+  useParams,
   useRouteError,
   type RouteObject,
 } from 'react-router';
 import { AppShell } from '@/ui/shell/AppShell';
 import { LiveProvider } from '@/live';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { PageSkeleton } from '@/ui/feedback/PageSkeleton';
+import { LeaveQuestion } from '@/ui/LeaveGuard';
 import { NotFound } from '@/ui/feedback/NotFound';
 import { HomePage, InviteLink, InvitesPage } from '@/features/home';
 import { LoginPage } from '@/features/auth';
@@ -17,21 +21,25 @@ import {
   QuestionsPage,
   TaskStatementPage,
 } from '@/features/contest';
-import {
-  CONTEST_SECTION_PAGES,
-  ContestPage,
-  NewOrgPage,
-  ORG_SECTION_PAGES,
-  OrgPage,
-  OrgsPage,
-  TASK_SECTION_PAGES,
-  RegradePage,
-  TaskPage,
-  WorkflowPage,
-  WorkflowsPage,
-} from '@/features/organise';
+import type * as Organise from '@/features/organise';
 import { RequireSession, SessionExpiredModal, SessionProvider } from '@/session';
 import { CONTEST_SECTIONS, ORG_SECTIONS, TASK_SECTIONS } from '@/lib/sections';
+
+/**
+ * A page of the organisers', whose code is fetched as the first of them is
+ * opened. Not the router's own `lazy`, which leaves the page blank, without its
+ * header, when a deploy has taken the file away.
+ */
+function organise(pick: (pages: typeof Organise) => ComponentType): ReactNode {
+  const Page = lazy(async () => ({
+    default: pick(await import('@/features/organise')),
+  }));
+  return (
+    <Suspense fallback={<PageSkeleton rows={6} />}>
+      <Page />
+    </Suspense>
+  );
+}
 
 const ORG = ':org';
 const CONTEST = `${ORG}/contests/:contest`;
@@ -39,18 +47,18 @@ const TASK = `${CONTEST}/tasks/:task`;
 
 /** A route for each section, from the list that also draws its card and crumb. */
 const sectionRoutes: RouteObject[] = [
-  ...ORG_SECTIONS.map((section) => {
-    const Page = ORG_SECTION_PAGES[section.key];
-    return { path: `${ORG}/${section.segment}`, element: <Page /> };
-  }),
-  ...CONTEST_SECTIONS.map((section) => {
-    const Page = CONTEST_SECTION_PAGES[section.key];
-    return { path: `${CONTEST}/${section.segment}`, element: <Page /> };
-  }),
-  ...TASK_SECTIONS.map((section) => {
-    const Page = TASK_SECTION_PAGES[section.key];
-    return { path: `${TASK}/${section.segment}`, element: <Page /> };
-  }),
+  ...ORG_SECTIONS.map((section) => ({
+    path: `${ORG}/${section.segment}`,
+    element: organise((pages) => pages.ORG_SECTION_PAGES[section.key]),
+  })),
+  ...CONTEST_SECTIONS.map((section) => ({
+    path: `${CONTEST}/${section.segment}`,
+    element: organise((pages) => pages.CONTEST_SECTION_PAGES[section.key]),
+  })),
+  ...TASK_SECTIONS.map((section) => ({
+    path: `${TASK}/${section.segment}`,
+    element: organise((pages) => pages.TASK_SECTION_PAGES[section.key]),
+  })),
 ];
 
 /** The session sits above the error boundary, so an error page still knows who you are. */
@@ -59,16 +67,22 @@ function SessionRoot() {
     <SessionProvider>
       <LiveProvider>
         <Outlet />
+        <LeaveQuestion />
         <SessionExpiredModal />
       </LiveProvider>
     </SessionProvider>
   );
 }
 
+/**
+ * A page holds what is typed and asked about its org, contest, task or
+ * workflow, so another one's page starts afresh, though its route is the same.
+ */
 function ShellLayout() {
+  const { org, contest, task, owner, name } = useParams();
   return (
     <AppShell>
-      <Outlet />
+      <Outlet key={[org, contest, task, owner, name].join('/')} />
     </AppShell>
   );
 }
@@ -131,18 +145,24 @@ export const routes: RouteObject[] = [
             element: <RequireSession />,
             children: [
               { path: 'account', element: <AccountPage /> },
-              { path: 'workflows', element: <WorkflowsPage /> },
-              { path: 'workflows/:owner/:name', element: <WorkflowPage /> },
+              { path: 'workflows', element: organise((pages) => pages.WorkflowsPage) },
+              {
+                path: 'workflows/:owner/:name',
+                element: organise((pages) => pages.WorkflowPage),
+              },
               // The deploy proxy sends exactly /orgs and /orgs/... to this app.
               {
                 path: 'orgs',
                 children: [
-                  { index: true, element: <OrgsPage /> },
-                  { path: 'new', element: <NewOrgPage /> },
-                  { path: ORG, element: <OrgPage /> },
-                  { path: CONTEST, element: <ContestPage /> },
-                  { path: TASK, element: <TaskPage /> },
-                  { path: `${TASK}/regrades/:regrade`, element: <RegradePage /> },
+                  { index: true, element: organise((pages) => pages.OrgsPage) },
+                  { path: 'new', element: organise((pages) => pages.NewOrgPage) },
+                  { path: ORG, element: organise((pages) => pages.OrgPage) },
+                  { path: CONTEST, element: organise((pages) => pages.ContestPage) },
+                  { path: TASK, element: organise((pages) => pages.TaskPage) },
+                  {
+                    path: `${TASK}/regrades/:regrade`,
+                    element: organise((pages) => pages.RegradePage),
+                  },
                   ...sectionRoutes,
                 ],
               },

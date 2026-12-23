@@ -1,18 +1,16 @@
 import { $api, queryView } from '@/api/query';
-import type { Announcement } from '@/api/types';
+import type { Announcement } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useFallbackPoll } from '@/live';
 import { announcementAnchor } from '@/ui/threads/anchors';
 import { AnnouncementContent } from '@/ui/threads/ThreadParts';
 import { itemClass } from '@/ui/threads/item-class';
 import classes from '@/ui/threads/threads.module.css';
 import { Stack } from '@/ui/layout';
 
-/** One announcement as anyone reads it, as an item of a list. */
 function AnnouncementItem({
   announcement,
   showPlace,
@@ -56,11 +54,7 @@ function Listed({
   );
 }
 
-/**
- * The open announcements of a contest and of each task released to the
- * reader, newest first, beside the contest's home. Refetched when a nudge
- * says one changed, and polled while the live stream is closed.
- */
+/** Refetched when a nudge says one changed, and every minute whatever the live stream does. */
 export function ContestAnnouncements({
   org,
   contest,
@@ -69,12 +63,9 @@ export function ContestAnnouncements({
   contest: string;
 }) {
   const view = queryView(
-    $api.useQuery(
-      'get',
-      '/api/v1/orgs/{org}/contests/{contest}/home/announcements',
-      { params: { path: { org, contest } } },
-      { refetchInterval: useFallbackPoll(60_000) },
-    ),
+    $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/home/announcements', {
+      params: { path: { org, contest } },
+    }),
   );
   return (
     <Stack gap="sm">
@@ -86,10 +77,6 @@ export function ContestAnnouncements({
   );
 }
 
-/**
- * The open announcements of one released task, newest first, in a card of
- * their own beside its page, and nothing at all while there are none.
- */
 export function TaskAnnouncements({
   org,
   contest,
@@ -104,7 +91,6 @@ export function TaskAnnouncements({
       'get',
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/page/announcements',
       { params: { path: { org, contest, task } } },
-      { refetchInterval: useFallbackPoll(60_000) },
     ),
   );
   if (view.state === 'loading') return null;

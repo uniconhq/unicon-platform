@@ -1,16 +1,9 @@
-"""A task's files (6.3, 6.8): `task.yaml`, the settings no CI file holds,
-`lock.json`, the prepared environment, and the Forgejo files `grade.yml`,
-`save.yml` and `score.yml`, which say what runs.
-
-`grade.yml` calls the workflow, pinned by commit, with each of its inputs'
-values, as one JSON text each (Decision 22): the settings, and each run's
-values as a column over the runs. `task.yaml` holds the rest of the
-request: its name, the entrant's form, `environment`, scoring, the checks
-and submissions. A draft whose workflow is not pinned keeps its whole
-request in `task.yaml`. `save.yml` calls the workflow again for each
-check, with the check's values in place of the entrant's.
+"""A task's files: `task.yaml`, the settings no CI file holds, `lock.json`,
+and the Forgejo files `grade.yml`, `save.yml` and `score.yml`, which say what
+runs. A draft whose workflow is not pinned keeps its whole request in `task.yaml`.
 """
 
+import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,7 +19,6 @@ from forge.domain.ci_files.jobs import (
     step_job,
 )
 from forge.domain.ci_files.main_file import (
-    LOCK_FILE,
     MAIN_FILE,
     PrimitiveUse,
     WorkflowUse,
@@ -34,6 +26,16 @@ from forge.domain.ci_files.main_file import (
 )
 from forge.domain.content import in_ci_folder
 from forge.domain.definitions.basics import TASK_FILE
+from forge.domain.environment import LOCK_FILE, LOCK_VERSION, EnvironmentLock
+from forge.domain.run_plan.values import (
+    FromEntrant,
+    PerRun,
+    Plain,
+    TaskFile,
+    Written,
+    read,
+    write,
+)
 from forge.domain.types import declared
 from forge.domain.uploads import ATTRIBUTES_FILE
 from forge.domain.workflow_definition import EXEC
@@ -43,13 +45,11 @@ GRADE_PATH = ".forgejo/workflows/grade.yml"
 SAVE_PATH = ".forgejo/workflows/save.yml"
 SCORE_PATH = ".forgejo/workflows/score.yml"
 FORGE_PATHS = (TASK_FILE, LOCK_FILE, GRADE_PATH, SAVE_PATH, SCORE_PATH)
-"""The files of a task repo forge builds."""
 
 
 def forge_writes(path: str) -> bool:
-    """Whether forge writes the task's file or folder at `path`: one it
-    builds, the list of the task's uploads, or anything in the CI's
-    folders. No person changes one."""
+    """Whether forge writes the task's file or folder at `path`. No person
+    changes one."""
     return path == ATTRIBUTES_FILE or path in FORGE_PATHS or in_ci_folder(path)
 
 
@@ -63,41 +63,34 @@ FETCH_SCRIPT = (
     'curl --fail --silent --show-error --max-redirs 0 --proto "=${{ORIGIN%%:*}}" '
     '--max-filesize {most} --output step/out/runs.json "$RESULTS"'
 )
-"""`fetch`'s script: the runs file from the results link, only from the
-store's own origin and scheme, with no redirect."""
+"""Only from the store's own origin and scheme, with no redirect."""
 
 
 @dataclass(frozen=True, slots=True)
 class Call:
-    """One call of the workflow: the value of each of its inputs the task
-    gives."""
-
-    values: Mapping[str, str] = field(default_factory=dict)
+    values: Mapping[str, Written | PerRun] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
 class OwnJob:
     """A job of the task's own, not the workflow's: a `build-*` step at the
-    save or an `exec-*` value program, by its path, with each port's
-    value. Both run exec."""
+    save or an `exec-*` value program. Both run exec."""
 
     path: str
     primitive: PrimitiveUse
-    ports: Mapping[str, str]
+    ports: Mapping[str, Written]
 
 
 @dataclass(frozen=True, slots=True)
 class TaskFacts:
     """What building a task's files needs beside the request, worked out at
-    the save; a draft leaves what it could not work out empty. `checks` is
-    each check's call, `pins` the workflows a build reads, the task's own
-    first, `results_max` the most bytes `fetch` takes, and `results_origin`
-    the origin of the store's links, the only one it takes them from."""
+    the save; a draft leaves what it could not work out empty. `pins` are
+    the workflows a build reads, the task's own first."""
 
     workflow: WorkflowUse | None = None
     grade: Call = Call()
     checks: Sequence[Call] = ()
-    lock: Mapping[str, Any] | None = None
+    lock: EnvironmentLock | None = None
     pins: Sequence[WorkflowUse] = ()
     builds: Sequence[OwnJob] = ()
     scores: Sequence[OwnJob] = ()
@@ -105,22 +98,19 @@ class TaskFacts:
     results_origin: str = ""
 
 
-def _entrant(text: str) -> bool:
-    value = exact_json.loads(text)
-    return isinstance(value, dict) and "entrant" in value
-
-
 def _task_yaml(request: Mapping[str, Any], facts: TaskFacts) -> bytes:
     if facts.workflow is None:
         return dump_yaml(dict(request))
-    settings = {name for name, text in facts.grade.values.items() if not _entrant(text)}
-    kept: dict[str, Any] = {}
-    for key, value in request.items():
-        if key == "inputs":
-            kept[key] = {name: each for name, each in value.items() if name not in settings}
-        elif key not in ("workflow", "runs"):
-            kept[key] = value
-    return dump_yaml(kept)
+    settings = {
+        name for name, value in facts.grade.values.items() if isinstance(value, TaskFile | Plain)
+    }
+    form = {
+        name: each for name, each in (request.get("inputs") or {}).items() if name not in settings
+    }
+    apart = ("name", "inputs", "workflow", "runs")
+    kept = {key: value for key, value in request.items() if key not in apart}
+    # In the order `read_task` gives them back, so saving it again changes nothing.
+    return dump_yaml({"name": request["name"], "inputs": form, **kept})
 
 
 def _call(facts: TaskFacts, call: Call, prefix: str, needs: Sequence[str] = ()) -> dict[str, Any]:
@@ -133,13 +123,23 @@ def _call(facts: TaskFacts, call: Call, prefix: str, needs: Sequence[str] = ()) 
         "workflow_sha": sha,
         "prefix": prefix,
         "run": "${{ inputs.run }}",
-        **call.values,
+        **{name: write(value) for name, value in call.values.items()},
     }
     return job | {"with": given}
 
 
 def _dispatch(*names: str) -> dict[str, Any]:
     return {"workflow_dispatch": {"inputs": {name: {"required": True} for name in names}}}
+
+
+CONCURRENCY = {"group": "${{ fromJSON(inputs.run).line }}", "cancel-in-progress": True}
+"""A second start of a grading cancels the pipeline of its first, queued or
+running. Forgejo ignores a called workflow's, so it sits in each file forge
+dispatches."""
+
+
+def _dispatched(names: tuple[str, ...], jobs: dict[str, Any]) -> bytes:
+    return dump_yaml({"on": _dispatch(*names), "concurrency": CONCURRENCY, "jobs": jobs})
 
 
 def _own(facts: TaskFacts, job: OwnJob, needs: str) -> dict[str, Any]:
@@ -151,7 +151,7 @@ def _own(facts: TaskFacts, job: OwnJob, needs: str) -> dict[str, Any]:
             cache=job.primitive.cache,
             command=job.primitive.command,
             types=job.primitive.ports,
-            ports=job.ports,
+            ports={name: write(value) for name, value in job.ports.items()},
             repos={
                 index: Repo(f"pins/{index}", pin.repo, pin.sha)
                 for index, pin in enumerate(facts.pins)
@@ -162,7 +162,7 @@ def _own(facts: TaskFacts, job: OwnJob, needs: str) -> dict[str, Any]:
 
 
 def _grade(facts: TaskFacts) -> bytes:
-    return dump_yaml({"on": _dispatch("run"), "jobs": {"grade": _call(facts, facts.grade, "")}})
+    return _dispatched(("run",), {"grade": _call(facts, facts.grade, "")})
 
 
 def _save(facts: TaskFacts) -> bytes | None:
@@ -174,7 +174,7 @@ def _save(facts: TaskFacts) -> bytes | None:
         jobs[key] = _own(facts, job, keys[index - 1] if index else "")
     for number, call in enumerate(facts.checks, start=1):
         jobs[f"c{number}"] = _call(facts, call, f"c{number}-", keys[-1:])
-    return dump_yaml({"on": _dispatch("run"), "jobs": jobs})
+    return _dispatched(("run",), jobs)
 
 
 def _score(facts: TaskFacts) -> bytes | None:
@@ -197,16 +197,18 @@ def _score(facts: TaskFacts) -> bytes | None:
     keys = job_keys([job.path for job in facts.scores])
     for index, (key, job) in enumerate(zip(keys, facts.scores, strict=True)):
         jobs[key] = _own(facts, job, keys[index - 1] if index else FETCH)
-    return dump_yaml({"on": _dispatch("run", "results"), "jobs": jobs})
+    return _dispatched(("run", "results"), jobs)
 
 
 def build_task(request: Mapping[str, Any], facts: TaskFacts) -> dict[str, bytes | None]:
     """Every file of the task forge writes, none for one the task has not,
-    so a save removes it. A half-done request builds too (Open question 31).
+    so a save removes it. A half-done request builds too.
     """
     return {
         TASK_FILE: _task_yaml(request, facts),
-        LOCK_FILE: exact_json.dumps(dict(facts.lock)).encode() if facts.lock is not None else None,
+        LOCK_FILE: exact_json.dumps(facts.lock.model_dump(mode="json")).encode()
+        if facts.lock is not None
+        else None,
         GRADE_PATH: _grade(facts),
         SAVE_PATH: _save(facts),
         SCORE_PATH: _score(facts),
@@ -215,8 +217,8 @@ def build_task(request: Mapping[str, Any], facts: TaskFacts) -> dict[str, bytes 
 
 @dataclass(frozen=True, slots=True)
 class Pinned:
-    """The workflow `grade.yml` calls, as the reader needs it: its
-    reference, `owner/name@version`, and its inputs as declared."""
+    """The workflow `grade.yml` calls: its reference, `owner/name@version`,
+    and its inputs as declared."""
 
     ref: str
     inputs: Mapping[str, Any]
@@ -224,11 +226,8 @@ class Pinned:
 
 @dataclass(frozen=True, slots=True)
 class ReadTask:
-    """A task's request read back from its files, and the lock it was
-    saved with."""
-
     request: dict[str, Any]
-    lock: dict[str, Any] | None = None
+    lock: EnvironmentLock | None = None
 
 
 def _grade_call(grade: bytes) -> dict[str, Any]:
@@ -240,17 +239,27 @@ def _grade_call(grade: bytes) -> dict[str, Any]:
 
 
 def pinned_use(grade: bytes | None) -> WorkflowUse | None:
-    """The workflow version `grade.yml` calls, none for a draft's that
-    calls none."""
     if grade is None:
         return None
     repo, found, sha = str(_grade_call(grade).get("uses", "")).rpartition(f"/{MAIN_FILE}@")
     return WorkflowUse(repo, sha) if found and not repo.startswith("./") else None
 
 
+def _as_requested(value: Written, kind: Any) -> Any:
+    match value:
+        case FromEntrant(_, part):
+            return part
+        case TaskFile(path):
+            return path
+        case Plain(given):
+            return typed_value(given, kind)
+        case _:
+            raise ValueError("grade.yml is not of forge's shape")
+
+
 def _joined(task: Mapping[str, Any], grade: bytes, pinned: Pinned) -> dict[str, Any]:
-    """The request `task.yaml` and `grade.yml` were split from: each
-    setting and run value typed back as the workflow declares it."""
+    """The request `task.yaml` and `grade.yml` were split from, each value
+    typed back as the workflow declares it."""
     given = _grade_call(grade).get("with", {})
     form = task.get("inputs") or {}
     inputs: dict[str, Any] = {}
@@ -262,20 +271,11 @@ def _joined(task: Mapping[str, Any], grade: bytes, pinned: Pinned) -> dict[str, 
             inputs[name] = form[name]
         if name not in given:
             continue
-        value = exact_json.loads(given[name])
-        if isinstance(value, dict) and "entrant" in value:
-            if "part" in value:
-                columns[name] = value["part"]
-        elif isinstance(value, dict) and "task" in value:
-            paths = value["task"]
-            if isinstance(paths, list):
-                columns[name] = [path.removeprefix("/") for path in paths]
-            else:
-                inputs[name] = paths.removeprefix("/")
-        elif isinstance(value, dict) and "value" in value:
-            columns[name] = [typed_value(each, kind) for each in value["value"]]
-        else:
-            inputs[name] = typed_value(value, kind)
+        value = read(given[name])
+        if isinstance(value, PerRun):
+            columns[name] = [_as_requested(each, kind) for each in value.values]
+        elif not isinstance(value, FromEntrant):
+            inputs[name] = _as_requested(value, kind)
     request: dict[str, Any] = {"name": task["name"]} if "name" in task else {}
     request["workflow"] = pinned.ref
     if inputs:
@@ -294,13 +294,21 @@ def read_task(
     grade: bytes | None = None,
     pinned: Pinned | None = None,
 ) -> ReadTask:
-    """The request `task.yaml` and, given the workflow it calls, `grade.yml`
-    hold, and `lock.json`; an empty request for no `task.yaml`.
-    `ValueError` for files not of forge's shape."""
+    """An empty request for no `task.yaml`. `ValueError` for files not of
+    forge's shape."""
     if task is None:
         return ReadTask({})
     document = load_yaml(task)
     if not isinstance(document, dict):
         raise ValueError("task.yaml is not of forge's shape")
     request = _joined(document, grade, pinned) if grade is not None and pinned else document
-    return ReadTask(request, exact_json.loads(lock) if lock is not None else None)
+    return ReadTask(request, _lock_of(lock) if lock is not None else None)
+
+
+def _lock_of(content: bytes) -> EnvironmentLock | None:
+    """None for one written in another version, so the next save prepares its
+    packages again."""
+    written = json.loads(content)
+    if not isinstance(written, dict) or written.get("version") != LOCK_VERSION:
+        return None
+    return EnvironmentLock.model_validate(written)

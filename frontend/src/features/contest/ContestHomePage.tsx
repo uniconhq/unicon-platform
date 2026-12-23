@@ -2,14 +2,14 @@ import { useCallback, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import { useServerClock } from '@/api/use-server-time';
-import type { ContestHome, PublicTask, TaskEntry } from '@/api/types';
+import type { ContestHome, PublicTask, TaskEntry } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { PageLink } from '@/ui/PageLink';
 import { Page, PageHeader } from '@/ui/Page';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { taskPoints } from '@/ui/leaderboards/points';
+import { taskPoints } from './leaderboards/points';
 import { ShownValue } from '@/ui/number/ShownValue';
 import { formatExact } from '@/lib/exact';
 import { LeaderboardTable } from '@/ui/leaderboards/table';
@@ -18,28 +18,36 @@ import { contestPath } from '@/lib/organiser-paths';
 import { useContestParams } from '@/lib/route-params';
 import { contestViewSectionPath } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
+import { readWhile } from '@/lib/unfinished';
 import { ContestAnnouncements } from './threads/AnnouncementList';
 import { useMyQuestions } from './threads/questions';
 import { BySession } from './BySession';
 import { useAnchor } from '@/ui/anchor';
 import { Countdown } from '@/ui/Countdown';
 import { Group } from '@/ui/layout';
-import { entryPollEvery } from './entry/poll';
 import { YourEntry } from './entry/YourEntry';
-import { notIn, TASK_STANDING } from './entry/not-in';
+import { notIn, TASK_STANDING, type NotIn } from './entry/not-in';
 import { SignInButtons, SignInPrompt } from './SignInPrompt';
 import { labelOf } from '@/lib/task-names';
 import { countedSubmissionTo } from './submit/submission-param';
 import { contestCountdown, taskTimeLines } from './time-left';
 import classes from './contest.module.css';
 
-/** How often a standing on the home is read again, as the leaderboards page is. */
-const STANDING_MS = 30_000;
+const MEANWHILE_MS = 60_000;
 
 /**
- * Where a task stands for the reader, when it is not simply open; for one
- * who is not an approved entrant, what is true for them (`TASK_STANDING`).
+ * What the live connection does not tell of: an organiser's decision, an
+ * invite taken, and another entrant's grading, which can move a standing.
  */
+function awaits({ registration: { entrant }, standing }: ContestHome): boolean {
+  return (
+    standing.length > 0 ||
+    entrant?.status === 'pending' ||
+    (entrant?.invites.length ?? 0) > 0
+  );
+}
+
+/** For one who is not an approved entrant, `TASK_STANDING` says it. */
 const NOT_OPEN: Record<
   Exclude<NonNullable<TaskEntry['release']['closed']>, 'not_approved'>,
   string | null
@@ -50,11 +58,7 @@ const NOT_OPEN: Record<
   withdrawn: 'Withdrawn from the contest',
 };
 
-/**
- * Where one task stands for the reader and what is left of it: open, with
- * how long until it falls due and closes for them, their extra time
- * included; or why it takes nothing from them now.
- */
+/** Where one task stands for the reader, their extra time included. */
 function Standing({
   task,
   at,
@@ -88,23 +92,22 @@ function Standing({
   );
 }
 
-/**
- * A contest's released tasks in the contest's order, each a link to its page,
- * with `after` beside it on its line.
- */
 function TaskList<T extends PublicTask>({
   org,
   contest,
   tasks,
+  none = 'No tasks are released yet.',
   after,
 }: {
   org: string;
   contest: string;
   tasks: T[];
+  /** Said in place of the list where it is empty. */
+  none?: string;
   after?: (task: T) => ReactNode;
 }) {
   if (tasks.length === 0) {
-    return <BodyText tone="secondary">No tasks are released yet.</BodyText>;
+    return <BodyText tone="secondary">{none}</BodyText>;
   }
   return (
     <ul className={classes.tasks} aria-label="Tasks">
@@ -119,23 +122,22 @@ function TaskList<T extends PublicTask>({
   );
 }
 
-/**
- * The tasks as a signed-in person works from them: with their points and
- * where each stands for them, the time left counted down by the server's
- * clock.
- */
+/** A hidden contest shows its tasks to its approved entrants alone. */
+const WAITING_FOR_TASKS =
+  'No tasks to see yet. An organiser has to approve your registration first: after that, the tasks show here once they are released.';
+
 function EntrantTaskList({
   org,
   contest,
   tasks,
-  notApproved,
+  not,
   standing,
 }: {
   org: string;
   contest: string;
   tasks: TaskEntry[];
-  /** Where a task stands for a reader who is not an approved entrant. */
-  notApproved: string;
+  /** Why the reader is not in, where they are not an approved entrant. */
+  not: NotIn;
   standing: ContestHome['standing'];
 }) {
   const { at, measured } = useServerClock();
@@ -144,15 +146,21 @@ function EntrantTaskList({
       org={org}
       contest={contest}
       tasks={tasks}
+      none={not === 'waiting' ? WAITING_FOR_TASKS : undefined}
       after={(task) => (
         <>
           {taskPoints(task.name, standing).map((points) => (
-            <span key={points.board}>
+            <span key={points.leaderboard}>
               <ShownValue number={points.number} decimals={points.decimals} />
               {points.most !== null && ` / ${formatExact(points.most)}`}
             </span>
           ))}
-          <Standing task={task} at={at} counting={measured} notApproved={notApproved} />
+          <Standing
+            task={task}
+            at={at}
+            counting={measured}
+            notApproved={TASK_STANDING[not]}
+          />
         </>
       )}
     />
@@ -162,8 +170,8 @@ function EntrantTaskList({
 function Dates({ start, end }: { start: string; end: string }) {
   return (
     <Group gap={24} align="stretch">
-      <BodyText tone="secondary">Starts {formatDateTime(new Date(start))}</BodyText>
-      <BodyText tone="secondary">Ends {formatDateTime(new Date(end))}</BodyText>
+      <BodyText tone="secondary">Starts {formatDateTime(start)}</BodyText>
+      <BodyText tone="secondary">Ends {formatDateTime(end)}</BodyText>
     </Group>
   );
 }
@@ -178,18 +186,18 @@ function LeaderboardCard({
   contest: string;
   standing: ContestHome['standing'];
 }) {
-  const visible = standing.filter((board) => board.rows.length > 0);
+  const visible = standing.filter((leaderboard) => leaderboard.rows.length > 0);
   if (visible.length === 0) return null;
   return (
     <Card>
       <div className={classes.stack}>
         <SectionTitle>Your standing</SectionTitle>
-        {visible.map((board) => (
+        {visible.map((leaderboard) => (
           <LeaderboardTable
-            key={board.key}
-            board={board}
-            submissionTo={countedSubmissionTo(org, contest, board.staff)}
-            titleTo={`${contestViewSectionPath(org, contest, 'boards')}/${encodeURIComponent(board.key)}`}
+            key={leaderboard.key}
+            leaderboard={leaderboard}
+            submissionTo={countedSubmissionTo(org, contest, leaderboard.as_organiser)}
+            titleTo={`${contestViewSectionPath(org, contest, 'leaderboards')}/${encodeURIComponent(leaderboard.key)}`}
           />
         ))}
       </div>
@@ -197,16 +205,13 @@ function LeaderboardCard({
   );
 }
 
-/**
- * A visitor, or a signed-in person who is not an approved entrant, has no
- * row here. The leaderboards are the contest's own page.
- */
+/** A visitor, or a signed-in person who is not an approved entrant, has no row here. */
 function LeaderboardsLink({ org, contest }: { org: string; contest: string }) {
   return (
     <Card>
       <div className={classes.stack}>
         <SectionTitle>Leaderboards</SectionTitle>
-        <PageLink to={contestViewSectionPath(org, contest, 'boards')}>
+        <PageLink to={contestViewSectionPath(org, contest, 'leaderboards')}>
           See the leaderboards
         </PageLink>
       </div>
@@ -214,10 +219,6 @@ function LeaderboardsLink({ org, contest }: { org: string; contest: string }) {
   );
 }
 
-/**
- * How many questions the reader's entrant has asked and how many are
- * answered, with the way to ask another, which every task's page offers too.
- */
 function QuestionsCard({ org, contest }: { org: string; contest: string }) {
   const query = useMyQuestions(org, contest);
   const asked = query.data ?? [];
@@ -244,11 +245,8 @@ function QuestionsCard({ org, contest }: { org: string; contest: string }) {
 }
 
 /**
- * The home as a signed-in person reads it, their entry and the countdown
- * included. It is read again soon while they wait on an organiser or an
- * invite, and now and then otherwise, so extra time or a task released by
- * its own time reaches the page; crossing the start or the end reads it
- * again at once. While it shows a standing, it is read every thirty seconds.
+ * Read again now and then, so an approval, an invite, extra time or a task
+ * released by its own time reaches the page.
  */
 function SignedInHome({ org, contest }: { org: string; contest: string }) {
   const queryClient = useQueryClient();
@@ -258,14 +256,8 @@ function SignedInHome({ org, contest }: { org: string; contest: string }) {
       '/api/v1/orgs/{org}/contests/{contest}/home',
       { params: { path: { org, contest } } },
       {
-        refetchInterval: (query) => {
-          const every = entryPollEvery(query.state.data?.registration);
-          // The stream tells no one of another entrant's grading, so a
-          // standing is read again every thirty seconds, stream or not.
-          return (query.state.data?.standing.length ?? 0) > 0
-            ? Math.min(every, STANDING_MS)
-            : every;
-        },
+        refetchInterval: ({ state: { data } }) =>
+          readWhile(data && awaits(data)) || MEANWHILE_MS,
       },
     ),
   );
@@ -287,11 +279,8 @@ function SignedInHome({ org, contest }: { org: string; contest: string }) {
 }
 
 /**
- * A contest's page in the order a running contest is worked from: how long is
- * left, then the tasks and where each stands, the leaderboard, the
- * announcements and the way to ask a question. The person's entry comes
- * first while it is still to settle (to register, to wait on, or refused),
- * and last once they are in, or organise the contest.
+ * The person's entry comes first while it is still to settle (to register,
+ * to wait on, or refused), and last once they are in, or organise the contest.
  */
 function Home({
   org,
@@ -352,12 +341,12 @@ function Home({
             org={org}
             contest={contest}
             tasks={home.tasks}
-            notApproved={TASK_STANDING[notIn(home)]}
+            not={notIn(home)}
             standing={home.standing}
           />
         </div>
       </Card>
-      {/* The forge gives a standing to an approved entrant alone: anyone else
+      {/* The server gives a standing to an approved entrant alone: anyone else
           reads the leaderboards on their own page. */}
       {approved ? (
         <LeaderboardCard org={org} contest={contest} standing={home.standing} />
@@ -373,18 +362,21 @@ function Home({
   );
 }
 
+/** So a visitor whose read at the start failed still sees the tasks. */
+const PUBLIC_MS = 60_000;
+
 /**
- * The contest as a visitor sees it: only a public contest, its released
- * tasks and its leaderboards, with a way to sign in to register. A contest
- * that is not public asks them to sign in first, since it may be one they
- * can see with a session.
+ * A contest that is not public asks a visitor to sign in first, since it may
+ * be one they can see with a session.
  */
 function PublicHome({ org, contest }: { org: string; contest: string }) {
-  const view = queryView(
-    $api.useQuery('get', '/api/v1/public/contests/{org}/{contest}', {
-      params: { path: { org, contest } },
-    }),
+  const query = $api.useQuery(
+    'get',
+    '/api/v1/public/contests/{org}/{contest}',
+    { params: { path: { org, contest } } },
+    { refetchInterval: PUBLIC_MS },
   );
+  const view = queryView(query);
 
   if (view.state === 'error' && view.error.status === 404) {
     return <SignInPrompt title="Sign in to see this contest" />;
@@ -400,7 +392,10 @@ function PublicHome({ org, contest }: { org: string; contest: string }) {
           </PageHeader>
           <Card>
             <div className={classes.stack}>
-              <Countdown {...contestCountdown(found.start, found.end)} />
+              <Countdown
+                {...contestCountdown(found.start, found.end)}
+                onBoundary={() => void query.refetch()}
+              />
               <Dates start={found.start} end={found.end} />
               <BodyText>Sign in to register for this contest.</BodyText>
               <SignInButtons />
@@ -419,13 +414,7 @@ function PublicHome({ org, contest }: { org: string; contest: string }) {
   );
 }
 
-/**
- * A contest's page for a contestant or a visitor, at one address for both.
- * A signed-in person reads the home, which follows their entry from the
- * register button through pending to the contest itself, read again while
- * they wait on an organiser or an invite. A visitor reads the public
- * contest.
- */
+/** A contest's page for an entrant or a visitor, at one address for both. */
 export function ContestHomePage() {
   const { org, contest } = useContestParams();
   // A link to one of its announcements, such as a public answer's, lands on it.

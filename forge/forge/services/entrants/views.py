@@ -1,11 +1,12 @@
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy import select
 
 from forge.db.tables import Entrant as EntrantRow
-from forge.db.tables import EntrantMember, Grading
+from forge.db.tables import EntrantMember, Submission
 from forge.db.tables import Invite as InviteRow
 from forge.domain import entrants as rules
 from forge.domain import registration
@@ -13,37 +14,42 @@ from forge.domain.definitions import ContestDefinition
 from forge.domain.entrants import EntrantRef, MemberStatus
 from forge.domain.errors import (
     AlreadyRegistered,
-    IsStaff,
-    PortError,
+    IsOrganiser,
     RegistrationRefused,
     Unavailable,
+    reason_of,
 )
-from forge.domain.identity import User
-from forge.domain.ids import ContestId, WorkspaceId
+from forge.domain.ids import ContestId
 from forge.domain.invites import Grant, InviteStatus
-from forge.domain.registration import Status, WayKind
 from forge.domain.sessions import Session
 from forge.runtime.context import Context
-from forge.services import release
+from forge.services import release, users
 from forge.services.entrants.guards import (
     _emails_or_none,
     _refuse_fixed,
     _refuse_full,
     _refuse_window,
-    _teams_fixed,
+    _registration_open,
+    _sent_today,
 )
 from forge.services.entrants.queries import display_names, workspace_of
 from forge.services.entrants.records import (
     ADDRESSES_UNREAD,
     Entrant,
+    EntryMay,
     Invitation,
     Invited,
     Member,
     Mine,
     Refusal,
 )
-
-# Reading, for the services that work in an entrant's workspace.
+from forge.services.entrants.refusals import (
+    invite_refusal,
+    leave_refusal,
+    move_refusal,
+    rename_refusal,
+    room_refusal,
+)
 
 
 async def panel(
@@ -53,18 +59,12 @@ async def panel(
     settings: ContestDefinition,
     person: release.Reader,
 ) -> Mine:
-    """The person's registration panel, as `mine` answers it, from what the
-    caller read of the contest and the person.
-    """
+    """From what the caller read of the contest and the person."""
     rules_now = settings.registration
     row = person.entrant
-    shown = await _view(ctx, row, settings) if row is not None else None
+    seen = release.SeenContest(session, contest, settings, person)
+    shown = await own_view(ctx, seen, row) if row is not None else None
     invitations = await _invitations(ctx, contest, session.user_id)
-    window = (
-        registration.window_open(rules_now, ctx.now)
-        and ctx.now < settings.end
-        and not _teams_fixed(settings, ctx.now)
-    )
     asks = False
     refused: Refusal | None = None
     if row is not None:
@@ -79,7 +79,7 @@ async def panel(
             _refuse_window(settings, ctx.now)
             _refuse_fixed(settings, ctx.now)
             if person.organises:
-                raise IsStaff("You have a role at this contest, so you cannot also enter it.")
+                raise IsOrganiser("You have a role at this contest, so you cannot also enter it.")
             if emails is None:
                 refused = Refusal(Unavailable.code, ADDRESSES_UNREAD)
             elif not asks:
@@ -91,20 +91,38 @@ async def panel(
     return Mine(
         entrant=shown,
         invitations=invitations,
-        registration_open=window,
+        registration_open=_registration_open(settings, ctx.now),
         can_register=refused is None,
         asks_code=asks and refused is None,
         refused=refused,
         most=settings.entrants.most,
         fewest=settings.entrants.fewest,
         locks=settings.entrants.locks,
+        may=await _may(ctx, settings, shown),
+        leaving_deletes=shown is not None
+        and rules.emptied(len(shown.members) - 1, submitted=shown.submitted),
+    )
+
+
+async def _may(ctx: Context, settings: ContestDefinition, shown: Entrant | None) -> EntryMay:
+    """None for someone in none, by what each change refuses with."""
+    status = shown.status if shown is not None else None
+    made = shown is not None and shown.submitted
+    taken = len(shown.members) + len(shown.invites) if shown is not None else 0
+    sent = await _sent_today(ctx, shown.id) if shown is not None else 0
+    return EntryMay(
+        rename=reason_of(rename_refusal(settings, ctx.now, status, submitted=made)),
+        invite=reason_of(
+            invite_refusal(settings, ctx.now, status, submitted=made)
+            or room_refusal(settings, ctx.now, taken=taken, sent=sent)
+        ),
+        leave=reason_of(leave_refusal(settings, ctx.now, status, submitted=made)),
+        move=reason_of(move_refusal(settings, ctx.now, status, submitted=made)),
     )
 
 
 async def _invitations(ctx: Context, contest: ContestId, user_id: int) -> tuple[Invitation, ...]:
-    """The person's own invites into the contest's entrants, still waiting,
-    newest first.
-    """
+    """Still waiting, newest first."""
     found = (
         await ctx.db.execute(
             select(InviteRow, EntrantRow)
@@ -123,10 +141,22 @@ async def _invitations(ctx: Context, contest: ContestId, user_id: int) -> tuple[
         Invitation(
             invite=invite.id,
             entrant=EntrantRef(row.id, named[row.id]),
-            by_organiser=invite.grants == Grant.CONTESTANT,
+            by_organiser=invite.grants == Grant.ENTRANT,
             expires_at=invite.expires_at,
         )
         for invite, row in found
+    )
+
+
+async def own_view(ctx: Context, seen: release.SeenContest, row: EntrantRow) -> Entrant:
+    """As its members read it: `extension_tasks` names only the tasks they may
+    see, as the contest's list of them does."""
+    shown = await _view(ctx, row, seen.settings)
+    if not shown.extension_tasks:
+        return shown
+    may_see = {task.name for task in await release.tasks_shown(ctx, seen)}
+    return replace(
+        shown, extension_tasks=tuple(name for name in shown.extension_tasks if name in may_see)
     )
 
 
@@ -137,10 +167,7 @@ async def _view(ctx: Context, row: EntrantRow, settings: ContestDefinition) -> E
 async def _views(
     ctx: Context, rows: Sequence[EntrantRow], settings: ContestDefinition
 ) -> tuple[Entrant, ...]:
-    """The entrants as organisers and their members read them: the members,
-    the invites still waiting and what has been submitted read first, and
-    the names from the forge once the connection is let go of.
-    """
+    """The names are read from the git host once the connection is let go of."""
     ids = [row.id for row in rows]
     if not ids:
         return ()
@@ -168,40 +195,39 @@ async def _views(
                 username=found.username,
                 email=found.email,
                 invited_by=found.invited_by_user_id,
-                by_organiser=found.grants == Grant.CONTESTANT,
+                by_organiser=found.grants == Grant.ENTRANT,
                 expires_at=found.expires_at,
             )
         )
     workspaces = {workspace_of(ctx, row): row.id for row in rows}
     made = {
-        workspaces[WorkspaceId(workspace)]
+        workspaces[workspace]
         for workspace in await ctx.db.scalars(
-            select(Grading.workspace_id)
-            .where(Grading.workspace_id.in_(sorted(workspaces)))
+            select(Submission.workspace_id)
+            .where(Submission.workspace_id.in_(sorted(workspaces)))
             .distinct()
         )
     }
     named = await display_names(ctx, rows)
-    users: dict[int, User | None] = {}
-    for listed in members.values():
-        for member in listed:
-            if member.user_id not in users:
-                users[member.user_id] = await _user(ctx, member.user_id)
+    people = {
+        user_id: await users.find_or_none(ctx, user_id)
+        for user_id in {member.user_id for listed in members.values() for member in listed}
+    }
     return tuple(
         Entrant(
             id=row.id,
-            contest=ContestId(row.contest_id),
+            contest=row.contest_id,
             name=row.name,
             display_name=named[row.id],
-            status=Status(row.status),
+            status=row.status,
             registered_at=row.registered_at,
             decided_at=row.decided_at,
             reason=row.reason,
             members=tuple(
                 Member(
                     user_id=member.user_id,
-                    user=users[member.user_id],
-                    way_kind=WayKind(member.way_kind),
+                    user=people[member.user_id],
+                    way_kind=member.way_kind,
                     way_name=member.way_name,
                     joined_at=member.joined_at,
                 )
@@ -216,14 +242,3 @@ async def _views(
         )
         for row in rows
     )
-
-
-async def _user(ctx: Context, user_id: int) -> User | None:
-    """Who someone is at the forge, or none when their account is gone or
-    the forge did not answer: a name shown never fails a change already made
-    at the forge.
-    """
-    try:
-        return await ctx.forge.identity.find_user(user_id)
-    except PortError:
-        return None

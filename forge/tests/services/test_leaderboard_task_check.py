@@ -1,16 +1,6 @@
-"""The checks across files (stage 5, phase 5.7; the leaderboards note's
-6.2): a save of the contest's settings refuses a leaderboard reading a value a
-task's live publication does not give, choosing which submission counts by
-a value reading a mark, or giving `best_each` a value it cannot work out
-again, each at its path, as it refuses a loop across leaderboards and a pick
-column sorted by; a task with no live publication yet is checked at its
-first save instead; a task's save refuses dropping a value a leaderboard reads,
-or making one a leaderboard chooses by read a mark, naming the leaderboard and the
-column; a save of the contest made while a task's newest save is still
-being checked is checked against that one too, since it takes over with no
-save to check the leaderboards again; and the hold's `from` stays inside the
-contest, a save moving the end before it refused, and is never set to a
-time passed.
+"""The checks across files: a save of the contest's settings refuses a leaderboard
+a task's live publication cannot work out, a task's save refuses breaking a leaderboard
+that reads it, and the freeze's `from` stays inside the contest.
 """
 
 from collections.abc import Mapping
@@ -26,9 +16,10 @@ from forge.domain.identity import PLATFORM
 from forge.domain.ids import TaskId
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
-from forge.services import files, leaderboards
-from forge.services.task_save import Draft, Published
-from forge.services.task_save.records import Preparing
+from forge.services import files
+from forge.services.results import leaderboards
+from forge.services.tasks.save import Draft, Published
+from forge.services.tasks.save.records import Preparing
 from forge.testing import prepared, save_task
 from tests.services.conftest import RUNNING, SPRING, Acme, checked, make_task, write_contest
 from tests.services.test_run_task_saves import TASKS
@@ -46,7 +37,7 @@ MARKED = TASKS["islands"][0].replace(
     "    graded: {block: add, of: [{value: total}, {value: review}]}\n"
     "  show:",
 )
-"""islands with a mark staff enter and a value reading it."""
+"""islands with a mark a manager enters and a value reading it."""
 
 LEADERBOARD = """\
 leaderboards:
@@ -235,8 +226,8 @@ async def test_a_task_not_yet_published_is_checked_at_its_first_save(
             "    st1: {block: mul, of: [{value: review}, 1]}",
             "scoring.values.st1",
             "The leaderboard Results chooses which submission of islands counts by st1 in its "
-            "column top, so st1 cannot read a mark staff enter: the grading queue would wait on "
-            "the mark itself. Change that column first.",
+            "column top, so st1 cannot read a mark a manager enters: the grading queue would "
+            "wait on the mark itself. Change that column first.",
         ),
         # total, which best works out again, reading a fact, or a value
         # given no direction.
@@ -299,14 +290,14 @@ async def test_a_tasks_save_says_each_refusal_once_when_a_column_reads_the_value
     ]
 
 
-async def test_the_holds_from_stays_inside_the_contest_and_is_never_set_to_a_time_passed(
+async def test_the_freezes_from_stays_inside_the_contest_and_is_never_set_to_a_time_passed(
     setup: Setup, acme: Acme, spring: str
 ) -> None:
     await _live(setup, acme)
-    held = DRAFT + "hold: {from: 2026-09-26T14:00:00Z, until: staff}\n"
-    passed = held.replace("T14:00", "T11:00")
-    late = held.replace("T14:00", "T15:00")
-    sooner = held.replace("end: 2026-09-26T15:00:00Z", "end: 2026-09-26T13:30:00Z")
+    frozen = DRAFT + "freeze: {from: 2026-09-26T14:00:00Z, until: organisers}\n"
+    passed = frozen.replace("T14:00", "T11:00")
+    late = frozen.replace("T14:00", "T15:00")
+    sooner = frozen.replace("end: 2026-09-26T15:00:00Z", "end: 2026-09-26T13:30:00Z")
 
     current = await files.read(setup, acme.ada, SPRING, "contest.yaml")
     with pytest.raises(ConfirmationRequired) as asked:
@@ -322,17 +313,17 @@ async def test_the_holds_from_stays_inside_the_contest_and_is_never_set_to_a_tim
         confirm=True,
         asked=asked.value.extra["asked"],
     )
-    assert [path for path, _ in await _refused(setup, acme, late)] == ["hold.from"]
-    await _write(setup, acme, held)
+    assert [path for path, _ in await _refused(setup, acme, late)] == ["freeze.from"]
+    await _write(setup, acme, frozen)
     assert await _refused(setup, acme, sooner) == [
         (
             "end",
-            "The leaderboards' hold starts on 26 September 2026 at 14:00 UTC, so the contest "
-            "must end after it. Move the hold's from first, or take the hold out.",
+            "The leaderboards' freeze starts on 26 September 2026 at 14:00 UTC, so the contest "
+            "must end after it. Move the freeze's start first, or take the freeze out.",
         )
     ]
     await _write(
-        setup, acme, held.replace("end: 2026-09-26T15:00:00Z", "end: 2026-09-26T16:00:00Z")
+        setup, acme, frozen.replace("end: 2026-09-26T15:00:00Z", "end: 2026-09-26T16:00:00Z")
     )
 
 

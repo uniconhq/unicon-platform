@@ -1,75 +1,17 @@
-"""A primitive's declaration, its `primitive.yaml` (the runner's
-`primitive.schema.json`, version 6): the contract version it speaks, 6,
-the command the step runs, and its forms, the ways to use it, each with
-the container's five limits for one item, the limits it raises from its
-inputs, and its input and output ports. exec is the one primitive, and
-forge holds the declaration of the exec it ships with
-(`exec_declaration`). The planner reads it
-for every step that uses exec and copies what the plan needs of it into
-each step.
-
-`limits_from` raises a limit from inputs, so the container never dies
-before the primitive's own per-run limit does: `{time_ms: [{input:
-cpu_time_limit, scale: 1000, add: 2000}]}` makes the step's `time_ms` at
-least `cpu_time_limit * 1000 + 2000`. A source with `values` reads an enum
-input, the number each option stands for: `{memory_mb: [{input: language,
-values: {c: 512, kotlin: 1536}, add: 64}]}`. Each limit lists its sources,
-and the largest of those whose input is given wins.
-
-Every `file` or `folder` input port says `runs: true` or `runs: false`,
-whether the primitive runs what arrives there as a program, and a port
-without it is refused (P1): a default of `false` would fail open, a
-forgotten mark silently unsealing every task that uses the primitive.
-`many: true` on a file or folder input port says it takes several values, a
-list, as several wires in the editor.
-`default` on an optional number input port is the value the primitive takes
-when it is left out; `default_from: {input, scale, add}` in its place makes
-that value another number input's times `scale` plus `add`.
-
-An output of type `outcome` gives one word of those it lists under
-`outcomes`, each with the colour it is shown in (`Colour`): `{finished:
-green, crashed: red}`. Every primitive gives one called `outcome`, how an
-item ended, which forge reads: `finished` goes on, `compile_error` did not
-compile, and any other word did not finish. No other word means anything to
-forge.
-
-A primitive may say what it gives the same for every item of a step done
-per run, from work it does once before them, such as compiling the source
-it was given: an output with `once: true`, the outcome port with `once:
-[compile_error]`, each of those among its `outcomes`, and the time that
-work takes as `limits.once_time_ms`, which the planner adds to the step's
-time once, where the rest is summed over its items.
-
-`schema_version: 6` is required, the one contract a primitive speaks. Each
-of these is read and kept here; what they add to a step's outputs is worked
-out per step, since it depends on what is wired in:
-
-- a `named_files` input, with `runs`;
-- a `programs` input, named `programs`, declaring under `inputs` what each
-  program it runs side by side takes, `program` among them, the folder it
-  compiles and runs, and under `outputs` what it gives of each; and a
-  `links` input beside it, the pipes between them;
-- `better`, `at_least` and `at_most` on a `number` output;
-- `outputs_from`: `manifest`, the values of the `program.yaml` given on the
-  `manifest` input are outputs too, or `programs`, each program's outputs
-  and values are, as `<name>.<output>`;
-- a limit from the `sum` or the `max` of a number input over the programs,
-  `{sum: programs.memory_limit, add: 512}`, in place of `input`, over the
-  programs that give it;
-- `cache: true`, the primitive reads the task's files through the machine's
-  cache;
-- `source_builds`, what one build of a locked package from its source may
-  take, the box's memory with no C code and with it, which a step whose
-  programs' sets hold sources is given (`environment_plan`).
+"""A primitive's declaration, its `primitive.yaml`: the command the step runs
+and its forms, each with its limits and its input and output ports. exec is the
+one primitive, and forge reads its declaration from the image that grades.
 """
 
+import itertools
 import math
+import os
+import pathlib
 import re
 from collections.abc import Collection, Mapping
 from decimal import Decimal
 from functools import cache
-from importlib import resources
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BeforeValidator,
@@ -82,51 +24,50 @@ from pydantic import (
 
 from forge.domain.blocks.numbers import Better
 from forge.domain.types import FILES, PORT_TYPES, VALUE_TYPES, Type, declared
-from forge.domain.workflow_definition import Options
 from forge.domain.yaml_models import (
     Handle,
+    InvalidDefinition,
     Line,
     Model,
     Number,
+    Options,
     Path,
     Problems,
     already_listed,
     exact_number,
     fail,
     load_mapping,
+    path_text,
     problems_of,
     validate,
 )
 
 DECLARATION_FILE = "primitive.yaml"
+EXEC_DECLARATION = "UNICON_EXEC_DECLARATION"
+"""The setting that names exec's `primitive.yaml`, which deploy mounts from
+the image `UNICON_EXEC_IMAGE` is a copy of."""
 
 PORT_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 FORM_AT_TOP = ("outputs_from", "limits", "limits_from", "inputs", "outputs")
-"""The keys a form holds, refused at the top of a declaration."""
 FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}")
-"""A name a program sees a file under, the contract's `file_name`: letters,
-digits, `_`, `.` and `-`, not starting with a `.`, so never `.`, `..` or a
-path."""
+"""Not starting with a `.`, so never `.`, `..` or a path."""
 PROGRAM_INPUT = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
-"""`<port>.<input>`, the number input of a programs port a limit's `sum` or
-`max` reads."""
 PROGRAMS = "programs"
-"""The name a programs port has, and the `outputs_from` that comes with it."""
 PROGRAM = "program"
-"""The folder a programs port's every program is compiled and run from."""
+EXEC_IMPLICIT = frozenset({"environment"})
+"""exec's inputs the planner supplies, never wired by a workflow author."""
 MANIFEST = "manifest"
-"""The file input a program's `program.yaml` is given on, under either
-`outputs_from`."""
 LIMIT_NAMES = ("time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb")
 OUTCOME_PORT = "outcome"
-"""The output every primitive gives, how an item ended, which forge alone reads."""
+"""Forge reads it: `finished` goes on, `compile_error` did not compile, and
+any other word did not finish."""
 OUTCOME_WORD = re.compile(r"[a-z][a-z_]*")
-"""An outcome a primitive may list, the contract's `outcome_word`."""
 BATCH_SCALED = ("time_ms",)
 """The limits a batch step sums over its items; the others hold for each
 item as they are."""
 RUNS_TYPES = FILES | {Type.NAMED_FILES}
-"""The input types that say whether the primitive runs what arrives there."""
+"""The input types that must say `runs`: a default of `false` would fail open,
+a forgotten mark silently unsealing every task that uses the primitive."""
 
 Flag = Annotated[bool, Field(strict=True)]
 
@@ -141,7 +82,6 @@ def _version(value: object) -> int:
 
 
 Version = Annotated[int, PlainValidator(_version)]
-"""The contract version a primitive speaks, 6."""
 
 
 def _outcome_word(value: object) -> str:
@@ -154,16 +94,12 @@ def _outcome_word(value: object) -> str:
 
 
 OutcomeWord = Annotated[str, PlainValidator(_outcome_word)]
-"""An outcome a step may report, a word of `OUTCOME_WORD`."""
 Colour = Literal["green", "red", "amber", "yellow", "blue", "purple", "grey"]
-"""The colours an outcome word is shown in, the contract's `colour`."""
 Outcomes = Annotated[dict[OutcomeWord, Colour], Field(min_length=1)]
-"""The words an outcome may be, each with its colour."""
 
 
 def shown_outcome(word: str, outcomes: Mapping[str, str] | None) -> dict[str, str]:
-    """An outcome as a reader is shown it: its word and the colour
-    `outcomes` lists for it, grey for a word no longer listed."""
+    """Grey for a word no longer listed."""
     return {"word": word, "colour": (outcomes or {}).get(word, "grey")}
 
 
@@ -201,20 +137,11 @@ class DefaultFrom(Model):
 
 
 class Port(Model):
-    """One input or output: its type, the options an enum input allows, whether
-    it may be left out, on an input whether the primitive runs what arrives
-    there, on a `number` output which way is better and the bounds every value
-    lies within, both inclusive, on a `programs` port the `inputs` each program
-    takes and the `outputs` the primitive gives of each, on a file or folder
-    input whether it takes several values (`many`), on an optional number input
-    the value the primitive takes when it is left out (`default` or
-    `default_from`), a sentence for the workflow editor saying what it takes
-    or gives back, and, on an outcome output, the words it may give with their
-    colours, in the order the file gives them. `once` on an output says a
-    batch step gives it the same for every item, and on the `outcome` port
-    lists the outcomes it gives that way. `reserved` marks a declaration's
-    `outcome` port, which forge alone reads and no workflow wires; a
-    declaration sets it.
+    """One input or output. `at_least` and `at_most` are both inclusive.
+    `once` on an output says a batch step gives it the same for every item,
+    and on the `outcome` port lists the outcomes it gives that way.
+    `reserved` marks a declaration's `outcome` port, which forge alone reads
+    and no workflow wires.
     """
 
     type: Type
@@ -240,8 +167,6 @@ class Port(Model):
 
     @property
     def once_outcomes(self) -> tuple[str, ...]:
-        """The outcomes the `outcome` port says a batch step gives the same
-        for every item, none on any other port."""
         return self.once if isinstance(self.once, tuple) else ()
 
     @model_validator(mode="after")
@@ -292,11 +217,12 @@ class Port(Model):
 
 
 class Limits(Model):
-    """What one run of the container may use: wall time in milliseconds,
-    memory in megabytes, processes, output in megabytes, the GPUs its
-    machine must have, and the memory in megabytes each of them must have;
-    and the wall time a batch step takes once before its
-    items, none when it does no such work.
+    """What one run of the container may use. `gpus` and `gpu_memory_mb` are
+    what its machine must have, at least. `once_time_ms` is the wall time
+    a batch step takes once before its items, such as compiling the source
+    it was given; the planner adds it once, where the rest is summed.
+    `output_mb` is what all the runs of a step may print and leave together,
+    shared equally between their programs, each up to `program_output_mb`.
     """
 
     time_ms: Limit
@@ -306,20 +232,21 @@ class Limits(Model):
     gpus: Annotated[int, Field(strict=True, ge=0)]
     gpu_memory_mb: Annotated[int, Field(strict=True, ge=0)]
     once_time_ms: Limit | None = None
+    program_output_mb: Limit | None = None
 
     def as_mapping(self) -> dict[str, int]:
         return {name: getattr(self, name) for name in LIMIT_NAMES}
 
 
 Given = int | Decimal | frozenset[str]
-"""What a limit source reads of an input: a number, or the words an enum
-input may be."""
+"""A number, or the words an enum input may be."""
 
 
 class _Raise(Model):
     """How a limit is raised from a number `n`: to `n * scale + add` when
-    that is more. With `values`, the input is an enum and `n` the number
-    its option stands for, the largest when it may be any of several.
+    that is more, so the container never dies before the primitive's own
+    per-run limit does. With `values`, the input is an enum and `n` the
+    number its option stands for, the largest when it may be any of several.
     """
 
     scale: Number = 1
@@ -341,8 +268,6 @@ class _Raise(Model):
         return self
 
     def n(self, given: Given) -> int | Decimal:
-        """The number `given` stands for: itself, or with `values` the
-        largest its words do."""
         if self.values is None:
             assert not isinstance(given, frozenset)
             return exact_number(given)
@@ -351,34 +276,22 @@ class _Raise(Model):
 
 
 class FromInput(_Raise):
-    """A limit raised from the number or enum `input`."""
-
     input: Handle
 
 
 class FromSum(_Raise):
-    """A limit raised from the sum of an input over
-    every program of a programs port, `<port>.<input>`.
-    """
-
     sum: ProgramInput
 
     @property
     def program_input(self) -> str:
-        """The input of each program the sum reads."""
         return self.sum.partition(".")[2]
 
 
 class FromMax(_Raise):
-    """A limit raised from the largest of an input
-    over every program of a programs port, `<port>.<input>`.
-    """
-
     max: ProgramInput
 
     @property
     def program_input(self) -> str:
-        """The input of each program the largest is taken over."""
         return self.max.partition(".")[2]
 
 
@@ -404,9 +317,6 @@ def _limit_from(value: object) -> FromInput | FromSum | FromMax:
 
 
 LimitFrom = Annotated[FromInput | FromSum | FromMax, PlainValidator(_limit_from)]
-"""Where a limit is raised from: exactly one of an input, or the sum
-or the largest of an input over every program of a programs port.
-"""
 LimitSources = Annotated[tuple[LimitFrom, ...], Field(min_length=1)]
 """The sources a limit is raised from, the largest winning."""
 
@@ -414,22 +324,7 @@ LimitSources = Annotated[tuple[LimitFrom, ...], Field(min_length=1)]
 LimitName = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb"]
 
 
-class SourceBuilds(Model):
-    """A build of a locked package from its source on a machine's first
-    use, one source after another: the most one takes in milliseconds, and
-    the memory in megabytes of the box that builds one with no C code and
-    of the one that builds one holding C code."""
-
-    time_ms: Limit
-    memory_mb: Limit
-    c_memory_mb: Limit
-
-
 class PrimitiveForm(Model):
-    """One way to use a primitive: its ports and limits, and a description
-    for the editor. Every form gives an outcome.
-    """
-
     description: Line | None = None
     outputs_from: Literal["manifest", "programs"] | None = None
     limits: Limits
@@ -519,12 +414,30 @@ class PrimitiveForm(Model):
         return self
 
 
+class Language(Model):
+    """One language exec takes. `tool` is its toolchain's conda-forge package,
+    or `uses` the language whose toolchain it takes. `tool_name` is the tool
+    as people know it, where `name` does not already say it. `versions` and
+    `editions` are those a task may name, newest first. `companion` is the
+    language whose toolchain it needs beside its own, and `packages` where a
+    task's packages for it come from, none when it takes none."""
+
+    name: Line
+    uses: str | None = None
+    tool: str = ""
+    tool_name: Line | None = None
+    versions: tuple[str, ...] = ()
+    editions: tuple[str, ...] = ()
+    companion: str | None = None
+    packages: Literal["pypi", "r", "maven", "npm"] | None = None
+    memory_mb: Limit
+
+
 class PrimitiveDeclaration(Model):
-    """A `primitive.yaml`: `schema_version`, its command and its forms are
-    required; `cache` defaults to off. Its steps done per run take their
-    runs as one batch. `title` and `description` are for the workflow
-    editor, and change nothing a plan holds. The keys a form holds are
-    refused at the top, and set there only on the view `for_step` gives.
+    """A `primitive.yaml`. Its steps done per run take their runs as one
+    batch. `title` and `description` change nothing a plan holds. The keys a
+    form holds are refused at the top, and set there only on the view
+    `for_step` gives.
     """
 
     schema_version: Version
@@ -532,13 +445,36 @@ class PrimitiveDeclaration(Model):
     description: Line | None = None
     command: tuple[Annotated[str, Field(min_length=1)], ...] = Field(min_length=1)
     cache: Flag = False
-    source_builds: SourceBuilds
+    languages: dict[str, Language] = Field(default_factory=dict)
     forms: dict[str, PrimitiveForm] = Field(min_length=1)
     limits: Limits | None = None
     limits_from: dict[LimitName, LimitSources] = Field(default_factory=dict)
     outputs_from: Literal["manifest", "programs"] | None = None
     inputs: dict[str, Declared] = Field(default_factory=dict)
     outputs: dict[str, Declared] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _languages_filled_in(cls, given: Any) -> Any:
+        """`options: languages` stands for every language's name, and
+        `values: languages` for each one's memory."""
+        table = given.get("languages") if isinstance(given, dict) else None
+        if not isinstance(table, dict):
+            return given
+        table = {name: each for name, each in table.items() if isinstance(each, dict)}
+        meant = {
+            "options": list(table),
+            "values": {name: each.get("memory_mb") for name, each in table.items()},
+        }
+
+        def filled(node: Any, key: str = "") -> Any:
+            if isinstance(node, dict):
+                return {name: filled(each, name) for name, each in node.items()}
+            if isinstance(node, list):
+                return [filled(each) for each in node]
+            return meant[key] if node == "languages" and key in meant else node
+
+        return filled(given)
 
     def item_limits(
         self,
@@ -547,13 +483,8 @@ class PrimitiveDeclaration(Model):
     ) -> dict[str, int]:
         """One run's limits, or one batch item's, each raised by each of
         its `limits_from` sources to `n * scale + add`, rounded up, when that
-        is more: `n` the number `numbers` gives the `input`, or the sum or
-        the largest of the number each of `programs` that gives the input a
-        `sum` or `max` names, `{<program>: {<input>: <number>}}`. An enum
-        input is given the words it may be, its number the largest of
-        theirs (`_Raise.n`). A value not given raises nothing. A batch's
-        time is the sum of its items', which the planner adds up
-        (`BATCH_SCALED`). Read on the view `for_step` gives.
+        is more. `programs` is `{<program>: {<input>: <number>}}`. A value not
+        given raises nothing. Read on the view `for_step` gives.
         """
         assert self.limits is not None
         limits = self.limits.as_mapping()
@@ -588,46 +519,39 @@ class PrimitiveDeclaration(Model):
                     "A form's name may use only lower case letters, digits and underscores (_), "
                     "starting with a letter.",
                 )
+        for first, second in itertools.combinations(self.forms, 2):
+            # The fewest inputs a step could give to fit both.
+            given = (_required(self.forms[first]) | _required(self.forms[second])) - EXEC_IMPLICIT
+            if _fits(self.forms[first], given) and _fits(self.forms[second], given):
+                problems.add(
+                    ("forms", second),
+                    f"A step giving {', '.join(sorted(given)) or 'no inputs'} fits both "
+                    f"{first} and {second}. "
+                    "Give one of them a required input the other does not declare.",
+                )
         problems.raise_any()
         return self
 
-    def for_step(self, given: Collection[str], use: str) -> PrimitiveDeclaration | str:
-        """The one form whose required inputs are all in `given` and whose
-        inputs include all of `given`, with that form's keys at the top and
-        no forms. The words when none fits; exec's forms are such that two
-        never fit (`tests/test_primitives.py`). `use` is only for those words.
-        """
-        from forge.domain.run_plan.records import EXEC_IMPLICIT
-
-        fits = [
-            form
-            for form in self.forms.values()
-            if _required(form) <= (wanted := {*given, *(EXEC_IMPLICIT & set(form.inputs))})
-            and wanted <= set(form.inputs)
-        ]
-        if fits:
-            [form] = fits
-            return self.model_copy(
-                update={
-                    "description": (
-                        form.description if form.description is not None else self.description
-                    ),
-                    "outputs_from": form.outputs_from,
-                    "limits": form.limits,
-                    "limits_from": form.limits_from,
-                    "inputs": form.inputs,
-                    "outputs": form.outputs,
-                    "forms": {},
-                }
-            )
-        listed = ", ".join(
-            f"{name} ({', '.join(key for key, port in form.inputs.items() if not port.optional)})"
-            for name, form in self.forms.items()
+    def for_step(self, given: Collection[str]) -> PrimitiveDeclaration:
+        """The form a step giving the inputs `given` uses, with that form's
+        keys at the top and no forms: the one they fit, else the one with the
+        most of them, so each input it lacks or has not can be named."""
+        form = max(
+            self.forms.values(),
+            key=lambda form: (_fits(form, given), len(form.inputs.keys() & set(given))),
         )
-        return (
-            f"The step's inputs fit no form of {use}. "
-            "Give every required input of one form and no input it lacks: "
-            f"{listed}."
+        return self.model_copy(
+            update={
+                "description": (
+                    form.description if form.description is not None else self.description
+                ),
+                "outputs_from": form.outputs_from,
+                "limits": form.limits,
+                "limits_from": form.limits_from,
+                "inputs": form.inputs,
+                "outputs": form.outputs,
+                "forms": {},
+            }
         )
 
 
@@ -636,8 +560,13 @@ def _reserve(outputs: Mapping[str, Port]) -> None:
 
 
 def _required(form: PrimitiveForm) -> set[str]:
-    """The inputs a form requires: every one it declares not optional."""
     return {key for key, port in form.inputs.items() if not port.optional}
+
+
+def _fits(form: PrimitiveForm, given: Collection[str]) -> bool:
+    """The planner's own inputs count as given."""
+    wanted = {*given, *(EXEC_IMPLICIT & set(form.inputs))}
+    return _required(form) <= wanted <= set(form.inputs)
 
 
 def _names(problems: Problems, where: Path, ports: Mapping[str, Port]) -> None:
@@ -653,7 +582,6 @@ def _names(problems: Problems, where: Path, ports: Mapping[str, Port]) -> None:
 def _values_problems(
     problems: Problems, at: tuple[str | int, ...], source: _Raise, port: Declared
 ) -> None:
-    """A source's `values` name exactly its enum input's options."""
     if source.values is not None and set(source.values) != set(port.options or ()):
         problems.add(
             (*at, "values"), "Give a number for each of the input's options, and no others."
@@ -663,9 +591,6 @@ def _values_problems(
 def _input_problems(
     problems: Problems, where: Path, ports: Mapping[str, Port], *, inner: bool
 ) -> None:
-    """What is wrong with a declaration's input ports at `where`, or a
-    programs port's (`inner`), which take neither programs nor links.
-    """
     _names(problems, where, ports)
     for name, port in ports.items():
         at = (*where, name)
@@ -711,10 +636,6 @@ def _input_problems(
 def _output_problems(
     problems: Problems, where: Path, ports: Mapping[str, Port], *, inner: bool
 ) -> None:
-    """What is wrong with a declaration's output ports at `where`, or what
-    a programs port gives of each program (`inner`), which has no outcome
-    port of its own.
-    """
     _names(problems, where, ports)
     for name, port in ports.items():
         at = (*where, name)
@@ -745,24 +666,33 @@ def _output_problems(
 
 
 def parse_primitive(text: bytes | str) -> PrimitiveDeclaration:
-    """The `primitive.yaml` in `text`. Raises `InvalidDefinition` listing every
-    problem with its YAML path.
-    """
+    """Raises `InvalidDefinition` listing every problem with its YAML path."""
     return validate(PrimitiveDeclaration, DECLARATION_FILE, load_mapping(DECLARATION_FILE, text))
 
 
 @cache
 def exec_declaration() -> PrimitiveDeclaration:
-    """The declaration of the exec forge ships with, a copy of its
-    `primitive.yaml`, the one deploy runs."""
-    return parse_primitive((resources.files("forge.domain") / "exec.yaml").read_bytes())
+    """exec's own `primitive.yaml`, at the path `UNICON_EXEC_DECLARATION`
+    gives. Raises `ValueError`, one sentence, when forge cannot read it."""
+    path = os.environ.get(EXEC_DECLARATION) or "not set"
+    try:
+        read = parse_primitive(pathlib.Path(path).read_bytes())
+        if read.languages:
+            return read
+        why = "it lists no languages"
+    except OSError as error:
+        why = str(error.strerror)
+    except InvalidDefinition as error:
+        # Another contract version breaks other rules too, and is what is wrong.
+        first = min(error.errors, key=lambda each: each["path"] != ("schema_version",))
+        why = f"{path_text(first['path']) or 'its text'}: {first['message']}"
+    raise ValueError(f"{EXEC_DECLARATION} ({path}) names no exec this forge can grade with: {why}")
 
 
 def exec_room_mb() -> int:
     """What exec's container keeps for exec itself, isolate and the kernel
-    beside its boxes' memory limits and the files it copies into them, as
-    exec reads it: the build form's memory. The planner gives each
-    container at least the three together."""
+    beside its boxes' memory limits, as exec reads it: the build form's
+    memory."""
     limits = exec_declaration().forms["build"].limits
     assert limits is not None
     return limits.memory_mb

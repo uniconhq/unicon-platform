@@ -1,78 +1,65 @@
-"""One grading of one submission. Everything about it is in this row: what
-ran, where, its status, and the result as it was returned. Nothing
-in the row names a forge object but by the opaque ids the port hands out.
+"""One attempt at running something for a result: grading a submission, which
+may have several, scoring a grading, or checking what a save published.
+Everything about it is in this row: what ran, where, its status, and the
+result as it was returned. Nothing in the row names a Forgejo object but by the
+opaque ids the port hands out.
 
-`task_id` and `workspace_id` say whose submission of which task it is, the
-entrant's whose workspace it is, and `submitted_by` which of its members
-submitted it, none when a reconcile found it at the forge; and
-`submission_number` and `submission_version` which one and the exact version
-its files went in with, so the CI's run can be pinned to it and checked
-against it. `submitted_at` is when the submit was taken, by the package's
-clock, which is what a task's rate is counted by. `idempotency_key` is the
-key the submit that made the row was sent with, on the row a submit makes
-and on no retry or rejudge, unique for a workspace and task.
+`pipeline_id` is its pipeline at Forgejo, set once it is started. `error` is a
+line for organisers: why a queued grading is not started yet, or why one ended in
+`system_error`, kept when a manager then cancels it with `cancel_reason`, the
+sentence its entrant reads. `start_failing_since` is when Forgejo first did
+not answer a start of a row still queued. `automatic` marks the attempt the
+platform made by itself when the one before it ended in `system_error`; a
+failure of an attempt so marked is not tried again by itself, but waits for
+a manager. `submission_limit` is the task's `submissions.max` an `over_limit`
+attempt ended against. `regrade_id` names the regrade of many (`Regrade`) the
+attempt belongs to: one it made, or a retry of one of those; on a score
+row, the regrade of the grading it scores, or the one that scored that
+grading again.
 
-`queued_at` is when the row was made, by the package's clock. `run_id` is
-its run at the CI, which the sweep reads, `run_number` that run's
-number among its task's runs, `dispatched_at` when that run was started,
-and `started_at` when a machine began that run, as the sweep read it.
-`error` is a line for staff about a grading that ended in `system_error`,
-kept when staff then cancel it with `cancel_reason`, the sentence its
-contestant reads. `automatic` marks the attempt the platform made by
-itself when the one before it ended in `system_error`; a failure of an
-attempt so marked is not tried again by itself, but waits for staff.
-`submission_limit` is the task's `submissions.max` an `over_limit`
-attempt ended against, none on any other. `regrade_id` names the regrade
-of many (`Regrade`) the attempt belongs to: one it made, or a retry of
-one of those; on a score row, the regrade of the grading it scores, or
-the one that scored that grading again; none on any other.
-
-A row is one pipeline (`pipeline`): `grading` (#647), `save`, or `score`,
-the value programs run for row `scored_id`, or its check `scored_check`.
-A grading's result is its own run's alone; its values are its latest
-ended score row's. `taken_over_at` is when a save row that passed let its
-publication take over, the task graded again when that changed how it
-grades; none while that waits. `released_split` says the grading takes
-its plan's released split (`RunPlan.for_split`): it was made while the
-task's results were released, and its retries keep what their grading
-was made with.
+A row is one pipeline (`pipeline`): `grading`, of `submission_id`, `save`,
+made by `saved_by`, or `score`, the value programs run for row `scored_id`,
+or its check `scored_check`. A grading's result is its own pipeline's alone;
+its values are its latest ended score row's. `live_at` is when the
+publication a save row checks went live, none when its check has not passed.
+`released_split` says the grading takes its plan's released split
+(`RunPlan.for_split`): it was made while the task's results were released, and
+its retries keep what their grading was made with.
 """
 
 import uuid
 from datetime import datetime
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     ForeignKey,
     Index,
+    Text,
     UniqueConstraint,
-    and_,
     func,
-    literal_column,
-    not_,
     text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from forge.db.base import Base, Timestamped
 from forge.domain.grading import UNFINISHED, GradingStatus
-from forge.domain.ids import new_id
+from forge.domain.ids import PipelineId, PublicationId, SubmissionId, TaskId, new_id
+from forge.domain.run_plan.records import PipelineKind
+
+if TYPE_CHECKING:
+    from forge.db.tables.submissions import Submission
 
 STATUSES = tuple(status.value for status in GradingStatus)
 GRADING: Final = "grading"
 SAVE: Final = "save"
 SCORE: Final = "score"
 PIPELINES = f"pipeline in ('{SAVE}', '{GRADING}', '{SCORE}')"
-SWEPT = tuple(status.value for status in (*UNFINISHED, GradingStatus.SYSTEM_ERROR))
-"""The statuses of the rows the sweep reads: those it settles and those
-whose retry it starts."""
-SUBMISSION = (
-    f"(pipeline = '{GRADING}') = (submission_id is not null) and (pipeline <> '{GRADING}' or ("
-    "workspace_id is not null and submission_number is not null "
-    "and submission_version is not null and submitted_at is not null))"
-)
+SWEPT = tuple(status.value for status in UNFINISHED)
+"""The statuses of the rows the sweep reads."""
+SUBMISSION = f"(pipeline = '{GRADING}') = (submission_id is not null)"
 SCORED = f"(pipeline = '{SCORE}') = (scored_id is not null)"
 
 
@@ -80,27 +67,23 @@ class Grading(Base, Timestamped):
     __tablename__ = "gradings"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
-    task_id: Mapped[str]
+    task_id: Mapped[TaskId]
     # Set on a grading row only, which the check `submission` keeps. Typed as
     # set, since every reader of them reads grading rows.
-    workspace_id: Mapped[str] = mapped_column(nullable=True)
-    submitted_by: Mapped[int | None] = mapped_column(BigInteger)
-    submission_id: Mapped[str] = mapped_column(nullable=True)
-    submission_number: Mapped[int] = mapped_column(nullable=True)
-    submission_version: Mapped[str] = mapped_column(nullable=True)
-    submitted_at: Mapped[datetime] = mapped_column(nullable=True)
-    publication_id: Mapped[str]
-    pipeline: Mapped[str] = mapped_column(server_default=text(f"'{GRADING}'"))
+    submission_id: Mapped[SubmissionId] = mapped_column(ForeignKey("submissions.id"), nullable=True)
+    submission: Mapped[Submission] = relationship(back_populates="gradings", lazy="selectin")
+    saved_by: Mapped[int | None] = mapped_column(BigInteger)
+    publication_id: Mapped[PublicationId]
+    pipeline: Mapped[PipelineKind] = mapped_column(Text, server_default=text(f"'{GRADING}'"))
     released_split: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
-    taken_over_at: Mapped[datetime | None]
+    live_at: Mapped[datetime | None]
     attempt: Mapped[int] = mapped_column(server_default=text("1"))
-    idempotency_key: Mapped[str | None]
 
-    status: Mapped[str]
+    status: Mapped[GradingStatus]
     queued_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    result: Mapped[dict[str, Any] | None]
-    run_id: Mapped[str | None]
-    run_number: Mapped[int | None]
+    start_failing_since: Mapped[datetime | None]
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    pipeline_id: Mapped[PipelineId | None]
 
     dispatched_at: Mapped[datetime | None]
     started_at: Mapped[datetime | None]
@@ -118,7 +101,7 @@ class Grading(Base, Timestamped):
         CheckConstraint(PIPELINES, name="pipeline"),
         CheckConstraint(SUBMISSION, name="submission"),
         CheckConstraint(SCORED, name="scored"),
-        UniqueConstraint("submission_id", "pipeline", "attempt"),
+        UniqueConstraint("submission_id", "attempt"),
         Index(
             "ix_gradings_publication_id_attempt",
             "publication_id",
@@ -135,45 +118,12 @@ class Grading(Base, Timestamped):
             postgresql_nulls_not_distinct=True,
             postgresql_where=text(f"pipeline = '{SCORE}'"),
         ),
-        Index("ix_gradings_workspace_id", "workspace_id"),
-        Index("ix_gradings_task_id_workspace_id", "task_id", "workspace_id"),
+        Index("ix_gradings_task_id", "task_id"),
         Index("ix_gradings_regrade_id", "regrade_id"),
         Index("ix_gradings_status", "status", postgresql_where=text(f"status in {SWEPT}")),
-        Index(
-            "ix_gradings_idempotency_key",
-            "workspace_id",
-            "task_id",
-            "idempotency_key",
-            unique=True,
-            postgresql_where=text("idempotency_key is not null"),
-        ),
     )
 
 
 FRONT = Grading.pipeline == GRADING
 """The rows that grade a submission: not a save or a score row, which has
 none."""
-
-
-def _failing(holds: str, items: str) -> str:
-    """A path to each of `items` for which `holds` is false or unknown,
-    unknown being a value of another type, so it fails as in Python."""
-    return f"{items} ? (!({holds}) || ({holds}) is unknown)"
-
-
-PASSED = and_(
-    Grading.status == GradingStatus.DONE,
-    *(
-        not_(func.jsonb_path_exists(Grading.result, literal_column(f"'{path}'::jsonpath")))
-        for path in (
-            '$.runs[*] ? (@.state == "system_error")',
-            _failing('@ == "finished"', "$.once.steps.*"),
-            _failing("@.passed == true", "$.checks[*]"),
-        )
-    ),
-)
-"""The rows `done` whose result has no run a step faulted for, every step
-done once `finished`, and whose every check got what it expects, exactly
-as `step_data.all_passed` tells it: a save row that lets its publication
-take over. A check whose `passed` is missing or not `true` fails it as it
-does in Python."""

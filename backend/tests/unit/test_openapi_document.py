@@ -61,19 +61,19 @@ def test_a_field_the_frontend_switches_on_lists_its_values(document: dict[str, A
     assert schemas["Entered"]["properties"]["how"]["enum"] == ["made", "joined", "already"]
     assert set(schemas["Refusal"]["properties"]["code"]["enum"]) == {
         "registration_closed",
-        "is_staff",
+        "is_organiser",
         "already_registered",
         "invite_required",
         "wrong_invite_code",
         "domain_not_allowed",
         "contest_full",
-        "forge_unavailable",
+        "forgejo_unavailable",
     }
     assert schemas["InviteRequest"]["properties"]["grants"]["enum"] == [
         "admin",
         "manager",
         "observer",
-        "contestant",
+        "entrant",
     ]
 
 

@@ -1,10 +1,4 @@
-"""The runner's contract files, as the package holds them: `schemas/` is a
-copy of the four schemas a runner release publishes that the package
-reads, at `schema_version` 6: the plan, the result, the primitive and the
-submission. The package checks what a run sends back, and what it hands a
-run, against them; its tests check the copy against the runner's own when
-that repo is checked out beside this one.
-"""
+"""The contract files, at `schema_version` 6."""
 
 import json
 from functools import cache
@@ -19,9 +13,6 @@ MESSAGE_LIMIT = 300
 
 
 def schema_text(contract: str) -> str:
-    """The schema of one contract, `result` for `result.schema.json` and so
-    on, as the file holds it.
-    """
     if contract not in CONTRACTS:
         raise ValueError(f"there is no contract named {contract!r}")
     return (resources.files("forge.domain") / "schemas" / f"{contract}.schema.json").read_text(
@@ -47,9 +38,8 @@ def _validator(contract: str, branch: str | None = None) -> Draft202012Validator
 
 
 def violation(document: object, contract: str, branch: str | None = None) -> str | None:
-    """The first way `document` breaks the contract, as `at <path>: <message>`,
-    or none when it keeps it; with `branch`, the document the contract's
-    `$defs` names so, such as the primitive's `outputs_file`, so an error
+    """The first way `document` breaks the contract, as `at <path>: <message>`.
+    With `branch`, the document the contract's `$defs` names so, so an error
     says where in it rather than that it is none of the contract's
     documents. Errors are taken in the order of where they are, so the
     same document always reports the same one, and the message is cut

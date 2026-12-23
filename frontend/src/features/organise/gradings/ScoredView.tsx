@@ -1,26 +1,23 @@
 import { $api, queryView } from '@/api/query';
-import type { FeedEntry } from '@/api/types';
+import type { FeedEntry } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { ScoredResult } from '@/ui/scored/ScoredResult';
 import { overLimitSentence } from '@/ui/scored/scored-text';
 import { Group } from '@/ui/layout';
-import { StaffFiles } from '../staff-read';
-import { staffText } from '../staff-text';
+import { SubmittedFiles } from './SubmittedFiles';
+import { submissionText } from './submission-text';
 import { STATUS } from './feed';
 import classes from './feed.module.css';
 
 type ContestPath = { org: string; contest: string };
 
 /**
- * A submission as its row reads it, with everything filled in, opened under
- * the submission in the feed: the same payload its entrant reads, scored by
- * the same code, with every value and run shown and each value saying when
- * its row sees it. The row
- * is the entrant that made it, as the feed names it. It is the attempt that
- * counts (#442), an earlier one than the feed's head while a later attempt
- * has no result; the view then says which attempt it shows.
+ * A submission as its row reads it: the same payload its entrant reads,
+ * scored by the same code. It is the attempt that counts, an earlier one
+ * than the feed's head while a later attempt has no result; the view then
+ * says which attempt it shows.
  */
 export function ScoredView({
   path,
@@ -79,11 +76,11 @@ export function ScoredView({
                 <ErrorBlock error={files.error} onRetry={files.retry} />
               )}
               {files.state === 'ready' && (
-                <StaffFiles where={where} files={files.data} />
+                <SubmittedFiles where={where} files={files.data} />
               )}
               <ScoredResult
                 grading={scored.grading}
-                readText={(ask) => staffText(where, entry.by.entrant, ask)}
+                readText={(ask) => submissionText(where, entry.by.entrant, ask)}
               />
             </>
           )

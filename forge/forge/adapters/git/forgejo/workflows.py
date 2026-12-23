@@ -2,13 +2,13 @@
 the workflow topic. A version is a tag, and a copy is a new repository made
 from the source tree at a version.
 
-Only the platform may create a repository at the forge, so the platform
+Only the platform may create a repository at Forgejo, so the platform
 makes the workflow's: under the person's own name through the administrator's
 endpoint, which leaves them its owner, or in the org, where the org's three
 role teams already cover every repository, admin and manager with `write`
 and observer with `read`. The platform sets the mark, and `ForgejoContent`'s
 `secure` locks it. Its files and versions are written by the platform once
-the forge has said, to the person's own credential, that they may write the
+Forgejo has said, to the person's own credential, that they may write the
 workflow, with the person named as each commit's author.
 """
 
@@ -290,7 +290,7 @@ class ForgejoWorkflows:
         return tuple(workflows)
 
     async def _owners_of(self, as_: Identity) -> list[int]:
-        """The forge's numbers for `as_` and each org they belong to."""
+        """Forgejo's numbers for `as_` and each org they belong to."""
         me = await self._users.me(as_)
         orgs = await self._users.orgs_of(as_)
         return [int(me["id"]), *(int(org["id"]) for org in orgs)]
@@ -305,7 +305,7 @@ class ForgejoWorkflows:
         return record
 
     async def _require_writer(self, as_: Identity, ref: WorkflowRef) -> None:
-        """Refuse as `Forbidden` unless the forge says, to `as_`'s own
+        """Refuse as `Forbidden` unless Forgejo says, to `as_`'s own
         credential, that they may write the workflow, for a change the
         platform then makes in their name; `NotFound` as `_require_mark`.
         """

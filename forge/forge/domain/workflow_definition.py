@@ -1,39 +1,22 @@
-"""A workflow as its request defines it (SIMPLER-CORE.md 7,
-`RunWorkflow`): the inputs one run takes, the steps it runs in order, and
-the outputs it gives. It describes one
-run: the task says who gives each input and what is set for each run. Its `outputs`
-add only a title and a unit, since what a number means is the primitive's
-or the program's that made it. A number or a text output is a column of
-the run; a file output is not. The request has no name and no version: the
-repo is the name and the tag the version. A reference to a workflow is
-`owner/name@version`, and the one primitive is `unicon/exec`; these are
-the one way a task or a step names one.
+"""A workflow as its request defines it: the inputs one run takes, the steps
+it runs in order, and the outputs it gives. What needs the primitives its
+steps use is the run workflow's check (`forge.domain.run_workflow`).
 
-What this module checks needs nothing but the request: ids and names unique and
-well formed, and each declaration's keys fitting its type. What needs the
-primitives its steps use, every port, type and reference, is the run
-workflow's check (`forge.domain.run_workflow`).
-
-A value in a step's `with` or in the outputs may be or hold a reference,
-`${{ inputs.<id> }}`, `${{ steps.<id>.<output> }}`, or
-`${{ workflow.<path> }}`, one of the workflow's own files, a trailing `/`
-naming a folder. Only forge writes `${{ steps.<id>.<program>.<output> }}`,
-in the flat workflow, for one step of a linked group.
-
-`links` join exec steps that run together, each `a -> b` or `a <-> b`
-(#688): a writes `/pipes/to_b` and b reads `/pipes/from_a`. Forge runs a
-linked group as one step of exec's programs form, which no workflow
-writes itself.
+`links` join exec steps that run together, each `a -> b` or `a <-> b`: a
+writes `/pipes/to_b` and b reads `/pipes/from_a`. Forge runs a linked group
+as one step of exec's programs form, which no workflow writes itself.
 """
 
+import heapq
 import re
 from collections.abc import Collection, Iterable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from itertools import pairwise
 from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, PlainValidator, field_validator, model_validator
-from pydantic_core import PydanticCustomError
 
 from forge.domain.content import in_ci_folder, path_problem
 from forge.domain.environment import Environment
@@ -43,11 +26,11 @@ from forge.domain.types import VALUE_TYPES, Type, declared
 from forge.domain.yaml_models import (
     Line,
     Model,
+    Options,
     Path,
     Problem,
     Problems,
     Text,
-    already_listed,
     fail,
     name_rule,
     validate,
@@ -57,9 +40,8 @@ VALUES_FILE = "values.yaml"
 
 
 def forge_writes(path: str) -> bool:
-    """Whether forge writes the workflow's file or folder at `path`: its
-    values file, or anything in the CI's folders. No person changes one,
-    and no step reads one."""
+    """Whether forge writes the workflow's file or folder at `path`. No
+    person changes one, and no step reads one."""
     return path == VALUES_FILE or in_ci_folder(path)
 
 
@@ -73,19 +55,19 @@ def _workflow_path_problem(path: str) -> str | None:
 VERSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 VERSION_MAX = 40
 NEW_VERSION = re.compile(r"^v([1-9][0-9]*)$")
-"""The name a version is made under: `v` and a whole number from 1, with no
-leading zero. A tag already at the forge under another name is still read
-by the wider `VERSION`, and is never newer than a numbered one."""
+"""The name a version is made under. A tag already at the git host under
+another name is still read by the wider `VERSION`, and is never newer than a
+numbered one."""
 HANDLE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 REPORT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
-"""A report's or a run input's name, a column of the run, and a value's in a
-`program.yaml`, as `exec` takes it on either form: one rule for both."""
+"""A report's or a run input's name, and a value's in a `program.yaml`, as
+`exec` takes it on either form: one rule for both."""
 RESERVED_NAMES = ("outcome",)
 """What a workflow names no input or output with: how a step ended."""
 FORGE_INPUTS = ("workflow_sha", "prefix", "run", "results")
-"""The inputs forge passes or dispatches itself (6.2, 6.3). A workflow input
-of one of these names would be given forge's value, or overridden by a
-dispatch input of the same name (Forgejo issue #12997)."""
+"""The inputs forge passes or dispatches itself. A workflow input of one of
+these names would be given forge's value, or overridden by a dispatch input
+of the same name (Forgejo issue #12997)."""
 TASK_FOLDERS = ("public",)
 """A task's folders with a meaning of their own. An input's files are kept in
 a folder of its name, so no input takes one of these."""
@@ -97,9 +79,7 @@ PROGRAM_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 """A program's name in exec's programs form, the contract's `program_name`,
 and so a linked step's id."""
 MAX_PROGRAMS = 8
-"""The most programs exec's programs form runs, and so steps one group links."""
 WRITTEN_LINK = re.compile(r"(\S+) (->|<->) (\S+)")
-"""One link of a workflow, `a -> b` one way or `a <-> b` both."""
 WALL_CLOCK = "wall_clock"
 """What `stopped_by` says of the wall clock, so no program's name."""
 LINKED_ONLY = ("programs", "links")
@@ -111,9 +91,7 @@ _REF_EXAMPLE = "such as unicon/classic@v6"
 @dataclass(frozen=True, slots=True)
 class WorkflowRef:
     """A workflow at one version, `owner/name@version`, or exec,
-    `unicon/exec` with no version (`EXEC`). The owner and the name follow
-    the name rules; the version is a tag, letters, digits, dots, hyphens
-    and underscores.
+    `unicon/exec` with no version (`EXEC`).
     """
 
     owner: str
@@ -139,8 +117,8 @@ def _validate_version(version: str) -> str:
 
 
 def validate_version(version: str) -> str:
-    """`version` when a version may be made under it, `v` and a whole number
-    from 1; `InvalidName` saying why not.
+    """`version` when a version may be made under it; `InvalidName` saying
+    why not.
     """
     if not NEW_VERSION.match(version) or len(version) > VERSION_MAX:
         raise InvalidName(
@@ -151,9 +129,6 @@ def validate_version(version: str) -> str:
 
 
 def version_number(version: str) -> int | None:
-    """The number of a version named `v` and a whole number, or none for a
-    tag under any other name.
-    """
     found = NEW_VERSION.match(version)
     return int(found.group(1)) if found is not None else None
 
@@ -166,9 +141,6 @@ def _owner_and_name(text: str) -> tuple[str, str]:
 
 
 def parse_workflow_ref(text: str) -> WorkflowRef:
-    """`owner/name@version`, or `unicon/exec`, as a `WorkflowRef`. Raises
-    `InvalidName` naming what is wrong.
-    """
     if text == str(EXEC):
         return EXEC
     head, at, version = text.partition("@")
@@ -190,7 +162,6 @@ def _ref(value: object) -> WorkflowRef:
 
 
 Ref = Annotated[WorkflowRef, PlainValidator(_ref)]
-"""A reference written as `owner/name@version`, or `unicon/exec`."""
 
 Flag = Annotated[bool, Field(strict=True)]
 
@@ -208,25 +179,6 @@ def _value_type(value: object) -> Type:
 ValueType = Annotated[Type, PlainValidator(_value_type)]
 
 
-def _options(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list | tuple):
-        raise PydanticCustomError("list_type", "This must be a list.")
-    if not value:
-        raise ValueError("Give at least one option.")
-    found: list[str] = []
-    for option in value:
-        if not isinstance(option, str) or not option.strip() or "\n" in option:
-            raise ValueError("Each option must be one line of text.")
-        if option in found:
-            raise ValueError(already_listed(option))
-        found.append(option)
-    return tuple(found)
-
-
-Options = Annotated[tuple[str, ...], PlainValidator(_options)]
-"""A non-empty list of distinct one-line options."""
-
-
 def _handle(value: object) -> str:
     if not isinstance(value, str) or not HANDLE.match(value):
         raise ValueError(name_rule(value, 40))
@@ -238,7 +190,6 @@ _ONLY_ENUM = "Only an enum has options. Remove them."
 
 
 def reserved_message(name: str) -> str:
-    """Why a value cannot be called `name`, one of `RESERVED_NAMES`."""
     return (
         f"{name} is a name Unicon uses itself, for how a step ended. Report this value under "
         "another name."
@@ -247,10 +198,8 @@ def reserved_message(name: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Reference:
-    """One `${{ ... }}`: `inputs.<id>`, `steps.<id>.<output>`, or
-    `workflow.<path>`, the path its `name`. In the flat workflow, one
-    linked step's output, `steps.<group>.<program>.<output>`, names that
-    `program` too.
+    """One `${{ ... }}`. In the flat workflow, one linked step's output,
+    `steps.<group>.<program>.<output>`, names that `program` too.
     """
 
     kind: Literal["inputs", "steps", "workflow"]
@@ -262,9 +211,6 @@ class Reference:
 
     @property
     def port(self) -> str | None:
-        """The output's name as the step gives it: `<program>.<output>` for
-        one program's output, the output's own name otherwise.
-        """
         if self.program is not None:
             return f"{self.program}.{self.output}"
         return self.output
@@ -283,9 +229,9 @@ class BadReference(ValueError):
 
 
 def _step_id(step: str, *, flat: bool) -> bool:
-    """A written reference names a step by its id. A flat workflow's step id
-    is a path, so only that reading checks `FLAT_STEP_ID`. Imported here, not
-    at load, because `plan_basics` is built on this module.
+    """A flat workflow's step id is a path, so only that reading checks
+    `FLAT_STEP_ID`. Imported here, not at load, because `plan_basics` is
+    built on this module.
     """
     if not flat:
         return True
@@ -297,8 +243,7 @@ def _step_id(step: str, *, flat: bool) -> bool:
 def parse_reference(expression: str, *, flat: bool = False) -> Reference:
     """The reference inside `${{ ... }}`. `flat` reads a workflow expanded
     into primitive steps: a step id may be a path, and
-    `workflow@<k>.<path>` names pin k. `BadReference` saying what a
-    reference may be.
+    `workflow@<k>.<path>` names pin k.
     """
     head, dot, path = expression.partition(".")
     if flat and head.startswith("workflow@") and dot:
@@ -333,22 +278,19 @@ REFERENCE_ALONE = (
     "A ${{ }} reference is given by itself, such as ${{ inputs.code }}, never inside other text."
 )
 """Why text holding `${{` is refused unless it is one whole reference: a
-value reaches a step whole, never written into text (Decision 22)."""
+value reaches a step whole, never written into text."""
 
 
 def whole_reference(text: str, *, flat: bool = False) -> Reference | None:
-    """The reference `text` is exactly, or none when it is anything else.
-    `BadReference` for a `${{ }}` that is not a reference.
-    """
     found = _WHOLE.match(text)
     return parse_reference(found.group(1), flat=flat) if found is not None else None
 
 
 def typed_code(value: object, *, references: bool, at: Path = ()) -> list[Problem]:
     """Each text in `value` that holds `${{`, refused at every save, a
-    draft's too, since Forgejo would read it as code (Decision 22). With
-    `references`, a whole reference is not refused: a workflow's step reads
-    one as a pointer."""
+    draft's too, since Forgejo would read it as code. With `references`, a
+    whole reference is not refused: a workflow's step reads one as a
+    pointer."""
     if isinstance(value, dict):
         return [
             found
@@ -373,10 +315,8 @@ def typed_code(value: object, *, references: bool, at: Path = ()) -> list[Proble
 
 
 class RunInput(Model):
-    """One input of a workflow (SIMPLER-CORE.md 7.1): its type, `options`
-    on an enum, `optional` on an input a task may leave out, and the task
-    form's `title`, `help` and `unit`. Who gives it, and whether it is set for each run,
-    are the task's.
+    """One input of a workflow. Who gives it, and whether it is set for each
+    run, are the task's.
     """
 
     type: ValueType
@@ -398,11 +338,9 @@ class RunInput(Model):
 
 
 class RunStep(Model):
-    """One step of a workflow: the primitive it uses and what each of
-    its ports is given. A `named_files` port takes a mapping of names to
-    files. In the flat workflow, a linked group's `programs` port takes a
-    mapping of program names to each program's ports, and its `links` port
-    a list of `"<from> -> <to>"`.
+    """One step of a workflow. In the flat workflow, a linked group's
+    `programs` port takes a mapping of program names to each program's
+    ports, and its `links` port a list of `"<from> -> <to>"`.
     """
 
     id: Annotated[str, PlainValidator(_handle)]
@@ -411,10 +349,9 @@ class RunStep(Model):
 
 
 class RunOutput(Model):
-    """An output with the words a page names it by: `from` the step output it
-    reads, its `title`, and its `unit`, on a number only. Which way is
-    better and its bounds are the primitive's or the program's that made
-    the number, never the output's.
+    """An output with the words a page names it by. Which way is better and
+    its bounds are the primitive's or the program's that made the number,
+    never the output's.
     """
 
     from_: str = Field(alias="from")
@@ -439,17 +376,12 @@ def _run_output(value: object) -> str | RunOutput:
 _RunOutputEntry = Annotated[str | RunOutput, PlainValidator(_run_output)]
 
 PIPELINE_STEPS = ("fetch",)
-"""The names of the jobs Unicon adds beside the workflow's own, which a run
-workflow's step ids may not take, since a step's job and its artifact are
-named by its id: `fetch`, whose artifact holds the runs file a value's
-program reads."""
+"""The jobs Unicon adds beside the workflow's own, which a step id may not
+take, since a step's job and its artifact are named by its id."""
 
 
 class RunWorkflow(Model):
-    """A workflow request: what it does in a `description` for the pages that
-    show it, the packages its own programs use (`environment`), one run's
-    inputs, its steps, at least one, the links between its exec steps, and
-    the outputs it gives. Output names and input names are one set of
+    """A workflow request. Output names and input names are one set of
     columns. A number or a text output is a column; a file output is not,
     and a box may still wire it on.
     """
@@ -582,13 +514,11 @@ class RunWorkflow(Model):
                 )
 
     def link_pairs(self) -> list[tuple[str, str]]:
-        """Every one-way link, `(writer, reader)`, in the order written."""
         return link_pairs(self.links, {step.id: step.use for step in self.steps})
 
 
 def link_pairs(links: object, uses: Mapping[str, object]) -> list[tuple[str, str]]:
-    """Every one-way link of `links`, `(writer, reader)`, in the order
-    written, that joins two exec steps of `uses`, each step's id to its use.
+    """Every one-way link, `(writer, reader)`, that joins two exec steps.
     The rest are skipped, as a draft may hold them."""
     found: list[tuple[str, str]] = []
     for link in links if isinstance(links, list | tuple) else ():
@@ -605,7 +535,6 @@ def link_pairs(links: object, uses: Mapping[str, object]) -> list[tuple[str, str
 
 
 def _unlinkable(step: str, uses: Mapping[str, object]) -> str | None:
-    """Why `step` cannot be linked, if it cannot."""
     if step not in uses:
         return f"{step} is not a step of this workflow, and a link joins two of its steps."
     if str(uses[step]) != str(EXEC):
@@ -637,10 +566,9 @@ def linked_groups(pairs: Iterable[tuple[str, str]]) -> list[tuple[str, ...]]:
 def needs(
     steps: Sequence[tuple[str, Collection[str]]], group_of: Mapping[str, str]
 ) -> dict[str, tuple[int, set[str]]]:
-    """Each step, or linked group by its id in `group_of`, with its place
-    and what must run before it: what its steps read, and for a step not
-    linked, the step not linked written before it. A group's place is its
-    last step's. The ids are unique."""
+    """Each step, or linked group, with its place and what must run before
+    it: what its steps read, and for a step not linked, the step not linked
+    written before it. A group's place is its last step's."""
     found: dict[str, tuple[int, set[str]]] = {}
     for index, (step, reads) in enumerate(steps):
         key = group_of.get(step, step)
@@ -655,16 +583,23 @@ def needs(
 def run_order(
     steps: Sequence[tuple[str, Collection[str]]], group_of: Mapping[str, str]
 ) -> list[str]:
-    """The steps, each linked group as one by its id, in the order they run:
-    each group after what it needs, the rest as written. Where nothing can
-    run next, the rest follow by place; the save refuses that."""
+    """The steps, each linked group as one, in the order they run. Where
+    nothing can run next, the rest follow by place; the save refuses that."""
     found = needs(steps, group_of)
+    sorter = TopologicalSorter({key: wanted & found.keys() for key, (_, wanted) in found.items()})
+    with suppress(CycleError):
+        sorter.prepare()
     placed: list[str] = []
-    while len(placed) < len(found):
-        left = [key for key in found if key not in placed]
-        ready = [key for key in left if found[key][1] & found.keys() <= set(placed)]
-        placed.append(min(ready or left, key=lambda key: found[key][0]))
-    return placed
+    ready = [(found[key][0], key) for key in sorter.get_ready()]
+    heapq.heapify(ready)
+    while ready:
+        _, key = heapq.heappop(ready)
+        placed.append(key)
+        sorter.done(key)
+        for each in sorter.get_ready():
+            heapq.heappush(ready, (found[each][0], each))
+    rest = sorted((key for key in found if key not in placed), key=lambda key: found[key][0])
+    return placed + rest
 
 
 def step_reference(raw: object) -> Reference | None:
@@ -678,7 +613,6 @@ def step_reference(raw: object) -> Reference | None:
 
 
 def step_reads(raw: object, at: Path = ()) -> list[tuple[Path, str]]:
-    """Each step `raw` reads, with the keys it is read at."""
     if isinstance(raw, dict):
         return [found for key, each in raw.items() for found in step_reads(each, (*at, key))]
     if isinstance(raw, list):
@@ -715,9 +649,6 @@ PIPES = "/pipes"
 
 @dataclass(frozen=True, slots=True)
 class Pipe:
-    """One way of the link at `link` in `links:`: `writer` writes to
-    `written`, which `reader` reads from `read`."""
-
     link: int
     writer: str
     reader: str
@@ -740,37 +671,5 @@ WORKFLOW_WHAT = "the workflow"
 
 
 def run_workflow_of(request: Mapping[str, Any]) -> RunWorkflow:
-    """The workflow request (6.7). Raises `InvalidDefinition` listing every
-    problem with its path.
-    """
-    return validate(RunWorkflow, WORKFLOW_WHAT, dict(request), ())
-
-
-__all__ = [
-    "EXEC",
-    "FORGE_INPUTS",
-    "MAX_PROGRAMS",
-    "PROGRAM_NAME",
-    "REFERENCE_ALONE",
-    "RESERVED_NAMES",
-    "BadReference",
-    "Pipe",
-    "Reference",
-    "RunInput",
-    "RunOutput",
-    "RunStep",
-    "RunWorkflow",
-    "WorkflowRef",
-    "link_pairs",
-    "linked_groups",
-    "parse_reference",
-    "parse_workflow_ref",
-    "pipes",
-    "reserved_message",
-    "run_workflow_of",
-    "steps_of",
-    "typed_code",
-    "validate_version",
-    "version_number",
-    "whole_reference",
-]
+    """Raises `InvalidDefinition` listing every problem with its path."""
+    return validate(RunWorkflow, WORKFLOW_WHAT, dict(request))

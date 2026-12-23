@@ -1,17 +1,6 @@
-"""The organiser's and the contestant's whole path against the real Forgejo,
-over a `Setup` built on `ForgejoForge`, the fake CI and the test Postgres.
-A person asks for an org and the poller makes it; as the org's admin they
-ask for a contest and a task and the poller makes those; they save the starter
-request with one change and the statement written, and it is published
-once its toolchains are prepared, forge's workflow files built again with
-them; a bad save is a draft with its errors and no new tag. Once that
-publication's check has passed, the contest is published and running, a
-second person registers and is approved, the poller opens their desk and a
-place for the published task that they write, they read the contest's home
-and the task's statement, a visitor reads the same statement, a task
-published afterwards gets its place, and removing the contestant takes their
-access away and keeps the repositories. Everything made at the forge is
-removed afterwards.
+"""The organiser's and the entrant's whole path against the real Forgejo,
+over a `Setup` built on `ForgejoGitHost`, the fake CI and the test Postgres.
+Everything made at Forgejo is removed afterwards.
 """
 
 from collections.abc import Iterator
@@ -20,11 +9,8 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import update
 
-from forge.db.tables import Grading
 from forge.domain.content import Edit
-from forge.domain.grading import GradingStatus
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, OrgId, TaskId
 from forge.domain.names import EntrantOwner
@@ -41,11 +27,11 @@ from forge.services import (
     files,
     landing,
     orgs,
-    pipelines,
+    release,
     sessions,
     tasks,
 )
-from forge.services.task_save import Draft, Preparing, preparing
+from forge.services.tasks.save import Draft, Preparing, prepare
 from forge.testing import CLASSIC, classic_task, request_text, save_task
 from tests.live.conftest import (
     LIVE,
@@ -54,6 +40,7 @@ from tests.live.conftest import (
     delete_user,
     make_user,
 )
+from tests.services.conftest import checked
 
 pytestmark = LIVE
 
@@ -76,8 +63,8 @@ def person(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
 
 
 @pytest.fixture
-def contestant(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
-    made = make_user(admin, f"live-contestant-{stamp}")
+def entrant_account(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
+    made = make_user(admin, f"live-entrant-{stamp}")
     yield made
     delete_user(admin, made["login"])
 
@@ -86,7 +73,7 @@ async def _signed_in(setup: Setup, admin: httpx.Client, person: dict[str, Any]) 
     async with setup.unit_of_work() as ctx:
         return await sessions.create(
             ctx,
-            user=await ctx.forge.identity.find_user(int(person["id"])),
+            user=await ctx.adapters.identity.find_user(int(person["id"])),
             credential=credential_of(admin, str(person["login"])),
             ip=None,
             user_agent=None,
@@ -105,23 +92,6 @@ def _running(title: str) -> bytes:
     ).encode()
 
 
-async def _checked(setup: Setup, task: TaskId) -> None:
-    """Each save row of `task` ended `done` with every run accepted, as its
-    save pipeline would, and the publication it checks taken over. A
-    publication whose plan checks at the save is not the task's until then,
-    and a contest will not open on it. The CI here is the fake, so no run
-    reports; the browser tests check a save for real."""
-    async with setup.unit_of_work() as ctx:
-        await ctx.db.execute(
-            update(Grading)
-            .where(Grading.task_id == task, Grading.pipeline == "save")
-            .values(status=GradingStatus.DONE, result={"schema_version": 6, "runs": []})
-        )
-    async with setup.unit_of_work() as ctx:
-        await pipelines.take_over(ctx, task)
-    await setup.settle()
-
-
 def _permission(admin: httpx.Client, org: str, repo: str, login: str) -> str:
     found = admin.get(f"/api/v1/repos/{org}/{repo}/collaborators/{login}/permission")
     assert found.status_code == 200, found.text
@@ -133,7 +103,7 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     admin: httpx.Client,
     org: str,
     person: dict[str, Any],
-    contestant: dict[str, Any],
+    entrant_account: dict[str, Any],
 ) -> None:
     session = await _signed_in(live_setup, admin, person)
 
@@ -150,12 +120,14 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
 
     # A new task holds its title alone; its organiser picks the workflow,
     # here a copy of the classic one in the org.
-    workflow = await live_setup.forge.workflows.create_workflow(PLATFORM, org, "classic", CLASSIC)
-    await live_setup.forge.workflows.create_workflow_version(PLATFORM, workflow, "v6")
-    head = await live_setup.forge.content.list_files(PLATFORM, task)
+    workflow = await live_setup.adapters.workflows.create_workflow(
+        PLATFORM, org, "classic", CLASSIC
+    )
+    await live_setup.adapters.workflows.create_workflow_version(PLATFORM, workflow, "v6")
+    head = await live_setup.adapters.content.list_files(PLATFORM, task)
     request, given = classic_task("Sum of Two")
     request["workflow"] = f"{org}/classic@v6"
-    # A contest opens only with every task's statement written (C5).
+    # A contest opens only with every task's statement written.
     saved = await save_task(
         live_setup,
         organiser,
@@ -172,7 +144,8 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     # are prepared, in the background.
     assert isinstance(saved, Preparing)
     await live_setup.settle()
-    prepared = await preparing.read(live_setup, organiser, task)
+    prepared = await prepare.read(live_setup, organiser, task)
+    assert prepared is not None
     assert prepared.status == "ready", prepared
     assert prepared.result is not None
     assert (prepared.result["number"], prepared.result["grading_changed"]) == (1, False)
@@ -193,7 +166,7 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     ]
     assert commits[-1]["sha"] == saved.version
 
-    head = await live_setup.forge.content.list_files(PLATFORM, task)
+    head = await live_setup.adapters.content.list_files(PLATFORM, task)
     request["workflow"] = f"{org}/classic@v9"
     broken = await save_task(
         live_setup,
@@ -210,30 +183,33 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     assert state.latest is not None
     assert state.latest.number == 1
 
-    await _checked(live_setup, task)
+    # The CI here is the fake, so no pipeline ends the save's checks.
+    await checked(live_setup, task)
     settings = await files.read(live_setup, organiser, contest, "contest.yaml")
     await files.write(
         live_setup, organiser, contest, "contest.yaml", _running("Spring"), settings.token
     )
-    entrant = await _signed_in(live_setup, admin, contestant)
-    registered = await entrants.register(live_setup, entrant, contest)
+    entrant = await _signed_in(live_setup, admin, entrant_account)
+    registered = await entrants.register(
+        live_setup, await release.seen(live_setup, entrant, contest)
+    )
     assert registered.status is Status.PENDING
     approved = await entrants.approve(live_setup, organiser, contest, registered.id)
     assert approved.status is Status.APPROVED
 
-    login, owner = str(contestant["login"]), EntrantOwner(registered.id).segment
+    login, owner = str(entrant_account["login"]), EntrantOwner(registered.id).segment
     place = f"spring.sum.{owner}.sub"
     assert admin.get(f"/api/v1/repos/{org}/{place}").status_code == 404
-    workspace = live_setup.forge.workspaces.workspace_of(contest, EntrantOwner(registered.id))
-    await live_setup.forge.workspaces.open_submission_place(
-        workspace, task, [int(contestant["id"])]
+    workspace = live_setup.adapters.workspaces.workspace_of(contest, EntrantOwner(registered.id))
+    await live_setup.adapters.workspaces.open_submission_place(
+        workspace, task, [int(entrant_account["id"])]
     )
     assert _permission(admin, org, place, login) == "write"
     mine = (await entrants.mine(live_setup, entrant, contest)).entrant
     assert mine is not None and mine.status is Status.APPROVED
-    home = await contest_home.home(live_setup, entrant, contest)
+    home = await contest_home.home(live_setup, await release.seen(live_setup, entrant, contest))
     assert [entry.task for entry in home.tasks] == [task]
-    page = await contest_home.task(live_setup, entrant, task)
+    page = await contest_home.task(live_setup, await release.seen_task(live_setup, entrant, task))
     public = await landing.statement(live_setup, task)
     assert page.statement == public.statement
     assert page.submissions.max == 50

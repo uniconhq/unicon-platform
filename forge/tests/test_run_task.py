@@ -1,14 +1,10 @@
-"""A task (SIMPLER-CORE.md 8 and 9): the islands, cartpole and tour
-tasks parse into their runs, keys and early runs; each test is one run,
-in order, and keys the entrant's part it runs by its number; each
-refusal of 8.5 and 9.5 names its path; a run keeps its id across
-versions; what the entrant could set is marked self-reported; what is
-shown when, and what was shown, is read from `show`; and a check gives
-what the entrant does and expects what the task can get, a file only a
-check names never shown.
+"""A task: the islands, cartpole and tour tasks parse into their runs, keys
+and early runs; each refusal names its path; and what is shown when is read
+from `show`.
 """
 
 from collections.abc import Mapping
+from dataclasses import replace
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
@@ -30,7 +26,6 @@ from forge.domain.primitives import PrimitiveDeclaration, exec_declaration
 from forge.domain.run_task import (
     MOST_RUNS,
     ProgramValue,
-    RunsFile,
     RunTask,
     RunTaskCheck,
     ShownUnder,
@@ -48,9 +43,9 @@ from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
 from forge.domain.types import Type
 from forge.domain.workflow_definition import RunWorkflow, run_workflow_of
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
-from forge.services.entrant_view import shown_now
-from forge.testing import RUN_WORKFLOWS, check_written
-from tests.conftest import sibling
+from forge.services.publications.entrant_view import shown_now
+from forge.testing import check_written
+from tests.conftest import RUN_WORKFLOWS
 
 
 @pytest.fixture(scope="module")
@@ -60,11 +55,9 @@ def primitives() -> dict[str, PrimitiveDeclaration]:
     }
 
 
-def deployed(ref: str) -> tuple[str, dict[str, bytes]]:
-    """A run workflow's `request.yaml` and its files, from deploy's dev
-    seed.
-    """
-    top = sibling("deploy", RUN_WORKFLOWS[ref])
+def built_in(ref: str) -> tuple[str, dict[str, bytes]]:
+    """A run workflow's `request.yaml` and its files."""
+    top = RUN_WORKFLOWS[ref]
     held = {
         str(path.relative_to(top)): path.read_bytes()
         for path in top.rglob("*")
@@ -300,7 +293,7 @@ def check(
     paths: frozenset[str],
     *,
     manifests: Mapping[str, bytes] | None = None,
-    previous: RunsFile | None = None,
+    previous: RunTask | None = None,
     submitted: bool = False,
 ) -> RunTaskCheck:
     definition = parse_task(task)
@@ -322,7 +315,7 @@ def check(
 def islands(
     primitives: Mapping[str, PrimitiveDeclaration], task: str = ISLANDS, **kw: Any
 ) -> RunTaskCheck:
-    workflow, files = deployed("unicon/classic@v6")
+    workflow, files = built_in("unicon/classic@v6")
     return check(primitives, task, workflow, files, kw.pop("paths", ISLANDS_PATHS), **kw)
 
 
@@ -339,14 +332,20 @@ def tour(
 
 
 def ok(found: RunTaskCheck) -> RunTask:
-    assert found.problems == []
+    assert found.problems == [] and found.refused == []
     assert found.task is not None
     return found.task
 
 
 def at(found: RunTaskCheck, path: str) -> list[str]:
-    assert found.task is None
-    return [problem["message"] for problem in found.problems if path_text(problem["path"]) == path]
+    """What a save says at `path`: why there is no task, or the limits and
+    policy it refuses one for."""
+    assert (found.task is None) == bool(found.problems)
+    return [
+        problem["message"]
+        for problem in (*found.problems, *found.refused)
+        if path_text(problem["path"]) == path
+    ]
 
 
 def keys(task: RunTask) -> list[dict[str, object]]:
@@ -408,9 +407,6 @@ def test_cartpole_marks_what_the_entrants_weights_could_set(
 
     assert task.self_reported == {"reward": {"weights"}}
     assert task.self_reported_values() == {"reward", "windy"}
-    assert task.runs_file().self_reported == task.self_reported
-    # The save keeps the values it checked, which a result marks.
-    assert task.runs_file().self_reported_values == {"reward", "windy"}
 
 
 TITLED = """\
@@ -687,7 +683,7 @@ def test_a_task_has_at_most_so_many_runs(primitives: dict[str, PrimitiveDeclarat
     ]
 
 
-# 8.5: checked at the save
+# Checked at the save
 
 
 @pytest.mark.parametrize(
@@ -799,7 +795,7 @@ def test_a_step_needing_more_memory_than_any_machine_has_is_no_refusal(
 def test_the_entrants_inputs_stay_theirs_once_anyone_has_submitted(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    before = ok(islands(primitives)).runs_file()
+    before = ok(islands(primitives))
     text = ISLANDS.replace(
         "  language: {entrant: {options: [cpp, python], default: cpp}}\n", "  language: cpp\n"
     )
@@ -817,7 +813,9 @@ def test_the_entrants_inputs_stay_theirs_once_anyone_has_submitted(
 def test_an_entrant_inputs_type_stays_once_anyone_has_submitted(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    before = RunsFile((), {"code": (Type.FILE, None), "language": (Type.ENUM, None)}, {})
+    task = ok(islands(primitives))
+    code = replace(task.entrant["code"], type=Type.FILE)
+    before = replace(task, entrant={**task.entrant, "code": code})
 
     found = islands(primitives, previous=before, submitted=True)
 
@@ -886,6 +884,29 @@ def test_a_manifest_the_task_gives_is_read_and_its_values_checked(
         "outputs.moves, which only a number takes."
     ]
     assert at(judged(primitives, manifest=b"values: [1]\n"), "inputs.judge_manifest")
+
+
+def test_a_manifest_given_in_each_run_is_refused_at_the_row_that_names_it(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    task = JUDGED_TASK.replace("  judge_manifest: judge/program.yaml\n", "") + (
+        "runs:\n"
+        "  - {judge_manifest: judge/program.yaml}\n"
+        "  - {judge_manifest: other/program.yaml}\n"
+    )
+    found = check(
+        primitives,
+        task,
+        JUDGED,
+        {"request.yaml": JUDGED.encode()},
+        JUDGED_PATHS | {"other/program.yaml"},
+        manifests={"judge/program.yaml": JUDGE_MANIFEST, "other/program.yaml": b"values: [1]\n"},
+    )
+
+    assert at(found, "runs[1].judge_manifest") == [
+        "other/program.yaml, at values: This must be a set of named settings, not a single value."
+    ]
+    assert not at(found, "runs[0].judge_manifest")
 
 
 REPLAYED = """\
@@ -1076,7 +1097,7 @@ def test_the_judge_needs_a_longer_time_limit_than_its_peer(
     ]
 
 
-# 9.5: scoring checked at the save
+# Scoring checked at the save
 
 
 @pytest.mark.parametrize(
@@ -1396,7 +1417,7 @@ def test_a_number_is_one_key_however_it_is_written(
             CARTPOLE_TASK.replace("seed: 1}", "seed: 1.0}"),
         )
     )
-    plain = ok(cartpole(primitives, previous=pointed.runs_file()))
+    plain = ok(cartpole(primitives, previous=pointed))
 
     assert any("same as run 1" in message for message in at(twice, "runs[1]"))
     assert [run.id for run in plain.runs] == [run.id for run in pointed.runs]
@@ -1440,8 +1461,8 @@ def test_a_value_shown_always_reading_compiled_makes_no_run_early(
 def test_every_result_a_leaderboard_reads_of_a_task_is_listed_in_show_by_its_name(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    # A leaderboard reads a task's values and the facts (stage 5 section 6 item
-    # 124): each fact goes with the row, known as the submission is made,
+    # A leaderboard reads a task's values and the facts: each fact goes
+    # with the row, known as the submission is made,
     # or is a grading's, which show lists among its outputs.
     assert set(FACTS) == set(ROW_FACTS) | set(SHOWN_FACTS)
     assert not set(ROW_FACTS) & set(SHOWN_FACTS)
@@ -1631,7 +1652,7 @@ def test_a_release_makes_what_after_release_reads_early(
 
     assert task.early() == set(ids(task, 1, 2))
     assert task.early(released=True) == {run.id for run in task.runs}
-    assert [run.early for run in task.runs_file().runs] == [True, True, False, False]
+    assert [run.early for run in task.runs] == [True, True, False, False]
 
 
 def test_the_runs_file_keeps_the_runs_each_value_shown_during_the_contest_reads(
@@ -1772,7 +1793,7 @@ def mean(
 def test_an_exec_value_names_its_program_its_manifest_and_its_limits(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
-    workflow, files = deployed("unicon/classic@v6")
+    workflow, files = built_in("unicon/classic@v6")
     checked = check_run_workflow(
         workflow_of(workflow), primitives, WorkflowFiles(frozenset(files), files)
     )
@@ -2006,7 +2027,7 @@ def test_a_check_expecting_a_value_that_reads_a_mark_is_refused_at_the_save(
     found = islands(primitives, f"{marked}checks:\n  - {check}\n", paths=CHECK_PATHS)
 
     assert at(found, "checks[0].expect.review") == [
-        "review reads a mark staff enter, directly or through other values, and a check's "
+        "review reads a mark a manager enters, directly or through other values, and a check's "
         "made-up submission is never marked, so a check cannot expect it. Expect a value that "
         "reads no mark."
     ]
@@ -2052,9 +2073,9 @@ def test_a_self_reported_value_newly_shown_asks_again(
     hidden = ok(tour(primitives, text))
     shown = ok(tour(primitives, text.replace("values: [total]", "values: [claimed, total]")))
 
-    assert self_reported_question(hidden, hidden.runs_file()) is None
-    assert self_reported_question(shown, shown.runs_file()) is None
-    asked = self_reported_question(shown, hidden.runs_file())
+    assert self_reported_question(hidden, hidden) is None
+    assert self_reported_question(shown, shown) is None
+    asked = self_reported_question(shown, hidden)
     assert asked is not None and asked.startswith("claimed reads best,")
     assert "new or newly shown" in asked
     # The entrant's route is data the checker reads, not code in its box.

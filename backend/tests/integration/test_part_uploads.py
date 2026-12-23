@@ -1,15 +1,19 @@
 """Owner-bound multipart routes feed the existing task and workflow saves."""
 
+import asyncio
 import hashlib
+from typing import Any
 
 import httpx
 import pytest
-from forge.testing import FakeForge, Setup
+from fastapi import FastAPI
+from forge.api.types import Role
+from forge.testing import FakeAdapters, Setup
 
-from tests.integration.conftest import ORIGIN, TASK, run_contest, sign_in_as
+from tests.integration.conftest import ORIGIN, SUM, TASK, run_contest, sign_in_as, starting
 
 
-async def _sent(client: httpx.AsyncClient, forge: FakeForge, base: str, body: bytes) -> str:
+async def _sent(client: httpx.AsyncClient, fake: FakeAdapters, base: str, body: bytes) -> str:
     started = await client.post(
         base,
         json={"path": "data.bin", "size": len(body), "sha256": hashlib.sha256(body).hexdigest()},
@@ -20,7 +24,7 @@ async def _sent(client: httpx.AsyncClient, forge: FakeForge, base: str, body: by
     assert isinstance(upload, str)
     signed = await client.post(f"{base}/{upload}/sign", json={"numbers": [1]}, headers=ORIGIN)
     assert signed.status_code == 200, signed.text
-    forge.objects.put(signed.json()["1"], body)
+    fake.objects.put(signed.json()["1"], body)
     current = await client.get(f"{base}/{upload}")
     assert [part["number"] for part in current.json()["parts"]] == [1]
     assert [row["id"] for row in (await client.get(base)).json()] == [upload]
@@ -36,16 +40,16 @@ async def _sent(client: httpx.AsyncClient, forge: FakeForge, base: str, body: by
 
 
 async def test_task_parts_are_stored_before_the_existing_file_save_uses_them(
-    client: httpx.AsyncClient, world: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
     await run_contest(client, visibility="everyone")
     base = f"{TASK}/organise/part-uploads"
     upload = await _sent(client, world, base, b"task data")
     await held_setup.settle()
     assert (await client.get(f"{base}/{upload}")).json()["status"] == "stored"
-    saved = await client.put(
-        f"{TASK}/files/data.bin",
-        json={"upload": upload, "token": None, "confirm": True},
+    saved = await client.post(
+        f"{TASK}/save",
+        json={"changes": [{"path": "data.bin", "upload": upload, "token": None}], "confirm": True},
         headers=ORIGIN,
     )
     assert saved.status_code == 200, saved.text
@@ -54,8 +58,34 @@ async def test_task_parts_are_stored_before_the_existing_file_save_uses_them(
     assert world.objects.uploads == {}
 
 
+async def test_a_copy_the_last_process_left_is_open_again_as_the_app_starts(
+    app: FastAPI,
+    client: httpx.AsyncClient,
+    world: FakeAdapters,
+    held_setup: Setup,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    going = asyncio.Event()
+    store = world.uploads.store
+
+    async def slow(*args: Any, **kwargs: Any) -> None:
+        await going.wait()
+        await store(*args, **kwargs)
+
+    monkeypatch.setattr(world.uploads, "store", slow)
+    base = f"{TASK}/organise/part-uploads"
+    upload = await _sent(client, world, base, b"task data")
+
+    async with starting(app, monkeypatch):
+        listed = (await client.get(base)).json()
+
+    assert [(row["id"], row["status"]) for row in listed] == [(upload, "open")]
+    going.set()
+    await held_setup.settle()
+
+
 async def test_workflow_parts_are_stored_before_the_existing_draft_uses_them(
-    client: httpx.AsyncClient, acme: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, acme: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, acme, 8)
     assert (
@@ -83,7 +113,7 @@ async def test_workflow_parts_are_stored_before_the_existing_draft_uses_them(
 
 @pytest.mark.parametrize("operation", ["read", "sign", "finish", "abort"])
 async def test_another_owner_cannot_operate_a_task_transfer(
-    client: httpx.AsyncClient, world: FakeForge, operation: str
+    client: httpx.AsyncClient, world: FakeAdapters, operation: str
 ) -> None:
     await run_contest(client)
     base = f"{TASK}/organise/part-uploads"
@@ -93,6 +123,7 @@ async def test_another_owner_cannot_operate_a_task_transfer(
     assert started.status_code == 201
     upload = started.json()["id"]
     assert isinstance(upload, str)
+    await world.orgs.grant_role(20, SUM, Role.MANAGER)
     await sign_in_as(client, world, 20)
     if operation == "read":
         result = await client.get(f"{base}/{upload}")

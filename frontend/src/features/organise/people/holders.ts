@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { byPlace } from '@/api/place';
 import { $api, widenQuery } from '@/api/query';
-import type { Holder, RoleName } from '@/api/types';
-import type { RolePlace } from '../roles';
+import type { Holder } from '@/api/schema';
+import type { RoleName } from '@/api/types';
+import type { RolePlace } from '../shared/roles';
 
 const ORG = '/api/v1/orgs/{org}/roles';
 const CONTEST = '/api/v1/orgs/{org}/contests/{contest}/roles';
@@ -22,8 +23,7 @@ export function useHolders(place: RolePlace, { enabled }: { enabled: boolean }) 
 }
 
 /**
- * Give someone a role at the place, which moves them from the one they hold
- * directly there, and take every role they hold directly there away. Every
+ * Giving a role moves someone from the one they hold directly there. Every
  * mutation exists on every render, since hooks cannot be chosen between.
  */
 export function useRoleChanges(place: RolePlace) {

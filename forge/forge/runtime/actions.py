@@ -5,10 +5,6 @@ and closes the transaction either way. Called with a `Context`, as another
 service calls it, it runs straight through inside the caller's unit of
 work. A service function without the mark is a building block, and only
 another part of the package, which holds a `Context`, can call it.
-
-An action opens its unit of work on the setup the process holds, unless it
-is handed another setup as its first argument, which is how a test runs one
-against a setup of its own.
 """
 
 import functools
@@ -40,10 +36,6 @@ class Action[**P, R](Protocol):
 
 
 def action[**P, R](work: Callable[Concatenate[Context, P], Awaitable[R]]) -> Action[P, R]:
-    """Mark `work` as an action. It is written once, with a `Context` first,
-    and callable in the three ways `Action` describes.
-    """
-
     @functools.wraps(work)
     async def run(*args: Any, **kwargs: Any) -> Any:
         first = args[0] if args else None

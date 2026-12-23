@@ -1,11 +1,6 @@
 """What a visitor with no session reads: the contests that are for everyone
-and published, each with the tasks released now, labelled by their place in
-the contest, and a released task's statement. A contest that is not for
-everyone and a task that is not visible are
-no such contest or task, as for one that is not there, and everything is
-read as the platform. The list starts from every contest as this process
-read it at most half a minute ago, and a contest's settings saved through
-the platform show there at once.
+and published, each with the tasks released now, and a released task's
+statement. Everything is read as the platform.
 """
 
 import pytest
@@ -15,7 +10,8 @@ from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.roles import Role, Scope
 from forge.runtime.setup import Setup
-from forge.services import contests, entrant_view, files, landing
+from forge.services import contests, files, landing
+from forge.services.publications import entrant_view
 from forge.testing import FakeClock
 from tests.services.conftest import (
     ACME,

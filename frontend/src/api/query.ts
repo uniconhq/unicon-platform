@@ -1,7 +1,7 @@
 import createQueryClient from 'openapi-react-query';
 import type { QueryFunction, QueryKey, UseQueryResult } from '@tanstack/react-query';
 import { apiClient } from './client';
-import { type ApiError, toApiError } from './problem';
+import { type ApiError, isRefusal, toApiError } from './problem';
 
 export const $api = createQueryClient(apiClient);
 
@@ -19,10 +19,14 @@ export type QueryView<T> =
   | { state: 'error'; error: ApiError; retry: () => void }
   | { state: 'ready'; data: T };
 
-/** A failed refetch keeps the last answer, so one missed poll shows no error. */
+/**
+ * A failed refetch keeps the last answer, so one missed poll shows no error;
+ * a refused one does not, as what it held is no longer the reader's to see.
+ */
 export function queryView<T>(query: UseQueryResult<T, unknown>): QueryView<T> {
   if (query.isPending) return { state: 'loading' };
-  if (query.data !== undefined) return { state: 'ready', data: query.data };
+  if (query.data !== undefined && !isRefusal(query.error))
+    return { state: 'ready', data: query.data };
   if (query.isError) {
     return {
       state: 'error',
@@ -31,9 +35,4 @@ export function queryView<T>(query: UseQueryResult<T, unknown>): QueryView<T> {
     };
   }
   return { state: 'ready', data: query.data };
-}
-
-/** Whether the server refused the read, as it does a list the caller may not read. */
-export function isRefused(view: QueryView<unknown>): boolean {
-  return view.state === 'error' && view.error.code === 'forbidden';
 }

@@ -1,14 +1,6 @@
 """The save, which is how a task is published, through the routes: the whole
-organiser path from an org through the poller to a publication number; a
-save of the statement that does not change how the task grades; a save
-that does not check, kept as a draft with its errors, which the task then
-shows; the refusals, `task.yaml` written as a file, a manager's change to an
-admin-only file and a grading change while the contest runs, which the same
-save confirmed publishes; a change kept as a draft and published by an
-empty confirmed save; a stale token answered as a conflict; and a removal,
-a path with its token and `remove`, which takes a test's files out with its
-run or replaces them by files of other names, is checked as any other
-state, and is refused as an edit is.
+organiser path from an org through the poller to a publication number, a save
+kept as a draft, the refusals, and a removal.
 """
 
 import re
@@ -19,7 +11,7 @@ import httpx
 import pytest
 import yaml
 from forge.api.types import Role
-from forge.testing import FakeForge, Setup, classic_task, request_text, seed_classic
+from forge.testing import FakeAdapters, Setup, classic_task, request_text, seed_classic
 
 from tests.integration.conftest import (
     CONTEST,
@@ -82,10 +74,10 @@ async def _request(client: httpx.AsyncClient, old: str, new: str) -> dict[str, A
 
 
 async def test_the_organiser_path_from_an_org_to_a_publication(
-    client: httpx.AsyncClient, forge: FakeForge, held_setup: Setup
+    client: httpx.AsyncClient, fake: FakeAdapters, held_setup: Setup
 ) -> None:
-    await seed_classic(forge)
-    await sign_in(client, forge)
+    await seed_classic(fake)
+    await sign_in(client, fake)
     assert (await client.post("/api/v1/orgs", json={"name": "acme"}, headers=ORIGIN)).is_success
     await client.post(f"{ORG}/contests", json={"name": "spring"}, headers=ORIGIN)
     await client.post(f"{CONTEST}/tasks", json={"name": "sum"}, headers=ORIGIN)
@@ -126,12 +118,12 @@ async def test_the_organiser_path_from_an_org_to_a_publication(
         (1, False),
         (2, False),
     ]
-    # The forge's id for a publication is built from keys, which stay home.
+    # Forgejo's id for a publication is built from keys, which stay home.
     assert all("id" not in entry for entry in published)
 
 
 async def test_a_decimal_in_the_request_reads_back_as_a_number_and_stays_one(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     half = await _request(client, "time_limit: 2", "time_limit: 1.5")
     assert (await _save(client, request=half, keep_as_draft=True)).status_code == 200
@@ -144,7 +136,7 @@ async def test_a_decimal_in_the_request_reads_back_as_a_number_and_stays_one(
 
 
 async def test_task_yaml_written_as_a_file_is_refused_naming_the_path(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     refused = await _save(client, await _edit(client, "task.yaml", "sum", "Sum"))
 
@@ -155,7 +147,7 @@ async def test_task_yaml_written_as_a_file_is_refused_naming_the_path(
 
 
 async def test_a_file_where_the_ci_reads_workflows_is_refused(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     refused = await _save(client, _change(".forgejo/workflows/run.yml", "on: push\n", None))
 
@@ -165,7 +157,7 @@ async def test_a_file_where_the_ci_reads_workflows_is_refused(
 
 
 async def test_a_managers_change_to_the_statement_is_refused(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await sum_task.orgs.grant_role(8, SUM, Role.MANAGER)
     await sign_in_as(client, sum_task, 8)
@@ -178,7 +170,7 @@ async def test_a_managers_change_to_the_statement_is_refused(
 
 
 @pytest.fixture
-async def running(client: httpx.AsyncClient, sum_task: FakeForge) -> FakeForge:
+async def running(client: httpx.AsyncClient, sum_task: FakeAdapters) -> FakeAdapters:
     """The task published once, in a contest running around the fake clock."""
     await run_contest(client)
     await publish(client)
@@ -186,7 +178,7 @@ async def running(client: httpx.AsyncClient, sum_task: FakeForge) -> FakeForge:
 
 
 async def test_a_grading_change_while_the_contest_runs_asks_first(
-    client: httpx.AsyncClient, running: FakeForge
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     faster = await _request(client, "time_limit: 2", "time_limit: 1")
 
@@ -217,7 +209,7 @@ async def test_a_grading_change_while_the_contest_runs_asks_first(
 
 
 async def test_a_confirmation_asked_about_another_head_is_asked_again(
-    client: httpx.AsyncClient, running: FakeForge
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     statement = await _edit(client, "statement.md", "Add", "Now add")
     asked = await _save(client, statement)
@@ -243,22 +235,31 @@ async def _written_as_asked(
     return await client.request(method, url, json=confirmed, headers=ORIGIN)
 
 
-async def test_a_file_written_while_the_contest_runs_asks_and_is_confirmed(
-    client: httpx.AsyncClient, running: FakeForge
+async def test_a_file_saved_while_the_contest_runs_asks_and_is_confirmed(
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     statement = await read(client, f"{TASK}/files/statement.md")
 
     written = await _written_as_asked(
         client,
-        "PUT",
-        f"{TASK}/files/statement.md",
-        {"encoding": "utf-8", "content": "Now add.\n", "token": statement["token"]},
+        "POST",
+        f"{TASK}/save",
+        {
+            "changes": [
+                {
+                    "path": "statement.md",
+                    "encoding": "utf-8",
+                    "content": "Now add.\n",
+                    "token": statement["token"],
+                }
+            ]
+        },
     )
     assert (written.status_code, written.json()["number"]) == (200, 2), written.text
 
 
 async def test_a_change_to_the_statement_or_what_is_shown_while_the_contest_runs_asks_first(
-    client: httpx.AsyncClient, running: FakeForge
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     statement = await _edit(client, "statement.md", "Add", "Now add")
 
@@ -283,7 +284,7 @@ async def test_a_change_to_the_statement_or_what_is_shown_while_the_contest_runs
 
 
 async def test_a_change_kept_as_a_draft_is_published_by_an_empty_confirmed_save(
-    client: httpx.AsyncClient, running: FakeForge
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     faster = await _request(client, "time_limit: 2", "time_limit: 1")
 
@@ -303,7 +304,7 @@ async def test_a_change_kept_as_a_draft_is_published_by_an_empty_confirmed_save(
 
 
 async def test_a_task_restored_to_an_older_version_asks_first_and_publishes_it_again(
-    client: httpx.AsyncClient, running: FakeForge
+    client: httpx.AsyncClient, running: FakeAdapters
 ) -> None:
     before = (await client.get(TASK)).json()["head"]
     faster = await _save(
@@ -332,7 +333,7 @@ async def test_a_task_restored_to_an_older_version_asks_first_and_publishes_it_a
 
 
 async def test_a_save_with_a_stale_token_is_a_conflict(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     edit = await _edit(client, "statement.md", "Write", "One. Write")
     await _save(client, edit)
@@ -366,7 +367,7 @@ SECOND = "- input: tests/2.in\n  answer: tests/2.ans\n"
 
 
 async def test_a_save_removes_a_test_and_its_publication_names_the_removal(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await publish(client)
     added = await _save(
@@ -376,7 +377,7 @@ async def test_a_save_removes_a_test_and_its_publication_names_the_removal(
         request=await _request(client, RUNS, f"{RUNS}{SECOND}"),
     )
     assert added.json()["number"] == 2, added.text
-    # #625: the publication takes over once its save's steps are run.
+    # The publication takes over once its save's steps are run.
     await run_pipelines(client, pipelines=("save",))
 
     removed = await _save(
@@ -396,7 +397,7 @@ async def test_a_save_removes_a_test_and_its_publication_names_the_removal(
 
 
 async def test_a_test_is_replaced_by_one_with_other_file_names(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await publish(client)
 
@@ -416,7 +417,7 @@ async def test_a_test_is_replaced_by_one_with_other_file_names(
 
 
 async def test_removing_every_run_keeps_the_save_as_a_draft(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await publish(client)
 
@@ -436,7 +437,7 @@ async def test_removing_every_run_keeps_the_save_as_a_draft(
 
 
 async def test_a_removal_with_a_stale_token_is_a_conflict(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     await _save(client, _change("public/hint.txt", "One.\n", None))
     stale = _removal("public/hint.txt", await _token(client, "public/hint.txt"))
@@ -450,7 +451,7 @@ async def test_a_removal_with_a_stale_token_is_a_conflict(
 
 
 async def test_a_managers_removal_of_the_statement_is_refused(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     token = await _token(client, "statement.md")
     await sum_task.orgs.grant_role(8, SUM, Role.MANAGER)
@@ -473,7 +474,7 @@ async def test_a_managers_removal_of_the_statement_is_refused(
     ids=["no-token", "with-content", "with-upload", "nothing"],
 )
 async def test_a_removal_is_a_path_and_its_token_and_nothing_else(
-    client: httpx.AsyncClient, sum_task: FakeForge, change: dict[str, Any]
+    client: httpx.AsyncClient, sum_task: FakeAdapters, change: dict[str, Any]
 ) -> None:
     refused = await _save(client, change)
 
@@ -483,7 +484,7 @@ async def test_a_removal_is_a_path_and_its_token_and_nothing_else(
 
 
 async def test_a_path_named_twice_in_one_save_is_a_validation_error(
-    client: httpx.AsyncClient, sum_task: FakeForge
+    client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     refused = await _save(
         client, _change("notes.md", "one", None), _change("notes.md", "two", None)

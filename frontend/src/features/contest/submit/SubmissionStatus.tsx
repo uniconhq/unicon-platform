@@ -5,7 +5,6 @@ import { DELAYED_SENTENCE, cancelReason } from '@/ui/scored/scored-text';
 import { overLimitSentence } from '@/ui/scored/scored-text';
 
 /**
- * Where a submission stands as one badge, or a line saying it has no grading.
  * A submission the organisers cancelled shows their sentence under the badge,
  * and a delayed one, or one past the task's limit, says what that means.
  */

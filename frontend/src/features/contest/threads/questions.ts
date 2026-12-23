@@ -1,5 +1,5 @@
 import { $api } from '@/api/query';
-import { useFallbackPoll } from '@/live';
+import { readWhile } from '@/lib/unfinished';
 
 export const QUESTIONS = '/api/v1/orgs/{org}/contests/{contest}/questions';
 
@@ -11,6 +11,11 @@ export function useMyQuestions(org: string, contest: string) {
     'get',
     QUESTIONS,
     { params: { path: { org, contest } } },
-    { refetchInterval: useFallbackPoll(30_000) },
+    {
+      refetchInterval: (query) =>
+        readWhile(
+          query.state.data?.some(({ answered, closed }) => !answered && !closed),
+        ),
+    },
   );
 }

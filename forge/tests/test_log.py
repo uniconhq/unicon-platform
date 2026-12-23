@@ -19,12 +19,12 @@ def test_a_record_is_one_json_object_with_named_fields(
 ) -> None:
     caplog.set_level(logging.INFO)
 
-    get_logger("forge.test").info("workspace.opened", contestant="c-1", attempt=2)
+    get_logger("forgejo.test").info("workspace.opened", entrant="c-1", attempt=2)
 
     (record,) = logged(caplog, "workspace.opened")
     assert record["level"] == "INFO"
-    assert record["logger"] == "forge.test"
-    assert record["contestant"] == "c-1"
+    assert record["logger"] == "forgejo.test"
+    assert record["entrant"] == "c-1"
     assert record["attempt"] == 2
     assert record["time"].endswith("+00:00")
 
@@ -34,7 +34,7 @@ def test_a_secret_logged_on_purpose_comes_out_masked(
 ) -> None:
     caplog.set_level(logging.INFO)
 
-    get_logger("forge.test").warning(
+    get_logger("forgejo.test").warning(
         "token.seen", token=SecretStr("gho_live_token"), nested={"key": SecretStr("k")}
     )
 
@@ -50,7 +50,7 @@ def test_an_exception_record_carries_the_traceback(caplog: pytest.LogCaptureFixt
     try:
         raise ValueError("boom")
     except ValueError:
-        get_logger("forge.test").exception("pass.failed", name="drift")
+        get_logger("forgejo.test").exception("pass.failed", name="drift")
 
     (record,) = logged(caplog, "pass.failed")
     assert record["name"] == "drift"

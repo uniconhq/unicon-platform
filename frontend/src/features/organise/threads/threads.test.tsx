@@ -1,12 +1,23 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
-import type { Announcement, Clarification } from '@/api/types';
+import { delay, http, HttpResponse } from 'msw';
+import { expectNoWordsWhileSent } from '@/test/sending';
+import type { Announcement, Question } from '@/api/schema';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
-import { announcement, question, server, signedIn } from '@/test/server';
-import { organisedEntrant } from '@/test/contestant';
+import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
+import {
+  afterAnswers,
+  announcement,
+  problem,
+  question,
+  server,
+  signedIn,
+} from '@/test/server';
+import { organisedEntrant } from '@/test/entrant';
 import { taskRequestOf } from '@/test/organiser';
+import { nth } from '@/test/nth';
 
 const CONTEST_API = '/api/v1/orgs/:org/contests/:contest';
 
@@ -45,7 +56,15 @@ describe("a contest's announcements, for its organisers", () => {
     await userEvent.click(
       within(form).getByRole('button', { name: 'Post announcement' }),
     );
-    await waitFor(() => expect(sent).toEqual([{ title: 'Lunch', body: 'At noon.' }]));
+    await waitFor(() =>
+      expect(sent).toEqual([
+        {
+          title: 'Lunch',
+          body: 'At noon.',
+          idempotency_key: expect.stringMatching(/^[A-Za-z0-9_-]{8,128}$/) as string,
+        },
+      ]),
+    );
     expect(await screen.findByText('Lunch')).toBeVisible();
 
     await userEvent.click(screen.getByRole('button', { name: 'Close Welcome' }));
@@ -56,7 +75,7 @@ describe("a contest's announcements, for its organisers", () => {
       'Entrants will no longer see “Welcome” on the contest’s page.',
     );
     expect(asked).toHaveTextContent('you can reopen it');
-    const list = screen.getAllByRole('list', { name: 'Announcements' })[0]!;
+    const list = nth(screen.getAllByRole('list', { name: 'Announcements' }), 0);
     expect(within(list).queryByText(/· closed/)).toBeNull();
     await userEvent.click(within(asked).getByRole('button', { name: 'Close it' }));
 
@@ -69,7 +88,28 @@ describe("a contest's announcements, for its organisers", () => {
     expect(within(list).getByRole('button', { name: 'Close Welcome' })).toBeVisible();
   });
 
-  it('says closing a public answer takes it from the entrant who asked (M62)', async () => {
+  it('asks before leaving with an announcement not posted, and leaves at once after posting it', async () => {
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/announcements`, () => HttpResponse.json([])),
+      http.post(`${CONTEST_API}/announcements`, () =>
+        HttpResponse.json(announcement(), { status: 201 }),
+      ),
+    );
+    const { router } = renderApp('/orgs/acme/contests/spring/announcements');
+    const form = within(await screen.findByRole('form', { name: 'Post announcement' }));
+    const title = form.getByLabelText(/Title/);
+    await userEvent.type(title, 'Lunch');
+    await userEvent.type(form.getByLabelText(/Text/), 'At noon.');
+
+    await expectAskedToLeave(router, 'Your changes to the announcement');
+
+    await userEvent.click(form.getByRole('button', { name: 'Post announcement' }));
+    await waitFor(() => expect(title).toHaveValue(''));
+    await expectLeavesAtOnce(router);
+  });
+
+  it('says closing a public answer takes it from the entrant who asked', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/announcements`, () =>
@@ -164,19 +204,130 @@ describe('posting an announcement', () => {
     await waitFor(() => expect(within(form).getByLabelText(/Title/)).toHaveValue(''));
     expect(posted).toBe(1);
   });
+
+  it('sends it again with its key after a lost answer, and the next one with another', async () => {
+    const keys: string[] = [];
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/announcements`, () => HttpResponse.json([])),
+      http.post(`${CONTEST_API}/announcements`, async ({ request }) => {
+        keys.push(
+          ((await request.json()) as { idempotency_key: string }).idempotency_key,
+        );
+        return keys.length === 1
+          ? HttpResponse.error()
+          : HttpResponse.json(announcement(), { status: 201 });
+      }),
+    );
+    renderApp('/orgs/acme/contests/spring/announcements');
+    const form = within(await screen.findByRole('form', { name: 'Post announcement' }));
+    const title = form.getByLabelText(/Title/);
+    const post = form.getByRole('button', { name: 'Post announcement' });
+    const write = async () => {
+      await userEvent.type(title, 'Lunch');
+      await userEvent.type(form.getByLabelText(/Text/), 'At noon.');
+      await userEvent.click(post);
+    };
+    await write();
+    expect(await form.findByText('Cannot reach Unicon')).toBeVisible();
+    await userEvent.click(post);
+    await waitFor(() => expect(title).toHaveValue(''));
+    await write();
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
 });
 
-const QUESTION_API = `${CONTEST_API}/clarifications/:asker/:number`;
-const INBOX_API = '/api/v1/orgs/:org/clarifications';
+describe('an announcement someone else changes during an edit', () => {
+  beforeEach(fakeLiveStream);
+  afterEach(realLiveStream);
+
+  /** `at` a contest or a task, whose server refuses an edit of what it no longer says. */
+  async function editing(at: 'contest' | 'task') {
+    const place = at === 'contest' ? CONTEST_API : `${CONTEST_API}/tasks/:task`;
+    const held = { title: 'Welcome', body: 'Good luck.' };
+    const seen: unknown[] = [];
+    server.use(
+      signedIn,
+      http.get(`${place}/announcements`, () =>
+        HttpResponse.json([announcement({ ...held })]),
+      ),
+      http.patch(`${place}/announcements/:number`, async ({ request }) => {
+        const { seen: read, ...text } = (await request.json()) as typeof held & {
+          seen: typeof held;
+        };
+        seen.push(read);
+        if (read.title !== held.title || read.body !== held.body)
+          return problem(409, 'announcement_changed', {
+            detail: 'Someone changed this announcement after you opened it.',
+            now: { ...held },
+          });
+        Object.assign(held, text);
+        return HttpResponse.json(announcement({ ...held }));
+      }),
+    );
+    renderApp(
+      `/orgs/acme/contests/spring${at === 'contest' ? '' : '/tasks/sum'}/announcements`,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Welcome' }));
+    openStream();
+    const form = screen.getByRole('form', { name: 'Save Welcome' });
+    await userEvent.type(within(form).getByLabelText(/^Text/), ' Have fun.');
+    held.body = 'The room moved to B2.';
+    // The page reads theirs during the edit, which still began from what was shown.
+    await afterAnswers(comeBackToTab);
+    await userEvent.click(within(form).getByRole('button', { name: 'Save Welcome' }));
+    const changed = await within(form).findByRole('alert');
+    expect(changed).toHaveTextContent(
+      'Someone changed this announcement after you opened it.',
+    );
+    expect(within(changed).getByLabelText('Text now')).toHaveValue(
+      'The room moved to B2.',
+    );
+    expect(within(form).getByLabelText(/^Text(?! now)/)).toHaveValue(
+      'Good luck. Have fun.',
+    );
+    expect(held.body).toBe('The room moved to B2.');
+    return { form, held, seen };
+  }
+
+  it.each(['contest', 'task'] as const)(
+    'is written over only once the organiser has seen it, at a %s',
+    async (at) => {
+      const { form, held, seen } = await editing(at);
+      await userEvent.click(
+        within(form).getByRole('button', { name: 'Save yours over theirs' }),
+      );
+      await waitFor(() => expect(form).not.toBeInTheDocument());
+      expect(held.body).toBe('Good luck. Have fun.');
+      expect(seen).toEqual([
+        { title: 'Welcome', body: 'Good luck.' },
+        { title: 'Welcome', body: 'The room moved to B2.' },
+      ]);
+    },
+  );
+
+  it('stays as theirs when the organiser lets the edit go', async () => {
+    const { form, held, seen } = await editing('contest');
+    await userEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('The room moved to B2.')).toBeVisible();
+    expect(held.body).toBe('The room moved to B2.');
+    expect(seen).toHaveLength(1);
+  });
+});
+
+const QUESTION_API = `${CONTEST_API}/organise/questions/:asker/:number`;
+const INBOX_API = '/api/v1/orgs/:org/questions';
 
 /**
  * A list of questions at `list`, the inbox listing the open ones alone, and
  * the routes that change one, keeping what each change did, in order.
  */
-function questionRoutes(start: Clarification[], list: string) {
+function questionRoutes(start: Question[], list: string) {
   let listed = start;
   const did: string[] = [];
-  const update = (number: unknown, change: Partial<Clarification>) => {
+  const update = (number: unknown, change: Partial<Question>) => {
     listed = listed.map((found) =>
       String(found.number) === number ? { ...found, ...change } : found,
     );
@@ -190,10 +341,11 @@ function questionRoutes(start: Clarification[], list: string) {
       ),
     ),
     http.post(`${QUESTION_API}/replies`, async ({ params, request }) => {
-      const { body } = (await request.json()) as { body: string };
-      did.push(`reply ${String(params.number)}`);
+      const { body, mark } = (await request.json()) as { body: string; mark: boolean };
+      did.push(`reply ${String(params.number)} mark ${String(mark)}`);
       const found = listed.find((each) => String(each.number) === params.number);
       return update(params.number, {
+        ...(mark && { answered: true, closed: true }),
         messages: [
           ...(found?.messages ?? []),
           { from_asker: false, body, at: '2026-09-12T09:30:00Z', announcement: null },
@@ -220,7 +372,7 @@ function questionRoutes(start: Clarification[], list: string) {
         ],
       };
       listed = listed.map((each) =>
-        String(each.number) === params.number ? (question as Clarification) : each,
+        String(each.number) === params.number ? (question as Question) : each,
       );
       return HttpResponse.json({ announcement: {}, question }, { status: 201 });
     }),
@@ -239,7 +391,7 @@ function questionRoutes(start: Clarification[], list: string) {
 describe('the inbox', () => {
   it('lists the open questions, and asks before marking one answered with no reply', async () => {
     const did = questionRoutes([question()], INBOX_API);
-    renderApp('/orgs/acme/clarifications');
+    renderApp('/orgs/acme/questions');
 
     expect(await screen.findByText('Input size?')).toBeVisible();
     expect(screen.getByText(/Replying marks a question answered/)).toBeVisible();
@@ -263,12 +415,39 @@ describe('the inbox', () => {
     expect(did).toEqual(['mark 1']);
   });
 
+  it('asks before leaving with a reply not sent, whichever of the questions it is to', async () => {
+    questionRoutes(
+      [question(), question({ number: 2, title: 'Output format?' })],
+      INBOX_API,
+    );
+    const { router } = renderApp('/orgs/acme/questions');
+    const reply = async (to: string) => {
+      await userEvent.click(
+        await screen.findByRole('button', { name: `Reply to ${to}` }),
+      );
+      return within(screen.getByRole('form', { name: `Reply to ${to}` }));
+    };
+    const first = await reply('Input size?');
+    await userEvent.type(first.getByRole('textbox', { name: 'Answer' }), 'Up to 10.');
+    // Opened after, with nothing typed.
+    const second = await reply('Output format?');
+
+    await expectAskedToLeave(router, 'The words of your reply');
+
+    await userEvent.click(first.getByRole('button', { name: 'Send reply' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('form', { name: 'Reply to Input size?' })).toBeNull(),
+    );
+    expect(second.getByRole('textbox', { name: 'Answer' })).toBeVisible();
+    await expectLeavesAtOnce(router);
+  });
+
   it('marks a question answered as the reply goes, unless told not to', async () => {
     const did = questionRoutes(
       [question(), question({ number: 2, title: 'Output format?' })],
       INBOX_API,
     );
-    renderApp('/orgs/acme/clarifications');
+    renderApp('/orgs/acme/questions');
 
     // The reply form is folded until Reply opens it, in place.
     expect(screen.queryByRole('form', { name: 'Reply to Input size?' })).toBeNull();
@@ -284,7 +463,7 @@ describe('the inbox', () => {
       'Up to 10^5.',
     );
     await userEvent.click(within(first).getByRole('button', { name: 'Send reply' }));
-    await waitFor(() => expect(did).toEqual(['reply 1', 'mark 1']));
+    await waitFor(() => expect(did).toEqual(['reply 1 mark true']));
 
     await userEvent.click(
       screen.getByRole('button', { name: 'Reply to Output format?' }),
@@ -298,7 +477,9 @@ describe('the inbox', () => {
       'Looking into it.',
     );
     await userEvent.click(within(second).getByRole('button', { name: 'Send reply' }));
-    await waitFor(() => expect(did).toEqual(['reply 1', 'mark 1', 'reply 2']));
+    await waitFor(() =>
+      expect(did).toEqual(['reply 1 mark true', 'reply 2 mark false']),
+    );
     expect(await screen.findByText('Looking into it.')).toBeVisible();
     expect(screen.queryByRole('form', { name: 'Reply to Output format?' })).toBeNull();
 
@@ -307,15 +488,159 @@ describe('the inbox', () => {
       screen.getByRole('button', { name: 'Mark Output format? answered' }),
     );
     await waitFor(() =>
-      expect(did).toEqual(['reply 1', 'mark 1', 'reply 2', 'mark 2']),
+      expect(did).toEqual(['reply 1 mark true', 'reply 2 mark false', 'mark 2']),
     );
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
-describe('answering a question publicly (M62)', () => {
+describe('what is being sent', () => {
+  it('takes no more words of a reply, nor another choice of who reads it', async () => {
+    questionRoutes([question()], INBOX_API);
+    server.use(http.post(`${QUESTION_API}/announcement`, () => delay('infinite')));
+    renderApp('/orgs/acme/questions');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Reply to Input size?' }),
+    );
+    const form = within(screen.getByRole('form', { name: 'Reply to Input size?' }));
+    const answer = form.getByRole('textbox', { name: 'Answer' });
+    await userEvent.type(answer, 'Up to 10.');
+    await userEvent.click(form.getByRole('radio', { name: /^Every entrant/ }));
+    await expectNoWordsWhileSent(
+      answer,
+      form.getByRole('button', { name: 'Post the announcement' }),
+    );
+    const title = form.getByRole('textbox', { name: 'Announcement title' });
+    await userEvent.type(title, '!');
+    expect(title).toHaveValue('Input size?');
+    expect(form.getByRole('radio', { name: /^Only the asker/ })).toBeDisabled();
+    expect(form.getByRole('checkbox', { name: /Mark it answered/ })).toBeDisabled();
+  });
+
+  it('takes no more words of an announcement, posted or edited', async () => {
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/announcements`, () =>
+        HttpResponse.json([announcement()]),
+      ),
+      http.post(`${CONTEST_API}/announcements`, () => delay('infinite')),
+      http.patch(`${CONTEST_API}/announcements/:number`, () => delay('infinite')),
+    );
+    renderApp('/orgs/acme/contests/spring/announcements');
+    const post = within(await screen.findByRole('form', { name: 'Post announcement' }));
+    const title = post.getByLabelText(/Title/);
+    await userEvent.type(title, 'Lunch');
+    await userEvent.type(post.getByLabelText(/Text/), 'At noon.');
+    await expectNoWordsWhileSent(
+      post.getByLabelText(/Text/),
+      post.getByRole('button', { name: 'Post announcement' }),
+    );
+    await userEvent.type(title, '!');
+    expect(title).toHaveValue('Lunch');
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Welcome' }));
+    const edit = within(screen.getByRole('form', { name: 'Save Welcome' }));
+    await expectNoWordsWhileSent(
+      edit.getByLabelText(/Text/),
+      edit.getByRole('button', { name: 'Save Welcome' }),
+    );
+  });
+});
+
+describe('a reply whose answer was lost', () => {
+  it('is sent again with its key, so it is posted once', async () => {
+    const keys: string[] = [];
+    questionRoutes([question()], INBOX_API);
+    server.use(
+      http.post(`${QUESTION_API}/replies`, async ({ request }) => {
+        const sent = (await request.clone().json()) as { idempotency_key: string };
+        keys.push(sent.idempotency_key);
+        return keys.length === 1 ? HttpResponse.error() : undefined;
+      }),
+    );
+    renderApp('/orgs/acme/questions');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Reply to Input size?' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Answer' }), 'Up to 10.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(await screen.findByText('Cannot reach Unicon')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    expect(
+      await screen.findByText('No questions are waiting for an answer.'),
+    ).toBeVisible();
+    expect(keys[0]).toMatch(/^[A-Za-z0-9_-]{8,128}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+});
+
+describe('a reply being typed when a colleague answers first', () => {
+  beforeEach(fakeLiveStream);
+  afterEach(realLiveStream);
+
+  const late = question({ title: 'Is the input sorted?' });
+  const answered = {
+    ...late,
+    answered: true,
+    messages: [
+      {
+        body: 'Yes.',
+        at: '2026-09-12T09:30:00Z',
+        from_asker: false,
+        announcement: null,
+      },
+    ],
+  };
+
+  it('stays on the contest’s page, under the answer, until it is closed', async () => {
+    let asked = [late];
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/organise/questions`, () => HttpResponse.json(asked)),
+    );
+    renderApp('/orgs/acme/contests/spring/questions');
+    await userEvent.click(await screen.findByRole('button', { name: /^Reply to/ }));
+    await userEvent.type(screen.getByLabelText(/^Answer/), 'It is, and');
+    openStream();
+
+    asked = [answered];
+    await afterAnswers(comeBackToTab);
+
+    expect(screen.getByLabelText(/^Answer/)).toHaveValue('It is, and');
+    expect(screen.getByText('Yes.')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('article', { name: late.title })).toBeNull();
+    expect(screen.getByText('Every question is answered.')).toBeVisible();
+  });
+
+  it('stays in the org’s open questions, which say it is answered', async () => {
+    let waiting = [late];
+    server.use(
+      signedIn,
+      http.get('/api/v1/orgs/:org/questions', () => HttpResponse.json(waiting)),
+    );
+    renderApp('/orgs/acme/questions');
+    await userEvent.click(await screen.findByRole('button', { name: /^Reply to/ }));
+    await userEvent.type(screen.getByLabelText(/^Answer/), 'It is, and');
+    openStream();
+
+    waiting = [];
+    await afterAnswers(comeBackToTab);
+
+    expect(screen.getByLabelText(/^Answer/)).toHaveValue('It is, and');
+    const card = screen.getByRole('article', { name: late.title });
+    expect(within(card).getByText('Answered')).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('No questions are waiting for an answer.')).toBeVisible();
+  });
+});
+
+describe('answering a question publicly', () => {
   it('answers in the one form, for every entrant under a title, marks it answered and links the message to the announcement', async () => {
-    const did = questionRoutes([question()], `${CONTEST_API}/clarifications`);
+    const did = questionRoutes([question()], `${CONTEST_API}/organise/questions`);
     renderApp('/orgs/acme/contests/spring/questions');
 
     await userEvent.click(
@@ -368,7 +693,7 @@ describe('answering a question publicly (M62)', () => {
   });
 
   it('leaves the question open when told to', async () => {
-    const did = questionRoutes([question()], `${CONTEST_API}/clarifications`);
+    const did = questionRoutes([question()], `${CONTEST_API}/organise/questions`);
     renderApp('/orgs/acme/contests/spring/questions');
 
     await userEvent.click(
@@ -399,7 +724,7 @@ describe("a contest's questions, for its organisers", () => {
   it('names the entrant who asked each one', async () => {
     questionRoutes(
       [question({ asker: 'entrant.0e000000000040008000000000000020' })],
-      `${CONTEST_API}/clarifications`,
+      `${CONTEST_API}/organise/questions`,
     );
     server.use(
       http.get(`${CONTEST_API}/organise/entrants`, () =>
@@ -419,7 +744,7 @@ describe("a contest's questions, for its organisers", () => {
   });
 
   it('says which task a question is about by its title, as the task’s settings give it', async () => {
-    questionRoutes([question({ task: 'sum' })], `${CONTEST_API}/clarifications`);
+    questionRoutes([question({ task: 'sum' })], `${CONTEST_API}/organise/questions`);
     server.use(
       http.get(`${CONTEST_API}/tasks/:task/request`, () =>
         HttpResponse.json(taskRequestOf({ name: 'Sum of two' }, 'token-task-yaml')),
@@ -446,7 +771,7 @@ describe("a contest's questions, for its organisers", () => {
           asked_at: '2026-09-12T09:05:00Z',
         }),
       ],
-      `${CONTEST_API}/clarifications`,
+      `${CONTEST_API}/organise/questions`,
     );
     renderApp('/orgs/acme/contests/spring/questions');
 

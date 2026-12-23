@@ -18,7 +18,7 @@ from bootstrap.forgejo import Forgejo
 USER_LIST = """ID   Username        Email                         IsActive IsAdmin 2FA
 1    unicon-backend  unicon-backend@unicon.invalid true     true    false
 2    organiser       organiser@unicon.invalid      true     false   false
-3    contestant-demo contestant-demo@example.org   true     false   false
+3    entrant-demo entrant-demo@example.org   true     false   false
 """
 
 

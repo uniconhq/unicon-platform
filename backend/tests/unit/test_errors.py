@@ -1,6 +1,5 @@
-"""Each of the package's typed errors comes out with its own status and code,
-in one place, and one the table does not know is answered as a fault. That
-an unauthenticated answer clears the cookie is in the integration tests,
+"""Each of the package's typed errors comes out with its own status and code.
+That an unauthenticated answer clears the cookie is in the integration tests,
 since the cookie's flags are forge's.
 """
 
@@ -34,14 +33,14 @@ CASES = [
     (errors.SignInDenied, 400),
     (errors.Misconfigured, 502),
     (errors.SoleAdmin, 409),
-    (errors.ContestantConflict, 409),
+    (errors.EntrantConflict, 409),
     (errors.WorkflowOwner, 409),
     (errors.AdminOnly, 403),
     (errors.ReservedPath, 403),
     (errors.ConfirmationRequired, 409),
     (errors.InvalidPath, 422),
     (errors.RegistrationClosed, 403),
-    (errors.IsStaff, 403),
+    (errors.IsOrganiser, 403),
     (errors.InviteRequired, 403),
     (errors.WrongInviteCode, 403),
     (errors.DomainNotAllowed, 403),
@@ -54,6 +53,8 @@ CASES = [
     (errors.Archived, 403),
     (errors.NotApproved, 403),
     (errors.SubmissionLimit, 409),
+    (errors.SubmissionUnanswered, 503),
+    (errors.MarkChanged, 409),
     (errors.RateLimited, 429),
     (errors.TooLarge, 413),
     (errors.UploadNotYours, 404),
@@ -61,6 +62,7 @@ CASES = [
     (errors.InvalidInputs, 422),
     (errors.InvalidIdempotencyKey, 422),
     (PayloadTooLarge, 413),
+    (errors.NotReady, 503),
 ]
 
 
@@ -69,19 +71,14 @@ def test_each_error_has_its_own_status(error: type[UniconError], status: int) ->
     assert status_of(error("no")) == status
 
 
-ANSWERED_ELSEWHERE = {"not_ready"}
-"""Codes a route answers itself: `/readyz` turns `not_ready` into its own
-503 body, so the table never sees it."""
-
-
 def test_every_error_the_front_door_names_has_a_status() -> None:
     named = {
         found.code
-        for found in (getattr(errors, name) for name in errors.__all__)
+        for found in (getattr(errors, name) for name in dir(errors))
         if isinstance(found, type) and issubclass(found, UniconError) and "code" in vars(found)
     }
 
-    assert named - {UniconError.code} - ANSWERED_ELSEWHERE <= STATUS.keys()
+    assert named - {UniconError.code} <= STATUS.keys()
 
 
 class Surprise(UniconError):
@@ -110,7 +107,7 @@ async def test_a_typed_error_becomes_a_problem_document() -> None:
 
 
 REFUSALS = [
-    (errors.ContestantConflict("bob is a contestant.", contests=["acme/spring"]), 409, "contests"),
+    (errors.EntrantConflict("bob is an entrant.", contests=["acme/spring"]), 409, "contests"),
     (errors.AdminOnly("Only an admin may.", keys=["name", "statement.md"]), 403, "keys"),
     (errors.ReservedPath("Unicon writes it.", paths=["task.yaml"]), 403, "paths"),
     (
@@ -181,7 +178,7 @@ async def test_a_member_named_like_a_field_of_the_document_is_left_out() -> None
     assert body["current"] == "rejected"
 
 
-async def test_a_forge_that_is_down_is_answered_without_its_detail() -> None:
+async def test_a_forgejo_that_is_down_is_answered_without_its_detail() -> None:
     app = create_app()
 
     @app.get("/down")
@@ -196,9 +193,9 @@ async def test_a_forge_that_is_down_is_answered_without_its_detail() -> None:
     wrong_body = await _answer(app, "/wrong")
 
     assert down_body["_status"] == 503
-    assert down_body["code"] == "forge_unavailable"
+    assert down_body["code"] == "forgejo_unavailable"
     assert wrong_body["_status"] == 502
-    assert wrong_body["code"] == "forge_misconfigured"
+    assert wrong_body["code"] == "forgejo_misconfigured"
     for body in (down_body, wrong_body):
         assert "/api/v1" not in str(body)
         assert "/login/oauth" not in str(body)
@@ -224,12 +221,12 @@ async def test_a_refusal_keeps_its_reason() -> None:
 
     @app.get("/refused")
     async def refused() -> None:
-        raise errors.Rejected("The name is taken at the forge.")
+        raise errors.Rejected("The name is taken at Forgejo.")
 
     body = await _answer(app, "/refused")
 
     assert body["_status"] == 422
-    assert body["detail"] == "The name is taken at the forge."
+    assert body["detail"] == "The name is taken at Forgejo."
 
 
 async def test_a_rate_limit_says_when_to_try_again_in_its_header_too() -> None:

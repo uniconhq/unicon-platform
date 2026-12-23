@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.domain.errors import SessionExpired, SignInInvalid
 from forge.domain.sessions import Session
 from forge.runtime.context import Context
@@ -18,12 +18,12 @@ from forge.services import identity, sessions, sign_in
 from forge.services.sign_in import SignInAttempt
 
 
-def _answer(fake: FakeForge, started: sign_in.SignInStart) -> tuple[str, str]:
+def _answer(fake: FakeAdapters, started: sign_in.SignInStart) -> tuple[str, str]:
     query = parse_qs(urlsplit(fake.consent_redirect(started.url)).query)
     return query["code"][0], query["state"][0]
 
 
-async def _signed_in(ctx: Context, fake: FakeForge) -> Session:
+async def _signed_in(ctx: Context, fake: FakeAdapters) -> Session:
     session = await sessions.create(
         ctx, user=fake.users[7], credential=fake.mint(7), ip=None, user_agent=None
     )
@@ -42,22 +42,24 @@ def test_the_redirect_carries_the_challenge_and_state_and_keeps_the_rest(setup: 
     assert sign_in.start("https://evil.test", setup=setup).attempt.next == "/"
 
 
-def test_the_sign_up_url_is_the_hosts_while_sign_up_is_open(setup: Setup, fake: FakeForge) -> None:
-    assert sign_in.sign_up_url(setup=setup) == "http://forge.test/user/sign_up"
+def test_the_sign_up_url_is_the_hosts_while_sign_up_is_open(
+    setup: Setup, fake: FakeAdapters
+) -> None:
+    assert sign_in.sign_up_url(setup=setup) == "http://forgejo.test/user/sign_up"
     fake.identity.sign_ups_open = False
     assert sign_in.sign_up_url(setup=setup) is None
 
 
-def test_the_forge_url_is_the_hosts_whether_or_not_sign_up_is_open(
-    setup: Setup, fake: FakeForge
+def test_the_forgejo_url_is_the_hosts_whether_or_not_sign_up_is_open(
+    setup: Setup, fake: FakeAdapters
 ) -> None:
-    assert sign_in.forge_url(setup=setup) == "http://forge.test"
+    assert sign_in.forgejo_url(setup=setup) == "http://forgejo.test"
     fake.identity.sign_ups_open = False
-    assert sign_in.forge_url(setup=setup) == "http://forge.test"
+    assert sign_in.forgejo_url(setup=setup) == "http://forgejo.test"
 
 
 async def test_a_real_answer_produces_a_session_for_the_right_user(
-    setup: Setup, ctx: Context, fake: FakeForge
+    setup: Setup, ctx: Context, fake: FakeAdapters
 ) -> None:
     started = sign_in.start("/contests/4", setup=setup)
     code, state = _answer(fake, started)
@@ -75,7 +77,7 @@ async def test_a_real_answer_produces_a_session_for_the_right_user(
 
 
 async def test_a_sign_in_ends_the_session_the_browser_had(
-    setup: Setup, ctx: Context, fake: FakeForge
+    setup: Setup, ctx: Context, fake: FakeAdapters
 ) -> None:
     previous = await _signed_in(ctx, fake)
     started = sign_in.start("/", setup=setup)
@@ -98,7 +100,7 @@ async def test_a_sign_in_ends_the_session_the_browser_had(
 
 @pytest.mark.parametrize("tampered", ["state", "nonce", "missing"])
 async def test_a_tampered_answer_is_refused_and_leaves_no_session(
-    setup: Setup, ctx: Context, fake: FakeForge, tampered: str
+    setup: Setup, ctx: Context, fake: FakeAdapters, tampered: str
 ) -> None:
     started = sign_in.start("/", setup=setup)
     code, state = _answer(fake, started)
@@ -118,7 +120,7 @@ async def test_a_tampered_answer_is_refused_and_leaves_no_session(
 
 
 async def test_a_refused_sign_in_leaves_the_previous_session_working(
-    setup: Setup, ctx: Context, fake: FakeForge
+    setup: Setup, ctx: Context, fake: FakeAdapters
 ) -> None:
     previous = await _signed_in(ctx, fake)
     started = sign_in.start("/", setup=setup)
@@ -138,7 +140,7 @@ async def test_a_refused_sign_in_leaves_the_previous_session_working(
     assert (await identity.current(previous.id, setup=setup)).id == previous.id
 
 
-async def test_a_spent_code_is_refused(setup: Setup, ctx: Context, fake: FakeForge) -> None:
+async def test_a_spent_code_is_refused(setup: Setup, ctx: Context, fake: FakeAdapters) -> None:
     started = sign_in.start("/", setup=setup)
     code, state = _answer(fake, started)
     await sign_in.complete(
@@ -151,8 +153,8 @@ async def test_a_spent_code_is_refused(setup: Setup, ctx: Context, fake: FakeFor
         )
 
 
-async def test_a_credential_the_forge_refuses_ends_the_session_whatever_the_caller_does(
-    setup: Setup, ctx: Context, fake: FakeForge
+async def test_a_credential_the_git_host_refuses_ends_the_session_whatever_the_caller_does(
+    setup: Setup, ctx: Context, fake: FakeAdapters
 ) -> None:
     """The revocation is written once the caller's unit of work has ended, on
     a unit of work of its own, so the caller rolling back, which is what a
@@ -174,7 +176,7 @@ async def test_a_credential_the_forge_refuses_ends_the_session_whatever_the_call
 
 
 async def test_an_answer_whose_identity_token_carries_no_nonce_is_refused(
-    setup: Setup, ctx: Context, fake: FakeForge, monkeypatch: pytest.MonkeyPatch
+    setup: Setup, ctx: Context, fake: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The sign-in asked for a nonce, so an identity token without one is no
     answer to it (OpenID Connect Core, 3.1.3.7)."""

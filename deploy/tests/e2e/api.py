@@ -1,7 +1,5 @@
 """What the end-to-end tests that drive a run task through the API do the
-same way: a person's requests, signed in through Forgejo, a contest that
-opens once its task's save is published, an entrant let in, a submission
-of one uploaded file, and its grading once it has finished.
+same way.
 """
 
 from __future__ import annotations
@@ -23,8 +21,8 @@ ORIGIN = {"Origin": APP}
 WHEN = "%Y-%m-%dT%H:%M:%SZ"
 REQUEST_FILE = "request.yaml"
 """A workflow version's or a task's request, which forge builds its files from."""
-CLASSIC = Path(__file__).resolve().parents[2] / "devseed/workflows/judgekit/classic/v1"
-"""The dev seed's judgekit/classic@v1, which a test publishes in its own org."""
+DEMOS = Path(__file__).resolve().parents[2] / "devseed/workflows/judgekit"
+"""The dev seed's workflows to build on, which a test publishes in its own org."""
 SUM = """\
 inputs:
   code: {entrant: {label: Your solution}}
@@ -46,15 +44,20 @@ scoring:
       runs:
         - {of: all, fields: [verdict, score]}
 """
-"""A task on the classic for the tests that go on to build it on its page:
-Python on one test, `1.in`, scored by the share of its tests accepted, each
-scoring 1."""
+"""A task on the classic for the tests that go on to build it on its page."""
 SUM_FILES = {"1.in": "1 2\n", "1.ans": "3\n"}
 
 
 def answer(response: APIResponse, what: str) -> Any:
     assert response.ok, f"{what}: {response.status} {response.text()[:2000]}"
     return response.json() if response.text() else None
+
+
+def _headers_of(request: APIRequestContext) -> dict[str, str]:
+    """What a request that changes something says of itself: where it comes from
+    and the user its page was opened for."""
+    user = answer(request.get(f"{API}/me"), "GET /me")["user"]
+    return ORIGIN | {"X-Unicon-User": str(user["id"])}
 
 
 class Caller:
@@ -64,19 +67,23 @@ class Caller:
         context = browser.new_context()
         sign_in(context.new_page(), username, create_account(username))
         self.request: APIRequestContext = context.request
+        self.headers = _headers_of(self.request)
 
     @classmethod
     def of(cls, page: Page) -> Caller:
         """The person `page` is already signed in as."""
         caller = cls.__new__(cls)
         caller.request = page.context.request
+        caller.headers = _headers_of(caller.request)
         return caller
 
     def get(self, path: str) -> Any:
         return answer(self.request.get(API + path), f"GET {path}")
 
     def send(self, method: str, path: str, body: object) -> Any:
-        sent = self.request.fetch(API + path, method=method, data=body, headers=ORIGIN)
+        sent = self.request.fetch(
+            API + path, method=method, data=body, headers=self.headers
+        )
         return answer(sent, f"{method} {path}")
 
 
@@ -110,8 +117,8 @@ def save_task(
     files: dict[str, str],
     uploads: dict[str, str] | None = None,
 ) -> None:
-    """Save the task's `request`, given as YAML, every file of `files` and
-    each of `uploads` by its upload, in one save, its first."""
+    """Save the task's `request`, given as YAML, and every file in one save,
+    its first."""
     changes: list[dict[str, Any]] = [
         {
             "path": path,
@@ -136,20 +143,20 @@ def save_task(
         "message": "Task",
     }
     sent = organiser.request.fetch(
-        API + f"{task}/save", method="POST", data=body, headers=ORIGIN
+        API + f"{task}/save", method="POST", data=body, headers=organiser.headers
     )
     # A self-reported column is confirmed only by answering its question.
     if sent.status == 409 and sent.json().get("code") == "confirmation_required":
         body["asked"] = sent.json()["asked"]
         sent = organiser.request.fetch(
-            API + f"{task}/save", method="POST", data=body, headers=ORIGIN
+            API + f"{task}/save", method="POST", data=body, headers=organiser.headers
         )
     saved = answer(sent, f"POST {task}/save")
     if saved.get("status") == "preparing":
         deadline = time.monotonic() + 16 * 60
         while True:
             state = organiser.get(f"{task}/preparation")
-            assert state["status"] not in ("refused", "replaced"), state.get("reason")
+            assert state["status"] != "refused", state.get("reason")
             if state["status"] == "ready":
                 saved = state["result"]
                 break
@@ -161,9 +168,6 @@ def save_task(
 
 
 def save_draft(maker: Caller, path: str, folder: Path, uploads: dict[str, str]) -> None:
-    """Save the folder's files over the draft, with its `request.yaml` as
-    the request, or the draft's own when it has none, and each of
-    `uploads` by its upload."""
     draft = maker.get(f"{path}/draft")
     changes: list[dict[str, Any]] = [
         {
@@ -198,7 +202,6 @@ def save_draft(maker: Caller, path: str, folder: Path, uploads: dict[str, str]) 
 
 
 def files_of(folder: Path) -> dict[str, Path]:
-    """Every file under `folder`, by its path from there."""
     return {
         file.relative_to(folder).as_posix(): file
         for file in sorted(folder.rglob("*"))
@@ -206,13 +209,18 @@ def files_of(folder: Path) -> dict[str, Path]:
     }
 
 
-def publish_classic(organiser: Caller, org: str) -> str:
-    """Publish `CLASSIC` as `org`'s `classic` v1; the name a task uses it by."""
-    path = f"/workflows/{org}/classic"
-    organiser.send("POST", "/workflows", {"owner": org, "name": "classic"})
-    save_draft(organiser, path, CLASSIC, {})
+def publish_demo(organiser: Caller, org: str, name: str) -> str:
+    """Publish the workflow `name` of `DEMOS` as `org`'s own v1; the name a
+    task uses it by."""
+    path = f"/workflows/{org}/{name}"
+    organiser.send("POST", "/workflows", {"owner": org, "name": name})
+    save_draft(organiser, path, DEMOS / name / "v1", {})
     organiser.send("POST", f"{path}/versions", {"version": "v1"})
-    return f"{org}/classic@v1"
+    return f"{org}/{name}@v1"
+
+
+def publish_classic(organiser: Caller, org: str) -> str:
+    return publish_demo(organiser, org, "classic")
 
 
 def request_of(text: str) -> Any:
@@ -221,15 +229,15 @@ def request_of(text: str) -> Any:
 
 
 def open_once_published(organiser: Caller, contest: str, text: str) -> None:
-    """Write the contest as `text`, its state published, once the task's
-    save, checked by a pipeline of its own, has published the task."""
+    """Write the contest as `text` once the task's save, checked by a
+    pipeline of its own, has published the task."""
     path = f"{contest}/files/contest.yaml"
     deadline = time.monotonic() + VERDICT_TIMEOUT_MS / 1000
     while True:
         token = organiser.get(path).get("token")
         body = {"content": text, "token": token, "confirm": True}
         sent = organiser.request.fetch(
-            API + path, method="PUT", data=body, headers=ORIGIN
+            API + path, method="PUT", data=body, headers=organiser.headers
         )
         if sent.ok or "not published yet" not in sent.text():
             answer(sent, f"PUT {path}")
@@ -239,7 +247,6 @@ def open_once_published(organiser: Caller, contest: str, text: str) -> None:
 
 
 def entrant_rows(organiser: Caller, contest: str) -> list[dict[str, Any]]:
-    """The contest's entrants as its organisers' list gives them."""
     listed = organiser.get(f"{contest}/organise/entrants")
     rows = (
         listed
@@ -250,7 +257,6 @@ def entrant_rows(organiser: Caller, contest: str) -> list[dict[str, Any]]:
 
 
 def let_in(organiser: Caller, entrant: Caller, contest: str) -> None:
-    """The entrant registers and the organiser approves whoever waits."""
     entrant.send("POST", f"{contest}/entrants", {})
     for row in entrant_rows(organiser, contest):
         if row.get("status") == "pending":
@@ -260,8 +266,6 @@ def let_in(organiser: Caller, entrant: Caller, contest: str) -> None:
 
 
 def put_upload(caller: Caller, slot: dict[str, Any], content: bytes) -> None:
-    """Send an upload's bytes to the address its slot gives, unless the
-    store already holds them."""
     if slot["ready"]:
         return
     url = APP + slot["url"] if slot["url"].startswith("/") else slot["url"]
@@ -270,21 +274,45 @@ def put_upload(caller: Caller, slot: dict[str, Any], content: bytes) -> None:
     assert sent.ok, (sent.status, sent.text())
 
 
-def task_upload(organiser: Caller, task: str, path: str, content: bytes) -> str:
-    """Upload `content` as the task's file at `path` through the upload
-    door; the upload's id, for a save to name."""
-    slot = organiser.send(
+def send_in_parts(caller: Caller, base: str, path: str, content: bytes) -> str:
+    """Send `content` as an organiser's browser does, and wait until it is
+    stored; the upload's id, for a save to name."""
+    transfer = caller.send(
         "POST",
-        f"{task}/organise/uploads",
+        base,
         {
             "path": path,
             "size": len(content),
             "sha256": hashlib.sha256(content).hexdigest(),
         },
     )
-    put_upload(organiser, slot, content)
-    organiser.send("POST", f"{task}/uploads/{slot['id']}/complete", {})
-    return str(slot["id"])
+    upload = transfer["id"]
+    if transfer["status"] == "open":
+        size = transfer["part_size"]
+        numbers = list(range(1, -(-len(content) // size) + 1))
+        urls = caller.send("POST", f"{base}/{upload}/sign", {"numbers": numbers})
+        for number, url in urls.items():
+            start = (int(number) - 1) * size
+            part = content[start : start + size]
+            sent = caller.request.fetch(url, method="PUT", data=part)
+            assert sent.ok, (sent.status, sent.text())
+        parts = caller.get(f"{base}/{upload}")["parts"]
+        caller.send(
+            "POST",
+            f"{base}/{upload}/finish",
+            {"parts": [{"number": p["number"], "etag": p["etag"]} for p in parts]},
+        )
+    deadline = time.monotonic() + 60
+    state = caller.get(f"{base}/{upload}")
+    while state["status"] == "finishing" and time.monotonic() < deadline:
+        time.sleep(0.5)
+        state = caller.get(f"{base}/{upload}")
+    assert state["status"] == "stored", state
+    return str(upload)
+
+
+def task_upload(organiser: Caller, task: str, path: str, content: bytes) -> str:
+    return send_in_parts(organiser, f"{task}/organise/part-uploads", path, content)
 
 
 def submit(
@@ -294,8 +322,7 @@ def submit(
     content: bytes,
     values: dict[str, str] | None = None,
 ) -> int:
-    """Submit the one file `name` as the task's `code` folder, and `values`
-    for the task's other entrant inputs; its number."""
+    """Submit the one file `name` as the task's `code` folder; its number."""
     slot = entrant.send(
         "POST",
         f"{task}/uploads",
@@ -323,21 +350,19 @@ def submit(
 
 
 ENDED = "How it ended"
-"""The title `CLASSIC` and the runner's escape fixtures give a run's `ended`."""
+"""The title the classic and the runner's escape fixtures give a run's `ended`."""
 
 
 def outcomes_of(run: dict[str, Any]) -> dict[str, str]:
     """Each outcome word a run shows, by the title its workflow gives the
-    output, or its name when it gives none, as its badge carries it."""
+    output, or its name when it gives none."""
     return {shown["title"]: shown["word"] for shown in run["outcomes"]}
 
 
 UNFINISHED = ("queued", "grading", "delayed")
-"""A grading's status before it has finished."""
 
 
 def graded(entrant: Caller, task: str, number: int) -> dict[str, Any]:
-    """Submission `number`'s grading, once it has finished."""
     deadline = time.monotonic() + VERDICT_TIMEOUT_MS / 1000
     while time.monotonic() < deadline:
         grading = entrant.get(f"{task}/submissions/{number}")["grading"]

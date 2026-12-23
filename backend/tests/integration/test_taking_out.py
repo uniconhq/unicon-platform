@@ -1,22 +1,19 @@
-"""Taking a task out of its contest through the routes: the organisers' task
-list says what it would do and how many submissions the task has, a task
-nobody submitted to is removed, one with a submission is withdrawn, kept
-from entrants and their submits until it is put back, and a request that
-would now do the other than the organiser confirmed is refused with the
-count as it is now. Only a manager of the contest may.
+"""Taking a task out of its contest through the routes: a task nobody
+submitted to is removed, one with a submission is withdrawn, and a request that
+would now do the other than the organiser confirmed is refused.
 """
 
 import httpx
 from forge.api.types import Role
-from forge.testing import FakeForge
+from forge.testing import FakeAdapters
 
 from tests.integration.conftest import CONTEST, ORIGIN, SUM, TASK, sign_in_as, upload
 
 STANDINGS = f"{CONTEST}/organise/tasks"
 
 
-async def _submit(client: httpx.AsyncClient, forge: FakeForge, key: str) -> httpx.Response:
-    made = await upload(client, forge, f"print({key!r})\n".encode())
+async def _submit(client: httpx.AsyncClient, fake: FakeAdapters, key: str) -> httpx.Response:
+    made = await upload(client, fake, f"print({key!r})\n".encode())
     return await client.post(
         f"{TASK}/submissions",
         json={
@@ -36,7 +33,7 @@ async def _standing(client: httpx.AsyncClient) -> tuple[bool, int, str | None]:
 
 
 async def test_a_task_nobody_submitted_to_is_removed(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
     assert await _standing(client) == (False, 0, "remove")
@@ -49,8 +46,26 @@ async def test_a_task_nobody_submitted_to_is_removed(
     assert (await client.get(f"{CONTEST}/tasks")).json() == []
 
 
+async def test_a_task_the_settings_do_not_list_is_removed_from_its_own_list(
+    client: httpx.AsyncClient, entered: FakeAdapters
+) -> None:
+    await sign_in_as(client, entered, 7)
+    assert (await client.get(f"{STANDINGS}/unlisted")).json() == []
+    [settings] = [repo for repo in entered.state.repos.values() if "contest.yaml" in repo.files]
+    listed = b"tasks:\n- id: sum\n"
+    assert listed in settings.files["contest.yaml"]
+    settings.files["contest.yaml"] = settings.files["contest.yaml"].replace(listed, b"tasks: []\n")
+
+    assert (await client.get(f"{STANDINGS}/unlisted")).json() == [
+        {"task": {"name": "sum"}, "submissions": 0}
+    ]
+    removed = await client.post(f"{TASK}/take-out", json={"confirmed": "remove"}, headers=ORIGIN)
+    assert removed.status_code == 200, removed.text
+    assert (await client.get(f"{STANDINGS}/unlisted")).json() == []
+
+
 async def test_a_task_with_a_submission_is_withdrawn_from_entrants_until_put_back(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     submitted = await _submit(client, entered, "key-0001-aaaa")
     assert submitted.status_code == 201, submitted.text
@@ -99,7 +114,7 @@ async def _submit_refused(client: httpx.AsyncClient) -> httpx.Response:
 
 
 async def test_only_a_manager_of_the_contest_takes_a_task_out(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     refused = await client.post(f"{TASK}/take-out", json={"confirmed": "remove"}, headers=ORIGIN)
     put_back = await client.post(f"{TASK}/put-back", headers=ORIGIN)
@@ -109,7 +124,7 @@ async def test_only_a_manager_of_the_contest_takes_a_task_out(
 
 
 async def test_a_manager_of_the_task_alone_does_not_take_it_out(
-    client: httpx.AsyncClient, entered: FakeForge
+    client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     entered.add_user(30, "dave")
     await entered.orgs.grant_role(30, SUM, Role.MANAGER)

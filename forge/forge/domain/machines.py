@@ -1,26 +1,8 @@
 """Grading machines as their labels say what they are.
 
-A machine is one computer or VM running one Forgejo runner that does one
-job at a time. deploy's setup script measures it and writes its labels,
-which the runner sends to Forgejo at every start. Forge reads them back
-from Forgejo's runner lists and keeps no machine of its own.
-
-A machine's labels, from the families in `FAMILIES`, the same table as the
-setup script's:
-
-- `mem-<n>gb`, `cores-<n>`, `disk-<n>gb`, and on a machine with NVIDIA
-  GPUs `gpu-<n>`, `gpu-mem-<n>gb` (the smallest GPU's) and `cuda-<n>` (the
-  newest CUDA major its driver runs), one label for every whole amount
-  from 1 to what the machine has, so each says "at least", a GPU's memory
-  counting as the next whole GB when it is at most `GPU_MEMORY_SLACK_MB`
-  short of it;
-- its owner: `ours` on the platform's machines, `org-<org>` on an org's;
-- one label only for showing, with the exact figures, such as
-  `spec-mem7812mb-cores4-disk38gb-gpu1-gpu-mem24564mb-cuda13`.
-
-A grading's jobs ask for the least of each family its steps need
-(`RunPlan.ask`) and the owner its contest's pool names (`labels_needed`); a
-machine takes them when it holds every one (`holds`).
+Forge reads the labels back from Forgejo's runner lists and keeps no machine
+of its own. `FAMILIES` is the same table as deploy's setup script's: one label
+for every whole amount from 1 to what the machine has, so each says "at least".
 """
 
 import math
@@ -28,15 +10,21 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 from forge.domain.errors import Conflict, InvalidName
 from forge.domain.ids import OrgId
 
 OURS = "ours"
-"""The owner label of the platform's own machines."""
 SPEC_PREFIX = "spec-"
+STANDARD = "standard"
+OUTDATED = "outdated"
+"""On a Standard machine whose exec is not the one that grades; it has no
+label a job asks for."""
+MachineKind = Literal["standard", "strict"]
+"""How a machine was set up: `standard` in one container that also runs its
+jobs, `strict` by the setup script, with a container for each job."""
 LABEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
-"""A label as a runner declares it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +41,8 @@ class Spec:
 
 @dataclass(frozen=True, slots=True)
 class Ask:
-    """What a grading's jobs need of a machine, at least: memory in MB,
-    cores, disk in GB, GPUs, each GPU's memory in MB, and a CUDA major;
-    none of the last four when they need none."""
+    """What a grading's jobs need of a machine, at least; disk is none when
+    they need no disk, and GPUs, their memory and CUDA when they need no GPU."""
 
     memory_mb: int
     cores: int
@@ -104,7 +91,11 @@ FAMILIES = (
     Family("cuda", "", "cuda", ""),
 )
 SPEC_LABEL = re.compile(
-    SPEC_PREFIX + "-".join(rf"{family.name}(\d+){family.exact}" for family in FAMILIES)
+    SPEC_PREFIX + "-".join(rf"{family.name}(\d{{1,9}}){family.exact}" for family in FAMILIES)
+)
+UNREADABLE = (
+    "This machine's labels do not say what it has in a way Unicon can read. Remove it and add "
+    "it again."
 )
 
 
@@ -122,13 +113,12 @@ POOL_NAMES = {
     Pool.THEIRS: "Your org's machines",
     Pool.ANY: "Any",
 }
-"""Each pool as the contest's settings offer it."""
 
 
 @dataclass(frozen=True, slots=True)
 class Machine:
-    """A runner as Forgejo lists it: its id, name, whether it is online, and
-    the labels it declared at its last start, none before its first."""
+    """A runner as Forgejo lists it; labels are the ones it declared at its
+    last start, none before its first."""
 
     id: int
     name: str
@@ -138,7 +128,7 @@ class Machine:
 
 @dataclass(frozen=True, slots=True)
 class Registration:
-    """A runner Forgejo made: its id, and the uuid and token it starts with."""
+    """A runner Forgejo made, with the uuid and token it starts with."""
 
     id: int
     uuid: str
@@ -146,17 +136,14 @@ class Registration:
 
 
 SETUP_PATH = "/machines/setup.py"
-"""Where the platform serves the setup script, beside its own pages."""
 NAME_MAX = 60
-"""The most characters of a machine's name, well within the 255 Forgejo's
-column holds."""
+"""Well within the 255 Forgejo's column holds."""
 
 
 def checked_name(name: str, taken: Collection[str]) -> str:
-    """A machine's name, trimmed, such as `Lab PC 3 (RTX 4090)`.
-    `InvalidName` when it is empty, too long, or holds a character that is
-    not printable; `Conflict` when a name in `taken` is the same, ignoring
-    case. Forgejo takes any name and sets it only when the runner is made.
+    """A machine's name, trimmed. `Conflict` when a name in `taken` is the
+    same, ignoring case. Forgejo takes any name and sets it only when the
+    runner is made.
     """
     trimmed = name.strip()
     if not trimmed:
@@ -183,24 +170,59 @@ def spec_of(labels: Collection[str]) -> Spec | None:
     return None
 
 
-def setup_command(platform: str, server: str, uuid: str, owner: str) -> str:
-    """The one line that sets up a machine as the runner `uuid`, reaching
-    Forgejo at `server` and labelled `owner`. The script asks for the
-    runner's token, so the token is in neither the shell's history nor `ps`."""
-    return (
-        f"curl -fsSLo setup.py {platform.rstrip('/')}{SETUP_PATH} && "
-        f"sudo python3 setup.py setup --server {server.rstrip('/')} --uuid {uuid} --owner {owner}"
+def problem_of(machine: Machine) -> str | None:
+    """Why it is not known what a machine that has started has, in words."""
+    return UNREADABLE if machine.labels and spec_of(machine.labels) is None else None
+
+
+def kind_of(labels: Collection[str]) -> MachineKind | None:
+    """None before the machine's first start."""
+    if not labels:
+        return None
+    return "standard" if STANDARD in labels else "strict"
+
+
+@dataclass(frozen=True, slots=True)
+class SetupCommands:
+    """The line that sets a machine up each way. Each asks for the runner's
+    token, so the token is in neither the shell's history nor `ps`."""
+
+    standard: str
+    strict: str
+
+
+CONTAINER_NAME = "unicon-grader"
+CONTAINER_FLAGS = (
+    f"--name {CONTAINER_NAME} --restart unless-stopped -v unicon-cache:/cache "
+    "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit"
+)
+
+
+def setup_commands(
+    platform: str, server: str, uuid: str, owner: str, standard_image: str
+) -> SetupCommands:
+    given = f"--server {server.rstrip('/')} --uuid {uuid} --owner {owner}"
+    return SetupCommands(
+        standard=f"docker run -it {CONTAINER_FLAGS} {standard_image} {given}",
+        strict=f"curl -fsSLo setup.py {platform.rstrip('/')}{SETUP_PATH} && "
+        f"sudo python3 setup.py setup {given}",
     )
 
 
+def update_commands(labels: Collection[str], standard_image: str) -> str | None:
+    """The lines that bring an out-of-date Standard machine up to date; it
+    keeps its runner, so they name none. None for any other machine."""
+    if OUTDATED not in labels:
+        return None
+    return f"docker rm -f {CONTAINER_NAME}\ndocker run -d {CONTAINER_FLAGS} {standard_image}"
+
+
 def org_label(org: OrgId) -> str:
-    """The owner label of `org`'s machines."""
     return f"org-{org}"
 
 
 def labels_of(spec: Spec, owner: str) -> list[str]:
-    """Every label a machine of `spec` owned by `owner` carries, as its
-    setup writes them."""
+    """Every label a machine carries, as its setup writes them."""
     found = [family.label(n) for family in FAMILIES for n in range(1, family.has(spec) + 1)]
     shown = "-".join(
         f"{family.name}{getattr(spec, family.field)}{family.exact}" for family in FAMILIES
@@ -209,12 +231,10 @@ def labels_of(spec: Spec, owner: str) -> list[str]:
 
 
 def asked(ask: Ask) -> list[str]:
-    """The family labels `ask` asks for."""
     return [family.label(n) for family in FAMILIES if (n := family.asks(ask)) is not None]
 
 
 def labels_needed(ask: Ask, pool: Pool, org: OrgId) -> tuple[str, ...]:
-    """The labels a job asking `ask` in `org`'s contest of `pool` runs on."""
     found = asked(ask)
     if pool is Pool.OURS:
         found.append(OURS)

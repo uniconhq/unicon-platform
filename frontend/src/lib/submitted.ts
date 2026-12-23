@@ -1,5 +1,9 @@
-import type { components } from '@/api/schema';
-import type { InputField } from '@/api/types';
+import type {
+  InputField,
+  SubmittedFileInput as SubmittedInput,
+  SubmittedPart,
+} from '@/api/schema';
+import { lastPart } from '@/lib/last-part';
 
 /** The parts of an input given in parts, or none when it is one field. */
 export function partsOf(input: InputField): NonNullable<InputField['parts']> | null {
@@ -22,22 +26,15 @@ export function partTitle(title: string | null | undefined, index: number): stri
 export function nameOf(path: string): string {
   const parts = path.split('/');
   if (parts[0] === 'files' && parts.length > 2) return parts.slice(2).join('/');
-  return path.slice(path.lastIndexOf('/') + 1);
+  return lastPart(path);
 }
 
-type SubmittedInput = components['schemas']['SubmittedFileInput'];
-type SubmittedPart = components['schemas']['SubmittedPart'];
-
-/** One file a submission was made with, named by its input and part. */
 export type SubmittedFile = { key: string; label: string; path: string; href: string };
-/** One value a submission was given, named by its input and part. */
 export type SubmittedValue = { key: string; label: string; value: string };
 
 /**
  * What a submission was made with, input by input: each input by its label
- * as the form names it (its key only for an input the task no longer has),
- * and each part of an input given in parts under it, as "<input>, <part>",
- * the part by its title or "Part n".
+ * as the form names it (its key only for an input the task no longer has).
  */
 export function submittedItems(
   inputs: Readonly<Record<string, SubmittedInput>>,

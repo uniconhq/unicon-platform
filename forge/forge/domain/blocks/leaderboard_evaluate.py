@@ -1,63 +1,13 @@
-"""Working a row of a contest's leaderboards out (SIMPLER-CORE.md 10.1, the
-leaderboards note's 5.3 and 5.4): every column of the leaderboards the check
-reads (`LeaderboardsCheck.order`), for one row, from that row's results, each
-task's submissions oldest first, every number an exact fraction.
+"""Working a row of a contest's leaderboards out: every column the check reads,
+for one row, from that row's results, each task's submissions oldest first,
+every number an exact fraction.
 
-- **A pick** looks at the task's results oldest first: `first` takes the
-  oldest that meets its `where`, `latest` the newest, `highest` and
-  `lowest` the one with the highest or lowest `by`, the oldest on a tie. A
-  pick over nothing left is none.
-- **A fold over a task's results** folds its `of` over those that meet its
-  `where`; over nothing left `sum`, `max` and `min` are missing and
-  `count` is 0.
-- **Missing passes through picks, folds and `best_each`:** a submission
-  whose `where`, `by`, folded `of` or value `best_each` reads is missing
-  makes the block missing, a pick giving no submission and an `if` testing
-  it missing, and the block counts it, so a mark still to be entered keeps
-  a sum missing and its submission in the grading queue. The block's
-  `missing`, written by the organiser, is the way round: `skip` leaves
-  such a submission out, and a number counts the missing input as that
-  number (stage 5 section 6, item 127).
-- **Missing and none spread** through arithmetic, the comparisons, `and`,
-  `or`, `not`, `r.v` and `sum_best`; `if` reads only the branch its test
-  takes, a submission's results as its test true when there is one and a
-  missing number giving missing; `otherwise` gives its second input when
-  its first is missing or none, and a missing pick it gives stays missing;
-  but it gives its first as it is, with no number, when that read anything
-  hidden, or a value still waiting of a submission a block around it is
-  looking at, as a task's `otherwise` waits (item 128), so that block
-  leaves the submission out, never both counting it and saying it waits.
-  A first left with no number by leaving out submissions still waiting,
-  as a pick passing over them, still gives the second.
-- **`best_each`** takes the best of each value the task's value reads
-  directly over the results, each in its direction, the oldest on a tie,
-  and works the value out again from them with the task's own tree; it is
-  missing when that tree reads anything but those values and numbers
-  through blocks over numbers (`check.direct_reads`), or a direction is
-  not given, which the save refuses across files by the same rule
-  (`forge.domain.leaderboard_checks`), so only a task's version still to be
-  checked could give it.
-- **Waiting.** A value of a submission still being worked out, or waiting
-  for staff, is left out of every block that reads it, and the submission
-  is recorded as left out waiting (guarantee 5). A
-  pick reads every value and fact read through it, so it passes over a
-  submission waiting on any of them, among those its `where` keeps: a
-  pick column what any column of any leaderboard reads through it
-  (`LeaderboardsCheck.through`), a pick read in place, `{value: [<pick>, v]}`,
-  its `v`.
-- **Hidden.** A name a submission's results hold back from the reader
-  (`Submitted.hidden`) gives no number, and every cell that reads it is
-  hidden, the values a pick or a fold compares or tests included, and
-  every column reading through such a pick (guarantee 2): a pick is hidden
-  when anything the leaderboards worked out read through it
-  (`LeaderboardsCheck.hiding`) is hidden on a submission it looked at. Which
-  cells the reader is shown is `forge.domain.leaderboards`'.
-
-Each cell records the submissions it counted (the leaderboards note's
-5.3): a pick its one; `max` and `min` the oldest that reached the result;
-`best_each` one for each value; `sum` and `count` every one they kept; a
-block made missing by a submission every one that made it so, and, for a
-fold, every one it kept; a block reading other cells theirs.
+A submission missing what a block reads makes the block missing, so a mark
+still to be entered keeps a sum missing and its submission in the grading
+queue; the block's `missing` is the way round. `otherwise` gives its first
+input as it is when that read anything hidden, or a value still waiting of a
+submission a block around it is looking at, so that block leaves the
+submission out, never both counting it and saying it waits.
 """
 
 from collections.abc import Mapping, Sequence
@@ -72,15 +22,12 @@ from forge.domain.blocks.numbers import exact
 from forge.domain.definitions import Leaderboard
 
 SubmissionAt = tuple[str, int]
-"""A submission by its task's id and its number."""
 
 
 @dataclass(frozen=True, slots=True)
 class Submitted:
-    """One submission's results as a leaderboard reads them: its number, each
-    value and fact that has a number, by name, the names still waiting, and
-    the names held back from the reader; each value's text, and the colour
-    of each that is an outcome's word. A name in none is missing."""
+    """One submission's results as a leaderboard reads them. A name in none
+    of them is missing."""
 
     number: int
     numbers: Mapping[str, Fraction] = field(default_factory=dict)
@@ -92,14 +39,9 @@ class Submitted:
 
 @dataclass(frozen=True, slots=True)
 class Cell:
-    """What one column gave a row: its number, or for a column giving a
-    submission's results, the submission with its task, none for none;
-    whether it gives a submission's results; the submissions it counted;
-    those it left out as still waiting; whether it read anything held
-    back from the reader; and, for a pick giving no submission, whether
-    that is because a submission it looked at was missing what it chose
-    by, rather than none being left; its text, with its colour when it is an
-    outcome's word."""
+    """What one column gave a row. For a pick giving no submission,
+    `missing` says whether a submission it looked at was missing what it
+    chose by, rather than none being left."""
 
     number: Fraction | None = None
     picked: tuple[str, Submitted] | None = None
@@ -112,8 +54,7 @@ class Cell:
     colour: str | None = None
 
     def having(self, *others: Cell) -> Cell:
-        """This, with what `others` counted, left out and read added, and
-        still missing when it was."""
+        """This, with what `others` counted, left out and read added."""
         return Cell(
             self.number,
             self.picked,
@@ -128,7 +69,6 @@ class Cell:
 
     @property
     def nothing(self) -> bool:
-        """Whether it is missing, or none."""
         return self.number is None and self.picked is None and self.text is None
 
 
@@ -142,8 +82,7 @@ def work_out_row(
     trees: Mapping[str, Mapping[str, object]],
 ) -> dict[ColumnRef, Cell]:
     """Every column of the leaderboards the check reads, for one row: `results`
-    the row's submissions to each task, oldest first, a task with none left
-    out, and `trees` each task's values' trees, which `best_each` reads."""
+    the row's submissions to each task, oldest first."""
     row = _Row(results, trees)
     hiding = checked.hiding()
     for leaderboard, name in checked.order:
@@ -178,9 +117,7 @@ class _Row:
         hides: frozenset[str] = frozenset(),
     ) -> Cell:
         """What `tree` gives, `scope` the submissions the blocks around it
-        are looking at by task, and, when it gives a submission's results,
-        `through` what is read through it and `hides` what the leaderboards
-        worked out read through it."""
+        are looking at by task."""
         if not isinstance(tree, dict | list):
             number = exact(tree)
             if number is None:
@@ -346,6 +283,8 @@ class _Row:
                 case "lowest":
                     best = min(number for _, number in kept)
                     found = next(each for each, number in kept if number == best)
+                case _:
+                    pass
         if found is None:
             return Cell(submission=True, waiting=frozenset(waiting), hidden=hidden)
         return Cell(
@@ -461,15 +400,12 @@ class _Row:
 
 
 _LEFT_OUT = object()
-"""A submission a block leaves out: what it read of it is hidden or still
-waits, or is missing and the block's `missing` is `skip`."""
 
 
 def _given(read: Cell, tree: Mapping[str, object]) -> Fraction | object | None:
-    """What a block reads of one submission it looks at, its `where`, `by`
-    or `of` as `read`: its number; `_LEFT_OUT` when that is hidden or still
-    waits, or is missing and the block's `missing` is `skip`; the number
-    `missing` gives for a missing one; or none, missing."""
+    """What a block reads of one submission it looks at: its number;
+    `_LEFT_OUT` when that is hidden or still waits, or is missing and the
+    block's `missing` is `skip`; or none, missing."""
     if read.number is not None:
         return read.number
     if read.hidden or read.waiting:
@@ -492,7 +428,6 @@ def _read(picked: tuple[str, Submitted], name: str) -> Cell:
 
 
 def _again(tree: object, bests: Mapping[str, Fraction | None]) -> Fraction | None:
-    """A task's value's tree worked out again from `bests`, by value."""
     if not isinstance(tree, dict | list):
         return exact(tree)
     if not isinstance(tree, dict):
@@ -510,6 +445,3 @@ def _again(tree: object, bests: Mapping[str, Fraction | None]) -> Fraction | Non
     if any(number is None for number in numbers):
         return None
     return over_numbers(name, [number for number in numbers if number is not None])
-
-
-__all__ = ["Cell", "SubmissionAt", "Submitted", "work_out_row"]

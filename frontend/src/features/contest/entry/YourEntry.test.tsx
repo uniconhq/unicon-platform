@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { ContestHome, MyEntry } from '@/api/types';
+import type { ContestHome, MyEntry } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
-import { CONTEST_API, entrant, entry, home } from '@/test/contestant';
+import { CONTEST_API, entrant, entry, home } from '@/test/entrant';
 
 const PAGE = '/contests/acme/spring';
 const MINE = `${CONTEST_API}/entrants/mine`;
 
 /** A contest entered in teams of two or three, fixed at its start. */
 const teams = { most: 3, fewest: 2, locks: 'start' } satisfies Partial<MyEntry>;
+
+/** What the server says of changing a team that is fixed now. */
+const FIXED =
+  "Who is in this team is fixed now. Only the contest's organisers can change it.";
 
 /** kenny's team Red with carol in it, approved, until a test says otherwise. */
 const red = entrant({
@@ -150,7 +154,19 @@ describe('your entry in a contest entered in teams', () => {
     });
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: full })),
+      homeWith(() =>
+        entry({
+          ...teams,
+          entrant: full,
+          may: {
+            rename: null,
+            invite:
+              'A team in this contest can have at most 3 people, counting the invites still waiting, and this one is full.',
+            leave: null,
+            move: null,
+          },
+        }),
+      ),
     );
     renderApp(PAGE);
 
@@ -158,7 +174,7 @@ describe('your entry in a contest entered in teams', () => {
     const field = within(part).getByRole('textbox', { name: /Username or email/ });
     expect(field).toBeDisabled();
     expect(field).toHaveAccessibleDescription(
-      'Your team is full: a team holds at most 3, counting the people invited.',
+      'A team in this contest can have at most 3 people, counting the invites still waiting, and this one is full.',
     );
   });
 
@@ -203,7 +219,7 @@ describe('your entry in a contest entered in teams', () => {
     await expect.poll(() => left).toBe(true);
   });
 
-  it('renames the team from Edit beside its name, Cancel and Escape sending nothing, and keeps Invite someone to the invite (M41)', async () => {
+  it('renames the team from Edit beside its name, Cancel and Escape sending nothing, and keeps Invite someone to the invite', async () => {
     const sent: unknown[] = [];
     server.use(
       signedIn,
@@ -254,29 +270,39 @@ describe('your entry in a contest entered in teams', () => {
     await waitFor(() => expect(sent).toEqual([{ name: 'Crimson' }]));
   });
 
-  it('offers no Edit for a team that can no longer change, the name plain text', async () => {
-    for (const fixed of [
-      { ...red, locked: true },
-      { ...red, status: 'rejected' as const },
-    ]) {
-      server.use(
-        signedIn,
-        homeWith(() => entry({ ...teams, entrant: fixed })),
-      );
-      const { unmount } = renderApp(PAGE);
-      const part = await yourEntry();
-      expect(part).toHaveTextContent('Red');
-      expect(
-        within(part).queryByRole('button', { name: 'Edit the team’s name' }),
-      ).toBeNull();
-      unmount();
-    }
-  });
-
-  it('offers nothing to change once the team is fixed', async () => {
+  it('greys Edit for a team the server will not rename, saying why', async () => {
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: { ...red, locked: true } })),
+      homeWith(() =>
+        entry({
+          ...teams,
+          entrant: { ...red, locked: true },
+          may: { rename: FIXED, invite: FIXED, leave: FIXED, move: null },
+        }),
+      ),
+    );
+    renderApp(PAGE);
+
+    const part = await yourEntry();
+    expect(part).toHaveTextContent('Red');
+    const edit = within(part).getByRole('button', { name: 'Edit the team’s name' });
+    expect(edit).toHaveAttribute('aria-disabled', 'true');
+    expect(edit).toHaveAccessibleDescription(FIXED);
+    // Still reached by the keyboard, and a click does nothing.
+    await userEvent.click(edit);
+    expect(within(part).queryByRole('textbox', { name: 'Team name' })).toBeNull();
+  });
+
+  it('greys every change once the team is fixed, saying why', async () => {
+    server.use(
+      signedIn,
+      homeWith(() =>
+        entry({
+          ...teams,
+          entrant: { ...red, locked: true },
+          may: { rename: FIXED, invite: FIXED, leave: FIXED, move: null },
+        }),
+      ),
     );
     renderApp(PAGE);
 
@@ -284,10 +310,32 @@ describe('your entry in a contest entered in teams', () => {
     expect(part).toHaveTextContent(
       'Your team is fixed now: only the organisers can change who is in it.',
     );
-    expect(
-      within(part).queryByRole('form', { name: 'Invite someone to your team' }),
-    ).toBeNull();
-    expect(within(part).queryByRole('button', { name: 'Leave the team' })).toBeNull();
+    const field = within(part).getByRole('textbox', { name: /Username or email/ });
+    expect(field).toBeDisabled();
+    expect(field).toHaveAccessibleDescription(FIXED);
+    const leave = within(part).getByRole('button', { name: 'Leave the team' });
+    expect(leave).toHaveAttribute('aria-disabled', 'true');
+    expect(leave).toHaveAccessibleDescription(FIXED);
+  });
+
+  it('says leaving deletes a team nobody else is in', async () => {
+    server.use(
+      signedIn,
+      homeWith(() =>
+        entry({
+          ...teams,
+          entrant: entrant({ name: 'Red', display_name: 'Red' }),
+          leaving_deletes: true,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(PAGE);
+
+    const part = await yourEntry();
+    await user.click(within(part).getByRole('button', { name: 'Leave the team' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Leave Red?' });
+    expect(dialog).toHaveTextContent('Nobody is left in it, so the team is deleted.');
   });
 
   it('says a team short of people is not complete yet', async () => {
@@ -367,6 +415,12 @@ describe('your entry in a contest entered in teams', () => {
         entry({
           ...teams,
           entrant: { ...red, submitted: true },
+          may: {
+            rename: null,
+            invite: null,
+            leave: null,
+            move: 'You are already in another team in this contest, and can no longer leave it.',
+          },
           invitations: [
             {
               invite: 'i-blue',
@@ -382,9 +436,13 @@ describe('your entry in a contest entered in teams', () => {
 
     const part = await yourEntry();
     expect(part).toHaveTextContent(
-      'You cannot move to another team, since yours has submitted.',
+      'You are already in another team in this contest, and can no longer leave it.',
     );
-    expect(within(part).getByRole('button', { name: 'Join Blue' })).toBeDisabled();
+    const join = within(part).getByRole('button', { name: 'Join Blue' });
+    expect(join).toHaveAttribute('aria-disabled', 'true');
+    expect(join).toHaveAccessibleDescription(
+      'You are already in another team in this contest, and can no longer leave it.',
+    );
   });
 
   it('sends a team name as typed and says why the server refused it', async () => {
@@ -492,7 +550,7 @@ describe('your entry in a contest everyone enters alone', () => {
         return entry({
           can_register: false,
           refused: {
-            code: 'forge_unavailable',
+            code: 'forgejo_unavailable',
             detail: 'Your email addresses could not be checked just now.',
           },
         });
@@ -524,5 +582,32 @@ describe('your entry in a contest everyone enters alone', () => {
     expect(await yourEntry()).toHaveTextContent(
       'The organisers gave you 30 more minutes on every task.',
     );
+  });
+
+  it('names the tasks with extra time by their titles, and none that is not on the page', async () => {
+    let on = ['sum', 'secret'];
+    server.use(
+      signedIn,
+      homeWith(() =>
+        entry({
+          entrant: entrant({
+            status: 'approved',
+            time_extension: 1800,
+            extension_tasks: on,
+          }),
+        }),
+      ),
+    );
+    const { unmount } = renderApp(PAGE);
+    expect(await yourEntry()).toHaveTextContent(
+      'The organisers gave you 30 more minutes on Sum of Two.',
+    );
+    unmount();
+
+    on = ['secret'];
+    renderApp(PAGE);
+    const section = await yourEntry();
+    expect(within(section).getByRole('button', { name: /Withdraw/ })).toBeVisible();
+    expect(section).not.toHaveTextContent('more minutes');
   });
 });

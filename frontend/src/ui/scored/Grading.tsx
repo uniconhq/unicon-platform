@@ -7,15 +7,10 @@ import type { ReadFiles } from './ShownInputs';
 import { DELAYED_SENTENCE, cancelReason, overLimitSentence } from './scored-text';
 
 /**
- * What the grading holds for the entrant: its status, the values and runs
- * the task shows, and what its steps done once reported, such as a compile
- * log. A grading the organisers cancelled holds their sentence instead,
- * and says the submission no longer counts against the task's limit: a cancel
- * with a sentence is the one the forge leaves out of the limit, so one
- * without (made before cancels carried one) says nothing about the limit. A
- * delayed one says its grading failed on Unicon's side, then shows the runs
- * it did give and its values, one reading a failed run "being checked"; one
- * over the limit, that it was not graded and why (#445).
+ * What the grading holds for the entrant. A grading the organisers cancelled
+ * says the submission no longer counts against the task's limit: a cancel
+ * with a sentence is the one the server leaves out of the limit, so one
+ * without (made before cancels carried one) says nothing about the limit.
  */
 export function Grading({
   grading,

@@ -1,6 +1,6 @@
 import { Group } from '@mantine/core';
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Announcement, AnnouncementLink, Clarification } from '@/api/types';
+import type { Announcement, AnnouncementLink, Question } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Chip } from '@/ui/Chip';
 import { Markdown } from '@/ui/Markdown';
@@ -23,8 +23,8 @@ const GONE: Record<'closed' | 'withdrawn', string> = {
 
 /**
  * The message a public answer leaves on its question, "Answered publicly in
- * the announcement ‘On n’", with the announcement's title, as the forge
- * reads it from the message, a link to it (M62); the whole message the link
+ * the announcement ‘On n’", with the announcement's title, as the server
+ * reads it from the message, a link to it; the whole message the link
  * where the message was edited and names no title. Where the reader can no
  * longer open the announcement, the message says why in place of the link.
  */
@@ -59,10 +59,8 @@ function AnsweredPublicly({
 }
 
 /**
- * One announcement's title, when it was posted, which task it is on when
- * `showPlace` asks, whether it is closed or answers a question, and its text,
- * which on a task's announcement draws the task's own pictures.
- * The contestant's lists and the organisers' section both show it so.
+ * One announcement, as the entrant's lists and the organisers' section
+ * both show it.
  */
 export function AnnouncementContent({
   announcement,
@@ -78,7 +76,7 @@ export function AnnouncementContent({
     <>
       <strong>{announcement.title}</strong>
       <BodyText tone="meta">
-        {formatDateTime(new Date(announcement.posted_at))}
+        {formatDateTime(announcement.posted_at)}
         {place !== null && ` · task ${place}`}
         {announcement.closed && ' · closed'}
         {announcement.answers_question && ' · answers a question'}
@@ -88,10 +86,6 @@ export function AnnouncementContent({
   );
 }
 
-/**
- * Where a question stands, in a badge at its top right: "Answered", or
- * "Open", with how long it has waited on the organisers' side.
- */
 /** How often a wait is read again, which it says to the minute. */
 const WAIT_TICK_MS = 30_000;
 
@@ -106,16 +100,15 @@ function useTicking(on: boolean, ms: number): void {
 }
 
 function QuestionBadge({
-  clarification,
+  question,
   organisers,
 }: {
-  clarification: Clarification;
+  question: Question;
   organisers: boolean;
 }) {
-  const since =
-    organisers && !clarification.answered ? waitingSince(clarification) : null;
+  const since = organisers && !question.answered ? waitingSince(question) : null;
   useTicking(since !== null, WAIT_TICK_MS);
-  if (clarification.answered)
+  if (question.answered)
     return <Chip tone={organisers ? 'quiet' : 'live'}>Answered</Chip>;
   return (
     <Chip tone={organisers ? 'warn' : 'quiet'}>
@@ -127,20 +120,13 @@ function QuestionBadge({
 }
 
 /**
- * One question in its own box, as its asker or an organiser reads it: its
- * title, which task it is about, a badge saying whether it is answered, and
- * the conversation under it, the question first, each message under who
- * wrote it in bold, the organisers' set apart from the asker's. `asker` is
- * the name the asker's messages go under ("You", "Your team", or the
+ * One question in its own box, as its asker or an organiser reads it. `asker`
+ * is the name the asker's messages go under ("You", "Your team", or the
  * entrant's name for the organisers); `organisers` says the box is read by
  * them, whose badge says how long an open question has waited.
- * `announcementAt` is where the announcement a public answer posted is
- * read, which its message on the question links to, or why the reader can
- * no longer read it there. `children` is what can be done with it, at the
- * box's foot.
  */
 export function QuestionThread({
-  clarification,
+  question,
   asker,
   organisers = false,
   where,
@@ -148,7 +134,7 @@ export function QuestionThread({
   announcementAt,
   children,
 }: {
-  clarification: Clarification;
+  question: Question;
   asker: string;
   organisers?: boolean;
   announcementAt?: (link: AnnouncementLink) => AnnouncementAt;
@@ -158,35 +144,35 @@ export function QuestionThread({
   taskTitle?: string;
   children?: ReactNode;
 }) {
-  const { title } = clarification;
+  const { title } = question;
   const said = [
     {
       from_asker: true,
-      body: clarification.body,
-      at: clarification.asked_at,
+      body: question.body,
+      at: question.asked_at,
       announcement: null,
     },
-    ...clarification.messages,
+    ...question.messages,
   ];
   return (
     <article className={classes.question} aria-label={title}>
       <Group gap="8px 12px" align="flex-start" justify="space-between" wrap="nowrap">
         <div className={classes.questionTitle}>
           <h3 className={classes.title}>{title}</h3>
-          {(where !== undefined || clarification.task !== null) && (
+          {(where !== undefined || question.task !== null) && (
             <BodyText tone="meta">
               {[
                 where === undefined ? null : `In ${where}`,
-                clarification.task === null
+                question.task === null
                   ? null
-                  : `About task ${taskTitle ?? clarification.task}`,
+                  : `About task ${taskTitle ?? question.task}`,
               ]
                 .filter((part) => part !== null)
                 .join(' · ')}
             </BodyText>
           )}
         </div>
-        <QuestionBadge clarification={clarification} organisers={organisers} />
+        <QuestionBadge question={question} organisers={organisers} />
       </Group>
       <ol className={classes.conversation} aria-label={`Messages on ${title}`}>
         {said.map((message, index) => (
@@ -196,9 +182,7 @@ export function QuestionThread({
           >
             <p className={classes.who}>
               <strong>{message.from_asker ? asker : 'Organisers'}</strong>
-              <span className={classes.when}>
-                {formatDateTime(new Date(message.at))}
-              </span>
+              <span className={classes.when}>{formatDateTime(message.at)}</span>
             </p>
             {message.announcement !== null && announcementAt !== undefined ? (
               <AnsweredPublicly

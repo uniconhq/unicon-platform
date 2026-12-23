@@ -33,7 +33,7 @@ export function publicPathOf(src: string): string[] | null {
   return parts;
 }
 
-export function taskPictureHref(where: TaskWhere, src: string): string | null {
+export function taskFileHref(where: TaskWhere, src: string): string | null {
   const parts = publicPathOf(src);
   if (parts === null) return null;
   const part = encodeURIComponent;

@@ -1,5 +1,5 @@
 """The object store the platform keeps task steps' outputs in. A person's
-files go into the forge's large-file store through the upload door
+files go into the git host's large-file store through the upload door
 (`port.uploads`), and never pass through the platform.
 
 Forge writes the files a step's artifact held itself, once it has read

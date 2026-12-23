@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { Holder } from '@/api/types';
+import type { Holder } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs, someone } from '@/test/server';
 import { contestList, taskList } from '@/test/organiser';
+import { ABILITIES } from '@/test/may';
 
 const ORG_ROLES = '/api/v1/orgs/:org/roles';
 const CONTEST_ROLES = '/api/v1/orgs/:org/contests/:contest/roles';
@@ -277,6 +278,32 @@ describe('the organisers section', () => {
     const matrix = await screen.findByRole('group', { name: 'What each role can do' });
     expect(matrix).toHaveTextContent('Build, publish and rejudge the task.');
     expect(matrix).not.toHaveTextContent(/entrants/);
+  });
+
+  it('says what each role can do as the server says it', async () => {
+    server.use(
+      ...signedInAs('observer'),
+      http.get(ORG_ROLES, () => HttpResponse.json([])),
+      http.get('/api/v1/roles/abilities', () =>
+        HttpResponse.json({
+          ...ABILITIES,
+          org: {
+            ...ABILITIES.org,
+            admin: { below: 'manager', adds: ['Rename the org.'] },
+          },
+        }),
+      ),
+    );
+    renderApp('/orgs/acme/organisers');
+
+    const admin = within(
+      await screen.findByRole('group', { name: 'What each role can do' }),
+    ).getByRole('region', { name: 'Admin' });
+    expect(
+      within(admin)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Everything a manager can do, and:', 'Rename the org.']);
   });
 
   it('shows an observer the list and nothing to change', async () => {

@@ -1,4 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createServer, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
@@ -6,7 +8,7 @@ import type { components } from '../src/api/schema';
 type Schemas = components['schemas'];
 
 /**
- * The contestant submitting from a task page against the dev server with the
+ * The entrant submitting from a task page against the dev server with the
  * API and the object store stubbed, so it needs no backend: the panel shows a
  * drop zone per file input and a choice per enum, a file goes to the store as
  * the slot says, a folder's files by their paths in it, and one submission
@@ -102,8 +104,9 @@ type Submission = Schemas['Submission'];
 type State = {
   inputs: Schemas['InputField'][];
   submissions: Submission[];
-  /** How often each submission has been read, so its grading can move on. */
-  reads: number;
+  /** Every submission's grading has ended, so each read says so. */
+  statement: string;
+  graded: boolean;
   /** Each slot asked for, as the browser described its file. */
   slots: { input: string; filename: string; part?: number }[];
   /** Each file put through the upload door, as its bytes arrived. */
@@ -111,7 +114,7 @@ type State = {
   completed: unknown[];
   submits: { idempotency_key: string; inputs: unknown }[];
   refusal: { status: number; code: string; extra: Record<string, unknown> } | null;
-  /** The forge already holds the file, so the slot has nothing to send. */
+  /** Forgejo already holds the file, so the slot has nothing to send. */
   alreadyHeld: boolean;
   /** Replaces an opened submission's grading from the second read of it. */
   later: Schemas['Result'] | null;
@@ -129,7 +132,8 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
   const state: State = {
     inputs: [input({}), LANGUAGE],
     submissions: [],
-    reads: 0,
+    statement: '# Sum\n\nPrint the sum of two numbers.\n',
+    graded: false,
     slots: [],
     sent: [],
     completed: [],
@@ -157,8 +161,10 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
   await page.route('**/api/v1/auth/register-url', (route) =>
     json(route, { url: null } satisfies Schemas['RegisterUrl']),
   );
-  await page.route('**/api/v1/auth/forge-url', (route) =>
-    json(route, { url: 'http://forge.localhost:8080' } satisfies Schemas['ForgeUrl']),
+  await page.route('**/api/v1/auth/forgejo-url', (route) =>
+    json(route, {
+      url: 'http://forgejo.localhost:8080',
+    } satisfies Schemas['ForgejoUrl']),
   );
   await page.route('**/api/v1/me', (route) =>
     json(route, {
@@ -183,10 +189,6 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     return route.fulfill({ status: 200 });
   });
 
-  /** Each submission's grading moves on as it is read: queued, then graded. */
-  const movedOn = (submission: Submission): Submission =>
-    state.reads < 3 ? submission : { ...submission, grading: graded };
-
   await page.route(`**${TASK}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.slice(TASK.length);
@@ -196,7 +198,7 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
         name: 'sum',
         label: 'A',
         title: 'Sum of Two',
-        statement: '# Sum\n\nPrint the sum of two numbers.\n',
+        statement: state.statement,
         submissions: { max: 50, rate: { count: 1, per: 30 } },
         inputs: state.inputs,
         release: OPEN,
@@ -236,6 +238,8 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
       } satisfies Schemas['Upload']);
     }
     if (path === '/submissions' && request.method() === 'POST') {
+      if (request.headers()['x-unicon-user'] !== '20')
+        return json(route, { code: 'user_changed', status: 409, title: '' }, 409);
       const body = request.postDataJSON() as State['submits'][number];
       state.submits.push(body);
       if (state.refusal !== null) {
@@ -253,20 +257,20 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
           }),
         });
       }
-      // Made now, as the backend would: the page asks for a result more
-      // often the newer the submission waiting on one is.
       const made: Submission = {
         number: state.submissions.length + 1,
         submitted_at: new Date().toISOString(),
         grading: queued,
       };
       state.submissions.push(made);
-      state.reads = 0;
       return json(route, made, 201);
     }
     if (path === '/submissions') {
-      state.reads += 1;
-      return json(route, [...state.submissions].reverse().map(movedOn));
+      const newest = [...state.submissions].reverse();
+      return json(
+        route,
+        state.graded ? newest.map((made) => ({ ...made, grading: graded })) : newest,
+      );
     }
     const one = /^\/submissions\/(\d+)$/.exec(path);
     if (one !== null) {
@@ -315,6 +319,32 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     return route.fulfill({ status: 404, body: 'not stubbed' });
   });
   return state;
+}
+
+/**
+ * The server's live events. A stubbed answer is sent whole and ended, so a
+ * server of the test's own holds the stream open.
+ */
+async function stubLive(page: Page) {
+  const streams = new Set<ServerResponse>();
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('retry: 5000\n\n');
+    streams.add(response);
+    request.on('close', () => streams.delete(response));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  await page.route('**/api/v1/live', (route) =>
+    route.continue({ url: `http://127.0.0.1:${String(port)}/` }),
+  );
+  page.on('close', () => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return (kind: string) => {
+    for (const stream of streams) stream.write(`event: ${kind}\ndata: 1\n\n`);
+  };
 }
 
 const PAGE = '/contests/acme/spring/tasks/sum';
@@ -366,6 +396,7 @@ test('a full pass sends the files as the slot says and makes one submission', as
     await writeFile(file, content);
   }
   const state = await stubApi(page, { inputs: THREE_INPUTS });
+  const tell = await stubLive(page);
   await page.goto(PAGE);
 
   const form = page.getByRole('form', { name: 'Submit' });
@@ -407,13 +438,15 @@ test('a full pass sends the files as the slot says and makes one submission', as
 
   const list = page.getByRole('table', { name: 'Your submissions' });
   await expect(list.getByText('QUEUED')).toBeVisible();
-  await expect(list.getByText('GRADED')).toBeVisible({ timeout: 15_000 });
+  state.graded = true;
+  tell('grading');
+  await expect(list.getByText('GRADED')).toBeVisible();
 });
 
-test('a file the forge already holds is submitted without being sent', async ({
+test('a file Forgejo already holds is submitted without being sent', async ({
   page,
 }) => {
-  // The commit names bytes by their hash, so a file the forge has is one it
+  // The commit names bytes by their hash, so a file Forgejo has is one it
   // needs no copy of: the slot comes back ready and the browser sends nothing.
   const state = await stubApi(page, { alreadyHeld: true });
   await page.goto(PAGE);
@@ -475,7 +508,7 @@ test('a submission that did not compile says so, with its log', async ({ page })
         grading: {
           ...queued,
           status: 'graded',
-          // A compile that stopped it, as the forge says once a run is shown.
+          // A compile that stopped it, as the server says once a run is shown.
           compiled: 0,
           once: { reports: {}, outcomes: {}, texts: LOG },
           runs: [],
@@ -747,7 +780,7 @@ test('a result shows only what its show names, and a shown input downloads throu
   await page.goto(PAGE);
 
   const shown = page.getByRole('region', { name: 'Group samples' }).first();
-  await expect(shown).toContainText('Test 1');
+  await expect(shown).toContainText('Run 1');
   await expect(shown).toContainText('1.in');
   await page.getByRole('link', { name: '#1' }).click();
   const detail = page.getByRole('region', { name: 'Submission 1' });
@@ -757,7 +790,7 @@ test('a result shows only what its show names, and a shown input downloads throu
   await expect(detail.getByLabel('Inputs')).toContainText('time_limit2');
   await expect(detail.getByRole('button', { name: 'Show log' })).toHaveCount(0);
 
-  await samples.getByRole('button', { name: 'Files of input, samples Test 1' }).click();
+  await samples.getByRole('button', { name: 'Files of input, samples Run 1' }).click();
   await expect(samples.getByRole('link', { name: '1.in' })).toHaveAttribute(
     'href',
     '/-/downloads/acme/spring/sum/submissions/1/runs/samples/1/inputs/input',
@@ -768,9 +801,78 @@ test('a result shows only what its show names, and a shown input downloads throu
     '/submissions/1/runs/samples/1/inputs/input',
     '/inputs/checker',
   ]);
-  expect(
-    await page
-      .locator('html')
-      .evaluate((el: { scrollWidth: number }) => el.scrollWidth),
-  ).toBeLessThanOrEqual(375);
+  expect(await widthOf(page)).toBeLessThanOrEqual(375);
+});
+
+/** How wide the page is, which is no wider than the phone unless something sticks out. */
+function widthOf(page: Page): Promise<number> {
+  return page.locator('html').evaluate((el: { scrollWidth: number }) => el.scrollWidth);
+}
+
+test('on a phone a status and an outcome are read whole', async ({ page }) => {
+  const at = '2026-09-29T09:30:00Z';
+  await stubApi(page, {
+    submissions: [
+      { number: 1, submitted_at: at, grading: graded },
+      { number: 2, submitted_at: at, grading: { ...queued, status: 'grading' } },
+    ],
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(`${PAGE}?submission=1`);
+
+  const list = page.getByRole('table', { name: 'Your submissions' });
+  const detail = page.getByRole('region', { name: 'Submission 1' });
+  for (const word of [
+    list.getByText('GRADED', { exact: true }),
+    list.getByText('GRADING', { exact: true }),
+    detail.getByText('wrong_answer').first(),
+  ]) {
+    await expect(word).toBeVisible();
+    expect(
+      await word.evaluate(
+        (el: { scrollWidth: number; clientWidth: number }) =>
+          el.scrollWidth - el.clientWidth,
+      ),
+    ).toBe(0);
+  }
+  expect(await widthOf(page)).toBeLessThanOrEqual(375);
+});
+
+test('on a phone a wide table in a statement scrolls, not the page', async ({
+  page,
+}) => {
+  const cells = (text: string) => `| ${Array(8).fill(text).join(' | ')} |`;
+  await stubApi(page, {
+    statement: [cells('column'), cells('---'), cells('1000000000')].join('\n'),
+  });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(PAGE);
+
+  await expect(
+    page.getByRole('columnheader', { name: 'column' }).last(),
+  ).toBeAttached();
+  expect(await widthOf(page)).toBeLessThanOrEqual(375);
+  const last = page.getByRole('cell', { name: '1000000000' }).last();
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
+});
+
+test('a submit made offline says so, and goes once the browser is online again', async ({
+  page,
+  context,
+}) => {
+  const state = await stubApi(page, {
+    inputs: [input({ id: 'notes', type: 'text', label: 'Notes' })],
+  });
+  await page.goto(PAGE);
+  await page.getByLabel('Notes').fill('my answer');
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Submit' }).click();
+  await expect(page.getByRole('alert')).toContainText('You are offline.');
+  expect(state.submits).toHaveLength(0);
+
+  await context.setOffline(false);
+  await expect(page.getByText('Submitted as #1.')).toBeVisible();
+  await expect(page.getByText('You are offline.')).toHaveCount(0);
+  expect(state.submits).toHaveLength(1);
 });

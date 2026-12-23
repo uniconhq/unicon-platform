@@ -4,9 +4,10 @@ from forge.domain.blocks.catalogue import EXEC
 from forge.domain.blocks.evaluate import blocks_in
 from forge.domain.checks import check_checks
 from forge.domain.definitions import AFTER_RELEASE, ALWAYS, ENTRANT, TaskDefinition
+from forge.domain.environment import not_offered
 from forge.domain.program_manifest import PROGRAM_FILE
 from forge.domain.run_task.binder import _Binder, manifest_inputs
-from forge.domain.run_task.models import Run, RunsFile, RunTask, RunTaskCheck
+from forge.domain.run_task.models import Run, RunTask, RunTaskCheck
 from forge.domain.run_task.show_rules import ShownUnder, read_later
 from forge.domain.run_workflow import RunWorkflowCheck
 from forge.domain.workflow_definition import RunWorkflow
@@ -17,10 +18,9 @@ def fewer_runs(
     before: Iterable[tuple[ShownUnder, Mapping[str, frozenset[str]]]], task: RunTask
 ) -> list[Problem]:
     """A problem for each value shown during the contest under an earlier
-    publication, as `before` holds each with the runs its runs file says
-    each value read, that `task` now has read fewer of the runs it still has
-    (SIMPLER-CORE.md 16). Shown during the contest is `always`, or
-    `after_release` where `before` still holds it.
+    publication that `task` now has read fewer of the runs it still has.
+    Shown during the contest is `always`, or `after_release` where `before`
+    still holds it.
     """
     present = {run.id for run in task.runs}
     read: dict[str, set[str]] = {}
@@ -78,31 +78,29 @@ def check_run_task(
     paths: Collection[str],
     manifests: Mapping[str, bytes],
     *,
-    previous: RunsFile | None,
+    previous: RunTask | None,
     submitted: bool,
 ) -> RunTaskCheck:
-    """Check the task `definition` against its workflow, as
-    `check_run_workflow` resolved it at its version, `paths` the task's
-    files and `manifests` the content of each task file a manifest input is
-    filled with (`manifest_files`) that is there. `previous` is the latest
-    publication's runs file, `submitted` whether anyone has submitted to
-    the task.
+    """Check the task `definition` against its workflow. `previous` is the
+    live publication's task.
     """
     binder = _Binder(definition, workflow, checked, paths)
     binder.bind()
+    for at, message in not_offered(definition.environment):
+        binder.refuse_at_save(("environment", *at), message)
     runs = binder.make_runs()
     groups = binder.groups(runs)
-    values = binder.scoring(runs, manifests)
+    values = binder.scoring(manifests)
     binder.show(manifests)
     for at, message in read_later(definition.scoring, values, binder.repeated):
-        binder.refuse(("scoring", "show", *at), message)
+        binder.refuse_at_save(("scoring", "show", *at), message)
     programs = binder.programs(groups, manifests, values)
     binder.limits(runs)
-    binder.manifests(runs, manifests)
+    binder.manifests(manifests)
     binder.manifest_types(manifests)
     marks = binder.self_reported()
     if previous is not None and submitted:
-        binder.entrant_kept(previous)
+        binder.entrant_kept(previous.entrant)
     refused, checks = check_checks(
         definition.checks,
         binder.entrant,
@@ -113,7 +111,7 @@ def check_run_task(
     )
     binder.problems += refused
     if binder.problems:
-        return RunTaskCheck(binder.problems, None)
+        return RunTaskCheck(binder.problems, None, binder.refused)
     task = RunTask(
         tuple(runs),
         groups,
@@ -143,4 +141,4 @@ def check_run_task(
         task.checks,
         task.shared_box,
     )
-    return RunTaskCheck([], task)
+    return RunTaskCheck([], task, binder.refused)

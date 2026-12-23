@@ -1,14 +1,9 @@
 """A file's bytes going into the verified large-file store of their place.
 
-A contestant's bytes go through the proxy directly to the host. Organiser
-transfers stream from the temporary multipart store through `store`, and
-package preparation uses it for the platform's shared package store. It says where
-one upload's bytes go and what to present there (`door`), and the proxy puts
-the browser's body through that address; the host checks that the person may
-write to the place, hashes the body as it stores it, refuses anything that is
-not the size and digest the address names, and records that the object
-belongs to the place. Afterwards the platform asks whether the place holds
-the object (`holds`), and a change to the place carries a pointer to it.
+An entrant's bytes go through the proxy directly to the host, which checks
+that the person may write to the place, hashes the body as it stores it,
+refuses anything that is not the size and digest the address names, and
+records that the object belongs to the place.
 
 Any host behind this port must therefore offer: an address a client sends one
 object's bytes to, which names the object by digest and length and is refused
@@ -17,7 +12,7 @@ the ones named, made by the host and not by the client; and a way to ask
 whether a place holds an object.
 """
 
-from collections.abc import AsyncIterable
+from collections.abc import AsyncIterable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -28,7 +23,7 @@ from forge.domain.uploads import Door
 
 @dataclass(frozen=True, slots=True)
 class SubmissionPlace:
-    """Where one contestant's submissions to one task are kept."""
+    """Where one entrant's submissions to one task are kept."""
 
     workspace: WorkspaceId
     task: TaskId
@@ -69,6 +64,28 @@ class UploadPort(Protocol):
         """Whether the place's large-file store holds that object, asked as
         `as_`. False when it does not; `NotFound` when there is no such
         place.
+        """
+        ...
+
+    async def missing(
+        self, place: UploadPlace, *, as_: Identity, objects: Mapping[str, int]
+    ) -> set[str]:
+        """The digests of `objects`, each with its size, that the place's
+        large-file store does not hold at that size.
+        """
+        ...
+
+    async def names_packages(self, pieces: Mapping[str, int]) -> bool:
+        """Whether a commit in the package store points at exactly these
+        pieces.
+        """
+        ...
+
+    async def name_packages(self, pieces: Mapping[str, int]) -> None:
+        """Have a commit in the package store point at these pieces, each a
+        digest with its size. The host removes a stored object no commit
+        points at once it is a week old. Naming the same pieces again changes
+        nothing.
         """
         ...
 

@@ -1,30 +1,17 @@
-"""A task checked against its run workflow, as its save checks it.
-
-`binder` fills each input and numbers the runs, `show_rules` says what is
-shown when, and `task_check` reports what does not fit. See SIMPLER-CORE.md
-8 and 9.
-"""
+"""A task checked against its run workflow, as its save checks it."""
 
 from forge.domain.run_task.models import (
-    EntrantInput,
     ProgramValue,
     Run,
-    RunsFile,
     RunTask,
     RunTaskCheck,
     self_reported_question,
 )
-from forge.domain.run_task.records import (
-    MOST_RUNS,
-    RELEASED_OPENNESS,
-    RUN_ID,
-    SHOWN_WORDS,
-)
+from forge.domain.run_task.records import MOST_RUNS, RUN_ID, SHOWN_WORDS
 from forge.domain.run_task.show_rules import (
     ShowNames,
     ShownUnder,
     canonical,
-    covers,
     draft_problems,
     hidden,
     hidden_again,
@@ -35,9 +22,7 @@ from forge.domain.run_task.show_rules import (
     once_problems,
     openness,
     picks,
-    read_later,
     results,
-    show_problems,
     shown_under,
     shown_when,
     unreleased,
@@ -45,42 +30,3 @@ from forge.domain.run_task.show_rules import (
 )
 from forge.domain.run_task.task_check import check_run_task, fewer_runs, manifest_files
 from forge.domain.run_task.task_helpers import key_json
-
-__all__ = [
-    "MOST_RUNS",
-    "RELEASED_OPENNESS",
-    "RUN_ID",
-    "SHOWN_WORDS",
-    "EntrantInput",
-    "ProgramValue",
-    "Run",
-    "RunTask",
-    "RunTaskCheck",
-    "RunsFile",
-    "ShowNames",
-    "ShownUnder",
-    "canonical",
-    "check_run_task",
-    "covers",
-    "draft_problems",
-    "fewer_runs",
-    "hidden",
-    "hidden_again",
-    "holds",
-    "key_json",
-    "listed",
-    "listed_words",
-    "manifest_files",
-    "members",
-    "once_problems",
-    "openness",
-    "picks",
-    "read_later",
-    "results",
-    "self_reported_question",
-    "show_problems",
-    "shown_under",
-    "shown_when",
-    "unreleased",
-    "value_moment",
-]

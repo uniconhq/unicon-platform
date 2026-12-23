@@ -1,19 +1,7 @@
-"""Sessions: creating one from a sign-in, checking one on every request,
-keeping the credential inside it usable, and ending one. The only place the
-`sessions` table is read or written and the only place a credential is
-decrypted.
-
-`revoke`, `revoke_all` and `list_for` are actions, and `keep_fresh` runs
-before a request's action opens its unit of work; the rest are building
-blocks. Writes made on behalf of the caller go on the caller's unit of
-work. The writes that must land whatever the request does never wait on
-the pool while the request holds a connection from it. Touching the
-last-seen time and ending a session whose credential the host refuses run
-once the caller's unit of work has ended (`Context.after_end`). The
-refresh, which asks the host for a new credential and compare-and-sets it,
-runs in `keep_fresh`, which the host's guard calls before the request's
-action: each read and write there is a transaction of its own, and none is
-open while the host is asked.
+"""Sessions: the only place the `sessions` table is read or written and the
+only place a credential is decrypted. Writes that must land whatever the
+request does run after its unit of work ends, so they never wait on the pool
+while the request holds a connection from it.
 """
 
 import uuid
@@ -37,7 +25,7 @@ from forge.domain.identity import Credential, User
 from forge.domain.sessions import Session, SessionTimes, is_expired, needs_touch, refresh_due
 from forge.log import get_logger
 from forge.runtime.actions import action
-from forge.runtime.context import ActionSetup, AfterCommit, Context
+from forge.runtime.context import ActionSetup, Context, Work
 from forge.services import credentials
 from forge.services.credentials import CannotDecrypt
 from forge.settings import Settings
@@ -68,9 +56,7 @@ class _Stored:
 async def create(
     ctx: Context, *, user: User, credential: Credential, ip: str | None, user_agent: str | None
 ) -> Session:
-    """A new session for the user, after sweeping the rows that ended long
-    ago, which every sign-in does so the table stays small.
-    """
+    """Every sign-in sweeps the rows that ended long ago, so the table stays small."""
     await sweep(ctx)
     now = ctx.now
     row = SessionRow(
@@ -92,19 +78,14 @@ async def create(
 
 
 async def authenticate(ctx: Context, session_id: uuid.UUID) -> Session:
-    """The session behind an id, or `Unauthenticated` when there is none and
-    `SessionExpired` when it has ended.
-    """
     session, _ = await check(ctx, session_id)
     return session
 
 
 async def check(ctx: Context, session_id: uuid.UUID, *, touch: bool = True) -> tuple[Session, bool]:
-    """`authenticate`, and whether the session's credential is close enough
-    to expiry for `keep_fresh` to refresh it, from the one read the host's
-    guard makes on every request. With `touch` off the read is not counted
-    as the person being there, so a check made on their behalf, such as a
-    live stream's, never keeps an idle session alive.
+    """`authenticate`, and whether `keep_fresh` should refresh the
+    credential. With `touch` off, a check made on the person's behalf, such
+    as a live stream's, never keeps an idle session alive.
     """
     now = ctx.now
     row = (
@@ -123,7 +104,7 @@ async def check(ctx: Context, session_id: uuid.UUID, *, touch: bool = True) -> t
     return _session(row), refresh_due(row.credential_expires_at, now)
 
 
-def _touch(session_id: uuid.UUID, now: datetime) -> AfterCommit:
+def _touch(session_id: uuid.UUID, now: datetime) -> Work:
     async def touch(after: Context) -> None:
         await after.db.execute(
             update(SessionRow).where(SessionRow.id == session_id).values(last_seen_at=now)
@@ -133,12 +114,9 @@ def _touch(session_id: uuid.UUID, now: datetime) -> AfterCommit:
 
 
 async def credential_for(ctx: Context, session_id: uuid.UUID) -> Credential:
-    """The session's credential, read on the caller's unit of work.
-    `keep_fresh`, which the host's guard runs before every request's action,
-    has already refreshed one that was close to expiry, so it is good for
-    minutes yet. One that has expired all the same, because the host did not
-    answer that refresh, is `Unavailable`: the host would refuse it, and the
-    session is not to blame.
+    """`keep_fresh` has already refreshed one close to expiry. One expired
+    all the same, because the host did not answer that refresh, is
+    `Unavailable`: the session is not to blame.
     """
     stored = await _stored(ctx, session_id)
     if stored.expires_at <= ctx.now:
@@ -147,24 +125,19 @@ async def credential_for(ctx: Context, session_id: uuid.UUID) -> Credential:
 
 
 async def keep_fresh(setup: ActionSetup, session_id: uuid.UUID) -> None:
-    """Refresh the session's credential when it is about to expire, before
-    the request's own unit of work opens. Nothing is held while the host is
-    called: the row is read in a transaction of its own and released, the
-    host is asked, and the new value is written in another, only if the
-    stored one is still the one that was read. Two requests in one process
-    refresh once, under the setup's lock. A refresh the host refuses because
-    another process already used the stored value is not a dead session; the
-    other process's value is there to read. One the host refuses outright
-    ends the session, `SessionExpired`. One the host does not answer leaves
-    the credential as it is, still good for the margin `refresh_due` keeps,
-    and the request goes on.
+    """Runs before the request's own unit of work opens, so nothing is held
+    while the host is called; the new value is written only if the stored
+    one is still the one read. A refusal because another process already
+    used the stored value is not a dead session. One the host does not
+    answer leaves the credential, still good for the margin `refresh_due`
+    keeps.
     """
     async with setup.refresh_lock(session_id):
         stored = await _read(setup, session_id)
         if not refresh_due(stored.expires_at, setup.clock.now()):
             return
         try:
-            issued = await setup.forge.identity.refresh_credential(
+            issued = await setup.adapters.identity.refresh_credential(
                 _decrypt(stored.credential, setup.settings)
             )
         except Unavailable as exc:
@@ -181,9 +154,7 @@ async def keep_fresh(setup: ActionSetup, session_id: uuid.UUID) -> None:
 
 @action
 async def revoke(ctx: Context, session_id: uuid.UUID, *, owner: int | None = None) -> None:
-    """End one session on the caller's unit of work. Given an `owner`, the
-    session must be theirs.
-    """
+    """Given an `owner`, the session must be theirs."""
     statement = _revocation(ctx.now).where(SessionRow.id == session_id)
     if owner is not None:
         statement = statement.where(SessionRow.user_id == owner)
@@ -220,9 +191,6 @@ async def list_for(ctx: Context, session: Session) -> list[SessionInfo]:
 
 
 async def sweep(ctx: Context) -> int:
-    """Delete rows that ended longer ago than the hard lifetime, so the table
-    holds only sessions someone could still be shown.
-    """
     now, settings = ctx.now, ctx.settings
     cutoff = now - settings.session_hard_ttl
     idle_cutoff = now - settings.session_idle_ttl - settings.session_hard_ttl
@@ -279,8 +247,7 @@ def _rows_touched(result: Any) -> int:
 
 
 async def _stored(ctx: Context, session_id: uuid.UUID) -> _Stored:
-    """The stored credential, read on the caller's transaction. Each
-    statement in it sees what was committed before it began, so a refresh
+    """Each statement sees what was committed before it began, so a refresh
     another request committed a moment ago is what it reads.
     """
     found = (
@@ -301,10 +268,8 @@ async def _read(ctx: Context, session_id: uuid.UUID) -> _Stored:
 
 
 def revoke_at_end(ctx: Context, session_id: uuid.UUID) -> None:
-    """End one session once the caller's unit of work has ended, so the
-    revocation lands whatever that unit of work does. This is the revoke for
-    a session the host has refused: the caller raises next, and a raise rolls
-    the caller's transaction back.
+    """For a session the host has refused: the caller raises next, and a
+    raise rolls the caller's transaction back.
     """
 
     async def end(after: Context) -> None:

@@ -4,17 +4,16 @@ import { SectionTitle } from '@/ui/SectionTitle';
 import { PageTitle } from '@/ui/PageTitle';
 import { BodyText } from '@/ui/BodyText';
 import { OutLink } from '@/ui/OutLink';
-import { useForgeUrl, useMe } from '@/session';
+import { useForgejoUrl, useMe } from '@/session';
 import { SessionList } from './SessionList';
 import { DangerZone } from './DangerZone';
 import { scopeName } from '@/lib/scope-name';
 import { contestPath, orgPath, taskPath } from '@/lib/organiser-paths';
-import type { Me, ScopeNames } from '@/api/types';
+import type { Me, ScopeNames } from '@/api/schema';
 import { PageLink } from '@/ui/PageLink';
 import { Group, Stack } from '@/ui/layout';
 import classes from './AccountPage.module.css';
 
-/** Each role as a word, not as the name the backend sends. */
 const ROLE_WORD: Record<Me['roles'][number]['role'], string> = {
   admin: 'Admin',
   manager: 'Manager',
@@ -36,7 +35,7 @@ function placeOf(names: ScopeNames): string {
 export function AccountPage() {
   const me = useMe();
   const { user } = me;
-  const forge = useForgeUrl();
+  const forgejoUrl = useForgejoUrl();
 
   return (
     <Stack gap="md">
@@ -60,9 +59,9 @@ export function AccountPage() {
             Forgejo is not answering, so your name, avatar and email may be missing.
           </BodyText>
         )}
-        {forge !== null && (
+        {forgejoUrl !== null && (
           <div className={classes.change}>
-            <OutLink href={`${forge}/user/settings`}>Change in Forgejo</OutLink>
+            <OutLink href={`${forgejoUrl}/user/settings`}>Change in Forgejo</OutLink>
           </div>
         )}
       </Card>
@@ -90,12 +89,16 @@ export function AccountPage() {
             Your account is kept in Forgejo, where you change your password, email
             addresses, avatar and two-factor sign-in.
           </BodyText>
-          {forge !== null && (
-            <div className={classes.forgeLinks}>
-              <OutLink href={`${forge}/user/settings/account`}>Password</OutLink>
-              <OutLink href={`${forge}/user/settings/account`}>Email addresses</OutLink>
-              <OutLink href={`${forge}/user/settings`}>Avatar</OutLink>
-              <OutLink href={`${forge}/user/settings/security`}>Two-factor</OutLink>
+          {forgejoUrl !== null && (
+            <div className={classes.forgejoLinks}>
+              <OutLink href={`${forgejoUrl}/user/settings/account`}>Password</OutLink>
+              <OutLink href={`${forgejoUrl}/user/settings/account`}>
+                Email addresses
+              </OutLink>
+              <OutLink href={`${forgejoUrl}/user/settings`}>Avatar</OutLink>
+              <OutLink href={`${forgejoUrl}/user/settings/security`}>
+                Two-factor
+              </OutLink>
             </div>
           )}
           <SessionList />

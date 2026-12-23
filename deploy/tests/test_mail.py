@@ -1,7 +1,7 @@
 """Forgejo's mailer is on exactly when .env names a mail server and always
-encrypts what it sends, and open
-sign-up without one is refused, since Forgejo would then confirm nobody's
-address and a contest's email pattern would let anyone in.
+encrypts what it sends, and open sign-up without one is refused, since
+Forgejo would then confirm nobody's address and a contest's email pattern
+would let anyone in.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml  # type: ignore[import-untyped]
+from ruamel.yaml import YAML
 
 from bootstrap import main
 
@@ -17,7 +17,7 @@ DIGEST = "@sha256:" + "0" * 64
 BASE = {
     "MAIL_FROM": "Unicon <u@example.org>",
     "UNICON_DB_PASSWORD": "x",
-    "FORGEJO_PUBLIC_URL": "https://forge.example.org",
+    "FORGEJO_PUBLIC_URL": "https://forgejo.example.org",
     "UNICON_SESSION_HARD_TTL": "2592000",
 }
 
@@ -30,8 +30,8 @@ def test_the_mailer_follows_the_mail_server() -> None:
         "MAIL_ENABLED": "false",
     }
 
-    main._derive_values(without, development=False)
-    main._derive_values(with_server, development=False)
+    main.derive_values(without, development=False)
+    main.derive_values(with_server, development=False)
 
     assert without["MAIL_ENABLED"] == "false"
     assert with_server["MAIL_ENABLED"] == "true"
@@ -44,32 +44,32 @@ def test_the_mailer_follows_the_mail_server() -> None:
 def test_mail_is_always_encrypted(port: str, protocol: str) -> None:
     values = {**BASE, "MAIL_SMTP_ADDR": "smtp.example.org", "MAIL_SMTP_PORT": port}
 
-    main._derive_values(values, development=False)
+    main.derive_values(values, development=False)
 
     assert values["MAIL_PROTOCOL"] == protocol
 
 
 def test_open_sign_up_without_a_mail_server_is_refused() -> None:
     with pytest.raises(ValueError, match="MAIL_SMTP_ADDR is empty"):
-        main._derive_values({**BASE, "SIGN_UP_OPEN": "true"}, development=False)
+        main.derive_values({**BASE, "SIGN_UP_OPEN": "true"}, development=False)
 
-    main._derive_values(
+    main.derive_values(
         {**BASE, "SIGN_UP_OPEN": "true", "MAIL_SMTP_ADDR": "smtp.example.org"},
         development=False,
     )
-    main._derive_values({**BASE, "SIGN_UP_OPEN": "false"}, development=False)
+    main.derive_values({**BASE, "SIGN_UP_OPEN": "false"}, development=False)
 
 
 def test_a_development_stack_signs_up_through_mailpit() -> None:
     values = {**BASE, "SIGN_UP_OPEN": "true"}
 
-    main._derive_values(values, development=True)
+    main.derive_values(values, development=True)
 
     assert values["FORGEJO_DISABLE_REGISTRATION"] == "false"
 
 
 def test_the_backend_mails_through_the_server_forgejo_does() -> None:
-    compose = yaml.safe_load(Path("compose.yaml").read_text(encoding="utf-8"))
+    compose = YAML(typ="safe").load(Path("compose.yaml").read_bytes())
     backend = compose["services"]["backend"]["environment"]
     forgejo = compose["services"]["forgejo"]["environment"]
 

@@ -1,7 +1,5 @@
 """Orgs and the roles held at them, at their contests and at their tasks.
-Roles live at the host and are read live; the package stores none. An org
-also has its event push, the one signed call the host makes to the platform
-when something in the org changes.
+Roles live at the host and are read live; the package stores none.
 
 An org is made and found at the host by its id, the key it is filed under,
 never by the name people call it; that name is the platform's own.
@@ -41,16 +39,9 @@ class OrgPort(Protocol):
         """
         ...
 
-    async def create_event_push(self, name: OrgId, *, url: str, secret: str) -> None:
-        """Make the org's one event push: every change in the org is sent to
-        `url`, signed with `secret`. A push to that URL that exists is kept,
-        so this can be run again.
-        """
-        ...
-
     async def delete_org(self, name: OrgId) -> None:
         """Remove the org with everything made in it by the operations above:
-        its roles and who holds them, its labels and its event push. An org
+        its roles and who holds them and its labels. An org
         that still holds a contest, a task or any other place is refused and
         kept. An org not there changes nothing.
         """
@@ -93,7 +84,7 @@ class OrgPort(Protocol):
         ...
 
     async def holders_of(self, scope: Scope, role: Role) -> tuple[User, ...]:
-        """Everyone holding the role directly at the scope, as the forge
+        """Everyone holding the role directly at the scope, as the git host
         lists them.
         """
         ...

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
+import { expectHeldWhileSent } from '@/test/sending';
 import { problem, server, sessionList, signedIn } from '@/test/server';
 
 async function openAccount() {
@@ -35,6 +36,23 @@ describe('deactivate and delete', () => {
       await screen.findByText(/until a platform admin turns it back on/),
     ).toBeInTheDocument();
   });
+
+  it.each(['Deactivate account', 'Delete account'])(
+    'cannot be closed once asked to go: %s',
+    async (action) => {
+      await openAccount();
+      server.use(
+        http.post('/api/v1/me/deactivate', () => delay('infinite')),
+        http.delete('/api/v1/me', () => delay('infinite')),
+      );
+      await userEvent.click(screen.getByRole('button', { name: action }));
+      const dialog = await screen.findByRole('dialog');
+      await expectHeldWhileSent(
+        dialog,
+        within(dialog).getByRole('button', { name: action }),
+      );
+    },
+  );
 
   it('asks for a fresh sign in when the backend says the session is too old', async () => {
     await openAccount();

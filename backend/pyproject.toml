@@ -44,13 +44,31 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ARG", "ASYNC", "BLE", "DTZ", "ERA", "S110"]
+
+[tool.ruff.lint.per-file-ignores]
+# A test asks for a fixture by naming it, and a stand-in takes what the real
+# one takes. A test has the event loop to itself, so blocking it holds up nothing.
+"tests/*" = ["ARG", "ASYNC"]
 
 [tool.mypy]
 python_version = "3.14"
 strict = true
+warn_unreachable = true
+enable_error_code = [
+    "exhaustive-match",
+    "ignore-without-code",
+    "possibly-undefined",
+    "redundant-expr",
+    "truthy-bool",
+]
 plugins = ["pydantic.mypy"]
 files = ["unicon", "tests"]
+
+[[tool.mypy.overrides]]
+# What one of these imports is what it offers.
+module = ["forge.api.*", "forge.testing"]
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

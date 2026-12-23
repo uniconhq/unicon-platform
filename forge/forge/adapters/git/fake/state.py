@@ -26,7 +26,7 @@ CREDENTIAL_TTL = timedelta(hours=1)
 
 @dataclass
 class Repo:
-    """One place at the fake forge. `scope` is the contest or task it belongs
+    """One place at the fake git host. `scope` is the contest or task it belongs
     to, and `teams` the roles of which scopes reach it: an org's roles reach
     every place in the org, a contest's or a task's only the places they are
     attached to. `snapshots` holds every file at every version, and
@@ -34,9 +34,9 @@ class Repo:
     protected versions' prefixes only the platform may create here, the
     empty one for all of them, `rewrites_refused` whether its history is kept
     from being rewritten, `platform_only` whether the platform alone writes
-    its files (#443), `every_branch_platform_only` whether that holds for
+    its files, `every_branch_platform_only` whether that holds for
     every branch and not only the default one, and `actions` whether the CI
-    runs there, off for a new repository as deploy's forge has it.
+    runs there, off for a new repository as deploy's Forgejo has it.
     """
 
     owner: str
@@ -51,7 +51,6 @@ class Repo:
     touched: dict[str, set[str]] = field(default_factory=dict)
     versions: dict[str, str] = field(default_factory=dict)
     notes: dict[str, str] = field(default_factory=dict)
-    version_times: dict[str, datetime] = field(default_factory=dict)
     writers: set[int] = field(default_factory=set)
     readers: set[int] = field(default_factory=set)
     stars: set[int] = field(default_factory=set)
@@ -77,11 +76,10 @@ class Org:
     roles: dict[tuple[Scope, Role], set[int]] = field(default_factory=dict)
     roles_ready: bool = False
     labels: set[str] = field(default_factory=set)
-    event_push: tuple[str, str] | None = None
 
 
 class State:
-    """The whole forge, shared by every area of the fake."""
+    """The whole git host, shared by every area of the fake."""
 
     def __init__(self, clock: Clock | None = None, *, world: FakeWorld | None = None) -> None:
         """In `world`, or a world of its own on `clock`."""
@@ -170,7 +168,7 @@ class State:
         scope: Scope | None = None,
         marked: str | None = None,
     ) -> Repo:
-        """A new repository, made only by the platform: the forge gives people
+        """A new repository, made only by the platform: the git host gives people
         no repositories of their own to create and no team the right to
         create one in an org, and refuses anyone else as `Forbidden`.
         """
@@ -225,7 +223,6 @@ class State:
             raise Conflict(f"{name} already exists")
         repo.versions[name] = at or repo.head
         repo.notes[name] = note
-        repo.version_times[name] = self.clock.now()
 
     def version_files(self, repo: Repo, version: str) -> dict[str, bytes]:
         """Every file of the repository at one of its named versions."""
@@ -240,9 +237,6 @@ class State:
         if at not in repo.snapshots:
             raise NotFound(f"{repo.owner}/{repo.name} has no version {at}")
         return repo.snapshots[at]
-
-    def next_number(self, repo: Repo, prefix: str) -> int:
-        return len([name for name in repo.versions if name.startswith(prefix)]) + 1
 
     def mint(self, user_id: int) -> Credential:
         access, refresh = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
@@ -267,10 +261,12 @@ class State:
         return None
 
     def require_read(self, as_: Identity, repo: Repo) -> None:
+        """A repository the user has no access to is told as one that is not
+        there (measured on Forgejo 17.0.1)."""
         user_id = self.author(as_)
         if user_id is None or self.may_read(user_id, repo):
             return
-        raise Forbidden(f"{self.username(user_id)} may not read {repo.owner}/{repo.name}")
+        raise NotFound(f"no {repo.name} under {repo.owner}")
 
     def require_write(self, as_: Identity, repo: Repo, *, code: bool = True) -> None:
         """Refuse a write the user may not make: to the repository's files
@@ -288,6 +284,7 @@ class State:
             )
         if self.may_write(user_id, repo):
             return
+        self.require_read(as_, repo)
         raise Forbidden(f"{self.username(user_id)} may not write {repo.owner}/{repo.name}")
 
     def may_read(self, user_id: int, repo: Repo) -> bool:
@@ -319,7 +316,7 @@ class State:
     def _reaches(self, scope: Scope, repo: Repo) -> bool:
         """Whether a role at `scope` reaches `repo`: the scope covers the
         repository's own, or it is a task of the repository's contest and
-        that task's roles are attached, which is how a task's staff read
+        that task's roles are attached, which is how a task's organisers read
         its submission repositories.
         """
         if repo.scope is None:

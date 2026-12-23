@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import type { EntryDefaults } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
+import { LeaveGuard } from '@/ui/LeaveGuard';
 import { UnsavedNote } from '@/ui/UnsavedNote';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
@@ -11,19 +13,24 @@ import { TextInput } from '@/ui/TextInput';
 import { Group } from '@/ui/layout';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_SECTIONS, contestSectionPath, sectionOf } from '@/lib/sections';
-import { readContest, writeContest, type ContestValues } from '../forms/contest-values';
-import { Fieldset, NumberField, TimeField } from '../forms/fields';
-import { approvesAtOnce, DEFAULT_WAYS, newSignup, type WayValues } from '../forms/ways';
-import { numberProblem } from '../forms/values';
-import type { ValuesFormProps } from '../forms/ValuesForm';
+import {
+  readContest,
+  writeContest,
+  type ContestValues,
+} from '../shared/contest-values';
+import { Fieldset, NumberField, TimeField } from '../shared/fields';
+import { timeProblem } from '../shared/times';
+import { approvesAtOnce, defaultWays, newSignup, type WayValues } from '../shared/ways';
 import { InvitesSection } from '../invites/InvitesSection';
-import { usePlaceMay } from '../may';
-import { SectionPage } from '../SectionPage';
-import { ContestFile, FieldBox } from './ContestFile';
-import { useOpenedField } from './opened';
-import { viewFilePath } from './places';
-import shared from '../organise.module.css';
-import forms from '../forms/forms.module.css';
+import { usePlaceMay } from '../shared/may';
+import { SectionPage } from '../shared/SectionPage';
+import { ContestForm, type ContestFormProps } from '../shared/ContestForm';
+import { useOpenedField } from '../shared/opened-field';
+import { wholeNumberProblem } from '../shared/values';
+import { viewFilePath } from '../shared/contest-places';
+import { FieldBox } from '../shared/FieldBox';
+import shared from '../shared/organise.module.css';
+import forms from '../shared/forms.module.css';
 import classes from './contest.module.css';
 
 type Signup = Extract<WayValues, { kind: 'signup' }>;
@@ -31,10 +38,12 @@ type Signup = Extract<WayValues, { kind: 'signup' }>;
 /** The conditions ticked on a sign-up, which an empty field does not untick. */
 type Ticks = { code: boolean; domains: boolean };
 
+const NO_TICKS: Ticks = { code: false, domains: false };
+
 function ticksOf(way: WayValues): Ticks {
   return way.kind === 'signup'
     ? { code: way.code !== '', domains: way.domains !== '' || way.emailPattern !== '' }
-    : { code: false, domains: false };
+    : NO_TICKS;
 }
 
 /** The first way a new contest starts from, by what its organiser picks. */
@@ -42,28 +51,28 @@ const STARTERS: { label: string; ways: WayValues[]; ticks: Ticks }[] = [
   {
     label: 'Anyone can sign up',
     ways: [newSignup()],
-    ticks: { code: false, domains: false },
+    ticks: NO_TICKS,
   },
   {
     label: 'Organiser invite',
     ways: [{ kind: 'invite', approval: '' }],
-    ticks: { code: false, domains: false },
+    ticks: NO_TICKS,
   },
   {
-    label: 'Invitation code',
+    label: 'Contest code',
     ways: [newSignup({ code: '' })],
-    ticks: { code: true, domains: false },
+    ticks: { ...NO_TICKS, code: true },
   },
   {
     label: 'Email domain',
     ways: [newSignup()],
-    ticks: { code: false, domains: true },
+    ticks: { ...NO_TICKS, domains: true },
   },
 ];
 
 const APPROVAL = [
   { value: 'auto', label: 'Approved straight away' },
-  { value: 'manual', label: 'An organiser approves each one' },
+  { value: 'manual', label: 'A manager approves each one' },
 ];
 
 /** A ticked condition left empty, which the settings have no place for. */
@@ -84,14 +93,10 @@ function problemsOf(ways: WayValues[], ticks: Ticks[]): string[] {
   });
 }
 
-/**
- * One way in, as a card of its own: who it lets in and whether an organiser
- * approves them. Invites list and make the contest's invites right in the
- * card, once the way is saved; a sign-up ticks what it asks for, any of a
- * code and email domains, a regular expression under Advanced.
- */
+/** Invites list and make the contest's invites right in the card, once the way is saved. */
 function WayCard({
   way,
+  defaults,
   index,
   ticks,
   saved,
@@ -100,10 +105,10 @@ function WayCard({
   contest,
   manages,
   onChange,
-  onTicks,
   onRemove,
 }: {
   way: WayValues;
+  defaults: EntryDefaults;
   index: number;
   ticks: Ticks;
   saved: boolean;
@@ -111,8 +116,7 @@ function WayCard({
   org: string;
   contest: string;
   manages: boolean;
-  onChange: (way: WayValues) => void;
-  onTicks: (ticks: Ticks) => void;
+  onChange: (way: WayValues, ticks: Ticks) => void;
   onRemove: () => void;
 }) {
   const [asking, setAsking] = useState(false);
@@ -122,8 +126,8 @@ function WayCard({
       : way.name.trim() === ''
         ? 'Sign-up'
         : `Sign-up: ${way.name.trim()}`;
-  const signup = (change: Partial<Signup>) => {
-    if (way.kind === 'signup') onChange({ ...way, ...change });
+  const signup = (change: Partial<Signup>, ticked: Partial<Ticks> = {}) => {
+    if (way.kind === 'signup') onChange({ ...way, ...change }, { ...ticks, ...ticked });
   };
 
   return (
@@ -133,9 +137,9 @@ function WayCard({
           <FieldBox name="approval">
             <RadioGroup
               label="Approval"
-              value={approvesAtOnce(way) ? 'auto' : 'manual'}
+              value={approvesAtOnce(way, defaults) ? 'auto' : 'manual'}
               options={APPROVAL}
-              onChange={(approval) => onChange({ ...way, approval })}
+              onChange={(approval) => onChange({ ...way, approval }, ticks)}
               disabled={disabled}
             />
           </FieldBox>
@@ -143,7 +147,7 @@ function WayCard({
             saved ? (
               <InvitesSection
                 place={{ kind: 'contest', org, contest }}
-                audience="contestants"
+                audience="entrants"
                 manages={manages}
                 giveAdmin={false}
               />
@@ -172,17 +176,14 @@ function WayCard({
                 <Checkbox
                   label="Needs a code"
                   checked={ticks.code}
-                  onChange={(code) => {
-                    onTicks({ ...ticks, code });
-                    if (!code) signup({ code: '' });
-                  }}
+                  onChange={(code) => signup(code ? {} : { code: '' }, { code })}
                   disabled={disabled}
                 />
                 {ticks.code && (
                   <TextInput
                     label="Code"
                     description="People type it to register. Give it to those it is for."
-                    value={way.kind === 'signup' ? way.code : ''}
+                    value={way.code}
                     onChange={(code) => signup({ code })}
                     disabled={disabled}
                   />
@@ -192,13 +193,14 @@ function WayCard({
                 <Checkbox
                   label="Only email addresses at these domains"
                   checked={ticks.domains}
-                  onChange={(domains) => {
-                    onTicks({ ...ticks, domains });
-                    if (!domains) signup({ domains: '', emailPattern: '' });
-                  }}
+                  onChange={(domains) =>
+                    signup(domains ? {} : { domains: '', emailPattern: '' }, {
+                      domains,
+                    })
+                  }
                   disabled={disabled}
                 />
-                {ticks.domains && way.kind === 'signup' && (
+                {ticks.domains && (
                   <>
                     <TextInput
                       label="Email domains"
@@ -259,21 +261,199 @@ function WayCard({
 }
 
 /**
- * How people enter, as a form: the ways in, each a card, any one enough;
- * when registration opens and closes; how many may register; and the
- * sentence it all adds up to, live. A contest that has no ways written
- * starts from a choice of four. A sign-up on a contest only its entrants
- * see is warned of, since nobody can find it to sign up.
+ * The ways in, or a choice of four to start from while none is written: the
+ * server's default is then anyone signing up.
+ */
+function WaysIn({
+  ways,
+  ticks,
+  onChange,
+  disabled,
+  ...card
+}: {
+  ways: WayValues[] | null;
+  /** One for each of `ways`, in its order. */
+  ticks: Ticks[];
+  onChange: (ways: WayValues[], ticks: Ticks[]) => void;
+  disabled: boolean;
+  defaults: EntryDefaults;
+  saved: boolean;
+  org: string;
+  contest: string;
+  manages: boolean;
+}) {
+  if (ways === null) {
+    return (
+      <Fieldset legend="Ways in">
+        <div className={classes.starters} role="group" aria-label="Start from">
+          {STARTERS.map((starter, at) => (
+            <Button
+              key={starter.label}
+              variant={at === 0 ? 'primary' : 'secondary'}
+              disabled={disabled}
+              onClick={() => onChange(starter.ways, [starter.ticks])}
+            >
+              {starter.label}
+            </Button>
+          ))}
+        </div>
+      </Fieldset>
+    );
+  }
+  return (
+    <Fieldset legend="Ways in">
+      {ways.length === 0 ? (
+        <div className={shared.panel} role="alert">
+          <BodyText>Nobody can register: the contest has no way in. Add one.</BodyText>
+        </div>
+      ) : (
+        <ol className={forms.entries} aria-label="Ways in">
+          {ways.map((way, index) => (
+            <WayCard
+              {...card}
+              key={index}
+              way={way}
+              index={index}
+              ticks={ticks[index] ?? NO_TICKS}
+              disabled={disabled}
+              onChange={(next, nextTicks) =>
+                onChange(ways.with(index, next), ticks.with(index, nextTicks))
+              }
+              onRemove={() =>
+                onChange(ways.toSpliced(index, 1), ticks.toSpliced(index, 1))
+              }
+            />
+          ))}
+        </ol>
+      )}
+      {!disabled && (
+        <Group gap="xs">
+          <Button
+            size="xs"
+            variant="secondary"
+            onClick={() => onChange([...ways, newSignup()], [...ticks, NO_TICKS])}
+          >
+            Add a sign-up
+          </Button>
+          {!ways.some((way) => way.kind === 'invite') && (
+            <Button
+              size="xs"
+              variant="secondary"
+              onClick={() =>
+                onChange(
+                  [...ways, { kind: 'invite', approval: '' }],
+                  [...ticks, NO_TICKS],
+                )
+              }
+            >
+              Add invites
+            </Button>
+          )}
+        </Group>
+      )}
+    </Fieldset>
+  );
+}
+
+type SetValue = <K extends keyof ContestValues>(
+  key: K,
+  value: ContestValues[K],
+) => void;
+
+/** Whether registration opens and closes at a time, chosen before the time is typed. */
+type AtTime = { opens: boolean; closes: boolean };
+
+function RegistrationTimes({
+  values,
+  rawTimes,
+  atTime,
+  onAtTime,
+  set,
+  disabled,
+}: {
+  values: ContestValues;
+  rawTimes: Record<string, string>;
+  atTime: AtTime;
+  onAtTime: (change: Partial<AtTime>) => void;
+  set: SetValue;
+  disabled: boolean;
+}) {
+  return (
+    <Fieldset
+      legend="When"
+      note="Registration is only ever open while the contest is open and before it ends."
+    >
+      <FieldBox name="opens">
+        <RadioGroup
+          label="Registration opens"
+          value={atTime.opens ? 'at' : 'open'}
+          options={[
+            { value: 'open', label: 'When the contest is opened' },
+            { value: 'at', label: 'At a time' },
+          ]}
+          onChange={(choice) => {
+            onAtTime({ opens: choice === 'at' });
+            if (choice !== 'at') set('opens', '');
+          }}
+          disabled={disabled}
+        />
+        {atTime.opens && (
+          <TimeField
+            label="Opens at"
+            value={values.opens}
+            raw={rawTimes['registration.opens']}
+            onChange={(opens) => set('opens', opens)}
+            error={timeProblem(atTime.opens, values.opens)}
+            disabled={disabled}
+          />
+        )}
+      </FieldBox>
+      <FieldBox name="closes">
+        <RadioGroup
+          label="Registration closes"
+          value={atTime.closes ? 'at' : 'end'}
+          options={[
+            { value: 'end', label: 'When the contest ends' },
+            { value: 'at', label: 'At a time' },
+          ]}
+          onChange={(choice) => {
+            onAtTime({ closes: choice === 'at' });
+            if (choice === 'at' && values.closes === '') set('closes', values.start);
+            if (choice !== 'at') set('closes', '');
+          }}
+          disabled={disabled}
+        />
+        {atTime.closes && (
+          <TimeField
+            label="Closes at"
+            value={values.closes}
+            raw={rawTimes['registration.closes']}
+            onChange={(closes) => set('closes', closes)}
+            error={timeProblem(atTime.closes, values.closes)}
+            hint="Starts at the contest’s start. Closing registration then keeps late entrants out."
+            disabled={disabled}
+          />
+        )}
+      </FieldBox>
+    </Fieldset>
+  );
+}
+
+/**
+ * A sign-up on a contest only its entrants see is warned of, since nobody can
+ * find it to sign up.
  */
 function EntryForm({
   values: settings,
+  defaults,
   busy,
+  saved,
   onSave,
   admin,
   org,
   contest,
   manages,
-}: ValuesFormProps & {
+}: ContestFormProps & {
   admin: boolean;
   org: string;
   contest: string;
@@ -281,31 +461,27 @@ function EntryForm({
 }) {
   const [read] = useState(() => readContest(settings));
   const [values, setValues] = useState<ContestValues>(read.values);
-  const [ticks, setTicks] = useState<Ticks[]>(() =>
-    (read.values.ways ?? []).map(ticksOf),
-  );
-  const [opensAt, setOpensAt] = useState(read.values.opens !== '');
-  const [closesAt, setClosesAt] = useState(read.values.closes !== '');
+  const savedWays = read.values.ways ?? [];
+  const [ticks, setTicks] = useState<Ticks[]>(() => savedWays.map(ticksOf));
+  const [atTime, setAtTime] = useState<AtTime>({
+    opens: read.values.opens !== '',
+    closes: read.values.closes !== '',
+  });
   useOpenedField(true);
-  const set = <K extends keyof ContestValues>(key: K, value: ContestValues[K]) =>
+  const set: SetValue = (key, value) =>
     setValues((before) => ({ ...before, [key]: value }));
   const locked = !admin;
   const unreadable =
     read.unreadable.includes('registration') || read.unreadable.includes('ways');
-  const ways = values.ways;
+  const ways = values.ways ?? defaultWays(defaults);
   const changed = JSON.stringify(values) !== JSON.stringify(read.values);
-  const problems = [
-    numberProblem(values.capacity),
-    ...(ways === null ? [] : problemsOf(ways, ticks)),
-  ].filter((problem) => problem !== undefined);
-  const savedInvite = (read.values.ways ?? []).some((way) => way.kind === 'invite');
-  const signups = (ways ?? DEFAULT_WAYS).some((way) => way.kind === 'signup');
-
-  const setWays = (next: WayValues[], nextTicks: Ticks[]) => {
-    set('ways', next);
-    setTicks(nextTicks);
-  };
-  const raw = (path: string) => read.rawTimes[path];
+  const problems = problemsOf(ways, ticks);
+  const [sent, setSent] = useState<ContestValues | null>(null);
+  const unsaved = changed && !(saved && sent === values);
+  const capacityProblem = wholeNumberProblem(values.capacity, '1000');
+  const timesWrong = (['opens', 'closes'] as const).some(
+    (key) => timeProblem(atTime[key], values[key]) !== undefined,
+  );
 
   if (unreadable) {
     return (
@@ -317,7 +493,7 @@ function EntryForm({
 
   return (
     <div className={forms.form} role="group" aria-label="How people enter">
-      {signups && values.visibility === 'hidden' && (
+      {values.visibility === 'hidden' && ways.some(({ kind }) => kind === 'signup') && (
         <div className={shared.panel} role="note">
           <BodyText>
             Only entrants and organisers can see this contest, so nobody can find it to
@@ -326,158 +502,29 @@ function EntryForm({
         </div>
       )}
 
-      <Fieldset legend="Ways in">
-        {ways === null ? (
-          // Nothing chosen is the forge's default, anyone signing up.
-          <div className={classes.starters} role="group" aria-label="Start from">
-            {STARTERS.map((starter, at) => (
-              <Button
-                key={starter.label}
-                variant={at === 0 ? 'primary' : 'secondary'}
-                disabled={locked}
-                onClick={() => setWays(starter.ways, [starter.ticks])}
-              >
-                {starter.label}
-              </Button>
-            ))}
-          </div>
-        ) : ways.length === 0 ? (
-          <div className={shared.panel} role="alert">
-            <BodyText>
-              Nobody can register: the contest has no way in. Add one.
-            </BodyText>
-          </div>
-        ) : (
-          <ol className={forms.entries} aria-label="Ways in">
-            {ways.map((way, index) => (
-              <WayCard
-                key={index}
-                way={way}
-                index={index}
-                ticks={ticks[index] ?? ticksOf(way)}
-                saved={savedInvite}
-                disabled={locked}
-                org={org}
-                contest={contest}
-                manages={manages}
-                onChange={(next) =>
-                  set(
-                    'ways',
-                    ways.map((old, at) => (at === index ? next : old)),
-                  )
-                }
-                onTicks={(next) =>
-                  setTicks(
-                    ways.map((old, at) =>
-                      at === index ? next : (ticks[at] ?? ticksOf(old)),
-                    ),
-                  )
-                }
-                onRemove={() =>
-                  setWays(
-                    ways.filter((_, at) => at !== index),
-                    ways
-                      .map((old, at) => ticks[at] ?? ticksOf(old))
-                      .filter((_, at) => at !== index),
-                  )
-                }
-              />
-            ))}
-          </ol>
-        )}
-        {ways !== null && !locked && (
-          <Group gap="xs">
-            <Button
-              size="xs"
-              variant="secondary"
-              onClick={() =>
-                setWays(
-                  [...ways, newSignup()],
-                  [
-                    ...ways.map((old, at) => ticks[at] ?? ticksOf(old)),
-                    { code: false, domains: false },
-                  ],
-                )
-              }
-            >
-              Add a sign-up
-            </Button>
-            {!ways.some((way) => way.kind === 'invite') && (
-              <Button
-                size="xs"
-                variant="secondary"
-                onClick={() =>
-                  setWays(
-                    [...ways, { kind: 'invite', approval: '' }],
-                    [
-                      ...ways.map((old, at) => ticks[at] ?? ticksOf(old)),
-                      { code: false, domains: false },
-                    ],
-                  )
-                }
-              >
-                Add invites
-              </Button>
-            )}
-          </Group>
-        )}
-      </Fieldset>
+      <WaysIn
+        ways={values.ways}
+        ticks={ticks}
+        onChange={(next, nextTicks) => {
+          set('ways', next);
+          setTicks(nextTicks);
+        }}
+        defaults={defaults}
+        saved={savedWays.some((way) => way.kind === 'invite')}
+        disabled={locked}
+        org={org}
+        contest={contest}
+        manages={manages}
+      />
 
-      <Fieldset
-        legend="When"
-        note="Registration is only ever open while the contest is open and before it ends."
-      >
-        <FieldBox name="opens">
-          <RadioGroup
-            label="Registration opens"
-            value={opensAt ? 'at' : 'open'}
-            options={[
-              { value: 'open', label: 'When the contest is opened' },
-              { value: 'at', label: 'At a time' },
-            ]}
-            onChange={(choice) => {
-              setOpensAt(choice === 'at');
-              if (choice !== 'at') set('opens', '');
-            }}
-            disabled={locked}
-          />
-          {opensAt && (
-            <TimeField
-              label="Opens at"
-              value={values.opens}
-              raw={raw('registration.opens')}
-              onChange={(opens) => set('opens', opens)}
-              disabled={locked}
-            />
-          )}
-        </FieldBox>
-        <FieldBox name="closes">
-          <RadioGroup
-            label="Registration closes"
-            value={closesAt ? 'at' : 'end'}
-            options={[
-              { value: 'end', label: 'When the contest ends' },
-              { value: 'at', label: 'At a time' },
-            ]}
-            onChange={(choice) => {
-              setClosesAt(choice === 'at');
-              if (choice === 'at' && values.closes === '') set('closes', values.start);
-              if (choice !== 'at') set('closes', '');
-            }}
-            disabled={locked}
-          />
-          {closesAt && (
-            <TimeField
-              label="Closes at"
-              value={values.closes}
-              raw={raw('registration.closes')}
-              onChange={(closes) => set('closes', closes)}
-              hint="Starts at the contest’s start. Closing registration then keeps late entrants out."
-              disabled={locked}
-            />
-          )}
-        </FieldBox>
-      </Fieldset>
+      <RegistrationTimes
+        values={values}
+        rawTimes={read.rawTimes}
+        atTime={atTime}
+        onAtTime={(change) => setAtTime({ ...atTime, ...change })}
+        set={set}
+        disabled={locked}
+      />
 
       <Fieldset legend="Limit">
         <FieldBox name="capacity">
@@ -486,6 +533,7 @@ function EntryForm({
             value={values.capacity}
             onChange={(capacity) => set('capacity', capacity)}
             placeholder="No limit"
+            error={capacityProblem}
             disabled={locked}
           />
         </FieldBox>
@@ -502,21 +550,27 @@ function EntryForm({
         <Group gap="xs">
           <Button
             loading={busy}
-            disabled={locked || !changed || problems.length > 0}
-            onClick={() =>
-              onSave((fresh) => writeContest(fresh, read.values, values, { admin }))
+            disabled={
+              !changed ||
+              problems.length > 0 ||
+              timesWrong ||
+              capacityProblem !== undefined
             }
+            onClick={() => {
+              setSent(values);
+              onSave((fresh) => writeContest(fresh, read.values, values, { admin }));
+            }}
           >
             Save how people enter
           </Button>
           {changed && <UnsavedNote />}
         </Group>
       )}
+      <LeaveGuard dirty={unsaved} what="Your changes to how people enter" />
     </div>
   );
 }
 
-/** How people enter the contest, with the link to who has. */
 export function ContestEntryPage() {
   const { org, contest } = useContestParams();
   const may = usePlaceMay({ kind: 'contest', org, contest });
@@ -536,11 +590,11 @@ export function ContestEntryPage() {
       }
     >
       <Card>
-        <ContestFile org={org} contest={contest}>
+        <ContestForm org={org} contest={contest}>
           {(props) => (
             <EntryForm {...props} org={org} contest={contest} manages={manages} />
           )}
-        </ContestFile>
+        </ContestForm>
       </Card>
     </SectionPage>
   );

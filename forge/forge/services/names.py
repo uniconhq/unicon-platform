@@ -1,20 +1,7 @@
 """The names people give orgs, contests and tasks, and the ids they are
-filed under. A thing is named once, when it is asked for: `reserve_org`,
-`reserve_contest` and `reserve_task` make its key, write its row and hand
-back its id, and the name is taken from then on, among the orgs or among
-the contests or tasks of the same parent. Everything else the platform
-keeps refers to the id, which never changes; the name is read here only to
-find an id from the names in an address, and to show a person what they
-are looking at.
-
-`scope_at` is the one way in from an address: it turns `acme`,
-`acme/spring` or `acme/spring/sum` into the scope of keys a role is checked
-at, labelled with those names for the messages a person reads, or refuses
-with `NotFound` in the same words whichever part is not there, so an
-address tells nobody whether a hidden contest or an unreleased task by that
-name exists. `deepest` names the first missing part, for the organiser's
-check, which says it only to someone holding the role above. `names_of`,
-`name_of` and `scope_names` go the other way.
+filed under. Everything else the platform keeps refers to the id, which never
+changes; the name is read here only to find an id from an address, and to
+show a person what they are looking at.
 """
 
 from collections.abc import Iterable
@@ -48,48 +35,41 @@ NO_PARENT = ""
 
 
 async def reserve_org(ctx: Context, name: str) -> OrgId:
-    """A new org's id, its name taken from now on. `Conflict` when another
-    org has it.
-    """
+    """`Conflict` when another org has it."""
     return OrgId(await _reserve(ctx, ORG, NO_PARENT, name))
 
 
 async def reserve_contest(ctx: Context, org: OrgId, name: str) -> ContestId:
-    """A new contest's id in the org, its name taken there from now on.
-    `Conflict` when another contest of the org has it.
-    """
+    """`Conflict` when another contest of the org has it."""
     return ContestId(await _reserve(ctx, CONTEST, org, name))
 
 
 async def reserve_task(ctx: Context, contest: ContestId, name: str) -> TaskId:
-    """A new task's id in the contest, its name taken there from now on.
-    `Conflict` when another task of the contest has it.
-    """
+    """`Conflict` when another task of the contest has it."""
     return TaskId(await _reserve(ctx, TASK, contest, name))
 
 
+async def org_ids(ctx: Context) -> tuple[OrgId, ...]:
+    found = await ctx.db.execute(select(Name.id).where(Name.kind == ORG).order_by(Name.id))
+    return tuple(OrgId(id_) for id_ in found.scalars())
+
+
 async def org_id(ctx: Context, name: str) -> OrgId | None:
-    """The id of the org of that name, or none."""
     found = await _find(ctx, ORG, NO_PARENT, name)
     return OrgId(found) if found is not None else None
 
 
 async def contest_id(ctx: Context, org: OrgId, name: str) -> ContestId | None:
-    """The id of the org's contest of that name, or none."""
     found = await _find(ctx, CONTEST, org, name)
     return ContestId(found) if found is not None else None
 
 
 async def task_id(ctx: Context, contest: ContestId, name: str) -> TaskId | None:
-    """The id of the contest's task of that name, or none."""
     found = await _find(ctx, TASK, contest, name)
     return TaskId(found) if found is not None else None
 
 
 async def task_ids(ctx: Context, contest: ContestId, names: Iterable[str]) -> dict[str, TaskId]:
-    """The id of each of the contest's tasks among `names` that has one, by
-    name, in one read.
-    """
     wanted = set(names)
     if not wanted:
         return {}
@@ -101,12 +81,26 @@ async def task_ids(ctx: Context, contest: ContestId, names: Iterable[str]) -> di
     return {row.name: TaskId(row.id) for row in rows}
 
 
+async def tasks_of(ctx: Context, contest: ContestId) -> tuple[Named, ...]:
+    """By name."""
+    rows = await ctx.db.scalars(
+        select(Name).where(Name.kind == TASK, Name.parent == contest).order_by(Name.name)
+    )
+    return tuple(Named(row.id, row.name) for row in rows)
+
+
+async def tasks_by_contest(ctx: Context) -> dict[ContestId, list[TaskId]]:
+    found: dict[ContestId, list[TaskId]] = {}
+    for row in await ctx.db.scalars(select(Name).where(Name.kind == TASK).order_by(Name.id)):
+        found.setdefault(ContestId(row.parent), []).append(TaskId(row.id))
+    return found
+
+
 @action
 async def scope_at(
     ctx: Context, org: str, contest: str | None = None, task: str | None = None
 ) -> Scope:
-    """The scope an address names, by the names in it, labelled with them.
-    `NotFound` when any part is not there, in the words a contest or task
+    """`NotFound` when any part is not there, in the words a contest or task
     that is there but hidden from the caller gets, so the two read alike.
     """
     found, missing = await deepest(ctx, org, contest, task)
@@ -119,9 +113,8 @@ async def scope_at(
 async def deepest(
     ctx: Context, org: str, contest: str | None = None, task: str | None = None
 ) -> tuple[Scope | None, str | None]:
-    """The deepest scope the names in an address reach, labelled with them,
-    and what the first missing part is, `contest acme/autumn` for one, or
-    none when every part is there.
+    """Also what the first missing part is, `contest acme/autumn` for one,
+    or none when every part is there.
     """
     org_key = await org_id(ctx, org)
     if org_key is None:
@@ -145,7 +138,6 @@ async def deepest(
 
 
 async def names_of(ctx: Context, ids: Iterable[str]) -> dict[str, str]:
-    """The name of each org, contest and task among the ids that has one."""
     wanted = set(ids)
     if not wanted:
         return {}
@@ -154,9 +146,7 @@ async def names_of(ctx: Context, ids: Iterable[str]) -> dict[str, str]:
 
 
 async def named(ctx: Context, ids: Iterable[str]) -> tuple[Named, ...]:
-    """Each id with its name, ordered by name. One with no name was not made
-    by the platform and is left out.
-    """
+    """One with no name was not made by the platform and is left out."""
     wanted = tuple(ids)
     known = await names_of(ctx, wanted)
     found = (Named(id_, known[id_]) for id_ in wanted if id_ in known)
@@ -164,7 +154,7 @@ async def named(ctx: Context, ids: Iterable[str]) -> tuple[Named, ...]:
 
 
 async def name_of(ctx: Context, id_: str) -> str:
-    """The name of one org, contest or task. `NotFound` when it has none."""
+    """`NotFound` when it has none."""
     found = (await names_of(ctx, [id_])).get(id_)
     if found is None:
         raise NotFound("There is no such org, contest or task.")
@@ -172,9 +162,7 @@ async def name_of(ctx: Context, id_: str) -> str:
 
 
 async def scope_names(ctx: Context, scope: Scope) -> ScopeNames:
-    """The names of everything the scope reaches. `NotFound` when any part
-    has none.
-    """
+    """`NotFound` when any part has none."""
     found = (await scopes_named(ctx, [scope])).get(scope)
     if found is None:
         raise NotFound("There is no such org, contest or task.")
@@ -182,17 +170,15 @@ async def scope_names(ctx: Context, scope: Scope) -> ScopeNames:
 
 
 async def places_named(ctx: Context, places: Iterable[str]) -> dict[str, ScopeNames]:
-    """The names of everything each contest or task id reaches, in one read,
-    for each of them that has every name.
-    """
+    """Only for each of them that has every name."""
     scopes = {place: scope_of_place(place) for place in places}
     named = await scopes_named(ctx, scopes.values())
     return {place: named[scope] for place, scope in scopes.items() if scope in named}
 
 
 async def held_roles(ctx: Context, grants: Iterable[RoleGrant]) -> tuple[HeldRole, ...]:
-    """Each grant with the names of its scope. A grant at a scope without
-    names, which the platform did not make, is left out.
+    """A grant at a scope without names, which the platform did not make, is
+    left out.
     """
     held = tuple(grants)
     found = await scopes_named(ctx, [grant.scope for grant in held])
@@ -204,9 +190,7 @@ async def held_roles(ctx: Context, grants: Iterable[RoleGrant]) -> tuple[HeldRol
 
 
 async def scopes_named(ctx: Context, scopes: Iterable[Scope]) -> dict[Scope, ScopeNames]:
-    """The names of everything each scope reaches, in one read, for each of
-    them that has every name.
-    """
+    """Only for each of them that has every name."""
     wanted = tuple(scopes)
     parts = {part for scope in wanted for part in _lineage_ids(scope)}
     known = await names_of(ctx, parts)
@@ -220,9 +204,6 @@ async def scopes_named(ctx: Context, scopes: Iterable[Scope]) -> dict[Scope, Sco
 
 
 def _lineage_ids(scope: Scope) -> list[str]:
-    """The ids of the org, the contest and the task a scope reaches, as far
-    down as it does.
-    """
     ids = [scope.org]
     if scope.contest is not None:
         ids.append(f"{scope.org}/{scope.contest}")
@@ -232,7 +213,7 @@ def _lineage_ids(scope: Scope) -> list[str]:
 
 
 async def labelled(ctx: Context, scope: Scope) -> Scope:
-    """The scope with its names as its label, for a message a person reads."""
+    """For a message a person reads."""
     if scope.label is not None:
         return scope
     try:
@@ -243,18 +224,14 @@ async def labelled(ctx: Context, scope: Scope) -> Scope:
 
 
 async def workflow_id(ctx: Context, ref: WorkflowRef) -> WorkflowId:
-    """The id of the workflow a reference names, `<owner>/<name>`: the
-    platform's own org as it is, an org by the key its name is filed under,
-    and anyone else as the person of that username, whose workflows the
-    forge keeps under it.
+    """The platform's own org as it is, an org by the key its name is filed
+    under, and anyone else as the person of that username, whose workflows
+    the git host keeps under it.
     """
     return await workflow_place(ctx, ref.owner, ref.name)
 
 
 async def workflow_place(ctx: Context, owner: str, name: str) -> WorkflowId:
-    """The id of the workflow `<owner>/<name>`, read as `workflow_id` reads
-    a reference's.
-    """
     if owner == PRIMITIVE_OWNER:
         return WorkflowId(f"{owner}/{name}")
     org = await org_id(ctx, owner)

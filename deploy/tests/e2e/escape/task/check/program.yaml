@@ -1,0 +1,6 @@
+# What the check writes in its outbox, read by exec as its manifest.
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}
+  score: {better: higher, at_least: 0, at_most: 1}
+  escaped: {better: lower, at_least: 0}
+  lines: {type: text}

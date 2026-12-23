@@ -1,16 +1,13 @@
-"""Every number the blocks read and give, exact (SIMPLER-CORE.md 14).
+"""Every number the blocks read and give, exact.
 
-Every number is the exact rational of the decimal it was written as: a
-result's numbers arrive as `Decimal` (`forge.domain.exact_json`) and a
-YAML number as the shortest decimal that reads back as it (`repr`), so
+Every number is the exact rational of the decimal it was written as, so
 `0.8` is 4/5 whichever file it came from. Only `decimal_of` rounds, and
 only a rational that is no finite decimal, such as 1/3.
 
 A decimal written with an exponent past `MOST_EXPONENT` is no number:
 `1e2000000` is nine characters an entrant can report, and its rational a
 whole number of two million digits, which every read of a leaderboard would
-build again. A long number written out digit by digit costs only as much
-as its text, so it is read.
+build again.
 """
 
 import math
@@ -22,7 +19,6 @@ SIGNIFICANT = 30
 """The significant digits a rational that is no finite decimal is given in,
 far past any two numbers a leaderboard tells apart."""
 MOST_EXPONENT = 1000
-"""The largest exponent, up or down, of a decimal read as a number."""
 
 
 class Better(StrEnum):
@@ -53,9 +49,6 @@ def exact(value: object) -> Fraction | None:
 
 
 def decimal_of(number: Fraction) -> Decimal:
-    """`number` as a decimal: exactly when it is one, and to `SIGNIFICANT`
-    digits when it is not.
-    """
     rest = number.denominator
     twos = fives = 0
     while rest % 2 == 0:
@@ -77,8 +70,4 @@ def decimal_of(number: Fraction) -> Decimal:
 
 
 def written(number: Fraction) -> str:
-    """`number` as the plain decimal digits it is served and noted as."""
     return format(decimal_of(number), "f")
-
-
-__all__ = ["MOST_EXPONENT", "SIGNIFICANT", "Better", "decimal_of", "exact", "written"]

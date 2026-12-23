@@ -1,12 +1,6 @@
 """Making a workflow is open to anyone signed in, under their own name or
-under an org where they hold the manager role or above. The platform makes
-the place and the person writes its first commit, a `main.yml` built from
-an empty request; the workflow is public. An observer of the
-org, a person with no role there, a role held only at one of its contests,
-an org that is not there and another person's name are all refused the same
-way, before the forge is asked; a name that breaks the rules is refused, a
-name the owner has already is `Conflict`, and a forge failure is told in
-fixed words.
+under an org where they hold the manager role or above; everyone else is
+refused the same way, before the git host is asked.
 """
 
 import logging
@@ -188,7 +182,7 @@ async def test_the_same_name_under_another_owner_is_another_workflow(
     assert made.id == WorkflowId("ada/tuned")
 
 
-async def test_a_forge_failure_is_told_in_fixed_words_and_logged(
+async def test_a_git_host_failure_is_told_in_fixed_words_and_logged(
     setup: Setup, acme: Acme, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def gone(*args: object, **kwargs: object) -> WorkflowId:

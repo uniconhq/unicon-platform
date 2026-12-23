@@ -6,19 +6,8 @@ import { useFieldLabel } from './FieldLabel';
  * A one-line field with its label always shown, since a placeholder is gone
  * the moment someone types. `placeholder` is for a format or a default
  * ("10 MB"), which helps only until something is typed; what is needed while
- * typing goes in `description`, a short line under the box. Hints sit under
- * the box, as the theme puts them for every field, so fields side by side
- * start their boxes on one line. `info` is background behind an ⓘ beside the
- * label.
- * `inputMode="decimal"` asks a phone for its number keys, for a field that
- * takes a number. `ref` is the input itself, for moving the focus to it.
- * `error`, when given, is what the server refused about the field: it reads
- * under it and marks the field invalid. `onCommit`, when given, is called
- * when the field is left or Enter is pressed in it, for a field whose change
- * applies once the person is done typing. `autoFocus` takes the focus as
- * the field appears, inside a dialog too, which otherwise gives it to its
- * first button. `labelHidden` names the field for a screen reader alone, for
- * a field whose row already says what it is.
+ * typing goes in `description`. `autoFocus` takes the focus inside a dialog
+ * too, which otherwise gives it to its first button.
  */
 export function TextInput({
   label,
@@ -31,6 +20,7 @@ export function TextInput({
   required = false,
   inputMode,
   disabled = false,
+  readOnly = false,
   ref,
   onCommit,
   autoFocus = false,
@@ -47,8 +37,9 @@ export function TextInput({
   required?: boolean;
   inputMode?: 'decimal';
   disabled?: boolean;
+  readOnly?: boolean;
   ref?: Ref<HTMLInputElement>;
-  onCommit?: () => void;
+  onCommit?: (by: 'enter' | 'leave') => void;
   autoFocus?: boolean;
   labelHidden?: boolean;
   width?: 'xs' | 'sm' | 'md' | 'lg';
@@ -68,6 +59,7 @@ export function TextInput({
       required={required}
       inputMode={inputMode}
       disabled={disabled}
+      readOnly={readOnly}
       style={{
         width:
           width === undefined
@@ -76,13 +68,13 @@ export function TextInput({
         maxWidth: '100%',
       }}
       radius="sm"
-      onBlur={onCommit}
+      onBlur={onCommit && (() => onCommit('leave'))}
       autoFocus={autoFocus}
       data-autofocus={autoFocus ? true : undefined}
       onKeyDown={(event) => {
         if (event.key === 'Enter' && onCommit !== undefined) {
           event.preventDefault();
-          onCommit();
+          onCommit('enter');
         }
       }}
     />,

@@ -12,6 +12,7 @@ export function DateTimeInput({
   onChange,
   description,
   info,
+  error,
   disabled = false,
   seconds = false,
   width,
@@ -21,6 +22,7 @@ export function DateTimeInput({
   onChange: (value: string) => void;
   description?: string;
   info?: ReactNode;
+  error?: string;
   disabled?: boolean;
   seconds?: boolean;
   width?: 'lg';
@@ -33,6 +35,7 @@ export function DateTimeInput({
       step={seconds ? 1 : 60}
       label={inputLabel}
       description={description}
+      error={error}
       value={value}
       onChange={(event) => onChange(event.currentTarget.value)}
       disabled={disabled}

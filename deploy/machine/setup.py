@@ -1,20 +1,9 @@
 #!/usr/bin/env python3
 """Make a Linux machine or VM one grading machine of Unicon, and check it.
-
-"Add machine" in Unicon makes a runner at Forgejo and shows the one line
-to run here as root, with the runner's uuid and its owner label, and,
-apart, the runner's token, which this script asks for:
+It stays within Python 3.12's standard library, the one Ubuntu 24.04 ships.
 
     sudo python3 setup.py setup --server URL --uuid UUID --owner LABEL
     sudo python3 setup.py self-test
-
-The machine runs one Forgejo runner, which takes one job at a time, every
-job of its owner's, each in the exec image the job names, which the
-machine pulls from Forgejo with the job's token. Its labels say what the
-machine has, measured here (`FAMILIES`), its NVIDIA GPUs included, which
-every job gets. What it changes and checks is
-in the README beside this script. It stays within Python 3.12's standard
-library, the one Ubuntu 24.04 ships.
 """
 
 from __future__ import annotations
@@ -22,10 +11,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import getpass
-import hashlib
 import json
 import os
-import pwd
 import re
 import shutil
 import socket
@@ -38,22 +25,21 @@ import uuid
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+if TYPE_CHECKING:
+    import pwd
 
 SELF_TEST_IMAGE = (
     "docker.io/library/python:3.14-slim"
     "@sha256:cad9a2c871761c413caa6fdd6441c783451e740a48aaeba60ae62a8b53525ef6"
 )
-"""What the self-test's containers run: exec's own base image."""
+"""exec's own base image."""
 RUNNER_IMAGE = (
     "data.forgejo.org/forgejo/runner:13.2.1"
     "@sha256:568cea8c15ddc01fc8f330124892f572af7db37fa28344a2c1914405793bf61d"
 )
-RUNNER_SHA256 = {
-    "x86_64": "bb369fe1ecb50fdc983c0b1d993f19b0920df6e5864511892b3cdbf16d858b34",
-    "aarch64": "eeddb7902f79abe488972f4189fbe3ea02762ee827d1b406b469420bf0d62dd9",
-}
-"""The runner binary's SHA-256 in `RUNNER_IMAGE`, by `uname -m`."""
 RUNNER_IN_IMAGE = "/bin/forgejo-runner"
 
 GRADER_USER = "unicon-grader"
@@ -67,10 +53,8 @@ CACHE_SHARE = 4
 """The package cache's cap is this share of the filesystem under Docker's
 data root, past which exec evicts the least recently used."""
 BOX_USERS = "10000-10099"
-"""exec's box users, `UNICON_BOX_USERS`."""
 LOG_OPTS = {"max-size": "10m", "max-file": "2"}
-"""What one container's log may hold on the disk."""
-# Below Forgejo's ENDLESS_TASK_TIMEOUT (3h) and forge's MACHINE_WAIT (2h).
+# Below Forgejo's ENDLESS_TASK_TIMEOUT (3 h).
 RUNNER_TIMEOUT = 60 * 60
 
 DELEGATED = ("cpu", "cpuset", "io", "memory", "pids")
@@ -138,6 +122,9 @@ HOSTS_END = "# unicon machine names: end"
 APPARMOR_SWITCH = Path("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
 APPARMOR_PROFILE = Path("/etc/apparmor.d/unicon-rootlesskit")
 TESTED_ON = ("ubuntu", "24.04")
+OLDEST_KERNEL = (5, 19)
+"""The first with cgroup2's `memory.reclaim`, which exec empties a box's page
+cache through."""
 REQUIRED_TOOLS = (
     "nft",
     "systemctl",
@@ -153,8 +140,7 @@ FIRST_PERSON_UID = 1000
 """The first uid `useradd` gives a user it is not told is a system user."""
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # The kernel settings a box's own filter leaves open, with the least each
-# may be: unprivileged BPF refused, perf events refused to every
-# unprivileged user, userfaultfd for user-mode faults only or not built.
+# may be.
 KERNEL = (
     ("kernel.unprivileged_bpf_disabled", 1, "unprivileged BPF refused"),
     ("kernel.perf_event_paranoid", 3, "no perf events for unprivileged users"),
@@ -175,9 +161,8 @@ class MachineError(Exception):
 
 @dataclass(frozen=True)
 class Spec:
-    """What the machine has: memory left for jobs in MB, cores, disk left
-    for jobs in GB, GPUs, the smallest GPU's memory in MB, and the newest
-    CUDA major the driver runs."""
+    """What the machine leaves for jobs, and its GPUs: the smallest GPU's
+    memory in MB and the newest CUDA major the driver runs."""
 
     memory_mb: int
     cores: int
@@ -189,9 +174,6 @@ class Spec:
 
 @dataclass(frozen=True)
 class Family:
-    """One kind of label: its name, unit, what a machine has of it, and its
-    exact figure for the showing label."""
-
     name: str
     unit: str
     has: Callable[[Spec], int]
@@ -238,8 +220,6 @@ def label_names(spec: Spec, owner: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Target:
-    """An address and a TCP port, IPv4 or IPv6."""
-
     address: str
     port: int
 
@@ -259,9 +239,8 @@ OUTSIDE = (Target("1.1.1.1", 443), Target("2606:4700:4700::1111", 443))
 
 @dataclass(frozen=True)
 class Told:
-    """What "Add machine" gave: Forgejo's URL as this machine reaches it,
-    the runner's uuid and its owner label; and where the server's name
-    points, looked up once at setup and pinned."""
+    """What "Add machine" gave, and where the server's name points, looked up
+    once at setup and pinned."""
 
     server: str
     uuid: str
@@ -279,8 +258,6 @@ class Told:
         return Target(self.address, port)
 
     def check(self) -> None:
-        """Refuse what would leave the machine unfit, before anything
-        changes."""
         parts = urlsplit(self.server)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise MachineError(f"--server {self.server!r} is not an http(s) URL")
@@ -293,10 +270,10 @@ class Told:
 
 
 def taken(user: str, home: Path, *, system: bool) -> bool:
-    """Whether `user` is a user of the machine that setup did not make:
-    root, one who can log in, one whose home is not `home`, or one whose
-    uid is not of the kind setup gives it. A system user taken for the
-    throwaway user would have its traffic walled."""
+    """Whether `user` is a user of the machine that setup did not make. A
+    system user taken for the throwaway user would have its traffic walled."""
+    import pwd
+
     try:
         found = pwd.getpwnam(user)
     except KeyError:
@@ -309,20 +286,16 @@ def taken(user: str, home: Path, *, system: bool) -> bool:
     )
 
 
-def architecture() -> str:
-    return os.uname().machine
-
-
 # What is written. Each is a function of what it is given alone, so a test
 # can read it without a machine.
 
 
 def wall_table(uid: int, allowed: Sequence[Target]) -> str:
-    """The wall as an nftables script that replaces any earlier one: the
-    throwaway user's new connections go only to the allowed addresses and
-    ports, over TCP, and everything else of its is refused. Every other
-    user's traffic passes, the runner's included. The containers' traffic
-    and the daemon's own pulls both leave as the throwaway user."""
+    """The wall as an nftables script that replaces any earlier one. The
+    containers' traffic and the daemon's own pulls both leave as the
+    throwaway user, whose packets are the only ones refused. What the kernel
+    sends for itself, such as the packets that find a neighbour over IPv6, is
+    no user's, and a rule naming users matches none of it."""
     rules = [
         f"    {t.family} daddr {t.address} tcp dport {t.port} accept" for t in allowed
     ]
@@ -333,10 +306,9 @@ def wall_table(uid: int, allowed: Sequence[Target]) -> str:
             f"table inet {WALL_TABLE} {{",
             "  chain output {",
             "    type filter hook output priority filter; policy accept;",
-            f"    meta skuid != {uid} accept",
             "    ct state established,related accept",
             *rules,
-            "    reject",
+            f"    meta skuid {uid} reject",
             "  }",
             "}",
             "",
@@ -345,8 +317,6 @@ def wall_table(uid: int, allowed: Sequence[Target]) -> str:
 
 
 def pinned_hosts(current: str, names: dict[str, str]) -> str:
-    """The machine's `/etc/hosts` with our block replaced by these names, the
-    rest left as it was."""
     kept: list[str] = []
     inside = False
     for line in current.splitlines():
@@ -363,15 +333,10 @@ def pinned_hosts(current: str, names: dict[str, str]) -> str:
 
 
 def runtime_folder(uid: int) -> str:
-    """The daemon's own folder in the throwaway user's runtime folder."""
     return f"/run/user/{uid}/unicon-docker"
 
 
 def daemon_json(uid: int, server: str) -> str:
-    """The daemon's settings: a lookup goes nowhere, each container's log
-    is bounded, its sockets are its runtime folder's and the one the runner
-    reaches, Forgejo's registry is reached as Forgejo is, over plain HTTP
-    when its URL is, and it reads CDI specs from `/etc/cdi` alone."""
     runtime = runtime_folder(uid)
     parts = urlsplit(server)
     document: dict[str, object] = {
@@ -392,9 +357,8 @@ def daemon_json(uid: int, server: str) -> str:
 
 
 def daemon_unit() -> str:
-    """The daemon, a user unit of the throwaway user's: the unit
-    `dockerd-rootless-setuptool.sh` writes, with rootlesskit's state in the
-    daemon's runtime folder."""
+    """The unit `dockerd-rootless-setuptool.sh` writes, with rootlesskit's
+    state in the daemon's runtime folder."""
     tool = shutil.which("dockerd-rootless.sh") or "/usr/bin/dockerd-rootless.sh"
     runtime = "%t/unicon-docker"
     return (
@@ -426,12 +390,8 @@ def daemon_unit() -> str:
 
 
 def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
-    """The runner's config, as JSON, which YAML reads as it is: one job at a
-    time, the box users and the cache's cap given to every job, a job's
-    container privileged, as exec is, mounting the cache's volume alone,
-    finding the server by its pinned address and given every GPU, and the
-    runner's connection to Forgejo with its labels. Every job names its own
-    image."""
+    """The runner's config, as JSON, which YAML reads as it is. Every job is
+    given every GPU."""
     options = f"--add-host={told.host}:{told.address}"
     if spec.gpus:
         options += f" --device {GPU_DEVICE}"
@@ -473,11 +433,9 @@ def kept_token(config: str, told: Told) -> str | None:
 
 
 def measured(memory_mb: int, cores: int, free: int, total: int, cached: int) -> Spec:
-    """What the machine gives jobs: its memory less `SYSTEM_MB`; its online
-    cores; and the disk free under Docker's data root, with what the cache
-    holds now counted back, less `SYSTEM_DISK_GB` and the cache's cap
-    (`cache_cap`), so the cache full still leaves jobs the disk the labels
-    say."""
+    """The disk free has what the cache holds now counted back, and the
+    cache's cap taken off, so the cache full still leaves jobs the disk the
+    labels say."""
     room = free + cached - SYSTEM_DISK_GB * 2**30 - cache_cap(total)
     return Spec(memory_mb - SYSTEM_MB, cores, max(0, room) // 2**30)
 
@@ -488,8 +446,6 @@ def with_gpus(spec: Spec, measure: str) -> Spec:
 
 
 def cache_cap(total: int) -> int:
-    """The cache's cap: `CACHE_SHARE` of the filesystem under Docker's data
-    root, `total` bytes."""
     return total // CACHE_SHARE
 
 
@@ -508,10 +464,8 @@ def rootlesskit_profile() -> str:
 
 
 def wall_unit(uid: int) -> str:
-    """The wall at boot: before the network and the throwaway user's
-    systemd, and after `nftables.service`, whose rules file flushes every
-    table, again on its restart or reload. Stopping the unit takes the wall
-    down."""
+    """The wall at boot, and again after `nftables.service`, whose rules file
+    flushes every table, on its restart or reload."""
     return (
         "[Unit]\n"
         "Description=Unicon grading wall\n"
@@ -533,8 +487,6 @@ def wall_unit(uid: int) -> str:
 
 
 def cgroup_mount(mountinfo: str) -> list[str]:
-    """The cgroup2 hierarchy's options at `CGROUP`: the mount's own, then its
-    superblock's."""
     for line in mountinfo.splitlines():
         fields = line.split()
         if len(fields) > 5 and fields[4] == str(CGROUP) and " - cgroup2 " in line:
@@ -544,14 +496,13 @@ def cgroup_mount(mountinfo: str) -> list[str]:
 
 
 def cgroup_options(mountinfo: str) -> str:
-    """The options to remount the cgroup2 hierarchy with: those it has,
-    which a remount would otherwise clear, and `memory_localevents`."""
+    """Those the hierarchy has, which a remount would otherwise clear, and
+    `memory_localevents`."""
     kept = [o for o in cgroup_mount(mountinfo) if o not in ("rw", "ro", LOCAL_EVENTS)]
     return ",".join(dict.fromkeys([*kept, LOCAL_EVENTS]))
 
 
 def remounted_with(unit: str) -> list[str]:
-    """The options `cgroup_unit` remounts the hierarchy with."""
     for line in unit.splitlines():
         if line.startswith("ExecStart=") and " -o remount," in line:
             return line.split(" -o remount,", 1)[1].split()[0].split(",")
@@ -559,9 +510,8 @@ def remounted_with(unit: str) -> list[str]:
 
 
 def cgroup_unit(uid: int, options: str) -> str:
-    """`memory_localevents` at boot, before the throwaway user's systemd, so
-    a box killed for its memory does not mark exec's container killed. It
-    fails when the option did not take."""
+    """`memory_localevents` at boot, so a box killed for its memory does not
+    mark exec's container killed."""
     # The hierarchy's own line of mountinfo, its fifth field the mount point,
     # with the option among its superblock's; systemd reads `$$` as `$`.
     took = f"^([^ ]+ ){{4}}{CGROUP} .* - cgroup2 [^ ]+ ([^ ]+,)?{LOCAL_EVENTS}(,|$$)"
@@ -581,8 +531,6 @@ def cgroup_unit(uid: int, options: str) -> str:
 
 
 def runner_unit(uid: int) -> str:
-    """The runner, as its own user, against the daemon, starting only while
-    the wall's table is loaded and once the cgroup option is set."""
     return (
         "[Unit]\n"
         "Description=Unicon grading runner\n"
@@ -613,8 +561,7 @@ def runner_unit(uid: int) -> str:
 
 def prune_units() -> tuple[str, str]:
     """A daily removal of every image but the self-test's and the two
-    newest, so the exec images each new release brings stay bounded; one
-    in use is not removed."""
+    newest; one in use is not removed."""
     # systemd reads `$$` as `$`.
     kept = f"$$(docker image inspect --format {{{{.Id}}}} {SELF_TEST_IMAGE})"
     old = (
@@ -642,18 +589,14 @@ def prune_units() -> tuple[str, str]:
 
 
 def slice_memory(memory_mb: int) -> int:
-    """The throwaway user's slice's cap, in bytes: the machine's memory less
-    `SYSTEM_MB`, so every container together leaves the system its room."""
     return (memory_mb - SYSTEM_MB) * 2**20
 
 
 def slice_drop_in(memory_mb: int) -> str:
-    """The throwaway user's slice capped at `slice_memory`, with no swap."""
     return f"[Slice]\nMemoryMax={slice_memory(memory_mb)}\nMemorySwapMax=0\n"
 
 
 def system_warning(os_release: str) -> str | None:
-    """A warning when the machine is not the system the setup was run on."""
     values = dict(line.split("=", 1) for line in os_release.splitlines() if "=" in line)
     found = tuple(values.get(key, "").strip('"') for key in ("ID", "VERSION_ID"))
     if found == TESTED_ON:
@@ -662,6 +605,11 @@ def system_warning(os_release: str) -> str | None:
         f"this is {' '.join(found).strip() or 'an unknown system'}, not Ubuntu "
         "24.04, the one this setup was run on: allowed when the self-test passes"
     )
+
+
+def kernel_version(release: str) -> tuple[int, ...]:
+    """The first two numbers of a release such as `6.8.0-49-generic`."""
+    return tuple(int(number) for number in re.findall(r"\d+", release)[:2])
 
 
 def read_cpu_list(text: str) -> list[int]:
@@ -704,7 +652,6 @@ def run(
 
 
 def as_user(uid: int, *command: str, **options: object) -> str:
-    """`command` as the throwaway user, with its systemd's bus."""
     environment = (
         f"XDG_RUNTIME_DIR=/run/user/{uid}",
         f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
@@ -726,7 +673,6 @@ def as_user(uid: int, *command: str, **options: object) -> str:
 def docker_done(
     *arguments: str, check: bool = True, timeout: float = 300
 ) -> subprocess.CompletedProcess[str]:
-    """The rootless daemon, through the runner's socket, as root."""
     return run(
         "docker",
         "-H",
@@ -743,8 +689,6 @@ def docker(*arguments: str, check: bool = True, timeout: float = 300) -> str:
 
 
 def write(path: Path, text: str, mode: int = 0o644) -> None:
-    """`text` at `path`, by way of a file made new, with its mode from the
-    start, and renamed over it."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".new")
     temporary.unlink(missing_ok=True)
@@ -765,106 +709,44 @@ def say(message: str) -> None:
 def setup(told: Told) -> int:
     """Set the machine up closed: the runner stopped first, the wall down
     only while the daemon has nothing running, and the runner enabled last,
-    once the self-test passes. Run again, it does the same with what it is
-    given, keeping the runner's token."""
+    once the self-test passes."""
     told.check()
-    if os.geteuid() != 0:
-        raise MachineError("run as root")
-    missing = [tool for tool in REQUIRED_TOOLS if shutil.which(tool) is None]
-    if missing:
-        raise MachineError(
-            f"not installed: {', '.join(missing)}. Install docker-ce, "
-            "docker-ce-rootless-extras, uidmap, nftables and systemd"
-        )
-    if architecture() not in RUNNER_SHA256:
-        raise MachineError(f"no runner is pinned for this machine's {architecture()}")
-    gpu = NVIDIA_DRIVER.exists()
-    if (
-        gpu
-        and run("systemctl", "cat", CDI_REFRESH, check=False, capture=True).returncode
-    ):
-        raise MachineError(
-            "NVIDIA's driver is loaded but not its container toolkit: "
-            "install nvidia-container-toolkit 1.18 or newer"
-        )
-    for user, home, system in (
-        (GRADER_USER, Path("/home") / GRADER_USER, False),
-        (RUNNER_USER, RUNNER_STATE, True),
-    ):
-        if taken(user, home, system=system):
-            raise MachineError(f"the user {user} is one this setup did not make")
-    # Our pin dropped first, so a moved Forgejo is looked up afresh.
-    HOSTS.write_text(pinned_hosts(HOSTS.read_text(), {}))
-    told = Told(told.server, told.uuid, told.owner, address_of(told.host))
+    gpu = check_machine()
+    # Looked up without our pin, so a moved Forgejo is found, and the pin put
+    # back: until the new one is written, the runner of an earlier setup needs
+    # it.
+    hosts = HOSTS.read_text()
+    HOSTS.write_text(pinned_hosts(hosts, {}))
+    try:
+        told = replace(told, address=address_of(told.host))
+    finally:
+        HOSTS.write_text(hosts)
     token = token_for(told)
     with contextlib.suppress(OSError):
         warning = system_warning(Path("/etc/os-release").read_text())
         if warning:
             say(f"warning: {warning}")
 
-    # Nothing is graded until the self-test passes again. The wall comes
-    # down through its own unit, written first so that it knows how.
+    # Nothing is graded until the self-test passes again.
     run("systemctl", "disable", "--now", RUNNER_UNIT, check=False, capture=True)
     grader = make_users()
     uid = grader.pw_uid
-    write(UNITS / "unicon-wall.service", wall_unit(uid))
-    run("systemctl", "daemon-reload")
-    stop_daemon(uid)
-    run("systemctl", "stop", "unicon-wall.service", check=False, capture=True)
+    take_wall_down(uid)
     disable_root_docker()
     allow_rootlesskit()
     count_kills_locally(uid)
-
-    # In place, not renamed over: in a container /etc/hosts is a mount.
-    HOSTS.write_text(pinned_hosts(HOSTS.read_text(), {told.host: told.address}))
-    write(
-        SOCKET_TMPFILES,
-        f"d {SOCKET_DIRECTORY} 0750 {GRADER_USER} {GRADER_USER} -\n",
-    )
-    run("systemd-tmpfiles", "--create", str(SOCKET_TMPFILES))
-    if gpu:
-        write_cdi_spec()
-    write_daemon(grader, told.server)
-    start_daemon(uid)
+    make_daemon(grader, told, gpu=gpu)
     pull(SELF_TEST_IMAGE)
     clear_leftovers()
     install_runner()
     if docker_done("volume", "inspect", CACHE_VOLUME, check=False).returncode:
         docker("volume", "create", CACHE_VOLUME)
+    put_wall_up(uid, told.target)
 
-    write(WALL_FILE, wall_table(uid, [told.target]))
-    run("systemctl", "enable", "unicon-wall.service", capture=True)
-    run("systemctl", "restart", "unicon-wall.service", capture=True)
-
-    memory_mb = memory_total() // 2**20
-    root = Path(docker("info", "--format", "{{.DockerRootDir}}").strip())
-    disk = shutil.disk_usage(root)
-    cache = Path(
-        docker("volume", "inspect", "--format", "{{.Mountpoint}}", CACHE_VOLUME).strip()
-    )
-    spec = measured(
-        memory_mb,
-        len(read_cpu_list(ONLINE_CPUS.read_text())),
-        disk.free,
-        disk.total,
-        used(cache),
-    )
-    if gpu:
-        spec = with_gpus(spec, measure_gpus())
-    runner = pwd.getpwnam(RUNNER_USER)
-    RUNNER_STATE.mkdir(mode=0o700, exist_ok=True)
-    os.chown(RUNNER_STATE, runner.pw_uid, runner.pw_gid)
-    write(RUNNER_CONFIG, runner_config(told, token, spec, cache_cap(disk.total)), 0o600)
-    os.chown(RUNNER_CONFIG, runner.pw_uid, runner.pw_gid, follow_symlinks=False)
+    spec, cap = measure_machine(gpu=gpu)
+    write_runner(runner_config(told, token, spec, cap))
     write(TOLD, json.dumps(asdict(told), indent=2) + "\n")
-    write(UNITS / RUNNER_UNIT, runner_unit(uid))
-    service, timer = prune_units()
-    write(UNITS / f"{PRUNE_UNIT}.service", service)
-    write(UNITS / f"{PRUNE_UNIT}.timer", timer)
-    write(
-        UNITS / f"user-{uid}.slice.d" / "unicon-memory.conf", slice_drop_in(memory_mb)
-    )
-    run("systemctl", "daemon-reload")
+    write_units(uid)
 
     if self_test() != 0:
         say("the self-test failed, so the runner is not enabled")
@@ -881,9 +763,43 @@ def setup(told: Told) -> int:
     return 0
 
 
+def check_machine() -> bool:
+    """Refuse a machine setup cannot use, before anything on it changes, and
+    say whether it has a GPU."""
+    if os.geteuid() != 0:
+        raise MachineError("run as root")
+    release = os.uname().release
+    if kernel_version(release) < OLDEST_KERNEL:
+        raise MachineError(
+            f"the kernel is {release}, and grading needs Linux 5.19 or newer: "
+            "update it, then run this again"
+        )
+    missing = [tool for tool in REQUIRED_TOOLS if shutil.which(tool) is None]
+    if missing:
+        raise MachineError(
+            f"not installed: {', '.join(missing)}. Install docker-ce, "
+            "docker-ce-rootless-extras, uidmap, nftables and systemd"
+        )
+    gpu = NVIDIA_DRIVER.exists()
+    if (
+        gpu
+        and run("systemctl", "cat", CDI_REFRESH, check=False, capture=True).returncode
+    ):
+        raise MachineError(
+            "NVIDIA's driver is loaded but not its container toolkit: "
+            "install nvidia-container-toolkit 1.18 or newer"
+        )
+    for user, home, system in (
+        (GRADER_USER, Path("/home") / GRADER_USER, False),
+        (RUNNER_USER, RUNNER_STATE, True),
+    ):
+        if taken(user, home, system=system):
+            raise MachineError(f"the user {user} is one this setup did not make")
+    return gpu
+
+
 def address_of(host: str) -> str:
-    """Where `host` points now, IPv4 first, pinned so neither the runner nor
-    a job asks again."""
+    """IPv4 first, pinned so neither the runner nor a job asks again."""
     try:
         found = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
     except OSError as error:
@@ -893,9 +809,8 @@ def address_of(host: str) -> str:
 
 
 def token_for(told: Told) -> str:
-    """The runner's token: kept from an earlier setup for the same runner,
-    or asked for, never taken as an argument, so it is in neither the
-    shell's history nor `ps`."""
+    """Never taken as an argument, so it is in neither the shell's history
+    nor `ps`."""
     with contextlib.suppress(OSError):
         kept = kept_token(RUNNER_CONFIG.read_text(), told)
         if kept is not None:
@@ -907,9 +822,10 @@ def token_for(told: Told) -> str:
 
 
 def make_users() -> pwd.struct_passwd:
-    """The throwaway user, lingering so its daemon runs without a login,
-    with the controllers delegated, and the runner's user, a system user in
-    the throwaway user's group so it reaches the daemon's socket."""
+    """The throwaway user lingers so its daemon runs without a login. The
+    runner's user is in its group so it reaches the daemon's socket."""
+    import pwd
+
     for user, options in (
         (GRADER_USER, ("--create-home", "--home-dir", f"/home/{GRADER_USER}")),
         (RUNNER_USER, ("--system", "--home-dir", str(RUNNER_STATE))),
@@ -950,9 +866,7 @@ def subordinate_count(table: Path, user: str) -> int:
 
 
 def stop_daemon(uid: int) -> None:
-    """Kill every container of the daemon, then stop it, before the wall
-    comes down: a job's container outlives its runner. Refuses to go on,
-    the wall still up, while the daemon answers."""
+    """Before the wall comes down: a job's container outlives its runner."""
     if not DAEMON_SOCKET.exists():
         return
     running = docker("ps", "--quiet", check=False, timeout=60).split()
@@ -966,9 +880,22 @@ def stop_daemon(uid: int) -> None:
         raise MachineError("the daemon did not stop, so the wall stays up")
 
 
+def take_wall_down(uid: int) -> None:
+    """Through its own unit, written first so that it knows how."""
+    write(UNITS / "unicon-wall.service", wall_unit(uid))
+    run("systemctl", "daemon-reload")
+    stop_daemon(uid)
+    run("systemctl", "stop", "unicon-wall.service", check=False, capture=True)
+
+
+def put_wall_up(uid: int, allowed: Target) -> None:
+    write(WALL_FILE, wall_table(uid, [allowed]))
+    run("systemctl", "enable", "unicon-wall.service", capture=True)
+    run("systemctl", "restart", "unicon-wall.service", capture=True)
+
+
 def disable_root_docker() -> None:
-    """The root daemon `docker-ce` starts, stopped and kept from starting:
-    no step uses it, and its group is root on the machine."""
+    """No step uses the root daemon, and its group is root on the machine."""
     found = run(
         "systemctl", "disable", "--now", *ROOT_DOCKER, check=False, capture=True
     )
@@ -995,9 +922,23 @@ def count_kills_locally(uid: int) -> None:
         say(f"warning: {CGROUP} did not take {LOCAL_EVENTS}; the self-test says why")
 
 
+def make_daemon(grader: pwd.struct_passwd, told: Told, *, gpu: bool) -> None:
+    # In place, not renamed over: in a container /etc/hosts is a mount.
+    HOSTS.write_text(pinned_hosts(HOSTS.read_text(), {told.host: told.address}))
+    write(
+        SOCKET_TMPFILES,
+        f"d {SOCKET_DIRECTORY} 0750 {GRADER_USER} {GRADER_USER} -\n",
+    )
+    run("systemd-tmpfiles", "--create", str(SOCKET_TMPFILES))
+    if gpu:
+        write_cdi_spec()
+    write_daemon(grader, told.server)
+    start_daemon(grader.pw_uid)
+
+
 def write_daemon(grader: pwd.struct_passwd, server: str) -> None:
-    """The daemon's settings and unit, as the throwaway user, whose folder
-    it is: root writing there would follow whatever links it left."""
+    """As the throwaway user, whose folder it is: root writing there would
+    follow whatever links it left."""
     home = Path(grader.pw_dir)
     for folder, name, text in (
         (home / ".config/docker", "daemon.json", daemon_json(grader.pw_uid, server)),
@@ -1047,8 +988,8 @@ def measure_gpus() -> str:
 
 
 def start_daemon(uid: int) -> None:
-    """The daemon enabled and started again, and waited for: rootlesskit
-    copies /etc as it starts, so the pinned name reaches it only so."""
+    """Restarted, since rootlesskit copies /etc as it starts, so the pinned
+    name reaches it only so."""
     as_user(uid, "dockerd-rootless-setuptool.sh", "check", timeout=300)
     as_user(uid, "systemctl", "--user", "enable", DAEMON_UNIT)
     as_user(uid, "systemctl", "--user", "reset-failed", DAEMON_UNIT)
@@ -1075,8 +1016,7 @@ def pull(image: str, tries: int = 3) -> None:
 
 
 def clear_leftovers() -> None:
-    """Every stopped container and every volume but the cache, left by a
-    job cut off before the runner's own cleanup, removed."""
+    """What a job cut off before the runner's own cleanup left."""
     docker("container", "prune", "--force")
     volumes = [
         found
@@ -1088,10 +1028,8 @@ def clear_leftovers() -> None:
 
 
 def install_runner() -> None:
-    """The runner binary, copied out of its pinned image through the daemon
-    and installed only as a plain file with the pinned SHA-256, so the
-    runner runs on the machine as its own user, outside the wall. The image
-    is removed after."""
+    """Copied out of its pinned image, so the runner runs on the machine as
+    its own user, outside the wall."""
     pull(RUNNER_IMAGE)
     container = docker("create", RUNNER_IMAGE).strip()
     staging = Path(
@@ -1102,12 +1040,6 @@ def install_runner() -> None:
         docker("cp", f"{container}:{RUNNER_IN_IMAGE}", str(copied))
         if copied.is_symlink() or not copied.is_file():
             raise MachineError(f"the runner image's {RUNNER_IN_IMAGE} is not a file")
-        digest = hashlib.sha256(copied.read_bytes()).hexdigest()
-        expected = RUNNER_SHA256[architecture()]
-        if digest != expected:
-            raise MachineError(
-                f"the runner binary's SHA-256 is {digest}, not the pinned {expected}"
-            )
         os.chown(copied, 0, 0)
         copied.chmod(0o755)
         copied.replace(RUNNER_BINARY)
@@ -1115,6 +1047,48 @@ def install_runner() -> None:
         docker("rm", container, check=False)
         docker("image", "rm", RUNNER_IMAGE, check=False)
         shutil.rmtree(staging, ignore_errors=True)
+
+
+def measure_machine(*, gpu: bool) -> tuple[Spec, int]:
+    """What the machine leaves for jobs, and the package cache's cap."""
+    root = Path(docker("info", "--format", "{{.DockerRootDir}}").strip())
+    disk = shutil.disk_usage(root)
+    cache = Path(
+        docker("volume", "inspect", "--format", "{{.Mountpoint}}", CACHE_VOLUME).strip()
+    )
+    spec = measured(
+        memory_total() // 2**20,
+        len(read_cpu_list(ONLINE_CPUS.read_text())),
+        disk.free,
+        disk.total,
+        used(cache),
+    )
+    if gpu:
+        spec = with_gpus(spec, measure_gpus())
+    return spec, cache_cap(disk.total)
+
+
+def write_runner(config: str) -> None:
+    """Its config holds the runner's token, so only its own user reads it."""
+    import pwd
+
+    runner = pwd.getpwnam(RUNNER_USER)
+    RUNNER_STATE.mkdir(mode=0o700, exist_ok=True)
+    os.chown(RUNNER_STATE, runner.pw_uid, runner.pw_gid)
+    write(RUNNER_CONFIG, config, 0o600)
+    os.chown(RUNNER_CONFIG, runner.pw_uid, runner.pw_gid, follow_symlinks=False)
+
+
+def write_units(uid: int) -> None:
+    write(UNITS / RUNNER_UNIT, runner_unit(uid))
+    service, timer = prune_units()
+    write(UNITS / f"{PRUNE_UNIT}.service", service)
+    write(UNITS / f"{PRUNE_UNIT}.timer", timer)
+    write(
+        UNITS / f"user-{uid}.slice.d" / "unicon-memory.conf",
+        slice_drop_in(memory_total() // 2**20),
+    )
+    run("systemctl", "daemon-reload")
 
 
 def used(folder: Path) -> int:
@@ -1232,12 +1206,8 @@ class Report:
 
 
 def self_test() -> int:
-    """Whether the machine is fit to grade: the wall loaded and holding,
-    the daemon rootless, limits that bite, a box's kill kept off its step,
-    no block device for a privileged container, the root Docker stopped,
-    the kernel's settings, the slice's cap, and a job seeing the machine's
-    GPUs. Prints "network wall: on"
-    or "off", and exits 1 when any check fails."""
+    import pwd
+
     if os.geteuid() != 0:
         raise MachineError("run as root")
     told = Told(**json.loads(TOLD.read_text()))
@@ -1270,9 +1240,7 @@ def self_test() -> int:
 
 
 def check_daemon(grader: pwd.struct_passwd, report: Report) -> bool:
-    """The daemon answers, rootless on cgroup v2 under systemd, and the
-    controllers are delegated to the throwaway user. False when it does not
-    answer."""
+    """False when the daemon does not answer."""
     done = docker_done("info", "--format", "{{json .}}", check=False)
     if not report.check(
         done.returncode == 0,
@@ -1356,18 +1324,15 @@ def listening() -> Iterator[int]:
 
 
 def probe(targets: Sequence[Target], *before: str) -> dict[str, str]:
-    """What `PROBE` got for each target and for a lookup, as root on the
-    machine, or run after `before`."""
     found = json.dumps([[t.address, t.port] for t in targets])
     output = run(*before, "python3", "-c", PROBE, found, capture=True, timeout=120)
     return dict(json.loads(output.stdout.strip().splitlines()[-1]))
 
 
 def held_at(report: Report, what: str, control: str, seen: str, side: str) -> bool:
-    """One target the wall must hold, from what root got (`control`), which
-    the wall does not hold, and what `side` got (`seen`). False only when
-    it got through; "not tested" when root does not get there either, or
-    `side` has no route, since then no wall refused it."""
+    """False only when `seen` got through. "Not tested" when root does not get
+    there either (`control`), or `side` has no route, since then no wall
+    refused it."""
     if control not in ("connected", "answered"):
         report.untested(what, f"the machine itself does not get there: {control}")
         return True
@@ -1380,8 +1345,7 @@ def held_at(report: Report, what: str, control: str, seen: str, side: str) -> bo
 def check_reach(allowed: Target, grader: pwd.struct_passwd, report: Report) -> bool:
     """From a container on a network made as the runner makes one per job,
     then as the throwaway user in the machine's own network namespace,
-    where the daemon's pulls leave, each target tried from root first. True
-    when nothing the wall should hold got through."""
+    where the daemon's pulls leave."""
     outside = list(OUTSIDE)
     network = "unicon-self-test"
     docker("network", "rm", network, check=False)
@@ -1463,7 +1427,6 @@ def check_reach(allowed: Target, grader: pwd.struct_passwd, report: Report) -> b
 
 
 def check_slice(grader: pwd.struct_passwd, report: Report) -> None:
-    """The throwaway user's slice capped as `slice_drop_in` says."""
     held = CGROUP / "user.slice" / f"user-{grader.pw_uid}.slice" / "memory.max"
     wanted = str(slice_memory(memory_total() // 2**20))
     found = held.read_text().strip() if held.exists() else "nothing"

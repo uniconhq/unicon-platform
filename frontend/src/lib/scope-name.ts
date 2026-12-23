@@ -1,4 +1,4 @@
-import type { ScopeNames } from '@/api/types';
+import type { ScopeNames } from '@/api/schema';
 
 export function scopeName(names: ScopeNames): string {
   return [names.org, names.contest, names.task]

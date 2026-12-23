@@ -1,7 +1,5 @@
-"""The rules the domain types carry: names, paths and the file sets they are
-listed in, roles and their inheritance, how a contest's or a task's scope
-and id turn into each other, the session lifetimes, and where a sign-in may
-land.
+"""The rules the domain types carry: names, paths, a check's refusal, roles, scopes
+and ids, the session lifetimes, and where a sign-in may land.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -17,7 +15,7 @@ from forge.domain.content import (
     path_problem,
 )
 from forge.domain.contracts import _validator
-from forge.domain.errors import InvalidName, InvalidPath, NotFound
+from forge.domain.errors import Conflict, InvalidName, InvalidPath, NotFound, reason_of, refuse
 from forge.domain.ids import ContestId, TaskId, VersionId
 from forge.domain.names import (
     USERNAME_MAX,
@@ -60,7 +58,7 @@ def test_contest_and_task_names_stop_at_twenty_four() -> None:
         validate_name("a" * 41)
 
 
-def test_a_username_follows_the_forges_rule() -> None:
+def test_a_username_follows_the_git_hosts_rule() -> None:
     for good in ("bob", "Ada.Lovelace", "ci-acme", "a_b-c.d", "7", "a" * USERNAME_MAX):
         assert is_username(good), good
     for bad in (
@@ -188,6 +186,14 @@ def test_a_written_path_in_a_folder_the_ci_reads_is_refused(path: str) -> None:
     assert check_written_path(f"data/{path}") == f"data/{path}"
 
 
+def test_a_written_path_has_no_part_longer_than_linux_takes() -> None:
+    longest = "語" * 85
+    assert check_written_path(f"{longest}/{longest}") == f"{longest}/{longest}"
+    with pytest.raises(InvalidPath, match="it takes 256 bytes, and the most is 255") as refused:
+        check_written_path(f"data/{longest}x/one.in")
+    assert refused.value.extra == {"path": f"data/{longest}x/one.in"}
+
+
 @pytest.mark.parametrize(
     ("path", "message"),
     [
@@ -270,3 +276,15 @@ def test_the_contracts_check_the_formats_their_schemas_name() -> None:
     assert checker.conforms("2026-10-11T00:00:00Z", "date-time")
     assert not checker.conforms("yesterday", "date-time")
     assert not checker.conforms("not-a-uuid", "uuid")
+
+
+def test_a_checks_refusal_is_raised_by_its_action_and_said_by_its_flag() -> None:
+    """An action raises what its check refuses with, and its may flag says
+    the same refusal's detail; nothing refusing raises nothing and says none."""
+    refused = Conflict("This grading has no scoring to run again.")
+    with pytest.raises(Conflict) as raised:
+        refuse(refused)
+    assert raised.value is refused
+    refuse(None)
+    assert reason_of(refused) == "This grading has no scoring to run again."
+    assert reason_of(None) is None

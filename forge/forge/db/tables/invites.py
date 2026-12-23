@@ -1,12 +1,9 @@
-"""One row per invite, from the moment an organiser makes it until the person
-accepts or declines it or the organisers withdraw it. An invite may name an
-email address nobody has an account for yet, which the forge has nothing to
-hold, which is why the row exists. `user_id` is who the invite is for once
-that is known: at once for a username, and for an address when its owner
-first lists their invites or opens the link its mail carried, matched
-against the addresses the forge has confirmed for them. `entrant_id` names
-the entrant an invite asks someone into: always for a member's invite, and
-for an organiser's to a contest when it asks them straight into one.
+"""One row per invite. An invite may name an email address nobody has an
+account for yet, which the git host has nothing to hold, which is why the row
+exists. `user_id` is who the invite is for once that is known: at once for
+a username, and for an address when its owner first lists their invites or
+opens the link its mail carried, matched against the addresses the git host
+has confirmed for them.
 """
 
 import uuid
@@ -37,10 +34,10 @@ class Invite(Base, Timestamped):
     user_id: Mapped[int | None] = mapped_column(BigInteger)
     invited_by_user_id: Mapped[int] = mapped_column(BigInteger)
     token_hash: Mapped[bytes] = mapped_column(unique=True)
-    status: Mapped[str]
+    status: Mapped[InviteStatus]
     expires_at: Mapped[datetime]
     decided_at: Mapped[datetime | None]
-    mail_status: Mapped[str]
+    mail_status: Mapped[MailStatus]
     mailed_at: Mapped[datetime | None]
     entrant_id: Mapped[uuid.UUID | None]
 

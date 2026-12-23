@@ -1,18 +1,9 @@
-"""A contest's gradings read together, over a real Postgres and the fake.
-The feed lists every grading of the contest's tasks the organiser observes,
-newest first, each attempt a row of its own with whose it is, the entrant
-by the name it is shown under and the member who submitted it by username,
-and narrows by task, by the member who submitted, by entrant, by status and
-to each submission's latest attempt, each grading read as its row stands:
-one past its clock stays as it is until the sweep settles it. The queue
-depth counts the waiting ones by status in one read, and the failed ones
-that wait for staff, the ones the feed gives filtered to the latest
-attempts in system error. An organiser
-of one task sees that task's alone, and someone with no role in the contest
-is refused.
+"""A contest's gradings read together, over a real Postgres and the fake: the
+feed, its filters, and the queue depth.
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from typing import Any
 
@@ -20,9 +11,9 @@ import pytest
 from sqlalchemy import select, update
 
 from forge.db.tables import Grading
-from forge.domain.errors import Forbidden
+from forge.db.tables import Submission as SubmissionRow
+from forge.domain.errors import Forbidden, UniconError
 from forge.domain.grading import (
-    MACHINE_WAIT,
     NEVER_BEGAN,
     START_WAIT,
     GradingStatus,
@@ -33,17 +24,19 @@ from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrants, gradings, submissions
+from forge.services import entrants, grading, release, submissions
 from forge.services.access import Organiser
 from forge.testing import FakeClock
 from tests.services.conftest import (
     RUNNING,
     SPRING,
+    SUM,
     Acme,
     Entered,
     make_task,
     organiser,
     publish,
+    reached,
     signed_in,
     upload,
     write_contest,
@@ -57,8 +50,7 @@ async def _submit(setup: Setup, acme: Acme, person: Session, task: TaskId, key: 
     made = await upload(setup, acme.fake, person, task, f"print({key!r})\n".encode())
     submitted = await submissions.submit(
         setup,
-        person,
-        task,
+        await reached(setup, person, task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -78,7 +70,7 @@ async def _enter(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
     """Someone else entered alone in acme/spring, and approved."""
     acme.fake.add_user(user_id, name)
     person = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, person, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
     await entrants.approve(setup, manager, SPRING, entrant.id)
     return person
@@ -112,7 +104,7 @@ async def busy(
     first = await _submit(setup, acme, entered.session, entered.task, "key-0001-aaaa")
     await _set(setup, first, status=GradingStatus.SYSTEM_ERROR, error="The checker crashed.")
     clock.advance(timedelta(seconds=1))
-    retried = (await gradings.retry(setup, manager, first)).id
+    retried = (await grading.retry(setup, manager, first)).id
     clock.advance(timedelta(seconds=1))
     on_max = await _submit(setup, acme, entered.session, other, "key-0002-bbbb")
     clock.advance(timedelta(seconds=1))
@@ -125,7 +117,7 @@ async def test_the_feed_lists_every_attempt_newest_first_with_who_submitted_it(
 ) -> None:
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    listed = await gradings.feed(setup, observer, SPRING)
+    listed = await grading.feed(setup, observer, SPRING)
 
     assert [entry.grading.id for entry in listed] == [
         busy["by_carol"],
@@ -156,9 +148,7 @@ async def test_the_feed_lists_every_attempt_newest_first_with_who_submitted_it(
         ("sum", "A"),
     ]
     assert (first.status, first.error) == (GradingStatus.SYSTEM_ERROR, "The checker crashed.")
-    assert [
-        entry.grading.id for entry in await gradings.feed(setup, observer, SPRING, limit=2)
-    ] == [
+    assert [entry.grading.id for entry in await grading.feed(setup, observer, SPRING, limit=2)] == [
         busy["by_carol"],
         busy["on_max"],
     ]
@@ -171,7 +161,7 @@ async def test_the_feed_narrows_by_task_by_who_submitted_and_by_status(
 
     async def ids(**filters: Any) -> list[uuid.UUID]:
         return [
-            entry.grading.id for entry in await gradings.feed(setup, observer, SPRING, **filters)
+            entry.grading.id for entry in await grading.feed(setup, observer, SPRING, **filters)
         ]
 
     assert await ids(task=TaskId("acme/spring/max")) == [busy["on_max"]]
@@ -182,11 +172,11 @@ async def test_the_feed_narrows_by_task_by_who_submitted_and_by_status(
     asked = len(acme.fake.calls_to("find_user_by_username"))
     for malformed in ("bob/repos", "../bob", "bob?x", "", "b" * 41):
         assert await ids(user=malformed) == []
-    # A name no one can hold is never sent to the forge.
+    # A name no one can hold is never sent to the git host.
     assert len(acme.fake.calls_to("find_user_by_username")) == asked
     assert await ids(status=GradingStatus.SYSTEM_ERROR) == [busy["first"]]
     # Alone on its page, the first attempt is still not the latest.
-    (stuck,) = await gradings.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR)
+    (stuck,) = await grading.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR)
     assert stuck.grading.latest is False
     assert await ids(status=GradingStatus.DISPATCHED) == [
         busy["by_carol"],
@@ -195,15 +185,16 @@ async def test_the_feed_narrows_by_task_by_who_submitted_and_by_status(
     ]
     assert await ids(status=GradingStatus.DONE) == []
 
-    # Past their clock, they read as dispatched until the sweep settles them.
-    clock.advance(MACHINE_WAIT)
+    # Cancelled by the CI, no machine having taken them, they read as
+    # dispatched until the sweep settles them.
+    acme.fake.ci.abandon()
     assert await ids(status=GradingStatus.DISPATCHED) == [
         busy["by_carol"],
         busy["on_max"],
         busy["retried"],
     ]
-    await gradings.sweep(setup)
-    late = await gradings.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, limit=2)
+    await grading.sweep(setup)
+    late = await grading.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, limit=2)
     assert [(entry.grading.id, entry.grading.error) for entry in late] == [
         (busy["by_carol"], NEVER_BEGAN),
         (busy["on_max"], NEVER_BEGAN),
@@ -225,10 +216,10 @@ async def test_the_feed_and_a_tasks_gradings_go_by_the_packages_clock_not_the_da
             )
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    fed = await gradings.feed(setup, observer, SPRING)
+    fed = await grading.feed(setup, observer, SPRING)
     # One row a page, so the page after one starts where it ended.
-    paged = await gradings.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, limit=1)
-    listed = await gradings.list_gradings(setup, observer, entered.task)
+    paged = await grading.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, limit=1)
+    listed = await grading.list_gradings(setup, observer, entered.task)
 
     assert [entry.grading.id for entry in fed] == [
         busy["by_carol"],
@@ -249,30 +240,58 @@ async def test_an_organiser_of_one_task_sees_its_gradings_alone(
 ) -> None:
     of_max = _held(acme, Scope("acme", "spring", "max"))
 
-    listed = await gradings.feed(setup, of_max, SPRING)
+    listed = await grading.feed(setup, of_max, SPRING)
 
     assert [entry.grading.id for entry in listed] == [busy["on_max"]]
-    assert await gradings.feed(setup, of_max, SPRING, task=TaskId("acme/spring/sum")) == ()
-    assert await gradings.queue_depth(setup, of_max, SPRING) == gradings.QueueDepth(0, 1, 0)
+    assert await grading.feed(setup, of_max, SPRING, task=TaskId("acme/spring/sum")) == ()
+    assert await grading.queue_depth(setup, of_max, SPRING) == grading.QueueDepth(0, 1, 0, 1)
     elsewhere = _held(acme, Scope("acme", "autumn"))
     with pytest.raises(Forbidden):
-        await gradings.feed(setup, elsewhere, SPRING)
+        await grading.feed(setup, elsewhere, SPRING)
     with pytest.raises(Forbidden):
-        await gradings.queue_depth(setup, elsewhere, SPRING)
+        await grading.queue_depth(setup, elsewhere, SPRING)
 
 
 async def test_the_queue_depth_counts_the_waiting_gradings_by_status(
     setup: Setup, acme: Acme, busy: dict[str, uuid.UUID], clock: FakeClock
 ) -> None:
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
-    await _set(setup, busy["by_carol"], status=GradingStatus.QUEUED, run_id=None)
+    await _set(setup, busy["by_carol"], status=GradingStatus.QUEUED, pipeline_id=None)
 
-    assert await gradings.queue_depth(setup, observer, SPRING) == gradings.QueueDepth(1, 2, 0)
+    assert await grading.queue_depth(setup, observer, SPRING) == grading.QueueDepth(1, 2, 0, 4)
     clock.advance(START_WAIT)
-    assert await gradings.queue_depth(setup, observer, SPRING) == gradings.QueueDepth(1, 2, 0)
-    # Settled by the sweep, the one never started failed, and waits.
-    await gradings.sweep(setup)
-    assert await gradings.queue_depth(setup, observer, SPRING) == gradings.QueueDepth(0, 2, 1)
+    assert await grading.queue_depth(setup, observer, SPRING) == grading.QueueDepth(1, 2, 0, 4)
+    # Started by the sweep, the one whose start was lost is dispatched.
+    await grading.sweep(setup)
+    assert await grading.queue_depth(setup, observer, SPRING) == grading.QueueDepth(0, 3, 0, 4)
+
+
+async def test_every_grading_is_counted_and_read_a_page_at_a_time(
+    setup: Setup, acme: Acme, entered: Entered, busy: dict[str, uuid.UUID]
+) -> None:
+    observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
+
+    async def pages(read: Callable[[uuid.UUID | None], Awaitable[Any]]) -> list[uuid.UUID]:
+        found: list[uuid.UUID] = []
+        while page := await read(found[-1] if found else None):
+            assert len(page) <= 2
+            found += [entry.grading.id for entry in page]
+        return found
+
+    whole = [entry.grading.id for entry in await grading.feed(setup, observer, SPRING)]
+    fed = await pages(lambda last: grading.feed(setup, observer, SPRING, limit=2, before=last))
+    listed = await pages(
+        lambda last: grading.list_gradings(setup, observer, entered.task, limit=2, before=last)
+    )
+    of_task = await grading.queue_depth(setup, observer, SPRING, entered.task)
+
+    assert fed == whole and len(whole) == 4
+    assert listed == [each for each in whole if each != busy["on_max"]]
+    assert of_task == grading.QueueDepth(queued=0, dispatched=2, failed=0, total=3)
+    assert await grading.feed(setup, observer, SPRING, before=uuid.uuid4()) == ()
+    elsewhere = _held(acme, Scope("acme", "spring", "max"))
+    with pytest.raises(Forbidden):
+        await grading.queue_depth(setup, elsewhere, SPRING, entered.task)
 
 
 async def test_the_failed_count_and_the_feed_filtered_to_failed_agree(
@@ -282,8 +301,8 @@ async def test_the_failed_count_and_the_feed_filtered_to_failed_agree(
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
 
     async def failed() -> tuple[int, list[uuid.UUID]]:
-        depth = await gradings.queue_depth(setup, observer, SPRING)
-        listed = await gradings.feed(
+        depth = await grading.queue_depth(setup, observer, SPRING)
+        listed = await grading.feed(
             setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, latest=True
         )
         return depth.failed, [entry.grading.id for entry in listed]
@@ -292,25 +311,25 @@ async def test_the_failed_count_and_the_feed_filtered_to_failed_agree(
     assert await failed() == (0, [])
     await _set(setup, busy["retried"], status=GradingStatus.SYSTEM_ERROR, error="Again.")
     assert await failed() == (1, [busy["retried"]])
-    every = await gradings.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR)
+    every = await grading.feed(setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR)
     assert [entry.grading.id for entry in every] == [busy["retried"], busy["first"]]
-    latest = await gradings.feed(setup, observer, SPRING, latest=True)
+    latest = await grading.feed(setup, observer, SPRING, latest=True)
     assert [entry.grading.id for entry in latest] == [
         busy["by_carol"],
         busy["on_max"],
         busy["retried"],
     ]
-    # Ended by staff, it waits no more.
-    await gradings.cancel(setup, manager, busy["retried"], "It cannot be graded.")
+    # Ended by a manager, it waits no more.
+    await grading.cancel(setup, manager, busy["retried"], "It cannot be graded.")
     assert await failed() == (0, [])
     # Settled by the sweep, the two still dispatched fail too, each where it
     # is observed.
-    clock.advance(MACHINE_WAIT)
+    acme.fake.ci.abandon()
     assert await failed() == (0, [])
-    await gradings.sweep(setup)
+    await grading.sweep(setup)
     assert await failed() == (2, [busy["by_carol"], busy["on_max"]])
     of_max = _held(acme, Scope("acme", "spring", "max"))
-    assert (await gradings.queue_depth(setup, of_max, SPRING)).failed == 1
+    assert (await grading.queue_depth(setup, of_max, SPRING)).failed == 1
 
 
 ENTRANTS_OF_TWO = RUNNING + "entrants: {{most: 2}}\n"
@@ -325,14 +344,14 @@ async def test_an_entrants_submission_is_shown_as_the_entrant_and_its_member(
     made = await _submit(setup, acme, entered.session, entered.task, "key-0001-aaaa")
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    (entry,) = await gradings.feed(setup, observer, SPRING, entrant=entered.entrant)
+    (entry,) = await grading.feed(setup, observer, SPRING, entrant=entered.entrant)
 
     assert (entry.grading.id, entry.by) == (
         made,
-        gradings.Submitter(entered.entrant, "Adders", 8, "bob"),
+        grading.Submitter(entered.entrant, "Adders", 8, "bob"),
     )
     assert entry.grading.submitted_by == 8
-    assert await gradings.feed(setup, observer, SPRING, entrant=uuid.uuid4()) == ()
+    assert await grading.feed(setup, observer, SPRING, entrant=uuid.uuid4()) == ()
 
 
 async def test_a_members_gradings_are_the_submissions_they_made_and_the_entrants_are_all(
@@ -353,7 +372,7 @@ async def test_a_members_gradings_are_the_submissions_they_made_and_the_entrants
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
     async def ids(**filters: Any) -> list[uuid.UUID]:
-        found = await gradings.feed(setup, observer, SPRING, **filters)
+        found = await grading.feed(setup, observer, SPRING, **filters)
         return [entry.grading.id for entry in found]
 
     assert await ids(user="bob") == [by_bob]
@@ -367,7 +386,7 @@ async def test_a_task_the_contest_no_longer_lists_keeps_its_name_and_has_no_labe
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
 
-    listed = await gradings.feed(setup, observer, SPRING, task=TaskId("acme/spring/max"))
+    listed = await grading.feed(setup, observer, SPRING, task=TaskId("acme/spring/max"))
 
     assert [(entry.grading.id, entry.task_name, entry.label) for entry in listed] == [
         (busy["on_max"], "max", None)
@@ -379,7 +398,7 @@ async def test_a_tasks_gradings_say_who_submitted_each_as_the_feed_does(
 ) -> None:
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    listed = await gradings.list_gradings(setup, observer, entered.task)
+    listed = await grading.list_gradings(setup, observer, entered.task)
 
     assert [
         (entry.grading.id, entry.by.username, entry.task_name, entry.label) for entry in listed
@@ -398,8 +417,9 @@ async def test_a_filter_by_status_finds_each_grading_as_its_row_stands(
     now = clock.now()
     async with setup.unit_of_work() as ctx:
         base = (await ctx.db.execute(select(Grading).where(Grading.id == made))).scalar_one()
-        run = base.run_id
-        # One row in each state, two past their clocks, which a read leaves.
+        run = base.pipeline_id
+        # One row in each state, one queued past `START_WAIT` and one
+        # waiting a day, which a read leaves.
         states: dict[str, dict[str, Any]] = {
             "queued": {"status": GradingStatus.QUEUED},
             "queued too long": {
@@ -408,15 +428,15 @@ async def test_a_filter_by_status_finds_each_grading_as_its_row_stands(
             },
             "dispatched": {
                 "status": GradingStatus.DISPATCHED,
-                "run_id": run,
+                "pipeline_id": run,
                 "dispatched_at": now - timedelta(minutes=1),
             },
-            "never began": {
+            "waiting a day": {
                 "status": GradingStatus.DISPATCHED,
-                "run_id": run,
-                "dispatched_at": now - MACHINE_WAIT,
+                "pipeline_id": run,
+                "dispatched_at": now - timedelta(days=1),
             },
-            "running": {"status": GradingStatus.RUNNING, "run_id": run},
+            "running": {"status": GradingStatus.RUNNING, "pipeline_id": run},
             "done": {"status": GradingStatus.DONE},
             "cancelled": {"status": GradingStatus.CANCELLED},
             "system error": {"status": GradingStatus.SYSTEM_ERROR},
@@ -425,11 +445,16 @@ async def test_a_filter_by_status_finds_each_grading_as_its_row_stands(
             name: Grading(
                 id=new_id(),
                 task_id=base.task_id,
-                workspace_id=base.workspace_id,
-                submission_id=f"{base.submission_id}-{index}",
-                submission_number=base.submission_number,
-                submission_version=base.submission_version,
-                submitted_at=base.submitted_at,
+                submission=SubmissionRow(
+                    id=f"{base.submission_id}-{index}",
+                    task_id=base.task_id,
+                    workspace_id=base.submission.workspace_id,
+                    number=index + 2,
+                    version=base.submission.version,
+                    submitted_at=base.submission.submitted_at,
+                    submitted_by=base.submission.submitted_by,
+                    idempotency_key=f"key-{index}",
+                ),
                 publication_id=base.publication_id,
                 attempt=1,
                 **({"queued_at": now} | values),
@@ -439,19 +464,108 @@ async def test_a_filter_by_status_finds_each_grading_as_its_row_stands(
         ctx.db.add_all(rows.values())
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    every = await gradings.feed(setup, observer, SPRING)
+    every = await grading.feed(setup, observer, SPRING)
 
     read = {entry.grading.id: entry.grading.status for entry in every}
     assert {name: read[row.id] for name, row in rows.items()} == {
         name: values["status"] for name, values in states.items()
     }
     for status in GradingStatus:
-        filtered = await gradings.feed(setup, observer, SPRING, status=status)
+        filtered = await grading.feed(setup, observer, SPRING, status=status)
         assert [entry.grading.id for entry in filtered] == [
             entry.grading.id for entry in every if entry.grading.status == status
         ], status
     # A page of system errors smaller than what waits fills from the query alone.
-    (first,) = await gradings.feed(
+    (first,) = await grading.feed(
         setup, observer, SPRING, status=GradingStatus.SYSTEM_ERROR, limit=1
     )
     assert first.grading.status == GradingStatus.SYSTEM_ERROR
+
+
+async def _refused(call: Awaitable[Any]) -> str | None:
+    """What the action refused with, or none when it went through."""
+    try:
+        await call
+    except UniconError as refused:
+        return refused.detail
+    return None
+
+
+def _flags(entry: grading.FeedEntry) -> dict[str, str | None]:
+    return {
+        "retry": entry.may.retry,
+        "score_again": entry.may.score_again,
+        "cancel": entry.may.cancel,
+    }
+
+
+def _calls(setup: Setup, organiser: Organiser, row: uuid.UUID) -> dict[str, Any]:
+    return {
+        "retry": lambda: grading.retry(setup, organiser, row),
+        "score_again": lambda: grading.score_again(setup, organiser, row),
+        "cancel": lambda: grading.cancel(setup, organiser, row, "The checker crashed."),
+    }
+
+
+async def test_each_gradings_flags_are_what_its_actions_refuse_with(
+    setup: Setup, acme: Acme, busy: dict[str, uuid.UUID]
+) -> None:
+    manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
+    await _set(setup, busy["on_max"], status=GradingStatus.DONE, result={"runs": []})
+    await _set(setup, busy["by_carol"], status=GradingStatus.SYSTEM_ERROR, error="It crashed.")
+
+    listed = {entry.grading.id: entry for entry in await grading.feed(setup, manager, SPRING)}
+
+    allowed: set[tuple[str, str]] = set()
+    for key, row in busy.items():
+        for name, call in _calls(setup, manager, row).items():
+            told = _flags(listed[row])[name]
+            if told is None:
+                allowed.add((key, name))
+            else:
+                assert await _refused(call()) == told, (key, name)
+    assert allowed == {("on_max", "retry"), ("by_carol", "retry"), ("by_carol", "cancel")}
+    assert _flags(listed[busy["first"]])["retry"] == (
+        "This submission has a later attempt. Retry that one instead."
+    )
+    assert _flags(listed[busy["on_max"]])["score_again"] == (
+        "This grading has no scoring to run again."
+    )
+    # Each one left allowed goes through.
+    assert await _refused(_calls(setup, manager, busy["on_max"])["retry"]()) is None
+    assert await _refused(_calls(setup, manager, busy["by_carol"])["cancel"]()) is None
+
+
+async def test_a_retry_is_refused_while_another_attempt_is_graded_and_the_flag_says_so(
+    setup: Setup, acme: Acme, busy: dict[str, uuid.UUID]
+) -> None:
+    manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
+    await _set(setup, busy["first"], status=GradingStatus.RUNNING, error=None)
+    await _set(setup, busy["retried"], status=GradingStatus.SYSTEM_ERROR, error="It crashed.")
+
+    [entry] = [
+        each
+        for each in await grading.feed(setup, manager, SPRING)
+        if each.grading.id == busy["retried"]
+    ]
+
+    told = "Another attempt of this submission is still being graded. Wait for it to finish."
+    assert entry.may.retry == told
+    assert await _refused(grading.retry(setup, manager, busy["retried"])) == told
+
+
+async def test_an_observers_flags_are_the_manager_role_the_actions_ask_for(
+    setup: Setup, acme: Acme, busy: dict[str, uuid.UUID]
+) -> None:
+    observer = _held(acme, CONTEST)
+
+    listed = await grading.feed(setup, observer, SPRING)
+
+    for entry in listed:
+        for name, call in _calls(setup, observer, entry.grading.id).items():
+            told = _flags(entry)[name]
+            assert told is not None and told.startswith("This needs the manager role")
+            assert await _refused(call()) == told
+    assert [entry.may for entry in await grading.list_gradings(setup, observer, SUM)] == [
+        entry.may for entry in listed if entry.grading.task == SUM
+    ]

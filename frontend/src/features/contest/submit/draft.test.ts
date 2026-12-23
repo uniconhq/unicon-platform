@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inputField, languageField } from '@/test/contestant';
+import { inputField, languageField } from '@/test/entrant';
 import {
   checkDraft,
   emptyDraft,
@@ -104,26 +104,35 @@ describe('the checks before anything is sent', () => {
     expect(checkDraft(inputs, full)).toBeNull();
   });
 
-  it('names every input that is empty or unchosen, leaving a number’s bounds to the server', () => {
-    const refused = checkDraft(inputs, {
-      submission: { kind: 'files', files: [] },
-      program: { kind: 'files', files: [] },
-      alpha: { kind: 'text', text: '2' },
-      language: { kind: 'choice', option: '' },
-    });
-    expect(refused?.code).toBe('invalid_inputs');
-    expect(refused?.extensions['errors']).toEqual([
+  it('names what is missing, taking an empty text as given', () => {
+    expect(
+      checkDraft([...inputs, inputField({ id: 'notes', type: 'text' })], {
+        submission: { kind: 'files', files: [] },
+        program: { kind: 'files', files: [] },
+        alpha: { kind: 'text', text: ' ' },
+        language: { kind: 'choice', option: '' },
+        notes: { kind: 'text', text: '' },
+      })?.extensions.errors,
+    ).toEqual([
       { input: 'submission', message: 'This input needs a file.' },
       { input: 'program', message: 'This input needs at least one file.' },
+      { input: 'alpha', message: 'Give a number in plain digits, such as 2.5.' },
       { input: 'language', message: 'Choose one of C, C++.' },
     ]);
   });
 
-  it('asks for a number', () => {
-    const refused = checkDraft([alpha], { alpha: { kind: 'text', text: ' ' } });
-    expect(refused?.extensions['errors']).toEqual([
-      { input: 'alpha', message: 'Give a number.' },
-    ]);
+  it.each([
+    ['0', null],
+    ['1.0', null],
+    [THIRTY, null],
+    ['-0.1', 'This must be at least 0.'],
+    ['1.5', 'This must be at most 1.'],
+    ['.5', 'Give a number in plain digits, such as 2.5.'],
+    ['1e0', 'Give a number in plain digits, such as 2.5.'],
+  ])('holds the number %s to what the server takes', (text, message) => {
+    expect(
+      checkDraft([alpha], { alpha: { kind: 'text', text } })?.extensions.errors ?? null,
+    ).toEqual(message === null ? null : [{ input: 'alpha', message }]);
   });
 
   it('holds an input’s files together to its size, naming the input', () => {
@@ -138,7 +147,7 @@ describe('the checks before anything is sent', () => {
     expect(refused?.extensions).toEqual({ limit: 20, input: 'program' });
   });
 
-  it('holds each part to its own size, and lets one part stay empty', () => {
+  it('holds each part to its own size, and asks for one part at least', () => {
     const route = inputField({
       id: 'route',
       parts: [
@@ -158,7 +167,7 @@ describe('the checks before anything is sent', () => {
         },
       }),
     ).toBeNull();
-    expect(checkDraft([route], emptyDraft([route]))?.extensions['errors']).toEqual([
+    expect(checkDraft([route], emptyDraft([route]))?.extensions.errors).toEqual([
       { input: 'route', message: 'Give at least one part of this input.' },
     ]);
     expect(

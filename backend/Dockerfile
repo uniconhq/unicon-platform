@@ -1,10 +1,8 @@
-# The API image. The `forge` package is installed from the release the
-# lockfile pins, so this repository is the whole build context.
-#
-# While `[tool.uv.sources]` names the sibling checkout `../forge` instead, the
-# build is given that checkout as the named context `forge`, which takes the
-# place of the empty stage below and lands at /opt/unicon/forge, the path the
-# lockfile's `../forge` means from /opt/unicon/backend:
+# The API image. While `[tool.uv.sources]` names the sibling checkout
+# `../forge`, the build is given that checkout as the named context `forge`,
+# which takes the place of the empty stage below and lands at
+# /opt/unicon/forge, the path the lockfile's `../forge` means from
+# /opt/unicon/backend:
 #
 #     docker build --build-context forge=../forge .
 #

@@ -1,6 +1,6 @@
 const DEFAULT_NEXT = '/';
 
-/** Keep in step with the forge's next_path.py; if they differ, one is a hole. */
+/** Keep in step with forge's `next_path.py`; if they differ, one is a hole. */
 export function safeNext(candidate: string | null | undefined): string {
   if (!candidate || !candidate.startsWith('/')) return DEFAULT_NEXT;
   if (candidate.startsWith('//') || candidate.startsWith('/\\')) return DEFAULT_NEXT;

@@ -1,6 +1,4 @@
-"""The password the package makes for an account it creates: a person's
-first password, handed to the operator once.
-"""
+"""A person's first password, handed to the operator once."""
 
 import secrets
 

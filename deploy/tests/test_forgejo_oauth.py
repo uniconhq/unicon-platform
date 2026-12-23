@@ -42,12 +42,7 @@ def _read_config(stdin: str) -> dict[str, list[str]]:
     return fields
 
 
-class FakeForge(Compose):
-    """A Compose whose every exec is a curl call to a Forgejo that holds the
-    applications given, answering the three calls ensure_oauth_application
-    can make and keeping a record of them.
-    """
-
+class FakeOAuth(Compose):
     def __init__(self, existing: list[dict[str, Any]]) -> None:
         super().__init__(Path("."), [])
         self.existing = existing
@@ -78,14 +73,14 @@ class FakeForge(Compose):
 
 
 @pytest.fixture
-def forge() -> FakeForge:
-    return FakeForge([])
+def fake() -> FakeOAuth:
+    return FakeOAuth([])
 
 
 def _ensure(
-    forge: FakeForge, known: OAuthApplication | None
+    fake: FakeOAuth, known: OAuthApplication | None
 ) -> tuple[OAuthApplication, bool]:
-    forgejo = Forgejo(forge, "forgejo")
+    forgejo = Forgejo(fake, "forgejo")
     return forgejo.ensure_oauth_application(
         "unicon-backend",
         "password",
@@ -95,8 +90,8 @@ def _ensure(
     )
 
 
-def test_an_application_we_still_hold_the_secret_for_is_kept(forge: FakeForge) -> None:
-    forge.existing = [
+def test_an_application_we_still_hold_the_secret_for_is_kept(fake: FakeOAuth) -> None:
+    fake.existing = [
         {
             "id": 1,
             "name": "Unicon",
@@ -105,14 +100,14 @@ def test_an_application_we_still_hold_the_secret_for_is_kept(forge: FakeForge) -
         }
     ]
 
-    application, created = _ensure(forge, KNOWN)
+    application, created = _ensure(fake, KNOWN)
 
     assert (application, created) == (KNOWN, False)
-    assert [method for method, _ in forge.requests] == ["GET"]
+    assert [method for method, _ in fake.requests] == ["GET"]
 
 
-def test_an_application_whose_secret_is_lost_is_replaced(forge: FakeForge) -> None:
-    forge.existing = [
+def test_an_application_whose_secret_is_lost_is_replaced(fake: FakeOAuth) -> None:
+    fake.existing = [
         {
             "id": 1,
             "name": "Unicon",
@@ -121,15 +116,15 @@ def test_an_application_whose_secret_is_lost_is_replaced(forge: FakeForge) -> No
         }
     ]
 
-    application, created = _ensure(forge, None)
+    application, created = _ensure(fake, None)
 
     assert created is True
     assert application == OAuthApplication("fresh-id", "fresh-secret")
-    assert [method for method, _ in forge.requests] == ["GET", "DELETE", "POST"]
+    assert [method for method, _ in fake.requests] == ["GET", "DELETE", "POST"]
 
 
-def test_an_application_whose_redirect_moved_is_replaced(forge: FakeForge) -> None:
-    forge.existing = [
+def test_an_application_whose_redirect_moved_is_replaced(fake: FakeOAuth) -> None:
+    fake.existing = [
         {
             "id": 1,
             "name": "Unicon",
@@ -138,14 +133,14 @@ def test_an_application_whose_redirect_moved_is_replaced(forge: FakeForge) -> No
         }
     ]
 
-    _, created = _ensure(forge, KNOWN)
+    _, created = _ensure(fake, KNOWN)
 
     assert created is True
-    assert ("DELETE", f"{APPLICATIONS}/1") in forge.requests
+    assert ("DELETE", f"{APPLICATIONS}/1") in fake.requests
 
 
-def test_an_application_under_another_client_id_is_replaced(forge: FakeForge) -> None:
-    forge.existing = [
+def test_an_application_under_another_client_id_is_replaced(fake: FakeOAuth) -> None:
+    fake.existing = [
         {
             "id": 1,
             "name": "Unicon",
@@ -154,13 +149,13 @@ def test_an_application_under_another_client_id_is_replaced(forge: FakeForge) ->
         }
     ]
 
-    _, created = _ensure(forge, KNOWN)
+    _, created = _ensure(fake, KNOWN)
 
     assert created is True
 
 
-def test_applications_with_another_name_are_left_alone(forge: FakeForge) -> None:
-    forge.existing = [
+def test_applications_with_another_name_are_left_alone(fake: FakeOAuth) -> None:
+    fake.existing = [
         {
             "id": 7,
             "name": "Other",
@@ -169,42 +164,42 @@ def test_applications_with_another_name_are_left_alone(forge: FakeForge) -> None
         }
     ]
 
-    _, created = _ensure(forge, KNOWN)
+    _, created = _ensure(fake, KNOWN)
 
     assert created is True
-    assert [method for method, _ in forge.requests] == ["GET", "POST"]
+    assert [method for method, _ in fake.requests] == ["GET", "POST"]
 
 
 def test_the_api_is_reached_inside_the_container_with_nothing_secret_as_an_argument(
-    forge: FakeForge,
+    fake: FakeOAuth,
 ) -> None:
-    _ensure(forge, None)
+    _ensure(fake, None)
 
-    assert all(arguments == ("curl", "--config", "-") for arguments in forge.arguments)
-    assert forge.configs[0]["user"] == ["unicon-backend:password"]
-    assert forge.configs[0]["url"] == [
+    assert all(arguments == ("curl", "--config", "-") for arguments in fake.arguments)
+    assert fake.configs[0]["user"] == ["unicon-backend:password"]
+    assert fake.configs[0]["url"] == [
         f"{API_INSIDE_THE_CONTAINER}/user/applications/oauth2"
     ]
-    posted = forge.configs[-1]
+    posted = fake.configs[-1]
     assert json.loads(posted["data"][0])["redirect_uris"] == [REDIRECT]
     assert "Content-Type: application/json" in posted["header"]
 
 
 def test_a_token_is_checked_with_the_token_as_a_header_and_nothing_else() -> None:
-    forge = FakeForge([])
+    fake = FakeOAuth([])
 
-    assert Forgejo(forge, "forgejo").token_is_valid("t0k3n") is True
+    assert Forgejo(fake, "forgejo").token_is_valid("t0k3n") is True
 
-    assert forge.configs[0]["header"] == [
+    assert fake.configs[0]["header"] == [
         "Accept: application/json",
         "Authorization: token t0k3n",
     ]
-    assert "user" not in forge.configs[0]
-    assert Forgejo(forge, "forgejo").token_is_valid("") is False
+    assert "user" not in fake.configs[0]
+    assert Forgejo(fake, "forgejo").token_is_valid("") is False
 
 
 def test_a_refusal_names_the_status() -> None:
-    class Refusing(FakeForge):
+    class Refusing(FakeOAuth):
         def execute(self, service: str, *arguments: str, **rest: Any) -> str:
             return '{"message": "no"}\n403'
 

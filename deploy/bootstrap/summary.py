@@ -1,7 +1,5 @@
-"""What the run did, for the last few lines it prints.
-
-Kept apart from the steps so that no step is tempted to print a secret: this
-only ever holds the name of a thing, never its value.
+"""What the run did, for the last few lines it prints. It only ever holds the
+name of a thing, never its value, so no secret is printed.
 """
 
 from __future__ import annotations

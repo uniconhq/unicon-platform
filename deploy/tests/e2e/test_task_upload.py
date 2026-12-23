@@ -1,13 +1,9 @@
 """A task's own file that was uploaded, read whole by an entrant's program in
 a box on the running compose stack.
 
-An organiser makes an org, a contest and a task on its own copy of
-`judgekit/classic@v1` through the API, uploads the one run's input, past
-what the page saves inline (256 KiB), through the upload door, and saves
-the task naming that upload. The task's repository holds the input as a
-large file's pointer. An entrant's Python reads `/data/input` whole and
-prints the sum of the numbers in it, which only the file itself gives:
-the pointer's text would crash it. The run is accepted.
+The task's repository holds the input as a large file's pointer. The
+entrant's program prints the sum of the numbers in it, which only the file
+itself gives: the pointer's text would crash it.
 """
 
 from __future__ import annotations

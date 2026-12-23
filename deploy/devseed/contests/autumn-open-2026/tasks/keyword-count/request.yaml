@@ -1,7 +1,7 @@
 name: Keyword Count
 workflow: judgekit/classic@v1
 environment:
-  python: {packages: [pyahocorasick]}
+  python: {conda: [pyahocorasick]}
 inputs:
   code: {entrant: {label: Your solution, max_size: 1MB}}
   language: {entrant: {options: [python], default: python}}
@@ -20,6 +20,5 @@ scoring:
       runs:
         - {of: all, fields: [verdict, ended, score, time_ms]}
 checks:
-  # pyahocorasick has no wheel for the task's Python: built from its C source.
   - submit: {code: checks/with-pyahocorasick/, language: python}
     expect: {points: 100}

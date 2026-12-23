@@ -12,11 +12,23 @@ import {
   repoFiles,
   unchanged,
   published,
+  fileContent,
 } from '@/test/organiser';
 
-const WRITE = `${TASK_API}/files/:path`;
+const SAVE = `${TASK_API}/save`;
 
-/** What a save that grades submissions again does, in the forge's words. */
+/** The statement saved as `content`, as the task's one save sends it. */
+function statementSave(content: string, token = 'token-statement') {
+  return {
+    changes: [
+      { path: 'statement.md', token, content, encoding: 'utf-8', remove: false },
+    ],
+    confirm: false,
+    keep_as_draft: false,
+  };
+}
+
+/** What a save that grades submissions again does, in the server's words. */
 const REGRADED = {
   results_change: true,
   summary: 'Results change.',
@@ -34,7 +46,7 @@ function linesOf(inside: HTMLElement, name: string): (string | null)[] {
 
 /**
  * The sum task with its state, its publications and its top folder counted,
- * so a test can see that a save fetched each again, and a write answered by
+ * so a test can see that a save fetched each again, and its save answered by
  * `answer`.
  */
 type Reads = { state: number; publications: number; tree: number };
@@ -57,7 +69,7 @@ function taskBackend(answer: HttpResponseResolver) {
       return undefined;
     }),
     ...repoFiles,
-    http.put(WRITE, async (info) => {
+    http.post(SAVE, async (info) => {
       sent.push(await info.request.clone().json());
       return answer(info);
     }),
@@ -115,7 +127,7 @@ async function toPublications() {
   await screen.findByRole('list', { name: 'Publications' });
 }
 
-describe('saving a task file', () => {
+describe('saving the statement through the task’s one save', () => {
   it('shows the publication and what it does, then refetches the task', async () => {
     const { reads, sent } = taskBackend(() =>
       HttpResponse.json(
@@ -142,15 +154,7 @@ describe('saving a task file', () => {
     expect(linesOf(outcome, 'What entrants read')).toEqual([
       'Nothing entrants read changes.',
     ]);
-    expect(sent).toEqual([
-      {
-        content: 'Write the sum of two numbers.\n Now.',
-        encoding: 'utf-8',
-        token: 'token-statement',
-        confirm: false,
-        keep_as_draft: false,
-      },
-    ]);
+    expect(sent).toEqual([statementSave('Write the sum of two numbers.\n Now.')]);
     // The page in view reads where the task stands again; the publications,
     // once their page is opened.
     await expect.poll(() => reads.state).toBeGreaterThan(before.state);
@@ -404,6 +408,37 @@ describe('saving a task file', () => {
       'The way the task grades changed.',
     );
     expect(sent[1]).toEqual({ ...(sent[0] as object), keep_as_draft: true });
+  });
+
+  it('says someone else changed the statement since, with whose it is now, and saves nothing until a side is chosen', async () => {
+    const { sent } = taskBackend(() => problem(409, 'conflict'));
+    let reads = 0;
+    server.use(
+      http.get(`${TASK_API}/files/:path`, ({ params }) => {
+        if (params['path'] !== 'statement.md') return undefined;
+        reads += 1;
+        return HttpResponse.json(
+          fileContent({
+            path: 'statement.md',
+            content: reads === 1 ? 'Add two numbers.\n' : 'Theirs.\n',
+            token: reads === 1 ? 'token-statement' : 'token-theirs',
+          }),
+        );
+      }),
+    );
+
+    await editAndSave();
+
+    const merge = await screen.findByRole('alert');
+    expect(merge).toHaveTextContent(
+      'Since you started, someone else changed a file this save also changes.',
+    );
+    const row = within(merge).getByRole('radiogroup', { name: 'Statement' });
+    expect(row).toHaveTextContent('Yours: Your text');
+    expect(sent).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: 'Statement source' })).toHaveValue(
+      'Write the sum of two numbers.\n Now.',
+    );
   });
 
   it.each([

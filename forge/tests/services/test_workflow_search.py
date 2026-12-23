@@ -7,10 +7,12 @@ from forge.domain.ids import TaskId
 from forge.domain.uploads import pointer_text
 from forge.domain.workflow_definition import parse_workflow_ref
 from forge.runtime.setup import Setup
-from forge.services import task_save, workflows
-from forge.services.task_save import Draft, Preparing, Published
+from forge.services import workflows
+from forge.services.tasks.save import Draft, Preparing, Published
+from forge.services.tasks.workflow_form import workflow_form
+from forge.services.workflows.versions import README_PREFIX
 from forge.testing import CLASSIC, head_request, save_task
-from tests.services.conftest import Acme, publish, signed_in
+from tests.services.conftest import Acme, publish, signed_in, workflow_file
 
 
 async def _choose(
@@ -88,7 +90,7 @@ async def test_withdrawn_pin_keeps_published_task_and_refuses_new_use_then_undoe
     await publish(setup, acme, sum_task)
     await workflows.yank(setup, ada, "acme", "tuned", "v1", "Use the fixed checker")
     assert isinstance(await publish(setup, acme, sum_task), Published)
-    form = await task_save.workflow_form(setup, acme.ada, sum_task)
+    form = await workflow_form(setup, acme.ada, sum_task)
     assert form.yanked is not None and form.yanked.reason == "Use the fixed checker"
     await workflows.yank(setup, ada, "acme", "tuned", "v2", "Also withdrawn")
     async with setup.unit_of_work() as ctx:
@@ -112,27 +114,13 @@ async def test_withdrawn_pin_keeps_published_task_and_refuses_new_use_then_undoe
 async def test_an_uploaded_readme_supplies_version_and_backfill_descriptions(
     setup: Setup, acme: Acme
 ) -> None:
-    import hashlib
-
     from forge.domain.content import Uploaded
-    from forge.services import uploads
 
     bob = await signed_in(setup, acme.fake, 8)
     as_ = AsUser(8, acme.fake.mint(8))
     await acme.fake.workflows.create_workflow(as_, "bob", "readme", CLASSIC)
     content = b"# Uploaded\n\nFind **uploaded words** here.\n"
-    slot = await workflows.file_slot(
-        setup,
-        bob,
-        "bob",
-        "readme",
-        path="README.md",
-        size=len(content),
-        sha256=hashlib.sha256(content).hexdigest(),
-    )
-    door = await uploads.door(setup, bob, slot.id, length=len(content))
-    acme.fake.uploads.send(door.path, door.authorization, content)
-    await workflows.complete_file(setup, bob, "bob", "readme", slot.id)
+    upload = await workflow_file(setup, acme.fake, bob, "bob/readme", "README.md", content)
     draft = await workflows.read_draft(setup, bob, "bob", "readme")
     await workflows.save(
         setup,
@@ -143,7 +131,7 @@ async def test_an_uploaded_readme_supplies_version_and_backfill_descriptions(
         draft.token,
         changes={
             "README.md": Edit(
-                Uploaded(slot.id),
+                Uploaded(upload),
                 (await workflows.read_file(setup, bob, "bob", "readme", "README.md")).token,
             )
         },
@@ -207,17 +195,17 @@ async def _described(setup: Setup, acme: Acme, readme: bytes) -> str | None:
 
 
 async def test_a_large_readme_gets_a_description_from_its_start(setup: Setup, acme: Acme) -> None:
-    # A README of any length is described from its first 64 KiB (#563).
+    # A README of any length is described from its first 64 KiB.
     readme = b"# Large\n\nFrom the **start**.\n\n" + b"x" * (300 * 1024)
     assert await _described(setup, acme, readme) == "From the start."
     (read,) = acme.fake.calls_to("read_workflow_media_prefix")
-    assert read.arguments["size"] == workflows.README_PREFIX
+    assert read.arguments["size"] == README_PREFIX
 
 
 async def test_a_character_cut_at_the_readmes_prefix_is_left_out(setup: Setup, acme: Acme) -> None:
-    heading = b"# " + b"h" * (workflows.README_PREFIX - 8) + b"\n\n"
+    heading = b"# " + b"h" * (README_PREFIX - 8) + b"\n\n"
     readme = heading + "Caf\u00e9 au lait".encode()
-    assert readme[: workflows.README_PREFIX].endswith(b"Caf\xc3")
+    assert readme[:README_PREFIX].endswith(b"Caf\xc3")
     assert await _described(setup, acme, readme) == "Caf"
 
 

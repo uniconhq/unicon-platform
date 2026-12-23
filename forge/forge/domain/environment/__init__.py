@@ -4,23 +4,33 @@ import hashlib
 import json
 import re
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Final, Literal
 
 from packaging.requirements import InvalidRequirement, Requirement
 from pydantic import ConfigDict, Field, PlainValidator, RootModel, model_validator
 
-from forge.domain.environment.tools import EDITIONS, LANGUAGES, NAMES, SOURCES, TOOLS, VERSIONS
-from forge.domain.yaml_models import Model, Problems, joined
+from forge.domain.environment.tools import languages, toolchains
+from forge.domain.errors import Rejected
+from forge.domain.yaml_models import Model, Path, Problem, Problems, joined
 
 PLATFORMS = ("linux-64", "linux-aarch64")
+LOCK_FILE = "lock.json"
+"""Where a task holds its lock."""
+LOCK_VERSION: Final = 5
 TASK_SET = "task"
 """The set of packages the task asks for, which the entrant's code and
-every program not a workflow's own use. A workflow's own set is keyed by
-what it asks for (`own_set`)."""
-PreparationStatus = Literal["preparing", "ready", "refused", "replaced"]
-"""Where a task's background package preparation stands."""
+every program not a workflow's own use."""
+PreparationStatus = Literal["preparing", "ready", "refused"]
 MOST_PACKAGES = 100
-"""The most entries a language's `packages` may name."""
+
+
+class PackagesRefused(Rejected):
+    """Packages that cannot be installed together or at all, each problem at
+    its place in an `environment`."""
+
+    def __init__(self, problems: Sequence[Problem]) -> None:
+        super().__init__(" ".join(problem["message"] for problem in problems))
+        self.problems = tuple(problems)
 
 
 def _requirement(value: str) -> str | None:
@@ -44,8 +54,8 @@ MAVEN_ENTRY = re.compile(
     r"[A-Za-z0-9_][A-Za-z0-9_.-]*:[A-Za-z0-9_][A-Za-z0-9_.-]*:[0-9][A-Za-z0-9._-]*\+?"
 )
 NPM_NAME = r"(?:@[A-Za-z0-9_~-][A-Za-z0-9_.~-]*/)?[A-Za-z0-9_~-][A-Za-z0-9_.~-]*"
-"""An npm package's name, as exec reads one where npm's lock places it:
-legacy names with capitals among them, and never `.` or `..`."""
+"""As exec reads one where npm's lock places it: legacy names with capitals
+among them, and never `.` or `..`."""
 NPM_ENTRY = re.compile(rf"({NPM_NAME})(?:@([0-9A-Za-z.^~<>=*+| -]*[0-9A-Za-z*]))?")
 
 
@@ -98,8 +108,6 @@ PACKAGES = {
         "is not an npm package and version. Name a package from npm, such as jest@30 or chai",
     ),
 }
-"""How each source reads one `packages` entry, giving its usual form or None,
-and what is said of an entry it cannot read."""
 
 
 class LanguageEnvironment(Model):
@@ -114,62 +122,32 @@ def _named(value: str) -> str:
 
 
 class Environment(RootModel[dict[str, LanguageEnvironment]]):
-    """A task's `environment`: each language it names, with the version it
-    picks from its list, Rust's edition too, its conda-forge packages and
-    its own packages."""
+    """A task's `environment`, by language."""
 
     model_config = ConfigDict(frozen=True)
     root: dict[str, LanguageEnvironment] = Field(default_factory=dict)
-
-    @model_validator(mode="before")
-    @classmethod
-    def notebooks(cls, value: object) -> object:
-        if isinstance(value, dict) and "ipynb" in value:
-            raise ValueError("Notebooks use the python entry")
-        return value
 
     @model_validator(mode="after")
     def agreement(self) -> Environment:
         problems = Problems()
         for name, entry in self.root.items():
-            if name not in TOOLS:
-                problems.add(
-                    (name,), f"Unicon has no {name} toolchain. Name one of {joined(LANGUAGES)}."
-                )
+            held = languages().get(name)
+            if held is None:
+                offered = joined(list(toolchains()))
+                problems.add((name,), f"Unicon has no {name} toolchain. Name one of {offered}.")
                 continue
-            offered = VERSIONS[name]
-            if entry.version is not None and entry.version not in offered:
-                problems.add(
-                    (name, "version"),
-                    f"{NAMES[name]} offers {' or '.join(offered)}. Name one of them, or none "
-                    "for the newest.",
-                )
-            if entry.edition is not None:
-                editions = EDITIONS.get(name)
-                if editions is None:
-                    problems.add((name, "edition"), f"{NAMES[name]} takes no edition.")
-                elif entry.edition not in editions:
-                    problems.add(
-                        (name, "edition"),
-                        f"{NAMES[name]} offers the editions {' or '.join(editions)}. Name one "
-                        "of them, or none for the newest.",
-                    )
-            source = SOURCES.get(name)
-            if source is None:
+            if held.uses is not None:
+                problems.add((name,), f"{held.name}s use the {held.uses} entry")
+                continue
+            if held.packages is None:
                 if entry.packages:
                     problems.add(
                         (name, "packages"),
-                        f"{NAMES[name]} takes no `packages` yet; use `conda` for conda-forge "
+                        f"{held.name} takes no `packages` yet; use `conda` for conda-forge "
                         "packages",
                     )
                 continue
-            if len(entry.packages) > MOST_PACKAGES:
-                problems.add(
-                    (name, "packages"),
-                    f"{NAMES[name]} takes at most {MOST_PACKAGES} packages. Name fewer.",
-                )
-                continue
-            read, refusal = PACKAGES[source]
+            read, refusal = PACKAGES[held.packages]
             for index, each in enumerate(entry.packages):
                 if read(each) is None:
                     problems.add((name, "packages", index), f"{each} {refusal}")
@@ -179,10 +157,10 @@ class Environment(RootModel[dict[str, LanguageEnvironment]]):
                 ("cpp", "version"),
                 f"C version {c.version} and C++ version {cpp.version} must agree",
             )
-        for name, prefix in (("python", ""), ("r", "r-")):
+        for name, source, prefix in (("python", "pypi", ""), ("r", "r", "r-")):
             if (named := self.root.get(name)) is None:
                 continue
-            read = PACKAGES[SOURCES[name]][0]
+            read = PACKAGES[source][0]
             given = {
                 _named(re.split(r"[^A-Za-z0-9_.-]", usual, maxsplit=1)[0])
                 for each in named.packages
@@ -200,15 +178,15 @@ class Environment(RootModel[dict[str, LanguageEnvironment]]):
 
     def requirements(self) -> dict[str, dict[str, object]]:
         """Each named language's entry in its usual form, as the lock records
-        what was asked, a language with editions always naming one, the
-        newest when the task names none."""
+        what was asked; a language with editions always names one."""
         found: dict[str, dict[str, object]] = {}
         for name, entry in self.root.items():
             asked = entry.model_dump(exclude_none=True, exclude_defaults=True)
-            if name in EDITIONS:
-                asked["edition"] = entry.edition or EDITIONS[name][0]
-            if entry.packages:
-                read = PACKAGES[SOURCES[name]][0]
+            held = languages()[name]
+            if held.editions:
+                asked["edition"] = entry.edition or held.editions[0]
+            if entry.packages and held.packages:
+                read = PACKAGES[held.packages][0]
                 asked["packages"] = [read(each) for each in entry.packages]
             found[name] = asked
         return found
@@ -216,22 +194,40 @@ class Environment(RootModel[dict[str, LanguageEnvironment]]):
     def covering(self, languages: set[str]) -> Environment:
         given = self.requirements()
         return Environment.model_validate(
-            {name: given.get(name, {}) for name in languages | given.keys()}
+            {name: given.get(name, {}) for name in sorted(languages | given.keys())}
         )
 
 
+def not_offered(environment: Environment | None) -> list[tuple[Path, str]]:
+    """What is refused only at a save, each at its path in the environment: a
+    published task whose version exec has since dropped still opens and grades,
+    with the packages it locked."""
+    problems = Problems()
+    for name, entry in (environment.root if environment is not None else {}).items():
+        held = languages()[name]
+        if entry.version is not None and entry.version not in held.versions:
+            problems.add(
+                (name, "version"),
+                f"{held.name} offers {' or '.join(held.versions)}. Name one of them, or none "
+                "for the newest.",
+            )
+        if entry.edition is not None and not held.editions:
+            problems.add((name, "edition"), f"{held.name} takes no edition.")
+        elif entry.edition is not None and entry.edition not in held.editions:
+            problems.add(
+                (name, "edition"),
+                f"{held.name} offers the editions {' or '.join(held.editions)}. Name one "
+                "of them, or none for the newest.",
+            )
+        if len(entry.packages) > MOST_PACKAGES:
+            problems.add(
+                (name, "packages"),
+                f"{held.name} takes at most {MOST_PACKAGES} packages. Name fewer.",
+            )
+    return problems.found
+
+
 class Wheel(Model):
-    name: str
-    version: str
-    file_name: str
-    sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
-    size: Annotated[int, Field(ge=0)]
-
-
-class Sdist(Model):
-    """A Python package with no wheel, by its source, which each machine
-    builds for itself in exec's box."""
-
     name: str
     version: str
     file_name: str
@@ -252,7 +248,7 @@ class CondaPiece(Model):
 
 
 class MavenJar(Model):
-    """One jar from Maven Central, placed as `file_name` in `/env/lib/java/`."""
+    """Placed as `file_name` in `/env/lib/java/`."""
 
     coord: str
     file_name: str
@@ -262,8 +258,7 @@ class MavenJar(Model):
 
 
 class NpmPackage(Model):
-    """One npm tarball, unpacked at `path` below `/env/lib`, as
-    `node_modules/jest` or `node_modules/a/node_modules/b`."""
+    """Unpacked at `path` below `/env/lib`, as `node_modules/a/node_modules/b`."""
 
     path: str
     name: str
@@ -273,38 +268,35 @@ class NpmPackage(Model):
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
+Piece = CondaPiece | Wheel | MavenJar | NpmPackage
+
+
 class LanguageLock(Model):
     asked: dict[str, object]
     picked: str
     fingerprint: str
     conda: list[CondaPiece] = Field(default_factory=list)
     pypi: list[Wheel] = Field(default_factory=list)
-    sdists: list[Sdist] = Field(default_factory=list)
-    build: list[Wheel] = Field(default_factory=list)
-    """The wheels the sources build with, never installed."""
     maven: list[MavenJar] = Field(default_factory=list)
     npm: list[NpmPackage] = Field(default_factory=list)
-    compiler: str | None = None
-    """The C compiler `conda` holds beside the language, as `gcc 16.2.0`,
-    when a source holds C code, which exec builds in a larger box."""
     cuda: int | None = None
     """The CUDA major it was solved for, a task's that uses a GPU; none
     for one that does not."""
 
+    def pieces(self) -> list[Piece]:
+        return [*self.conda, *self.pypi, *self.maven, *self.npm]
+
 
 Locked = dict[str, dict[str, LanguageLock]]
-"""One set's languages, by platform."""
 
 
 Asked = dict[str, Environment]
-"""What each set asks for, by its key."""
 
 
 class EnvironmentLock(Model):
-    """Each set's locked languages, by platform: the task's (`TASK_SET`)
-    and each workflow's own, by the key of what it asks for (`own_set`)."""
+    """Each set's locked languages, by platform."""
 
-    version: Literal[4] = 4
+    version: Literal[5] = LOCK_VERSION
     prefix: Literal["/env"] = "/env"
     sets: dict[str, Locked]
 
@@ -320,13 +312,23 @@ class EnvironmentLock(Model):
         ]
         return max(found, default=None)
 
+    def pieces(self) -> dict[str, int]:
+        """The size of each file its languages are made of, by SHA-256."""
+        return {
+            piece.sha256: piece.size
+            for locked in self.sets.values()
+            for languages in locked.values()
+            for lock in languages.values()
+            for piece in lock.pieces()
+        }
+
 
 def reused(
     previous: EnvironmentLock | None, language: str, entry: dict[str, object], cuda: int | None
 ) -> dict[str, LanguageLock] | None:
-    """`language`'s lock on each platform from any set of `previous` that
-    asked for it as `entry`, solved for a CUDA when `cuda` is one, so it is
-    not resolved again. Its CUDA is kept, as its versions are."""
+    """From any set of `previous` that asked for it as `entry`, so it is not
+    resolved again. One solved for a CUDA is taken only when `cuda` is one,
+    and keeps its CUDA, as it keeps its versions."""
     for locked in previous.sets.values() if previous is not None else ():
         found = {platform: locked.get(platform, {}).get(language) for platform in PLATFORMS}
         if all(
@@ -347,9 +349,8 @@ async def locked_sets(
     proceed: Callable[[], Awaitable[None]] | None,
     cuda: int | None,
 ) -> EnvironmentLock:
-    """Each set's lock: each language asked the same way in any set is
-    locked once, by `one`, or taken from `previous` when it asked the same
-    and was solved for a CUDA as `cuda` says."""
+    """Each language asked the same way in any set is locked once, or taken
+    from `previous` when it was solved for a CUDA as `cuda` says."""
     done: dict[str, dict[str, LanguageLock]] = {}
     sets: dict[str, Locked] = {}
     for key, environment in asked.items():
@@ -359,15 +360,34 @@ async def locked_sets(
             if memo not in done:
                 if proceed is not None:
                     await proceed()
-                done[memo] = reused(previous, language, entry, cuda) or await one(language, entry)
+                try:
+                    locked = reused(previous, language, entry, cuda) or await one(language, entry)
+                except PackagesRefused as refused:
+                    raise _placed(refused, key) from refused
+                done[memo] = locked
             for platform in PLATFORMS:
                 sets[key][platform][language] = done[memo][platform]
     return EnvironmentLock(sets=sets)
 
 
+def _placed(refused: PackagesRefused, key: str) -> PackagesRefused:
+    """At its place in the task: in its own `environment`, or at its workflow,
+    whose packages only the workflow can change."""
+    if key == TASK_SET:
+        return PackagesRefused(
+            [{**each, "path": ("environment", *each["path"])} for each in refused.problems]
+        )
+    return PackagesRefused(
+        [
+            {"path": ("workflow",), "message": f"In the workflow's own packages: {each['message']}"}
+            for each in refused.problems
+        ]
+    )
+
+
 def own_set(environment: Environment | None) -> str:
-    """The key of a workflow's own set: what it asks for, hashed, so its
-    versions that ask the same share one."""
+    """What a workflow asks for, hashed, so its versions that ask the same
+    share one set."""
     asked = (environment or Environment()).requirements()
     return hashlib.sha256(json.dumps(asked, sort_keys=True).encode()).hexdigest()
 
@@ -383,18 +403,13 @@ def pieces_fingerprint(
     pypi: Sequence[Wheel] = (),
     maven: Sequence[MavenJar] = (),
     npm: Sequence[NpmPackage] = (),
-    sdists: Sequence[Sdist] = (),
-    build: Sequence[Wheel] = (),
 ) -> str:
-    """A language folder's name: every piece's SHA-256, with each jar's file
-    name and each npm package's place in the tree, since the same files laid
-    out otherwise make another folder, and each source and build wheel
-    marked, as they are not installed as given."""
+    """A language folder's name. Each jar's file name and each npm package's
+    place go in, since the same files laid out otherwise make another
+    folder."""
     return fingerprint(
         [piece.sha256 for piece in conda]
         + [wheel.sha256 for wheel in pypi]
-        + [f"{sdist.sha256} sdist" for sdist in sdists]
-        + [f"{wheel.sha256} build" for wheel in build]
         + [f"{jar.sha256} {jar.file_name}" for jar in maven]
         + [f"{package.sha256} {package.path}" for package in npm]
     )

@@ -1,22 +1,6 @@
-"""A person's files on their way in, through the upload door.
-
-A slot leaves one `uploads` row and an address on the platform's own host;
-one larger than its input's `max_size` is refused before any row, naming the
-limit and the input, and one for an input that takes no file, or at a path
-the input does not take, is refused too. The door is what the proxy asks before it reads a body: it
-opens only for the owner's own waiting upload of exactly the length the
-request carries, and what it answers with is the person's own credential, so
-the forge's check of their write access stays underneath. Completing asks
-the forge whether the place holds the object; a file the forge already holds
-needs no upload at all.
-
-Nobody reaches another person's upload, and a slot is only for someone who
-may submit now. One person holds a bounded number of unsubmitted uploads for
-a task, and a bounded number of bytes declared by them, even when two slots
-are asked at once. A failing forge is told to the caller in fixed words,
-never its own. A slot removes its owner's rows that lapsed two days ago, and
-a submit marks the ones it took, whose bytes belong to the commit from then
-on.
+"""A person's files on their way in, through the upload door: the door is
+what the proxy asks before it reads a body, and it opens only for the owner's
+own waiting upload of exactly the length the request carries.
 """
 
 import asyncio
@@ -37,6 +21,7 @@ from forge.domain.errors import (
     InvalidInputs,
     NotApproved,
     NotFound,
+    PortError,
     TaskClosed,
     TooLarge,
     Unavailable,
@@ -52,7 +37,10 @@ from forge.domain.uploads import UploadStatus
 from forge.domain.yaml_models import load_mapping
 from forge.port.uploads import SubmissionPlace
 from forge.runtime.setup import Setup
-from forge.services import entrants, submissions, submitters, task_save, uploads
+from forge.services import entrants, submissions, uploads
+from forge.services.entrants import submitters
+from forge.services.tasks import save as task_save
+from forge.services.tasks.withdrawing import TakeOut, take_out
 from forge.testing import FakeClock, head_request, request_text, save_task
 from tests.services.conftest import (
     SPRING,
@@ -60,6 +48,7 @@ from tests.services.conftest import (
     Entered,
     checked,
     organiser,
+    reached,
     segment,
     signed_in,
     upload,
@@ -90,8 +79,7 @@ async def test_a_slot_leaves_one_row_and_an_address_on_the_platforms_own_host(
 ) -> None:
     slot = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=5,
@@ -116,14 +104,13 @@ async def test_a_slot_leaves_one_row_and_an_address_on_the_platforms_own_host(
 async def test_the_place_to_submit_is_made_before_any_bytes_are_asked_for(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    # An object belongs to a repository at the forge, so there has to be one
+    # An object belongs to a repository at the git host, so there has to be one
     # before the browser sends anything.
     assert acme.fake.calls_to("open_submission_place") == []
 
     await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -138,8 +125,7 @@ async def test_the_door_opens_once_for_the_owner_and_carries_their_own_credentia
 ) -> None:
     slot = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -154,7 +140,9 @@ async def test_the_door_opens_once_for_the_owner_and_carries_their_own_credentia
     again = await uploads.door(setup, entered.session, slot.id, length=len(SOURCE))
     assert again == door
     acme.fake.uploads.send(door.path, door.authorization, SOURCE)
-    done = await uploads.complete(setup, entered.session, entered.task, slot.id)
+    done = await uploads.complete(
+        setup, await reached(setup, entered.session, entered.task), slot.id
+    )
     assert done.status is UploadStatus.VERIFIED
     # Once it has arrived the door will not open for it again.
     with pytest.raises(Forbidden):
@@ -166,8 +154,7 @@ async def test_the_door_refuses_a_stranger_a_wrong_length_and_an_unknown_upload(
 ) -> None:
     slot = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -187,7 +174,7 @@ async def test_the_door_refuses_a_stranger_a_wrong_length_and_an_unknown_upload(
         assert refused.value.detail == uploads.DOOR_REFUSED
 
 
-async def test_a_file_the_forge_already_holds_needs_no_upload(
+async def test_a_file_the_git_host_already_holds_needs_no_upload(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     first = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
@@ -195,8 +182,7 @@ async def test_a_file_the_forge_already_holds_needs_no_upload(
 
     again = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -205,7 +191,7 @@ async def test_a_file_the_forge_already_holds_needs_no_upload(
 
     assert again.ready and again.url is None
     assert (
-        await uploads.complete(setup, entered.session, entered.task, again.id)
+        await uploads.complete(setup, await reached(setup, entered.session, entered.task), again.id)
     ).status is UploadStatus.VERIFIED
 
 
@@ -215,8 +201,7 @@ async def test_completing_before_the_bytes_arrive_says_so_and_can_be_asked_again
     session, task = entered.session, entered.task
     slot = await uploads.slot(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -224,17 +209,17 @@ async def test_completing_before_the_bytes_arrive_says_so_and_can_be_asked_again
     )
 
     with pytest.raises(UploadNotReady):
-        await uploads.complete(setup, session, task, slot.id)
+        await uploads.complete(setup, await reached(setup, session, task), slot.id)
 
     door = await uploads.door(setup, session, slot.id, length=len(SOURCE))
     acme.fake.uploads.send(door.path, door.authorization, SOURCE)
-    done = await uploads.complete(setup, session, task, slot.id)
+    done = await uploads.complete(setup, await reached(setup, session, task), slot.id)
     assert (done.status, done.size, done.sha256) == (
         UploadStatus.VERIFIED,
         len(SOURCE),
         _digest(SOURCE),
     )
-    assert await uploads.complete(setup, session, task, slot.id) == done
+    assert await uploads.complete(setup, await reached(setup, session, task), slot.id) == done
 
 
 async def test_a_slot_over_its_inputs_default_size_is_refused_naming_it_before_anything(
@@ -243,8 +228,7 @@ async def test_a_slot_over_its_inputs_default_size_is_refused_naming_it_before_a
     with pytest.raises(TooLarge) as refused:
         await uploads.slot(
             setup,
-            entered.session,
-            entered.task,
+            await reached(setup, entered.session, entered.task),
             input="code",
             filename="main.py",
             size=INPUT_LIMIT + 1,
@@ -258,8 +242,7 @@ async def test_a_slot_over_its_inputs_default_size_is_refused_naming_it_before_a
     assert await _rows(setup) == []
     inside = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=INPUT_LIMIT,
@@ -288,16 +271,26 @@ async def test_a_file_input_checks_the_size_its_task_gives_it(
 
     with pytest.raises(TooLarge) as large:
         await uploads.slot(
-            setup, session, task, input="code", filename="x.py", size=1025, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="x.py",
+            size=1025,
+            sha256=digest,
         )
     assert (large.value.extra["limit"], large.value.extra["input"]) == (1024, "code")
     fits = await uploads.slot(
-        setup, session, task, input="code", filename="x.py", size=1024, sha256=digest
+        setup,
+        await reached(setup, session, task),
+        input="code",
+        filename="x.py",
+        size=1024,
+        sha256=digest,
     )
     assert fits.url is not None
 
 
-async def test_a_slot_needs_a_file_input_a_plain_name_a_digest_and_a_contestant_now(
+async def test_a_slot_needs_a_file_input_a_plain_name_a_digest_and_an_entrant_now(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     session, task = entered.session, entered.task
@@ -305,44 +298,84 @@ async def test_a_slot_needs_a_file_input_a_plain_name_a_digest_and_a_contestant_
 
     with pytest.raises(InvalidInputs) as refused:
         await uploads.slot(
-            setup, session, task, input="time_limit", filename="a", size=1, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="time_limit",
+            filename="a",
+            size=1,
+            sha256=digest,
         )
     assert refused.value.extra["errors"][0]["input"] == "time_limit"
     with pytest.raises(InvalidInputs) as valued:
         await uploads.slot(
-            setup, session, task, input="language", filename="a", size=1, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="language",
+            filename="a",
+            size=1,
+            sha256=digest,
         )
     assert valued.value.extra["errors"][0]["input"] == "language"
     with pytest.raises(InvalidInputs):
         await uploads.slot(
-            setup, session, task, input="code", filename="a/../b.py", size=1, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a/../b.py",
+            size=1,
+            sha256=digest,
         )
     with pytest.raises(InvalidInputs) as sized:
         await uploads.slot(
-            setup, session, task, input="code", filename="a.py", size=-1, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a.py",
+            size=-1,
+            sha256=digest,
         )
     assert sized.value.detail == rules.UNREADABLE_FILE
     with pytest.raises(InvalidInputs) as hashed:
         await uploads.slot(
-            setup, session, task, input="code", filename="a.py", size=1, sha256="nope"
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a.py",
+            size=1,
+            sha256="nope",
         )
     assert hashed.value.detail == rules.UNREADABLE_FILE
     with pytest.raises(InvalidInputs):
         await uploads.slot(
-            setup, session, task, input="code", filename="a.py", size=1, sha256=digest.upper()
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a.py",
+            size=1,
+            sha256=digest.upper(),
         )
 
     acme.fake.add_user(30, "cyd")
     stranger = await signed_in(setup, acme.fake, 30)
     with pytest.raises(NotApproved):
         await uploads.slot(
-            setup, stranger, task, input="code", filename="a.py", size=1, sha256=digest
+            setup,
+            await reached(setup, stranger, task),
+            input="code",
+            filename="a.py",
+            size=1,
+            sha256=digest,
         )
 
     clock.advance(timedelta(hours=3))
     with pytest.raises(TaskClosed) as closed:
         await uploads.slot(
-            setup, session, task, input="code", filename="a.py", size=1, sha256=digest
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a.py",
+            size=1,
+            sha256=digest,
         )
     assert closed.value.extra["reason"] == "closed"
     assert await _rows(setup) == []
@@ -357,8 +390,7 @@ async def test_a_person_holds_a_bounded_number_of_uploads_until_a_submit_uses_th
     for name, content in (("a.py", b"print(2)\n"), ("b.py", b"print(3)\n")):
         await uploads.slot(
             setup,
-            session,
-            task,
+            await reached(setup, session, task),
             input="code",
             filename=name,
             size=len(content),
@@ -367,15 +399,19 @@ async def test_a_person_holds_a_bounded_number_of_uploads_until_a_submit_uses_th
 
     with pytest.raises(UploadLimit) as refused:
         await uploads.slot(
-            setup, session, task, input="code", filename="c.py", size=1, sha256=_digest(b"c")
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="c.py",
+            size=1,
+            sha256=_digest(b"c"),
         )
 
     assert refused.value.extra == {"limit": 3, "bytes": 2 * INPUT_LIMIT}
     assert len(await _rows(setup)) == 3
     await submissions.submit(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         {
             "code": SubmittedInput(uploads=(verified.id,)),
             "language": SubmittedInput(value="python"),
@@ -383,7 +419,12 @@ async def test_a_person_holds_a_bounded_number_of_uploads_until_a_submit_uses_th
         idempotency_key="key-frees-one",
     )
     freed = await uploads.slot(
-        setup, session, task, input="code", filename="c.py", size=1, sha256=_digest(b"c")
+        setup,
+        await reached(setup, session, task),
+        input="code",
+        filename="c.py",
+        size=1,
+        sha256=_digest(b"c"),
     )
     assert freed.id is not None
 
@@ -395,8 +436,7 @@ async def test_a_person_declares_at_most_two_submissions_worth_of_open_uploads(
     for name in ("a.py", "b.py"):
         await uploads.slot(
             setup,
-            session,
-            task,
+            await reached(setup, session, task),
             input="code",
             filename=name,
             size=INPUT_LIMIT,
@@ -405,12 +445,22 @@ async def test_a_person_declares_at_most_two_submissions_worth_of_open_uploads(
 
     with pytest.raises(UploadLimit) as refused:
         await uploads.slot(
-            setup, session, task, input="code", filename="c.py", size=1, sha256=_digest(b"c")
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="c.py",
+            size=1,
+            sha256=_digest(b"c"),
         )
 
     assert refused.value.extra["bytes"] == 2 * INPUT_LIMIT
     empty = await uploads.slot(
-        setup, session, task, input="code", filename="d.py", size=0, sha256=_digest(b"")
+        setup,
+        await reached(setup, session, task),
+        input="code",
+        filename="d.py",
+        size=0,
+        sha256=_digest(b""),
     )
     assert empty.id is not None
 
@@ -430,10 +480,20 @@ async def test_two_slots_asked_at_once_for_the_last_place_leave_one_row(
 
     outcomes = await asyncio.gather(
         uploads.slot(
-            setup, session, task, input="code", filename="a.py", size=9, sha256=_digest(b"a")
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="a.py",
+            size=9,
+            sha256=_digest(b"a"),
         ),
         uploads.slot(
-            setup, session, task, input="code", filename="b.py", size=9, sha256=_digest(b"b")
+            setup,
+            await reached(setup, session, task),
+            input="code",
+            filename="b.py",
+            size=9,
+            sha256=_digest(b"b"),
         ),
         return_exceptions=True,
     )
@@ -442,33 +502,31 @@ async def test_two_slots_asked_at_once_for_the_last_place_leave_one_row(
     assert len(await _rows(setup)) == 1
 
 
-async def test_a_failing_forge_is_told_in_fixed_words_and_the_upload_survives_it(
+async def test_a_failing_git_host_is_told_in_fixed_words_and_the_upload_survives_it(
     setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session, task = entered.session, entered.task
 
     async def down(*args: Any, **kwargs: Any) -> Any:
-        raise Unavailable("the forge answered 503")
+        raise Unavailable("the git host answered 503")
 
     with monkeypatch.context() as patched:
         patched.setattr(acme.fake.uploads, "holds", down)
         with pytest.raises(Unavailable) as failed:
             await uploads.slot(
                 setup,
-                session,
-                task,
+                await reached(setup, session, task),
                 input="code",
                 filename="main.py",
                 size=len(SOURCE),
                 sha256=_digest(SOURCE),
             )
-    assert failed.value.detail == uploads.FORGE_UNAVAILABLE
+    assert failed.value.detail == uploads.FORGEJO_UNAVAILABLE
     assert await _rows(setup) == []
 
     slot = await uploads.slot(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -479,11 +537,13 @@ async def test_a_failing_forge_is_told_in_fixed_words_and_the_upload_survives_it
     with monkeypatch.context() as patched:
         patched.setattr(acme.fake.uploads, "holds", down)
         with pytest.raises(Unavailable) as failed:
-            await uploads.complete(setup, session, task, slot.id)
-    assert failed.value.detail == uploads.FORGE_UNAVAILABLE
+            await uploads.complete(setup, await reached(setup, session, task), slot.id)
+    assert failed.value.detail == uploads.FORGEJO_UNAVAILABLE
     [row] = await _rows(setup)
     assert row.status == "waiting"
-    assert (await uploads.complete(setup, session, task, slot.id)).status is UploadStatus.VERIFIED
+    assert (
+        await uploads.complete(setup, await reached(setup, session, task), slot.id)
+    ).status is UploadStatus.VERIFIED
 
 
 async def test_nobody_reaches_another_persons_upload(
@@ -494,10 +554,10 @@ async def test_nobody_reaches_another_persons_upload(
     other = await signed_in(setup, acme.fake, 30)
 
     with pytest.raises(NotFound, match="no such upload"):
-        await uploads.complete(setup, other, entered.task, mine.id)
+        await uploads.complete(setup, await reached(setup, other, entered.task), mine.id)
 
 
-async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_lapsed_ones(
+async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_expired_ones(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     session, task = entered.session, entered.task
@@ -505,8 +565,7 @@ async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_lapsed_ones(
     unused = await upload(setup, acme.fake, session, task, b"print(2)\n", filename="b.py")
     await submissions.submit(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         {
             "code": SubmittedInput(uploads=(used.id,)),
             "language": SubmittedInput(value="python"),
@@ -526,12 +585,12 @@ async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_lapsed_ones(
     rows = {row.id: row for row in await _rows(setup)}
     assert unused.id not in rows
     assert set(rows) >= {used.id, fresh.id}
-    assert (rows[used.id].status, rows[used.id].consumed_by) == (
+    assert (rows[used.id].status, rows[used.id].submission_id) == (
         "consumed",
         f"acme/spring/@{segment(entered.entrant)}/sum#1",
     )
     # The bytes of a submitted file belong to the commit, so the platform
-    # asks the forge for nothing to be removed; the forge collects what no
+    # asks the git host for nothing to be removed; the git host collects what no
     # commit points at.
     assert await acme.fake.uploads.holds(
         _place(acme, entered),
@@ -541,10 +600,10 @@ async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_lapsed_ones(
     )
 
 
-async def test_a_file_the_forge_holds_at_another_length_is_not_ready(
+async def test_a_file_the_git_host_holds_at_another_length_is_not_ready(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    # The forge takes a second send of an object it already holds at whatever
+    # The git host takes a second send of an object it already holds at whatever
     # length the address claims, and answers its cheaper checks the same way,
     # so the platform measures instead. Without that a person who had
     # uploaded one large file could claim it again at any size, and every
@@ -554,8 +613,7 @@ async def test_a_file_the_forge_holds_at_another_length_is_not_ready(
 
     lying = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="tiny.bin",
         size=1,
@@ -565,14 +623,14 @@ async def test_a_file_the_forge_holds_at_another_length_is_not_ready(
     assert not lying.ready and lying.url is not None
     # And it cannot be completed either, however often it is asked.
     with pytest.raises(UploadNotReady):
-        await uploads.complete(setup, entered.session, entered.task, lying.id)
+        await uploads.complete(setup, await reached(setup, entered.session, entered.task), lying.id)
     # Sending the bytes through the door does not make the claim true: the
-    # forge links what it already has at the length the address names, and
+    # git host links what it already has at the length the address names, and
     # the platform still measures.
     door = await uploads.door(setup, entered.session, lying.id, length=1)
     acme.fake.uploads.send(door.path, door.authorization, b"x")
     with pytest.raises(UploadNotReady):
-        await uploads.complete(setup, entered.session, entered.task, lying.id)
+        await uploads.complete(setup, await reached(setup, entered.session, entered.task), lying.id)
 
 
 async def test_the_door_refuses_an_upload_whose_lifetime_is_over(
@@ -582,8 +640,7 @@ async def test_the_door_refuses_an_upload_whose_lifetime_is_over(
     # outlive its lifetime; the door is where that stops.
     slot = await uploads.slot(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -598,28 +655,81 @@ async def test_the_door_refuses_an_upload_whose_lifetime_is_over(
         await uploads.door(setup, entered.session, slot.id, length=len(SOURCE))
 
 
-async def test_a_refusal_at_the_forge_is_not_told_as_a_failure(
+async def test_a_refusal_at_the_git_host_is_not_told_as_a_failure(
     setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A person whose access to their own place has gone is refused, not kept
-    # retrying something that can never come right.
+    # A person whose access to their own place has gone, and does not come
+    # back once it is opened again, is refused, not kept retrying something
+    # that can never come right.
     async def refused(*args: Any, **kwargs: Any) -> Any:
-        raise Forbidden("the forge says no")
+        raise Forbidden("the git host says no")
 
     monkeypatch.setattr(acme.fake.uploads, "holds", refused)
 
     with pytest.raises(Forbidden) as told:
         await uploads.slot(
             setup,
-            entered.session,
-            entered.task,
+            await reached(setup, entered.session, entered.task),
             input="code",
             filename="main.py",
             size=len(SOURCE),
             sha256=_digest(SOURCE),
         )
 
-    assert told.value.detail == uploads.FORGE_REFUSED
+    assert told.value.detail == uploads.FORGEJO_REFUSED
+
+
+async def test_a_place_gone_from_the_git_host_is_made_again_by_the_next_upload(
+    setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task's removal that failed at its last step leaves the uploads, and
+    with them the word that the place was made, and no place."""
+    await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
+
+    async def down(*args: Any, **kwargs: Any) -> Any:
+        raise Unavailable("the git host answered 503")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(acme.fake.content, "delete_place", down)
+        with pytest.raises(Unavailable):
+            await take_out(setup, manager, entered.task, TakeOut.REMOVE)
+    assert not await _place_is_there(acme, entered)
+    assert len(await _rows(setup)) == 1
+    acme.fake.reset_calls()
+
+    made = await upload(setup, acme.fake, entered.session, entered.task, b"print(2)\n")
+
+    assert made.status is UploadStatus.VERIFIED
+    assert await _place_is_there(acme, entered)
+    assert len(acme.fake.calls_to("open_submission_place")) == 1
+
+
+async def _place_is_there(acme: Acme, entered: Entered) -> bool:
+    ref = parse_workspace(_place(acme, entered).workspace)
+    return (ref.org, ref.submission_repo(parse_task(entered.task).task)) in acme.fake.state.repos
+
+
+@pytest.mark.parametrize("answer", [Forbidden, NotFound])
+async def test_a_slot_opens_a_place_the_git_host_keeps_refusing_only_once(
+    setup: Setup,
+    acme: Acme,
+    entered: Entered,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: type[PortError],
+) -> None:
+    await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    acme.fake.reset_calls()
+
+    async def refused(*args: Any, **kwargs: Any) -> Any:
+        raise answer("the git host says no")
+
+    monkeypatch.setattr(acme.fake.uploads, "holds", refused)
+    with pytest.raises(answer):
+        await upload(setup, acme.fake, entered.session, entered.task, b"print(2)\n")
+
+    assert len(acme.fake.calls_to("open_submission_place")) == 1
+    assert len(await _rows(setup)) == 1
 
 
 async def test_a_removal_while_the_place_is_made_takes_the_access_back(
@@ -637,8 +747,7 @@ async def test_a_removal_while_the_place_is_made_takes_the_access_back(
     with pytest.raises(NotApproved):
         await uploads.slot(
             setup,
-            entered.session,
-            entered.task,
+            await reached(setup, entered.session, entered.task),
             input="code",
             filename="main.py",
             size=len(SOURCE),

@@ -17,6 +17,7 @@ from forge.domain.workflow_definition import (
     WorkflowRef,
     parse_workflow_ref,
     pipes,
+    run_order,
     run_workflow_of,
     typed_code,
     whole_reference,
@@ -333,3 +334,14 @@ def test_at_most_eight_steps_are_linked_together() -> None:
         "Linked steps run together, at most 8 at once, and entrant, judge, p0, p1, p2, p3, "
         "p4, p5, p6 are 9. Link fewer."
     )
+
+
+def test_steps_run_after_what_they_read_and_otherwise_by_place() -> None:
+    steps = [("a", ()), ("b", ("d",)), ("c", ()), ("d", ())]
+
+    assert run_order(steps, {"b": "g", "d": "g"}) == ["a", "c", "g"]
+    assert run_order([("x", ("y",)), ("y", ("x",)), ("z", ())], {"x": "g", "y": "h"}) == [
+        "z",
+        "g",
+        "h",
+    ]

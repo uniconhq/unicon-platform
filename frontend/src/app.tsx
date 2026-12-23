@@ -1,4 +1,4 @@
-import { MantineProvider } from '@mantine/core';
+import { MantineProvider, Modal } from '@mantine/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from 'react-router';
 import '@mantine/core/styles.css';
@@ -7,10 +7,9 @@ import './global.css';
 import { theme } from './theme/theme';
 import { cssVariablesResolver } from './theme/css-variables';
 import { createQueryClient } from './api/query-client';
-import { reportUnauthenticated } from './session';
 import { router } from './router';
 
-const queryClient = createQueryClient({ onUnauthenticated: reportUnauthenticated });
+const queryClient = createQueryClient();
 
 export function App() {
   return (
@@ -20,7 +19,9 @@ export function App() {
       cssVariablesResolver={cssVariablesResolver}
     >
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <Modal.Stack>
+          <RouterProvider router={router} />
+        </Modal.Stack>
       </QueryClientProvider>
     </MantineProvider>
   );

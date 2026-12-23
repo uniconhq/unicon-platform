@@ -1,0 +1,193 @@
+/* Inside a box: the breadcrumb back to each level, and the well the box
+ * zooms into, between what feeds it and what it feeds. */
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.crumbPart {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crumbButton {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--mantine-radius-xs);
+  background: var(--unicon-hover);
+  color: var(--unicon-text-body);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.crumbButton:hover:not([data-here]) {
+  text-decoration: underline;
+}
+
+.crumbButton[data-here] {
+  color: var(--unicon-text-primary);
+  font-weight: 700;
+  cursor: default;
+}
+
+.crumbButton:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+.caret {
+  color: var(--unicon-text-faint);
+  font-size: 12px;
+}
+
+.zoom[data-zooms] {
+  animation: zoom-in 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transform-origin: var(--zoom-x, 50%) var(--zoom-y, 40%);
+}
+
+@keyframes zoom-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.well {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-lg);
+  background: var(--unicon-body);
+  overflow: hidden;
+}
+
+.well[data-in] {
+  grid-template-columns: 148px minmax(0, 1fr);
+}
+
+.well[data-out] {
+  grid-template-columns: minmax(0, 1fr) 148px;
+}
+
+.well[data-in][data-out] {
+  grid-template-columns: 148px minmax(0, 1fr) 148px;
+}
+
+.wellCentre {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.side[data-side='in'] {
+  transform: translateX(-12px);
+}
+
+.side[data-side='out'] {
+  transform: translateX(12px);
+}
+
+.neighbour {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 2px solid;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--unicon-chrome);
+  color: var(--unicon-text-body);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.neighbour:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+.side[data-side='in'] .neighbour::after,
+.side[data-side='out'] .neighbour::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 20px;
+  border-top: 2px solid var(--unicon-border);
+}
+
+.side[data-side='in'] .neighbour::after {
+  left: 100%;
+}
+
+.side[data-side='out'] .neighbour::before {
+  right: 100%;
+}
+
+.neighbourName {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--unicon-text-primary);
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.neighbourLine {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--unicon-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoom[data-zooms] {
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .well,
+  .well[data-in],
+  .well[data-out],
+  .well[data-in][data-out] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side[data-side='in'],
+  .side[data-side='out'] {
+    transform: none;
+  }
+
+  .side .neighbour::before,
+  .side .neighbour::after {
+    display: none;
+  }
+}

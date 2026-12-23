@@ -1,7 +1,7 @@
 name: Either Sum
 workflow: judgekit/detect@v1
 environment:
-  python: {packages: [docopt]}
+  python: {conda: [docopt]}
 inputs:
   code: {entrant: {label: Your solution, max_size: 1MB}}
   time_limit: 1
@@ -18,7 +18,7 @@ scoring:
       runs:
         - {of: all, fields: [verdict, ended, score, time_ms]}
 checks:
-  # Each language the detect script can name, docopt built from its source.
+  # Each language the detect script can name.
   - submit: {code: checks/with-docopt.py}
     expect: {points: 100}
   - submit: {code: checks/sum.cpp}

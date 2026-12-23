@@ -1,16 +1,6 @@
-"""The contest's leaderboards, each as the caller reads it.
-
-Each leaderboard answers per caller. Someone with the observer role at the
-contest reads every leaderboard, every row and cell, with no hold. Anyone else
-reads each leaderboard whose audience lets them: `everyone`, a visitor under
-`/public` included; `entrants`, a member of an approved entrant. A leaderboard
-they may not read is left out of the list, and as one leaderboard is no such
-leaderboard, the same as one that is not there. They read each row's values as
-that row's entrant is shown them, a cell that read anything else hidden,
-the rows cut to the leaderboard's `rows`, and, while the contest's hold holds,
-every row but their own counting only its submissions made before the
-hold's `from`, each with its values as they stand now, with how many of
-its submissions are held.
+"""The contest's leaderboards, each as the caller reads it. A leaderboard
+the caller may not read is left out of the list, and as one leaderboard is
+no such leaderboard, the same as one that is not there.
 """
 
 from typing import Annotated, Any

@@ -15,3 +15,8 @@ class RegistryPort(Protocol):
         newest_before: datetime | None,
         cuda: int | None,
     ) -> dict[str, list[CondaPiece]]: ...
+
+    async def python_packages(self, piece: CondaPiece) -> dict[str, str]:
+        """The version of each Python package `piece` installs, by its PyPI
+        name, without downloading it."""
+        ...

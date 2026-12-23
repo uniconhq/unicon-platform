@@ -1,5 +1,5 @@
 """The platform's own sign-in sessions. Each row carries the user's credential
-at the forge as ciphertext, so a copy of the table hands out no access.
+at the git host as ciphertext, so a copy of the table hands out no access.
 """
 
 import uuid

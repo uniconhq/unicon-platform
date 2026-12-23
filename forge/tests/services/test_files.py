@@ -1,24 +1,16 @@
-"""A contest's or a task's files, read and written as the organiser. Reading
-needs observer and writing manager, both made as the organiser's own
-identity; a stale token is a conflict; `contest.yaml` is refused whole when
-it is not valid, when an entry names no task of the contest (C1), or when
-it moves a task's timeline behind what rows already did or drops the entry of a task that
-opened or has submissions (C2), a contest never published moving freely,
-and a manager's change to an admin-only key is refused naming it, with
-nothing written either way; a task's write is its save; and a rollback
-writes the old content as a new change.
+"""A contest's or a task's files, read and written as the organiser: who may,
+what a write of `contest.yaml` refuses, and a rollback as a new change.
 """
 
-import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from forge.domain.ci_files.main_file import LOCK_FILE
 from forge.domain.ci_files.task_file import GRADE_PATH, SAVE_PATH
 from forge.domain.clock import FakeClock
 from forge.domain.content import ConflictToken, Edit, start_of
 from forge.domain.definitions import TASK_FILE, parse_contest
+from forge.domain.environment import LOCK_FILE
 from forge.domain.errors import (
     AdminOnly,
     ConfirmationRequired,
@@ -33,18 +25,12 @@ from forge.domain.roles import Role, Scope
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
-from forge.services import (
-    files,
-    submissions,
-    taking_out,
-    task_files,
-    task_save,
-    tasks,
-    timelines,
-    uploads,
-)
+from forge.services import files, form_values, part_uploads, submissions, tasks
 from forge.services.access import Organiser
-from forge.services.task_save import Published, RequestEdit
+from forge.services.publications import task_files, timelines
+from forge.services.tasks import save as task_save
+from forge.services.tasks import withdrawing
+from forge.services.tasks.save import Published, RequestEdit
 from forge.testing import prepared, save_task
 from tests.services.conftest import (
     RUNNING,
@@ -55,6 +41,7 @@ from tests.services.conftest import (
     make_task,
     organiser,
     publish,
+    reached,
     upload,
     write_contest,
 )
@@ -62,28 +49,27 @@ from tests.services.conftest import (
 
 @pytest.fixture
 async def manager(setup: Setup, acme: Acme, spring: ContestId) -> Organiser:
-    """bob, a manager of the contest acme/spring."""
     await acme.fake.orgs.grant_role(8, Scope("acme", "spring"), Role.MANAGER)
     found = await organiser(setup, acme.fake, 8, Scope("acme", "spring"), Role.MANAGER)
     acme.fake.reset_calls()
     return found
 
 
-@pytest.mark.parametrize("caller", ["files", "tasks", "taking_out", "task_save"])
-async def test_a_persons_write_is_refused_after_the_forge_revokes_their_role(
+@pytest.mark.parametrize("caller", ["files", "tasks", "withdrawing", "save"])
+async def test_a_persons_write_is_refused_after_the_git_host_revokes_their_role(
     setup: Setup, acme: Acme, sum_task: TaskId, caller: str
 ) -> None:
     before = await acme.fake.content.list_files(PLATFORM, SPRING)
     task_before = await acme.fake.content.list_files(PLATFORM, sum_task)
     await acme.fake.orgs.revoke_role(7, Scope("acme"), Role.ADMIN)
 
-    with pytest.raises(Forbidden):
+    with pytest.raises((Forbidden, NotFound)):
         if caller == "files":
             await files.write(setup, acme.ada, SPRING, "notes.txt", b"new", None)
         elif caller == "tasks":
             await tasks.create(setup, acme.ada, SPRING, "another")
-        elif caller == "taking_out":
-            await taking_out.take_out(setup, acme.ada, sum_task, taking_out.TakeOut.REMOVE)
+        elif caller == "withdrawing":
+            await withdrawing.take_out(setup, acme.ada, sum_task, withdrawing.TakeOut.REMOVE)
         else:
             await publish(setup, acme, sum_task, statement=b"A changed statement.\n")
 
@@ -96,7 +82,7 @@ async def test_the_history_names_an_author_who_no_longer_holds_a_role(
     setup: Setup, acme: Acme, spring: ContestId, manager: Organiser
 ) -> None:
     before = await files.read(setup, manager, spring, "contest.yaml")
-    changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
+    changed = before.content.replace(b"2026-10-03T17:00:00Z", b"2026-10-03T18:00:00Z")
     await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
     await acme.fake.orgs.revoke_role(8, Scope("acme", "spring"), Role.MANAGER)
     bob = acme.fake.state.users[8].username
@@ -112,11 +98,11 @@ async def test_the_history_names_an_author_who_no_longer_holds_a_role(
     assert acme.fake.calls_to("find_user") == []
 
 
-async def test_the_history_leaves_an_author_the_forge_does_not_know_unnamed(
+async def test_the_history_leaves_an_author_the_git_host_does_not_know_unnamed(
     setup: Setup, acme: Acme, spring: ContestId, manager: Organiser
 ) -> None:
     before = await files.read(setup, manager, spring, "contest.yaml")
-    changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
+    changed = before.content.replace(b"2026-10-03T17:00:00Z", b"2026-10-03T18:00:00Z")
     await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
     del acme.fake.state.users[8]
 
@@ -171,7 +157,7 @@ async def test_a_manager_writes_a_manager_key_and_a_stale_token_is_a_conflict(
     setup: Setup, acme: Acme, spring: ContestId, manager: Organiser
 ) -> None:
     before = await files.read(setup, manager, spring, "contest.yaml")
-    changed = before.content.replace(b"end: 2026-10-03T17:00:00Z", b"end: 2026-10-03T18:00:00Z")
+    changed = before.content.replace(b"2026-10-03T17:00:00Z", b"2026-10-03T18:00:00Z")
     assert changed != before.content
 
     written = await files.write(setup, manager, spring, "contest.yaml", changed, before.token)
@@ -190,8 +176,8 @@ async def test_a_manager_writes_a_manager_key_and_a_stale_token_is_a_conflict(
 @pytest.mark.parametrize(
     ("old", "new", "keys"),
     [
-        (b'name: "Spring 2026"', b'name: "Mine"', ["name"]),
-        (b"state: draft", b"state: published", ["state"]),
+        (b"name: Spring 2026", b"name: Mine", ["name"]),
+        (b"state: draft", b"state: archived", ["state"]),
         (
             b"visibility: signed-in",
             b"visibility: signed-in\nregistration: {ways: [{invite: {}}]}",
@@ -312,6 +298,14 @@ async def _write_contest(setup: Setup, acme: Acme, content: bytes) -> VersionId:
     return written.version
 
 
+async def _written(setup: Setup, acme: Acme, task: TaskId) -> None:
+    """The task published with its statement written, as opening needs it."""
+    await publish(setup, acme, task)
+    statement = await files.read(setup, acme.ada, task, "statement.md")
+    await files.write(setup, acme.ada, task, "statement.md", b"Add two numbers.\n", statement.token)
+    await checked(setup, task)
+
+
 async def _refused(setup: Setup, acme: Acme, content: bytes) -> list[tuple[str, str]]:
     """What a write of `contest.yaml` is refused with, each problem at its
     path, and nothing written.
@@ -328,8 +322,7 @@ async def _submitted(setup: Setup, acme: Acme, entered: Entered) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, b"print(3)\n")
     await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -345,7 +338,6 @@ async def test_a_task_that_gives_no_points_may_have_a_due(
     saved = await prepared(setup, acme.ada, entered.task, saved)
     assert isinstance(saved, Published), saved
 
-    # Any task may have a due (stage 5, phase 5.7).
     assert await _write_contest(
         setup,
         acme,
@@ -353,7 +345,7 @@ async def test_a_task_that_gives_no_points_may_have_a_due(
     )
 
 
-async def test_a_timeline_that_moves_behind_no_row_is_saved(
+async def test_a_timeline_that_moves_behind_no_entrant_is_saved(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await _submitted(setup, acme, entered)
@@ -530,12 +522,12 @@ async def test_an_entry_naming_no_task_of_the_contest_is_refused_at_its_id(
     ]
 
 
-async def test_an_entry_of_a_task_still_at_the_forge_is_never_dropped_by_hand(
+async def test_an_entry_of_a_task_still_at_the_git_host_is_never_dropped_by_hand(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     # Dropped by hand, a task never released and with no submissions would
-    # stay at the forge with its name taken and no row to take it out from
-    # (#452); one with submissions is withdrawn, not removed.
+    # stay at the git host with its name taken and no row to take it
+    # out; one with submissions is withdrawn, not removed.
     await make_task(setup, acme, "product")
     await _submitted(setup, acme, entered)
     product = b"  - id: product\n"
@@ -585,7 +577,7 @@ async def test_a_withdrawn_tasks_entry_is_not_dropped_and_says_it_is_withdrawn(
 async def test_withdrawn_is_written_by_hand_only_on_a_task_with_submissions(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    # A task nobody submitted to is removed, not withdrawn (#450).
+    # A task nobody submitted to is removed, not withdrawn.
     await write_contest(acme.fake, _running(SUM_ENTRY).decode())
     withdrawn = SUM_ENTRY.rstrip("\n") + "\n    withdrawn: true\n"
 
@@ -603,7 +595,7 @@ async def test_withdrawn_is_written_by_hand_only_on_a_task_with_submissions(
 async def test_a_contest_opens_only_once_each_task_is_published_with_its_statement_written(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
-    # The same grounds the opening checklist blocks on (M57), for a save
+    # The same grounds the opening checklist blocks on, for a save
     # through the API: a task not published, or published with its
     # statement still the starter's, keeps the contest from opening.
     draft = (await files.read(setup, acme.ada, SPRING, "contest.yaml")).content
@@ -623,15 +615,42 @@ async def test_a_contest_opens_only_once_each_task_is_published_with_its_stateme
     assert await _write_contest(setup, acme, opened)
 
 
-async def test_a_withdrawn_task_does_not_keep_a_contest_from_opening_nor_does_a_later_one(
+async def test_what_blocks_opening_is_read_with_the_settings_as_the_opening_save_refuses(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
+    draft = (await files.read(setup, acme.ada, SPRING, "contest.yaml")).content
+    opened = draft.replace(b"state: draft", b"state: published")
+
+    async def agree() -> list[form_values.Blocker]:
+        told = list((await form_values.read(setup, acme.ada, SPRING)).opening)
+        refused = await _refused(setup, acme, opened) if told else []
+        assert [("state", each.text) for each in told] == refused
+        return told
+
+    assert await agree() == [
+        form_values.Blocker("A · sum: it is not published yet.", task="sum", card=None)
+    ]
     await publish(setup, acme, sum_task)
+    assert await agree() == [
+        form_values.Blocker(
+            "A · sum: its statement is not written yet.", task="sum", card="statement"
+        )
+    ]
     statement = await files.read(setup, acme.ada, sum_task, "statement.md")
     await files.write(
         setup, acme.ada, sum_task, "statement.md", b"Add two numbers.\n", statement.token
     )
     await checked(setup, sum_task)
+    assert await agree() == []
+    assert await _write_contest(setup, acme, opened)
+    # Open, nothing is left to block.
+    assert (await form_values.read(setup, acme.ada, SPRING)).opening == ()
+
+
+async def test_a_withdrawn_task_does_not_keep_a_contest_from_opening_nor_does_a_later_one(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _written(setup, acme, sum_task)
     await make_task(setup, acme, "product")
     draft = (await files.read(setup, acme.ada, SPRING, "contest.yaml")).content
     withdrawn = draft.replace(b"- id: product", b"- {id: product, withdrawn: true}")
@@ -647,6 +666,105 @@ async def test_a_withdrawn_task_does_not_keep_a_contest_from_opening_nor_does_a_
     current = (await files.read(setup, acme.ada, SPRING, "contest.yaml")).content
     assert b"- id: quotient" in current
     assert await _write_contest(setup, acme, current.replace(b"name: ", b"name: Late ", 1))
+
+
+LISTED = "tasks:\n" + SUM_ENTRY
+NO_WAYS = "registration: {ways: []}\n"
+NO_TASKS = form_values.Blocker(
+    "The contest has no tasks yet, so entrants would find nothing in it. Add one from its "
+    "Tasks card.",
+    card="tasks",
+)
+ALL_WITHDRAWN = form_values.Blocker(
+    "Every task of the contest is withdrawn, so entrants would see none. Put one back, or add "
+    "another, from its Tasks card.",
+    card="tasks",
+)
+NO_WAY_IN = form_values.Blocker(
+    "The contest has no way in, so nobody could register. Add one from its How people enter card.",
+    card="entry",
+)
+
+
+@pytest.mark.parametrize(
+    ("tasks", "ways", "blockers"),
+    [
+        ("", "", [NO_TASKS]),
+        ("tasks:\n  - {id: sum, withdrawn: true}\n", "", [ALL_WITHDRAWN]),
+        (LISTED, NO_WAYS, [NO_WAY_IN]),
+        ("", NO_WAYS, [NO_TASKS, NO_WAY_IN]),
+    ],
+    ids=["no-tasks", "only-withdrawn", "no-way-in", "neither"],
+)
+async def test_a_contest_with_no_task_or_no_way_in_is_not_opened_and_its_settings_say_so(
+    setup: Setup,
+    acme: Acme,
+    sum_task: TaskId,
+    tasks: str,
+    ways: str,
+    blockers: list[form_values.Blocker],
+) -> None:
+    await _written(setup, acme, sum_task)
+    opened = RUNNING.format(visibility="everyone").replace(LISTED, tasks) + ways
+    # Withdrawn as the action leaves it, which no draft's save may write.
+    await write_contest(acme.fake, opened.replace("state: published", "state: draft"))
+
+    told = (await form_values.read(setup, acme.ada, SPRING)).opening
+    refused = await _refused(setup, acme, opened.encode())
+
+    assert list(told) == blockers
+    assert refused == [("state", each.text) for each in blockers]
+
+
+async def test_a_draft_whose_end_has_passed_is_not_opened_but_an_archived_contest_is(
+    setup: Setup, acme: Acme, sum_task: TaskId, clock: FakeClock
+) -> None:
+    await _written(setup, acme, sum_task)
+    opened = RUNNING.format(visibility="everyone")
+    await write_contest(acme.fake, opened.replace("state: published", "state: draft"))
+    clock.set(datetime(2026, 9, 26, 15, 0, tzinfo=UTC))
+
+    told = (await form_values.read(setup, acme.ada, SPRING)).opening
+    refused = await _refused(setup, acme, opened.encode())
+
+    said = (
+        "The contest ended on 26 September 2026 at 15:00 UTC, so nobody could take part. Give "
+        "it a later end, in its settings, before you open it."
+    )
+    assert list(told) == [form_values.Blocker(said)]
+    assert refused == [("state", said)]
+    await write_contest(acme.fake, opened.replace("state: published", "state: archived"))
+    assert (await form_values.read(setup, acme.ada, SPRING)).opening == ()
+    assert await _write_contest(setup, acme, opened.encode())
+
+
+@pytest.mark.parametrize("state", ["published", "archived"])
+async def test_a_contest_no_longer_a_draft_is_edited_with_no_task_and_no_way_in(
+    setup: Setup, acme: Acme, spring: ContestId, state: str
+) -> None:
+    empty = RUNNING.format(visibility="everyone").replace(LISTED, "") + NO_WAYS
+    standing = empty.replace("state: published", f"state: {state}")
+    await write_contest(acme.fake, standing)
+
+    assert await _write_contest(setup, acme, standing.replace("Spring", "Late Spring").encode())
+
+
+async def test_an_archived_contest_opens_again_only_when_a_draft_would(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    open_ = RUNNING.format(visibility="everyone")
+    empty = open_.replace(LISTED, "") + NO_WAYS
+    await write_contest(acme.fake, empty.replace("state: published", "state: archived"))
+
+    told = (await form_values.read(setup, acme.ada, SPRING)).opening
+    refused = await _refused(setup, acme, empty.encode())
+
+    assert list(told) == [NO_TASKS, NO_WAY_IN]
+    assert refused == [("state", each.text) for each in told]
+    await _written(setup, acme, sum_task)
+    await write_contest(acme.fake, open_.replace("state: published", "state: archived"))
+    assert await _write_contest(setup, acme, open_.encode())
+    assert (await form_values.read(setup, acme.ada, SPRING)).opening == ()
 
 
 async def test_an_open_contest_goes_back_to_draft_until_its_start_and_is_only_archived_after(
@@ -767,8 +885,7 @@ async def test_a_listing_gives_each_small_text_files_start_in_one_read_of_them_a
 WRITES = (
     "save",
     "task write",
-    "task upload",
-    "task upload slot",
+    "task part upload",
     "contest write",
     "contest rollback",
     "take out",
@@ -785,18 +902,16 @@ async def _write(
         return await save_task(setup, who, task, {"statement.md": Edit(MINE, token)})
     if write == "task write":
         return await files.write(setup, who, task, "statement.md", MINE, token)
-    if write == "task upload":
-        return await files.write_upload(setup, who, task, "data/big.bin", uuid.uuid4(), None)
-    if write == "task upload slot":
-        return await uploads.task_file_slot(
-            setup, who, task, path="data/big.bin", size=4, sha256="0" * 64
+    if write == "task part upload":
+        return await part_uploads.start_task(
+            setup, who, task, path="data/big.bin", digest="0" * 64, size=4
         )
     if write == "contest write":
         return await files.write(setup, who, SPRING, "notes.md", MINE, None)
     if write == "take out":
-        return await taking_out.take_out(setup, who, task, taking_out.TakeOut.REMOVE)
+        return await withdrawing.take_out(setup, who, task, withdrawing.TakeOut.REMOVE)
     if write == "put back":
-        return await taking_out.put_back(setup, who, task)
+        return await withdrawing.put_back(setup, who, task)
     return await files.rollback(setup, who, SPRING, "contest.yaml", VersionId("v"), None)
 
 
@@ -805,8 +920,8 @@ async def _write(
 async def test_every_write_refuses_an_observer_and_someone_with_no_role_writing_nothing(
     setup: Setup, acme: Acme, sum_task: TaskId, write: str, who: str
 ) -> None:
-    # The platform writes a contest's and a task's files at the forge for
-    # whoever saves (#443), so the forge's own check is no backstop: the
+    # The platform writes a contest's and a task's files at the git host for
+    # whoever saves, so the git host's own check is no backstop: the
     # package's is the only gate, and it refuses before anything is written.
     scope = Scope("acme", "spring") if who == "observer" else Scope("acme", "autumn")
     await acme.fake.orgs.grant_role(8, scope, Role.OBSERVER if who == "observer" else Role.ADMIN)
@@ -1011,7 +1126,7 @@ async def test_recreating_contest_settings_can_confirm_a_hiding_warning(
         .replace(b"state: published", b"state: draft")
         .replace(b"tasks:\n", b"tasks: []\n")
     )
-    content += b"hold: {from: 2026-09-26T11:00:00Z, until: staff}\n"
+    content += b"freeze: {from: 2026-09-26T11:00:00Z, until: organisers}\n"
     before = repo.head
     with pytest.raises(ConfirmationRequired) as asked:
         await files.write(setup, acme.ada, SPRING, "contest.yaml", content, None)

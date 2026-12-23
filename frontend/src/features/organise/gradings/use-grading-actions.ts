@@ -1,15 +1,14 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { useChange } from '@/api/change';
 import { $api } from '@/api/query';
-import type { FeedEntry, Rejudged } from '@/api/types';
+import type { FeedEntry, Rejudged } from '@/api/schema';
 
 type ContestPath = { org: string; contest: string };
 
 /**
- * What a manager is being asked to confirm, each about one task: a retry, a
- * score again or a cancel of a submission's latest attempt, the cancel with its sentence,
- * which the contestant reads unless an earlier result stands; or a rejudge
- * of the whole task. A rejudge asked from the contest's gradings carries the
- * tasks to `choose` from, its `task` empty until one is chosen.
+ * A cancel's sentence is read by the entrant unless an earlier result
+ * stands. A rejudge asked from the contest's gradings carries the tasks to
+ * `choose` from, its `task` empty until one is chosen.
  */
 export type Asking =
   | { kind: 'retry'; task: string; entry: FeedEntry }
@@ -22,20 +21,20 @@ export type Asking =
       choose?: { value: string; label: string }[];
     };
 
-/** Every read a grading's change can move: a task's gradings, the feed and the queue. */
 const READS = [
   '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings',
+  '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/queue',
   '/api/v1/orgs/{org}/contests/{contest}/gradings',
   '/api/v1/orgs/{org}/contests/{contest}/gradings/queue',
 ] as const;
 
 /**
- * The changes, through the task's own routes, each making a task's gradings,
- * the feed and the queue stale once answered or refused, since a refusal here
- * usually means the grading moved on.
+ * Each change makes the reads stale once answered or refused, since a
+ * refusal here usually means the grading moved on.
  */
 export function useGradingActions(path: ContestPath) {
   const queryClient = useQueryClient();
+  const { pending, error, dismiss, run } = useChange();
   const readAgain = {
     onSettled: () =>
       Promise.all(
@@ -64,32 +63,23 @@ export function useGradingActions(path: ContestPath) {
     '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/rejudge',
     readAgain,
   );
-  const all = [cancel, retry, score, rejudge];
 
-  const reset = () => {
-    for (const each of all) each.reset();
-  };
-
-  /** Runs what was asked; true once it has gone through. */
-  const run = async (asking: Asking): Promise<Rejudged | true | false> => {
+  /** What a rejudge did, or null for any other change. */
+  const send = async (asking: Asking): Promise<Rejudged | null> => {
     const task = { ...path, task: asking.task };
-    try {
-      if (asking.kind === 'rejudge')
-        return await rejudge.mutateAsync({ params: { path: task } });
-      const params = { path: { ...task, grading: asking.entry.grading.id } };
-      if (asking.kind === 'retry') await retry.mutateAsync({ params });
-      else if (asking.kind === 'score') await score.mutateAsync({ params });
-      else await cancel.mutateAsync({ params, body: { reason: asking.reason.trim() } });
-      return true;
-    } catch {
-      return false;
-    }
+    if (asking.kind === 'rejudge')
+      return rejudge.mutateAsync({ params: { path: task } });
+    const params = { path: { ...task, grading: asking.entry.grading.id } };
+    if (asking.kind === 'retry') await retry.mutateAsync({ params });
+    else if (asking.kind === 'score') await score.mutateAsync({ params });
+    else await cancel.mutateAsync({ params, body: { reason: asking.reason.trim() } });
+    return null;
   };
 
   return {
-    run,
-    reset,
-    pending: all.some((each) => each.isPending),
-    error: all.find((each) => each.error !== null)?.error ?? null,
+    pending: pending !== null,
+    error,
+    dismiss,
+    run: (asking: Asking) => run(asking.kind, () => send(asking)),
   };
 }

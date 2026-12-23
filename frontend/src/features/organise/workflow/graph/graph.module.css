@@ -1,0 +1,347 @@
+/* Around the graph's frame, a fade on each edge with more of the graph past
+ * it, the whole height of the frame, so it shows wherever the page has
+ * scrolled to; it takes no clicks. */
+.frameEdges {
+  position: relative;
+}
+
+.frameEdges::before,
+.frameEdges::after {
+  content: '';
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  z-index: 5;
+  width: 56px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+.frameEdges::before {
+  left: 1px;
+  border-radius: var(--mantine-radius-sm) 0 0 var(--mantine-radius-sm);
+  background: linear-gradient(
+    to right,
+    var(--unicon-body),
+    color-mix(in srgb, var(--unicon-body) 60%, transparent) 40%,
+    transparent
+  );
+  box-shadow: inset 6px 0 6px -6px rgb(0 0 0 / 0.5);
+}
+
+.frameEdges::after {
+  right: 1px;
+  border-radius: 0 var(--mantine-radius-sm) var(--mantine-radius-sm) 0;
+  background: linear-gradient(
+    to left,
+    var(--unicon-body),
+    color-mix(in srgb, var(--unicon-body) 60%, transparent) 40%,
+    transparent
+  );
+  box-shadow: inset -6px 0 6px -6px rgb(0 0 0 / 0.5);
+}
+
+.frameEdges[data-more-left]::before,
+.frameEdges[data-more-right]::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frameEdges::before,
+  .frameEdges::after {
+    transition: none;
+  }
+}
+
+.canvas {
+  min-width: 100%;
+}
+
+.headButton {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  width: 100%;
+  padding: 6px 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--unicon-border);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.headButton:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+/* What kind of box it is, beside its name. */
+.pill {
+  flex: none;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--unicon-hover);
+  color: var(--unicon-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.primitiveTitle {
+  color: var(--unicon-text-body);
+  font-weight: 600;
+}
+
+/*
+ * The tab on a box's left standing for the inputs it reads while they are
+ * not drawn: under the closed box's pin and above an open box's first row,
+ * where no wire ends.
+ */
+.fedTab {
+  position: absolute;
+  top: 44px;
+  right: calc(100% + var(--box-border));
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 10px 0 0 10px;
+  color: #2a1f33;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Beside its port's row, centred on it. */
+.fedPill {
+  transform: translateY(-50%);
+}
+
+.fedTab:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 1px;
+}
+
+/* The card a step's tab pops its inputs out on, opaque over the graph; on
+ * the tab's right, its boxes stand on its far side, wired back to the tab. */
+.peek {
+  display: flex;
+  box-sizing: content-box;
+  border: 1px solid var(--unicon-border-strong);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--unicon-body);
+  box-shadow: var(--mantine-shadow-md);
+}
+
+.peek[data-side='right'] {
+  flex-direction: row-reverse;
+}
+
+.peekBoxes {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  width: var(--box-closed);
+}
+
+.peekWires {
+  flex: none;
+  overflow: visible;
+}
+
+.peekLabel {
+  fill: var(--unicon-text-secondary);
+  font-size: 11px;
+}
+
+/* A workflow box's foot, which opens it. */
+.foot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--box-foot);
+  padding: 0 10px;
+  border: 0;
+  border-top: 1px solid var(--unicon-border);
+  background: transparent;
+  color: var(--unicon-text-accent);
+  font: inherit;
+  font-weight: 700;
+  text-align: right;
+  cursor: pointer;
+}
+
+.foot:hover {
+  background: var(--unicon-hover);
+}
+
+.foot:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+/* Every port has a row of its own across the box: inputs first, outputs
+ * under them, their handles on the left and on the right. The row lets the
+ * pointer through to the box, and only what it holds takes it. */
+.row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.row[data-side='right'] {
+  justify-content: flex-end;
+}
+
+.row[data-offered] {
+  background: var(--unicon-hover);
+}
+
+.row[data-refused] {
+  opacity: 0.6;
+}
+
+/* An open box's port dot, in the box's colour as its pins are. */
+.handle {
+  width: 10px;
+  height: 10px;
+  border: 0;
+}
+
+.port {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--unicon-text-primary);
+  font: inherit;
+  font-family: var(--mantine-font-family-monospace);
+  cursor: pointer;
+}
+
+.port:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+
+/* What a row says of its port: its type, what it does, what it is given;
+ * cut short when it runs out of room, and whole when hovered. */
+.said {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--unicon-text-secondary);
+  font-size: 11px;
+}
+
+.optional {
+  color: var(--unicon-text-meta);
+  font-size: 11px;
+}
+
+/* A step's outputs, under its inputs, with a line above the first. */
+.row[data-first-output] {
+  border-top: 1px dashed var(--unicon-border);
+}
+
+.drop {
+  color: var(--unicon-text-meta);
+  font-style: italic;
+}
+
+.problemBeside {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--unicon-text-danger);
+  font-size: 11px;
+}
+
+.refusedMark {
+  color: var(--unicon-text-danger);
+  font-weight: 700;
+}
+
+/* Why a wire was refused, over its box's title: as wide as the box,
+ * at least as tall as the title, growing upwards, and fading out at the end
+ * of the time it shows. */
+.notice {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-red-filled);
+  color: white;
+  font-size: 12px;
+  white-space: normal;
+  pointer-events: none;
+  animation-name: notice-fades;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+@keyframes notice-fades {
+  0%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notice {
+    animation-name: none;
+  }
+}
+
+.slot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.slotLabel {
+  position: absolute;
+  top: -2px;
+  left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.row > * {
+  pointer-events: auto;
+}
+
+/* A box's node, scrolled into the window with room around it, as it is sideways. */
+.node {
+  scroll-margin: 16px;
+}
+
+/* A step's link handle at its foot, and where a link meets its top. */
+.linkHandle {
+  width: 10px;
+  height: 10px;
+  min-width: 0;
+  min-height: 0;
+  border: 2px dashed var(--unicon-text-secondary);
+  background: var(--unicon-chrome);
+}
+
+.linkEnd {
+  visibility: hidden;
+}

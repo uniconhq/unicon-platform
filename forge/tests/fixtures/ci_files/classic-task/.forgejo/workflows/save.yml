@@ -3,13 +3,16 @@
     inputs:
       run:
         required: true
+concurrency:
+  group: ${{ fromJSON(inputs.run).line }}
+  cancel-in-progress: true
 jobs:
   build-compare:
     name: build-compare
     runs-on: ${{ fromJSON(inputs.run).runs_on }}
     timeout-minutes: ${{ fromJSON(inputs.run).minutes['build-compare'] }}
     container:
-      image: ${{ fromJSON(inputs.run).exec_image }}
+      image: ${{ env.UNICON_EXEC_IMAGE != fromJSON(inputs.run).exec_image && fromJSON(inputs.run).exec_image || '' }}
       credentials:
         username: x-access-token
         password: ${{ github.token }}

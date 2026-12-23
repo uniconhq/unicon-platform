@@ -12,14 +12,10 @@ from forge.domain.workflow_definition import EXEC, RunWorkflow, whole_reference
 
 @dataclass(frozen=True, slots=True)
 class DeclaredInput:
-    """One input a workflow declares, as the task form shows it: its id, its
-    type, its options on an enum, whether a task may leave it out, and the
-    title, line of help and unit the workflow gives the organiser for it,
-    each none when it gives none. Who gives it, and whether it repeats, are
-    the task's (SIMPLER-CORE.md 8), so the form reads each as given once by
-    the task until it says. A workflow gives no defaults: an entrant input's
-    `default` is the task's, in `task.yaml`. An option of an input that gives
-    a program's language is named as a language.
+    """One input a workflow declares, as the task form shows it. Who gives
+    it, and whether it repeats, are the task's, so the form reads each as
+    given once by the task until it says. A workflow gives no defaults: an
+    entrant input's `default` is the task's, in `task.yaml`.
     """
 
     id: str
@@ -32,8 +28,6 @@ class DeclaredInput:
 
 
 def _language_inputs(flat: RunWorkflow) -> set[str]:
-    """The inputs given to a program's language, in `flat`, the workflow
-    with its boxes opened."""
     found: set[str] = set()
     for step in flat.steps:
         if str(step.use) != str(EXEC):
@@ -48,8 +42,8 @@ def _language_inputs(flat: RunWorkflow) -> set[str]:
 
 
 def declared_inputs(workflow: RunWorkflow, flat: RunWorkflow | None) -> tuple[DeclaredInput, ...]:
-    """Each input `workflow` declares, in its order; `flat` is it with its
-    boxes opened, none when a box does not read."""
+    """`flat` is `workflow` with its boxes opened, none when a box does not
+    read."""
     languages = _language_inputs(flat) if flat is not None else set()
     return tuple(
         DeclaredInput(

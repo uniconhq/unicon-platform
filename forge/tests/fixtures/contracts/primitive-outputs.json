@@ -1,0 +1,13 @@
+{
+  "schema_version": 6,
+  "outputs": {
+    "binary": {
+      "file": "out/binary"
+    },
+    "build": {
+      "folder": "out/build"
+    },
+    "compile_log": "main.py: compiled",
+    "outcome": "finished"
+  }
+}

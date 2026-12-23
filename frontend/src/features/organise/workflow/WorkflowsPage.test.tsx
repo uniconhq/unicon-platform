@@ -1,0 +1,472 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@/test/user-event';
+import { delay, http, HttpResponse } from 'msw';
+import { expectHeldWhileSent, expectNoWordsWhileSent } from '@/test/sending';
+import type { TreeEntry } from '@/api/schema';
+import { renderApp } from '@/test/render';
+import { problem, server, signedIn } from '@/test/server';
+import {
+  CLASSIC,
+  PRIMITIVES,
+  versionOf,
+  workflowBackend,
+  workflowBox,
+  workflowItem,
+} from '@/test/workflows';
+import { openEditor } from '@/test/workflow-editor';
+import { INPUTS_SHOWN_KEY } from './graph/inputs-shown';
+
+const LISTED = [
+  workflowItem({ owner: 'acme', name: 'graders' }),
+  workflowItem({ versions: [] }),
+  workflowItem({
+    owner: 'unicon',
+    name: 'classic',
+    versions: ['v1', 'v2'],
+    editable: false,
+  }),
+];
+
+const listed = http.get('/api/v1/workflows', () => HttpResponse.json(LISTED));
+
+describe('the workflows page', () => {
+  it('lists those one may change apart from those one may only use', async () => {
+    server.use(signedIn, listed);
+    renderApp('/workflows');
+
+    const mine = await screen.findByRole('list', { name: 'Workflows you can change' });
+    expect(
+      within(mine)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['/workflows/acme/graders', '/workflows/kenny/tuned']);
+    expect(mine).toHaveTextContent('Latest version v1');
+    expect(mine).toHaveTextContent('No version yet');
+    const others = screen.getByRole('list', { name: 'Workflows you can use' });
+    expect(
+      within(others).getByRole('link', { name: 'unicon/classic' }),
+    ).toBeInTheDocument();
+    expect(others).toHaveTextContent('Latest version v2');
+  });
+
+  it('makes an empty workflow under the person or an org they manage', async () => {
+    let made: unknown = null;
+    server.use(
+      signedIn,
+      listed,
+      http.post('/api/v1/workflows', async ({ request }) => {
+        made = await request.json();
+        return HttpResponse.json({ owner: 'acme', name: 'fresh' }, { status: 201 });
+      }),
+      ...workflowBackend(CLASSIC).handlers,
+    );
+    const user = userEvent.setup();
+    const { router } = renderApp('/workflows');
+
+    await user.click(await screen.findByRole('button', { name: 'New workflow' }));
+    const form = await screen.findByRole('form', { name: 'New workflow' });
+    expect(within(form).queryByRole('radio')).toBeNull();
+    expect(within(form).getAllByRole('textbox')).toHaveLength(1);
+    expect(form).toHaveTextContent(
+      'It starts empty. Add its steps from the tray: primitives, or other workflows to nest.',
+    );
+    const owner = within(form).getByRole('combobox', { name: /Owner/ });
+    expect(
+      within(owner)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['kenny', 'acme']);
+    await user.selectOptions(owner, 'acme');
+    await user.type(within(form).getByRole('textbox', { name: /^Name/ }), 'fresh');
+    await user.click(within(form).getByRole('button', { name: 'Create workflow' }));
+
+    await waitFor(() =>
+      expect(router.state.location.pathname).toBe('/workflows/acme/fresh'),
+    );
+    expect(made).toEqual({ owner: 'acme', name: 'fresh' });
+  });
+
+  it('takes no more words of a name while its workflow is made', async () => {
+    server.use(
+      signedIn,
+      listed,
+      http.post('/api/v1/workflows', () => delay('infinite')),
+    );
+    renderApp('/workflows');
+    await userEvent.click(await screen.findByRole('button', { name: 'New workflow' }));
+    const form = within(await screen.findByRole('form', { name: 'New workflow' }));
+    const name = form.getByRole('textbox', { name: /^Name/ });
+    await userEvent.type(name, 'fresh');
+    await expectNoWordsWhileSent(
+      name,
+      form.getByRole('button', { name: 'Create workflow' }),
+    );
+    expect(form.getByRole('combobox', { name: /Owner/ })).toBeDisabled();
+  });
+
+  it('cannot be left while its workflow is made', async () => {
+    server.use(
+      signedIn,
+      listed,
+      http.post('/api/v1/workflows', () => delay('infinite')),
+    );
+    renderApp('/workflows');
+    await userEvent.click(await screen.findByRole('button', { name: 'New workflow' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New workflow' });
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: /^Name/ }),
+      'fresh',
+    );
+    await expectHeldWhileSent(
+      dialog,
+      within(dialog).getByRole('button', { name: 'Create workflow' }),
+    );
+  });
+
+  it('offers no way to combine workflows for now', async () => {
+    server.use(signedIn, listed);
+    renderApp('/workflows');
+
+    await screen.findByRole('list', { name: 'Workflows you can change' });
+    expect(screen.queryByRole('form', { name: 'Combine workflows' })).toBeNull();
+    expect(screen.queryByText(/Combine/)).toBeNull();
+  });
+});
+
+describe('a workflow one may only read', () => {
+  // The file boxes' tests read boxes a browser shows once it chooses to.
+  beforeEach(() => {
+    localStorage.setItem(INPUTS_SHOWN_KEY, 'shown');
+  });
+
+  const page = (versions: string[]) =>
+    http.get('/api/v1/workflows/unicon/classic', () =>
+      HttpResponse.json(
+        workflowItem({
+          owner: 'unicon',
+          name: 'classic',
+          versions,
+          editable: false,
+        }),
+      ),
+    );
+  const primitives = http.get('/api/v1/primitives', () =>
+    HttpResponse.json(PRIMITIVES),
+  );
+  const version = (text: string) =>
+    http.get('/api/v1/workflows/unicon/classic/versions/:version', () =>
+      HttpResponse.json(versionOf(text)),
+    );
+  const check = (problems: { path: (string | number)[]; message: string }[] = []) =>
+    http.post('/api/v1/workflows/check', () => HttpResponse.json({ problems }));
+  /** unicon/classic@v1 as the format before 2026-10-07 wrote it, cut short. */
+  const OLD_FORMAT = [
+    'inputs:',
+    '  - {id: submission, type: code}',
+    'steps:',
+    '  - id: run',
+    '    use: unicon/sandbox-run@v1',
+    '    foreach: ${{ inputs.tests }}',
+    'outputs:',
+    '  outcome: ${{ steps.run.outcome }}',
+    '',
+  ].join('\n');
+
+  it('draws its latest version, read-only', async () => {
+    server.use(signedIn, page(['v1', 'v2']), primitives, version(CLASSIC), check());
+    renderApp('/workflows/unicon/classic');
+
+    expect(
+      await screen.findByRole('heading', { name: 'unicon/classic@v2' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('group', { name: 'Step run' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /The port/ })).not.toBeInTheDocument();
+    const showing = screen.getByRole('combobox', { name: 'Showing' });
+    expect(showing).toHaveValue('v2');
+    expect(
+      within(showing)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['v2, the latest version', 'Version v1']);
+    expect(screen.getByText(/You are looking at v2, a version/)).toBeInTheDocument();
+  });
+
+  it('hides a version’s inputs as the editor does, popping them out from a step’s tab', async () => {
+    localStorage.setItem(INPUTS_SHOWN_KEY, 'hidden');
+    server.use(signedIn, page(['v1', 'v2']), primitives, version(CLASSIC), check());
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    const run = await screen.findByRole('group', { name: 'Step run' });
+    expect(screen.queryByRole('group', { name: /^Input / })).toBeNull();
+    await user.hover(within(run).getByRole('button', { name: '5 inputs of Step run' }));
+    const input = await screen.findByRole('group', { name: 'Input input' });
+    await user.click(within(input).getByRole('button'));
+    await waitFor(() =>
+      expect(screen.queryByRole('group', { name: 'Input input' })).toBeNull(),
+    );
+
+    await user.click(screen.getByRole('checkbox', { name: 'Show inputs and files' }));
+    expect(
+      await screen.findByRole('group', { name: 'Input input' }),
+    ).toBeInTheDocument();
+  });
+
+  it('says a step’s folder port takes a file or a folder', async () => {
+    server.use(signedIn, page(['v1', 'v2']), primitives, version(CLASSIC), check());
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    const run = await screen.findByRole('group', { name: 'Step run' });
+    await user.click(within(run).getByRole('button', { name: /^run/ }));
+    expect(await within(run).findByText(/^file or folder · /)).toBeInTheDocument();
+  });
+
+  it('says what a version and the workflows it uses do, and zooms into a box from its Open', async () => {
+    const outer = [
+      'description: Builds a solution.',
+      'steps:',
+      '  - {id: build, use: acme/build@v1}',
+      '',
+    ].join('\n');
+    const inner = [
+      'description: |',
+      '  Compiles the code.',
+      '  Gives its log.',
+      'steps:',
+      '  - {id: solution, use: unicon/exec}',
+      '',
+    ].join('\n');
+    const said = /^Compiles the code\.\s+Gives its log\.$/;
+    server.use(
+      signedIn,
+      page(['v1']),
+      primitives,
+      check(),
+      http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
+        HttpResponse.json(
+          workflowBox({ description: 'Compiles the code.\nGives its log.\n' }),
+        ),
+      ),
+      http.get('/api/v1/workflows/:owner/:name/versions/:version', ({ params }) =>
+        HttpResponse.json(versionOf(params.name === 'build' ? inner : outer)),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    expect(await screen.findByText('Builds a solution.')).toBeInTheDocument();
+    const build = await screen.findByRole('group', { name: 'Step build' });
+    // On its face, as a primitive's box says what the primitive does.
+    await waitFor(() => expect(within(build).getByText(said)).toBeInTheDocument());
+    await user.click(within(build).getByRole('button', { name: /^build/ }));
+    const drawer = await screen.findByRole('complementary', { name: 'Step build' });
+    expect(within(drawer).getByText(said)).toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: /Close/ }));
+
+    await user.click(await screen.findByRole('button', { name: 'Open build' }));
+    const crumbs = await screen.findByRole('navigation', {
+      name: 'Inside the workflow',
+    });
+    expect(within(crumbs).getByText('build')).toHaveAttribute('aria-current', 'page');
+    expect(
+      await screen.findByRole('group', { name: 'Step solution' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(said)).toBeInTheDocument();
+    expect(screen.queryByText('Builds a solution.')).toBeNull();
+
+    await user.click(within(crumbs).getByRole('button', { name: 'classic' }));
+    expect(
+      await screen.findByRole('group', { name: 'Step build' }),
+    ).toBeInTheDocument();
+  });
+
+  /** What a version was frozen with, folder by folder, as its tree answers. */
+  const frozen = (folders: Record<string, TreeEntry[]>) =>
+    http.get('/api/v1/workflows/unicon/classic/versions/:version/tree', ({ request }) =>
+      HttpResponse.json(
+        folders[new URL(request.url).searchParams.get('path') ?? ''] ?? [],
+      ),
+    );
+  const entry = (
+    path: string,
+    kind: TreeEntry['kind'],
+    size: number | null = null,
+  ) => ({
+    path,
+    kind,
+    size,
+    upload: null,
+    start: null,
+    token: null,
+    version: null,
+    forge: false,
+    href:
+      kind === 'file'
+        ? `/-/downloads/workflows/unicon/classic/versions/v1/${path.split('/').map(encodeURIComponent).join('/')}`
+        : null,
+  });
+
+  it('lists the files of a workflow folder’s box in its drawer, each downloading through the door', async () => {
+    const upload = { size: 5_000_000, digest: 'a'.repeat(64) };
+    server.use(
+      signedIn,
+      page(['v1']),
+      primitives,
+      version(
+        CLASSIC.replace('input: ${{ inputs.input }}', 'input: ${{ workflow.data/ }}'),
+      ),
+      check(),
+      frozen({ data: [{ ...entry('data/big input.bin', 'file', 130), upload }] }),
+    );
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    const box = await screen.findByRole('group', { name: 'Workflow file data/' });
+    await user.click(within(box).getByRole('button', { name: /^data\// }));
+    const files = await screen.findByRole('complementary', { name: 'Workflow file' });
+    await user.click(
+      await within(files).findByRole('button', { name: /^big input\.bin/ }),
+    );
+    expect(
+      within(files).getByRole('link', { name: 'Download big input.bin' }),
+    ).toHaveAttribute(
+      'href',
+      '/-/downloads/workflows/unicon/classic/versions/v1/data/big%20input.bin',
+    );
+    // An upload by the size of what it holds, not of its pointer.
+    expect(
+      within(within(files).getByRole('region', { name: 'big input.bin' })).getByText(
+        '4.8 MB',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('lists every saved file of the version from Files on the bar', async () => {
+    server.use(
+      signedIn,
+      page(['v1']),
+      primitives,
+      version(CLASSIC),
+      check(),
+      frozen({
+        '': [
+          { ...entry('values.yaml', 'file', 900), forge: true },
+          entry('score.py', 'file', 30),
+        ],
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    await screen.findByRole('group', { name: 'Step run' });
+    await user.click(screen.getByRole('button', { name: 'Files' }));
+    const files = await screen.findByRole('complementary', { name: 'Files' });
+    expect(
+      await within(files).findByRole('button', { name: /^score\.py/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(files).getByRole('button', { name: /^values\.yaml/ }),
+    ).toBeInTheDocument();
+  });
+
+  it('downloads the file a workflow file’s box stands for from its drawer', async () => {
+    server.use(
+      signedIn,
+      page(['v1']),
+      primitives,
+      version(
+        CLASSIC.replace(
+          'input: ${{ inputs.input }}',
+          'input: ${{ workflow.data/input.txt }}',
+        ),
+      ),
+      check(),
+      frozen({ data: [entry('data/input.txt', 'file', 4)] }),
+    );
+    const user = userEvent.setup();
+    renderApp('/workflows/unicon/classic');
+
+    const box = await screen.findByRole('group', {
+      name: 'Workflow file data/input.txt',
+    });
+    await user.click(within(box).getByRole('button', { name: /^data\/input\.txt/ }));
+    const drawer = await screen.findByRole('complementary', { name: 'Workflow file' });
+    expect(
+      within(drawer).getByRole('link', { name: 'Download input.txt' }),
+    ).toHaveAttribute(
+      'href',
+      '/-/downloads/workflows/unicon/classic/versions/v1/data/input.txt',
+    );
+  });
+
+  it('opens a version in the old format in the state of one that cannot be opened, with the server’s reason', async () => {
+    const reason = '`outputs` is now `report`: a mapping of name to a reference.';
+    server.use(
+      signedIn,
+      page(['v1', 'v2']),
+      primitives,
+      version(OLD_FORMAT),
+      check([{ path: ['outputs'], message: reason }]),
+    );
+    renderApp('/workflows/unicon/classic?version=v1');
+
+    const state = await screen.findByRole('alert');
+    expect(
+      within(state).getByRole('heading', { name: 'unicon/classic@v1' }),
+    ).toBeVisible();
+    expect(state).toHaveTextContent('This version cannot be opened, because:');
+    expect(state).toHaveTextContent(`outputs: ${reason}`);
+    expect(screen.queryByRole('group', { name: /^Step/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Copy into a new workflow' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens a version the server refuses to serve in the same state, with its reason', async () => {
+    server.use(
+      signedIn,
+      page(['v1', 'v2']),
+      primitives,
+      http.get('/api/v1/workflows/unicon/classic/versions/:version', () =>
+        problem(404, 'not_found', { detail: 'unicon/classic has no version v1.' }),
+      ),
+      check(),
+    );
+    renderApp('/workflows/unicon/classic?version=v1');
+
+    const state = await screen.findByRole('alert');
+    expect(state).toHaveTextContent('This version cannot be opened, because:');
+    expect(state).toHaveTextContent('unicon/classic has no version v1.');
+    // Asking again cannot find it; the switcher offers the versions there are.
+    expect(within(state).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('offers no copy action on a version', async () => {
+    server.use(signedIn, page(['v2']), primitives, version(CLASSIC), check());
+    renderApp('/workflows/unicon/classic');
+    await screen.findByText('unicon/classic@v2', { selector: 'h2' });
+    expect(
+      screen.queryByRole('button', { name: 'Copy into a new workflow' }),
+    ).toBeNull();
+  });
+});
+
+describe('a workflow one may edit', () => {
+  it('offers no way to combine it with others for now', async () => {
+    openEditor();
+
+    await screen.findByRole('group', { name: 'Step run' });
+    expect(screen.queryByRole('form', { name: 'Combine workflows' })).toBeNull();
+  });
+
+  it('offers no sharing, since every workflow is public', async () => {
+    openEditor();
+
+    await screen.findByRole('group', { name: 'Step run' });
+    expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Who can see it' })).toBeNull();
+  });
+});

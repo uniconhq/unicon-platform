@@ -1,8 +1,7 @@
 """A contest's settings as a page reads and sends them: plain JSON values.
 
-Each mapping a form edits as a list, leaderboards and their columns, is a
-list of named entries, so two entries with one name reach the forge and are
-refused at that name. A number is a JSON number and a key is text.
+Each mapping a form edits as a list is a list of named entries, so two
+entries with one name reach forge and are refused at that name.
 """
 
 import copy
@@ -10,11 +9,20 @@ import json
 import math
 from collections.abc import Mapping
 from decimal import Decimal
+from itertools import chain, repeat
 from typing import Any
 
 from forge.domain.errors import Rejected
-from forge.domain.yaml_models import InvalidDefinition, Path, Problem, already_listed
-from forge.domain.yaml_writer import Ordered, Unwritable, write_values
+from forge.domain.yaml_models import (
+    InvalidDefinition,
+    Path,
+    Problem,
+    YAMLError,
+    already_listed,
+    dump_yaml,
+    load_yaml,
+    same_number,
+)
 
 CONTEST_FILE = "contest.yaml"
 MAX_FILE = 256 * 1024
@@ -28,7 +36,7 @@ class NotValues(Exception):
 # Each keyed part: where it is, what an entry's name is called, and what its
 # value is called when it is not spread into the entry.
 _Part = tuple[Path, str, str | None]
-_BOARDS: _Part = (("leaderboards",), "key", None)
+_LEADERBOARDS: _Part = (("leaderboards",), "key", None)
 _COLUMNS: _Part = (("columns",), "name", "formula")
 
 
@@ -40,10 +48,10 @@ def values_of(data: object) -> dict[str, Any]:
     if not isinstance(data, Mapping):
         raise NotValues("The file does not hold named settings.")
     values: dict[str, Any] = _plain(data)
-    _listed(values, *_BOARDS)
+    _listed(values, *_LEADERBOARDS)
     if isinstance(values.get("leaderboards"), list):
-        for board in values["leaderboards"]:
-            _listed(board, *_COLUMNS)
+        for leaderboard in values["leaderboards"]:
+            _listed(leaderboard, *_COLUMNS)
     return values
 
 
@@ -52,12 +60,12 @@ def settings_of(values: Mapping[str, Any]) -> dict[str, Any]:
     again; `InvalidDefinition` naming each entry whose name an earlier one
     has, or that has none as text."""
     settings: dict[str, Any] = copy.deepcopy(dict(values))
-    problems = _keyed(settings, *_BOARDS)
-    boards = settings.get("leaderboards")
-    if isinstance(boards, Mapping):
-        for key in boards:
-            if isinstance(boards[key], Mapping):
-                found = _keyed(boards[key], *_COLUMNS)
+    problems = _keyed(settings, *_LEADERBOARDS)
+    leaderboards = settings.get("leaderboards")
+    if isinstance(leaderboards, Mapping):
+        for key in leaderboards:
+            if isinstance(leaderboards[key], Mapping):
+                found = _keyed(leaderboards[key], *_COLUMNS)
                 problems += [
                     Problem(path=("leaderboards", key, *p["path"]), message=p["message"])
                     for p in found
@@ -92,7 +100,6 @@ def _text(key: object) -> str:
 
 
 def _at(values: Any, path: Path) -> tuple[Any, Any] | None:
-    """The mapping holding the part at `path`, and its key."""
     for step in path[:-1]:
         values = values.get(step) if isinstance(values, Mapping) else None
     return (values, path[-1]) if isinstance(values, Mapping) else None
@@ -124,7 +131,7 @@ def _keyed(values: Any, path: Path, name: str, value: str | None) -> list[Proble
     part = holder.get(key)
     if not isinstance(part, list):
         return []
-    mapping = Ordered()
+    mapping: dict[str, Any] = {}
     problems: list[Problem] = []
     for entry in part:
         given = entry.get(name) if isinstance(entry, Mapping) else None
@@ -148,22 +155,43 @@ def _keyed(values: Any, path: Path, name: str, value: str | None) -> list[Proble
     return problems
 
 
-UNWRITABLE = (
-    "These settings cannot be saved from the form without losing part of the file. "
-    "Change them in the stored settings."
+UNREADABLE = (
+    "The settings stored now cannot be read, so the form cannot replace them. "
+    "Fix them in the stored settings."
 )
 
 
 def written_values(content: bytes, values: Mapping[str, Any]) -> bytes:
-    """The file `content` with `values` as its settings; `Rejected` for values
-    over `MAX_FILE` as JSON, `InvalidDefinition` when an entry's name repeats,
-    or the values cannot be written into it."""
+    """The file with `values` as its settings in place of `content`;
+    `Rejected` for values over `MAX_FILE` as JSON, `InvalidDefinition` when an
+    entry's name repeats or `content` is no file of settings."""
     _sized(values)
     settings = settings_of(values)
+    return dump_yaml(_with_digits(settings, _stored(content)))
+
+
+def _stored(content: bytes) -> Mapping[Any, Any]:
     try:
-        return write_values(content.decode(), settings).encode()
-    except Unwritable, UnicodeDecodeError:
-        raise InvalidDefinition(CONTEST_FILE, [Problem(path=(), message=UNWRITABLE)]) from None
+        stored = load_yaml(content)
+    except YAMLError:
+        stored = ()
+    if stored is None:
+        return {}
+    if not isinstance(stored, Mapping):
+        raise InvalidDefinition(CONTEST_FILE, [Problem(path=(), message=UNREADABLE)])
+    return stored
+
+
+def _with_digits(value: Any, stored: object) -> Any:
+    """`value` with every digit of each number it leaves as `stored`, since
+    the page holds fewer than a file can."""
+    if isinstance(value, Mapping) and isinstance(stored, Mapping):
+        return {key: _with_digits(item, stored.get(key)) for key, item in value.items()}
+    if isinstance(value, list) and isinstance(stored, list):
+        return [
+            _with_digits(*pair) for pair in zip(value, chain(stored, repeat(None)), strict=False)
+        ]
+    return stored if same_number(value, stored) else value
 
 
 def _sized(values: Mapping[str, Any]) -> None:

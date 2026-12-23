@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
+import { isTransient, type ApiError } from '@/api/problem';
 import { $api } from '@/api/query';
-import type { Submission, TaskPage, TaskRelease } from '@/api/types';
+import type { Submission, TaskPage, TaskRelease } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
+import { LeaveGuard } from '@/ui/LeaveGuard';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { notIn, SUBMIT_WORDS } from '../entry/not-in';
 import { emptyDraft, type Draft } from './draft';
@@ -12,7 +14,7 @@ import { newestFirst } from './grading';
 import { SubmissionDetail } from './SubmissionDetail';
 import { SubmissionList } from './SubmissionList';
 import { openSubmission } from './submission-param';
-import { SubmitPanel, type Notice } from './SubmitPanel';
+import { SubmitAnswer, SubmitPanel, type Notice } from './SubmitPanel';
 import { useSubmit } from './use-submit';
 import shared from '../contest.module.css';
 
@@ -43,11 +45,20 @@ function ClosedReason({
   org,
   contest,
   closed,
+  refused,
 }: {
   org: string;
   contest: string;
   closed: TaskRelease['closed'];
+  refused: boolean;
 }) {
+  if (refused)
+    return (
+      <BodyText>
+        You can no longer open this task, so nothing more can be submitted to it. What
+        you had filled in is still here to copy.
+      </BodyText>
+    );
   if (closed === 'not_approved') return <NotApproved org={org} contest={contest} />;
   return (
     <BodyText>
@@ -57,10 +68,15 @@ function ClosedReason({
 }
 
 /**
- * The contestant's half of a task page. The panel's contents live here, so a
- * submission that goes through empties it and joins the top of the list.
+ * An answer that was lost may be of a submission that was made: the form stays
+ * past the close, as sending it again says which. A busy server's 429 took nothing.
  */
-export function TaskSubmissions({
+function mayBeMade(refusal: ApiError | null): boolean {
+  return refusal !== null && isTransient(refusal) && refusal.status !== 429;
+}
+
+/** The submission the address opens, and the list of them all. */
+function Submissions({
   org,
   contest,
   task,
@@ -71,13 +87,59 @@ export function TaskSubmissions({
   task: string;
   page: TaskPage;
 }) {
-  const queryClient = useQueryClient();
   const { pathname } = useLocation();
   const [search] = useSearchParams();
   const opened = openSubmission(search);
+  return (
+    <>
+      {opened !== null && (
+        <Card>
+          <SubmissionDetail
+            org={org}
+            contest={contest}
+            task={task}
+            number={opened}
+            closeTo={pathname}
+            inputs={page.inputs}
+          />
+        </Card>
+      )}
+      <Card>
+        <div className={shared.stack}>
+          <SectionTitle>Your submissions</SectionTitle>
+          <SubmissionList
+            org={org}
+            contest={contest}
+            task={task}
+            marked={page.marks !== null}
+          />
+        </div>
+      </Card>
+    </>
+  );
+}
 
+/**
+ * The entrant's half of a task page. The panel's contents live here, so a
+ * submission that goes through empties it and joins the top of the list.
+ */
+export function TaskSubmissions({
+  org,
+  contest,
+  task,
+  page,
+  refused,
+}: {
+  org: string;
+  contest: string;
+  task: string;
+  page: TaskPage;
+  /** The page is no longer this person's to see, so all that stays is what they typed. */
+  refused: boolean;
+}) {
+  const queryClient = useQueryClient();
   const inputs = page.inputs;
-  const open = page.release.open;
+  const open = page.release.open && !refused;
 
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(inputs));
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -93,6 +155,10 @@ export function TaskSubmissions({
     '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/submissions',
     { params: { path: { org, contest, task } } },
   ).queryKey;
+
+  const { phase, refusal } = submitter;
+  const submits = !refused && (open || phase !== 'idle' || mayBeMade(refusal));
+  const filled = JSON.stringify(draft) !== JSON.stringify(emptyDraft(inputs));
 
   const change = (next: Draft) => {
     setDraft(next);
@@ -114,52 +180,50 @@ export function TaskSubmissions({
     setNotice({ kind: 'submitted', number: made.number });
   };
 
+  if (refused && !filled) return null;
   return (
     <>
+      <LeaveGuard
+        dirty={submits && filled}
+        what="The files and answers of your submission"
+      />
       <Card>
         <div className={shared.stack}>
           <SectionTitle>Submit</SectionTitle>
-          {open ? (
+          {!submits && (
+            <div role="status" aria-label="Why you cannot submit">
+              <ClosedReason
+                org={org}
+                contest={contest}
+                closed={page.release.closed}
+                refused={refused}
+              />
+            </div>
+          )}
+          {(submits || filled) && (
             <SubmitPanel
+              off={!submits}
               inputs={inputs}
               draft={draft}
               onDraftChange={change}
               onSubmit={() => void submit()}
-              phase={submitter.phase}
+              phase={phase}
               sentOf={submitter.sentOf}
-              refusal={submitter.refusal}
-              notice={notice}
+              refusal={refusal}
+              timed={page.due !== null || page.closes !== null}
             />
-          ) : (
-            <div role="status" aria-label="Why you cannot submit">
-              <ClosedReason org={org} contest={contest} closed={page.release.closed} />
-            </div>
+          )}
+          {phase === 'idle' && (
+            <SubmitAnswer
+              inputs={inputs}
+              refusal={refusal}
+              notice={notice}
+              onAgain={() => void submit()}
+            />
           )}
         </div>
       </Card>
-      {opened !== null && (
-        <Card>
-          <SubmissionDetail
-            org={org}
-            contest={contest}
-            task={task}
-            number={opened}
-            closeTo={pathname}
-            inputs={inputs}
-          />
-        </Card>
-      )}
-      <Card>
-        <div className={shared.stack}>
-          <SectionTitle>Your submissions</SectionTitle>
-          <SubmissionList
-            org={org}
-            contest={contest}
-            task={task}
-            marked={page.marks !== null}
-          />
-        </div>
-      </Card>
+      {!refused && <Submissions org={org} contest={contest} task={task} page={page} />}
     </>
   );
 }

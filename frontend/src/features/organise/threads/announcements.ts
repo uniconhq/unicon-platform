@@ -1,7 +1,10 @@
-import { useQuery } from '@tanstack/react-query';
 import { byPlace, type At } from '@/api/place';
 import { $api, widenQuery } from '@/api/query';
-import type { Announcement } from '@/api/types';
+import type {
+  Announcement,
+  AnnouncementRequest,
+  EditAnnouncementRequest,
+} from '@/api/schema';
 
 /** A contest or a task, the two places an announcement is posted at. */
 export type AnnouncementPlace = At<'contest' | 'task'>;
@@ -17,19 +20,7 @@ export function announcementsQuery(place: AnnouncementPlace) {
   });
 }
 
-export function useManagedAnnouncements(
-  place: AnnouncementPlace,
-  refetchInterval: number | false,
-) {
-  return useQuery<Announcement[]>({ ...announcementsQuery(place), refetchInterval });
-}
-
-type Text = { title: string; body: string };
-
-/**
- * Post, edit, close and reopen at the place. Every mutation exists on every render,
- * since hooks cannot be chosen between.
- */
+/** Every mutation exists on every render, since hooks cannot be chosen between. */
 export function useAnnouncementChanges(place: AnnouncementPlace) {
   const postContest = $api.useMutation('post', CONTEST);
   const postTask = $api.useMutation('post', TASK);
@@ -40,12 +31,12 @@ export function useAnnouncementChanges(place: AnnouncementPlace) {
   const reopenContest = $api.useMutation('post', `${CONTEST}/{number}/reopen`);
   const reopenTask = $api.useMutation('post', `${TASK}/{number}/reopen`);
 
-  const post = (body: Text): Promise<Announcement> =>
+  const post = (body: AnnouncementRequest): Promise<Announcement> =>
     byPlace(place, {
       contest: (path) => postContest.mutateAsync({ params: { path }, body }),
       task: (path) => postTask.mutateAsync({ params: { path }, body }),
     });
-  const edit = (number: number, body: Text): Promise<Announcement> =>
+  const edit = (number: number, body: EditAnnouncementRequest): Promise<Announcement> =>
     byPlace(place, {
       contest: (path) =>
         editContest.mutateAsync({ params: { path: { ...path, number } }, body }),

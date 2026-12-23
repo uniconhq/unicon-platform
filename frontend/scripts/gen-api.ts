@@ -49,6 +49,8 @@ async function main() {
   const { label, document } = await readSource(from);
   const ast = await openapiTS(document as Parameters<typeof openapiTS>[0], {
     alphabetize: true,
+    rootTypes: true,
+    rootTypesNoSchemaPrefix: true,
   });
   // The header names no source: the same document read from the pin or from a
   // sibling checkout must write the same file, or CI's check fails on it.

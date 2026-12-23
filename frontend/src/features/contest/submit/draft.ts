@@ -1,29 +1,18 @@
 import { ApiError } from '@/api/problem';
-import type { InputField, SubmittedInput } from '@/api/types';
-import { partTitle, partsOf } from '@/lib/submitted';
+import type { InputField, SubmittedInput } from '@/api/schema';
+import { PLAIN_DECIMAL } from '@/lib/exact';
+import { partsOf } from '@/lib/submitted';
 import { formatLimit } from '@/lib/size';
 
-/**
- * What the panel holds for one field: the files of a file or folder input;
- * the text of a text or number input as typed; whether a true-or-false
- * input is ticked; or the option chosen of an enum input.
- */
 export type OneEntry =
   | { kind: 'files'; files: File[] }
   | { kind: 'text'; text: string }
   | { kind: 'flag'; checked: boolean }
   | { kind: 'choice'; option: string };
 
-/**
- * What the panel holds for one input: one field, or, for an input given
- * in parts, one field of the input's own kind for each part.
- */
 export type Entry = OneEntry | { kind: 'parts'; parts: OneEntry[] };
 
-/**
- * One file about to be uploaded, and the part it belongs to when the input
- * is given in parts. Parts are numbered from 1, as the slot asks.
- */
+/** Parts are numbered from 1, as the slot asks. */
 export type UploadFile = {
   input: InputField;
   file: File;
@@ -33,31 +22,27 @@ export type UploadFile = {
 /** Everything in the panel, by input id. Replaced whole on every change. */
 export type Draft = Readonly<Record<string, Entry>>;
 
-function takesFiles(input: InputField): boolean {
+export function takesFiles(input: InputField): boolean {
   return input.type === 'file' || input.type === 'folder';
 }
 
-/** Whether the input takes several files that keep where they sit: a folder. */
 export function takesPaths(input: InputField): boolean {
   return input.type === 'folder';
 }
 
 /**
- * Where a file goes under its input. A file of a folder input keeps its path
- * inside the folder it was chosen from, the folder's own name left off; a
- * file chosen alone, and the one file of a file input, goes by its name.
+ * A file of a folder input keeps its path inside the folder it was chosen
+ * from, the folder's own name left off.
  */
 export function pathOf(input: InputField, file: File): string {
-  // A browser without folder picking gives no path at all.
-  const relative: string | undefined = file.webkitRelativePath;
-  if (!takesPaths(input) || relative === undefined || relative === '') {
+  const relative = file.webkitRelativePath;
+  if (!takesPaths(input) || !relative) {
     return file.name;
   }
   const slash = relative.indexOf('/');
   return slash === -1 ? relative : relative.slice(slash + 1);
 }
 
-/** The option an enum input starts with: its default, its only one, or none chosen yet. */
 function firstOption(input: InputField): string {
   const ids = (input.options ?? []).map((option) => option.id);
   if (typeof input.default === 'string' && ids.includes(input.default)) {
@@ -66,7 +51,6 @@ function firstOption(input: InputField): string {
   return ids.length === 1 ? (ids[0] ?? '') : '';
 }
 
-/** An input as the panel starts it: no files, or the input's default, in each part it has. */
 function emptyEntry(input: InputField): Entry {
   const parts = partsOf(input);
   return parts === null
@@ -113,11 +97,7 @@ export function entryOf(draft: Draft, input: InputField): Entry {
   return entry;
 }
 
-/**
- * Whether a part is given: a file chosen, a text or a number typed, an
- * option chosen; a true-or-false part always is. A part not given is left
- * out of the submit, and the runs of its row are skipped.
- */
+/** A part not given is left out of the submit, and the runs of its row are skipped. */
 function partGiven(input: InputField, entry: OneEntry): boolean {
   switch (entry.kind) {
     case 'files':
@@ -131,7 +111,6 @@ function partGiven(input: InputField, entry: OneEntry): boolean {
   }
 }
 
-/** Every file the draft will upload, with the part a per-row input names. */
 export function uploadsOf(inputs: InputField[], draft: Draft): UploadFile[] {
   const found: UploadFile[] = [];
   for (const input of inputs) {
@@ -149,71 +128,58 @@ export function uploadsOf(inputs: InputField[], draft: Draft): UploadFile[] {
   return found;
 }
 
-type Problem = { input: string; message: string };
+export type InputProblem = { input: string; message: string; part?: number };
 
-/** What is wrong with one input's entry, as forge would word it, if anything. */
-function problemOf(input: InputField, entry: Entry): string | null {
-  if (entry.kind !== 'parts') return oneProblem(input, entry);
-  const titles = partsOf(input) ?? [];
-  let given = false;
-  for (const [index, part] of entry.parts.entries()) {
-    if (!partGiven(input, part)) continue;
-    given = true;
-    const problem = oneProblem(input, part);
-    if (problem !== null) {
-      return `${partTitle(titles[index]?.title, index)}: ${problem}`;
-    }
+function problemsWith(input: InputField, entry: Entry): InputProblem[] {
+  if (entry.kind !== 'parts') {
+    const message = problemWith(input, entry);
+    return message === null ? [] : [{ input: input.id, message }];
   }
-  return given ? null : 'Give at least one part of this input.';
+  if (!entry.parts.some((part) => partGiven(input, part))) {
+    return [{ input: input.id, message: 'Give at least one part of this input.' }];
+  }
+  return entry.parts.flatMap((part, index) => {
+    const message = partGiven(input, part) ? problemWith(input, part) : null;
+    return message === null ? [] : [{ input: input.id, message, part: index + 1 }];
+  });
 }
 
-function oneProblem(input: InputField, entry: OneEntry): string | null {
+function problemWith(input: InputField, entry: OneEntry): string | null {
   switch (entry.kind) {
     case 'files':
       if (entry.files.length > 0) return null;
       return takesPaths(input)
         ? 'This input needs at least one file.'
         : 'This input needs a file.';
+    case 'choice':
+      if (entry.option !== '') return null;
+      return `Choose one of ${(input.options ?? []).map(({ name }) => name).join(', ')}.`;
+    case 'text':
+      return input.type === 'number' ? numberProblem(input, entry.text.trim()) : null;
     case 'flag':
       return null;
-    case 'choice': {
-      const options = input.options ?? [];
-      return options.some((option) => option.id === entry.option)
-        ? null
-        : `Choose one of ${options.map((option) => option.name).join(', ')}.`;
-    }
-    case 'text':
-      break;
   }
-  if (input.type === 'text') return null;
-  return entry.text.trim() === '' ? 'Give a number.' : null;
 }
 
 /**
- * The refusals the browser can tell before anything is sent, as the same
- * errors the server would answer, so the panel says them the same way: an
- * input left empty or an option not chosen, as
- * `invalid_inputs`; and an input whose files together are larger than it
- * takes, as `too_large`. The object store gives no usable error for a file
- * over its limit, so the sizes are checked here, before any upload starts.
- * Whether a path is one the input takes is the server's to say.
+ * Rounding to a float keeps the order of two numbers or makes them equal, so
+ * this never refuses a number the server, which compares them exactly, takes.
+ */
+function numberProblem({ min, max }: InputField, text: string): string | null {
+  if (!PLAIN_DECIMAL.test(text)) return 'Give a number in plain digits, such as 2.5.';
+  if (min !== null && Number(text) < Number(min))
+    return `This must be at least ${min}.`;
+  if (max !== null && Number(text) > Number(max)) return `This must be at most ${max}.`;
+  return null;
+}
+
+/**
+ * The same error the server would answer, so the panel says it the same way,
+ * before any upload starts: the server checks an input only once its files
+ * are there, and the object store gives no usable error for a file over its
+ * limit.
  */
 export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null {
-  const problems: Problem[] = [];
-  for (const input of inputs) {
-    const problem = problemOf(input, entryOf(draft, input));
-    if (problem !== null) problems.push({ input: input.id, message: problem });
-  }
-  if (problems.length > 0) {
-    return new ApiError({
-      code: 'invalid_inputs',
-      status: 0,
-      title: 'The submission does not fit the task',
-      detail: 'Nothing was submitted. Fix what is listed and submit again.',
-      extensions: { errors: problems },
-    });
-  }
-
   for (const input of inputs) {
     const entry = entryOf(draft, input);
     if (entry.kind === 'parts') {
@@ -226,7 +192,7 @@ export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null 
         if (total > part.max_size) {
           return new ApiError({
             code: 'too_large',
-            status: 0,
+            status: 413,
             title: 'Too large for this input',
             detail: `This part may be at most ${formatLimit(part.max_size)}.`,
             extensions: { limit: part.max_size, input: input.id, part: index + 1 },
@@ -240,21 +206,28 @@ export function checkDraft(inputs: InputField[], draft: Draft): ApiError | null 
     if (total > input.max_size) {
       return new ApiError({
         code: 'too_large',
-        status: 0,
+        status: 413,
         title: 'Too large for this input',
         detail: `The files for this input may be at most ${formatLimit(input.max_size)} in all.`,
         extensions: { limit: input.max_size, input: input.id },
       });
     }
   }
-  return null;
+  const problems = inputs.flatMap((input) =>
+    problemsWith(input, entryOf(draft, input)),
+  );
+  if (problems.length === 0) return null;
+  return new ApiError({
+    code: 'invalid_inputs',
+    status: 422,
+    title: 'There is a problem with what was given',
+    extensions: { errors: problems },
+  });
 }
 
 /**
- * The submit's `inputs`: for each input, the uploads of its files, or its
- * value, a number as the digits it was typed as, the form the API serves
- * every number in, so none is read into a float on the way. `uploadOf` is the upload each file went up as for the input it was
- * sent for.
+ * A number goes as the digits it was typed as, the form the API serves every
+ * number in, so none is read into a float on the way.
  */
 export function submittedInputs(
   inputs: InputField[],
@@ -284,7 +257,7 @@ export function submittedInputs(
         input.id,
         {
           uploads: [],
-          // A part not given is left out, as the forge reads it.
+          // A part not given is left out, as the server reads it.
           parts: Object.fromEntries(
             entry.parts.flatMap((part, index) =>
               partGiven(input, part) ? [[String(index + 1), one(input, part)]] : [],

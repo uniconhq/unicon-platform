@@ -1,35 +1,53 @@
 """The package's own test fixtures come from `forge.testing`, the plugin every
-dependant loads too. `sibling` finds a file of another Unicon repo checked out
-beside this one, for the tests that compare the package's copies with the
-originals, and `released` reads one as a release tag of that repo has it.
+dependant loads too; `exec_module` reads exec's code from its checkout.
 """
 
 import asyncio
-import os
+import importlib.util
 import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import ModuleType
+from typing import Any
 
 import pytest
 
+import forge
+from forge.domain.primitives import exec_declaration
+
 pytest_plugins = ["forge.testing"]
 
-SIBLINGS = Path(__file__).resolve().parents[2]
+EXEC_REPO = Path(__file__).resolve().parents[2] / "primitive-exec"
+"""exec's checkout beside this one. A test reads only what exec's README
+lists there for other repos."""
+RUN_WORKFLOWS = {
+    "unicon/classic@v6": Path(forge.__file__).parent / "testing_data" / "classic",
+    "unicon/interactive@v4": Path(__file__).parent / "fixtures" / "workflows" / "interactive",
+}
+"""The folder of each run workflow the tests read, its request and its files,
+by its reference at the fake."""
 
 
-def sibling(repo: str, *path: str) -> Path:
-    """`path` in the repo `repo` beside this one. On a machine without that
-    checkout the test is skipped, or the whole module when a module reads it
-    as it is imported, as a module importing that one does too; in CI, which
-    checks every one of them out, a missing file fails the test, so a
-    comparison never passes by not running.
-    """
-    found = SIBLINGS.joinpath(repo, *path)
-    if not found.exists():
-        if os.environ.get("CI"):
-            pytest.fail(f"{found} is missing; CI checks {repo} out beside this repo")
-        pytest.skip(f"the {repo} repo is not checked out beside this one", allow_module_level=True)
-    return found
+def offer_only(patch: pytest.MonkeyPatch, language: str, version: str) -> None:
+    """Have exec offer `language` at `version` alone, as a later exec might."""
+    held = exec_declaration().languages
+    patch.setitem(held, language, held[language].model_copy(update={"versions": (version,)}))
+
+
+def exec_module(name: str) -> ModuleType:
+    """exec's own module `name`, reading its checkout's `primitive.yaml`."""
+    if "exec" not in sys.modules:
+        top = EXEC_REPO / "src" / "exec"
+        spec = importlib.util.spec_from_file_location(
+            "exec", top / "__init__.py", submodule_search_locations=[str(top)]
+        )
+        assert spec is not None and spec.loader is not None
+        package = importlib.util.module_from_spec(spec)
+        sys.modules["exec"] = package
+        spec.loader.exec_module(package)
+        shared: Any = importlib.import_module("exec.shared")
+        shared.DECLARATION = EXEC_REPO / "primitive.yaml"
+    return importlib.import_module(f"exec.{name}")
 
 
 def pytest_asyncio_loop_factories(

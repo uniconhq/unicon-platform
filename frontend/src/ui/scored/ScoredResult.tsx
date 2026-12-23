@@ -1,17 +1,12 @@
 import { Group } from '@mantine/core';
 import { useRef, useState } from 'react';
-import type {
-  GradingResult,
-  OnceShown,
-  OrganisedResult,
-  RunShown,
-  RunValue,
-} from '@/api/types';
+import type { OnceShown, OrganisedResult, RunShown, RunValue } from '@/api/schema';
+import type { GradingResult } from '@/api/types';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
+import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { LogText } from '@/ui/LogText';
 import { ShownValue } from '@/ui/number/ShownValue';
-import { RESULTS_AFTER } from '@/ui/number/words';
 import { StatusBadge } from '@/ui/StatusBadge';
 import { formatDateTime } from '@/lib/time';
 import { groupsOf, reportLabel, runTitle, shownPath, keyLine } from './scored-text';
@@ -27,11 +22,11 @@ export type TextAsk = {
   group: string | null;
   place: number | null;
   name: string;
-  /** The stored output, which staff read a text by. An entrant is not told it. */
+  /** The stored output, which organisers read a text by. An entrant is not told it. */
   output?: string | null;
 };
 
-/** What a result view reads: an entrant's result, or the one staff read with everything filled in. */
+/** What a result view reads: an entrant's result, or the one organisers read with everything filled in. */
 type ShownResult = GradingResult | OrganisedResult;
 
 const SHOWN_AT: Record<NonNullable<RunValue['show']>, string> = {
@@ -59,7 +54,7 @@ function OpenText({
   readText?: (ask: TextAsk) => Promise<string>;
 }) {
   const [text, setText] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<unknown>(null);
   const asked = useRef(false);
   if (readText === undefined) return null;
   if (text !== null) return <LogText title={title} text={text} />;
@@ -74,23 +69,24 @@ function OpenText({
           asked.current = true;
           void readText(ask)
             .then((found) => {
-              setFailed(false);
+              setFailed(null);
               setText(found);
             })
-            .catch(() => {
+            .catch((error: unknown) => {
               asked.current = false;
-              setFailed(true);
+              setFailed(error);
             });
         }}
       >
         {`Show ${title}`}
       </Button>
-      {failed && <BodyText tone="secondary">This text could not be read.</BodyText>}
+      {failed !== null && (
+        <ErrorBlock error={failed} compact heading="This text could not be read" />
+      )}
     </>
   );
 }
 
-/** Whether a run shows any of its inputs: a value or a file. */
 function hasInputs(run: RunShown): boolean {
   return (
     keyLine(run.key) !== '' ||
@@ -98,7 +94,6 @@ function hasInputs(run: RunShown): boolean {
   );
 }
 
-/** The texts a run shows, each opened by a button. */
 function RunTexts({
   run,
   readText,
@@ -242,24 +237,24 @@ function OnceReports({
   );
 }
 
-/**
- * What a grading's result holds beside where it stands: the values its
- * entrant is shown, the task's settings shown with it, each run its show
- * names under the entry that names it, with only the fields named, and
- * what its steps done once reported, each value by its name. Staff read
- * the same, with every value and run there, the facts the values read, and
- * why a value's program gave no number.
- */
-export function ScoredResult({
-  grading,
-  readText,
-  readFiles,
-}: {
+type ResultProps = {
   grading: ShownResult;
   readText?: (ask: TextAsk) => Promise<string>;
   /** Lists a shown input's files; without it a file or folder is its name alone. */
   readFiles?: ReadFiles;
-}) {
+};
+
+/**
+ * What a grading's result holds beside where it stands. Organisers read the same,
+ * with every value and run there, the facts the values read, and why a
+ * value's program gave no number.
+ */
+export function ScoredResult(props: ResultProps) {
+  // A text or a file list opened from one grading never stays beside another's.
+  return <Result key={props.grading.id} {...props} />;
+}
+
+function Result({ grading, readText, readFiles }: ResultProps) {
   const runs = grading.runs;
   const values = grading.run_values;
   const once = grading.once;
@@ -277,10 +272,10 @@ export function ScoredResult({
     if (grading.status !== 'submitted' || !('reveal_at' in grading)) return null;
     return (
       <>
-        <BodyText>{RESULTS_AFTER}</BodyText>
+        <BodyText>Submitted, results after the contest</BodyText>
         {grading.reveal_at !== null && grading.reveal_at !== '' && (
           <BodyText tone="secondary">
-            {`Results at ${formatDateTime(new Date(grading.reveal_at))}`}
+            {`Results at ${formatDateTime(grading.reveal_at)}`}
           </BodyText>
         )}
       </>

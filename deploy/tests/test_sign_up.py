@@ -13,7 +13,7 @@ from bootstrap import main
 DIGEST = "@sha256:" + "0" * 64
 BASE = {
     "UNICON_DB_PASSWORD": "x",
-    "FORGEJO_PUBLIC_URL": "https://forge.example.org",
+    "FORGEJO_PUBLIC_URL": "https://forgejo.example.org",
     "UNICON_SESSION_HARD_TTL": "2592000",
     "MAIL_SMTP_ADDR": "smtp.example.org",
     "MAIL_FROM": "Unicon <u@example.org>",
@@ -35,9 +35,9 @@ def test_both_switches_follow_the_one(
 ) -> None:
     values = {**BASE, "SIGN_UP_OPEN": switch}
 
-    main._derive_values(values, development=development)
+    main.derive_values(values, development=development)
 
-    assert values["UNICON_FORGE_REGISTRATION_OPEN"] == str(is_open).lower()
+    assert values["UNICON_FORGEJO_REGISTRATION_OPEN"] == str(is_open).lower()
     assert values["FORGEJO_DISABLE_REGISTRATION"] == str(not is_open).lower()
 
 
@@ -45,19 +45,19 @@ def test_a_derived_switch_set_by_hand_is_overwritten() -> None:
     values = {
         **BASE,
         "SIGN_UP_OPEN": "false",
-        "UNICON_FORGE_REGISTRATION_OPEN": "true",
+        "UNICON_FORGEJO_REGISTRATION_OPEN": "true",
         "FORGEJO_DISABLE_REGISTRATION": "false",
     }
 
-    main._derive_values(values, development=False)
+    main.derive_values(values, development=False)
 
-    assert values["UNICON_FORGE_REGISTRATION_OPEN"] == "false"
+    assert values["UNICON_FORGEJO_REGISTRATION_OPEN"] == "false"
     assert values["FORGEJO_DISABLE_REGISTRATION"] == "true"
 
 
 def test_a_switch_that_is_not_true_or_false_is_refused() -> None:
     with pytest.raises(ValueError, match="SIGN_UP_OPEN is 'yes'"):
-        main._derive_values({**BASE, "SIGN_UP_OPEN": "yes"}, development=False)
+        main.derive_values({**BASE, "SIGN_UP_OPEN": "yes"}, development=False)
 
 
 @pytest.mark.parametrize(
@@ -67,7 +67,7 @@ def test_a_switch_that_is_not_true_or_false_is_refused() -> None:
 def test_the_refresh_token_outlives_the_session(seconds: str, hours: str) -> None:
     values = {**BASE, "UNICON_SESSION_HARD_TTL": seconds}
 
-    main._derive_values(values, development=False)
+    main.derive_values(values, development=False)
 
     assert values["FORGEJO_REFRESH_TOKEN_HOURS"] == hours
 
@@ -75,7 +75,7 @@ def test_the_refresh_token_outlives_the_session(seconds: str, hours: str) -> Non
 @pytest.mark.parametrize("seconds", ["", "0", "-5", "30d"])
 def test_a_session_length_that_is_not_seconds_is_refused(seconds: str) -> None:
     with pytest.raises(ValueError, match="UNICON_SESSION_HARD_TTL"):
-        main._derive_values(
+        main.derive_values(
             {**BASE, "UNICON_SESSION_HARD_TTL": seconds}, development=False
         )
 
@@ -88,12 +88,12 @@ def test_a_cap_on_live_streams_nginx_would_not_start_on_is_refused(
     key: str, cap: str
 ) -> None:
     with pytest.raises(ValueError, match=key):
-        main._derive_values({**BASE, key: cap}, development=False)
+        main.derive_values({**BASE, key: cap}, development=False)
 
 
 @pytest.mark.parametrize("cap", ["", "1", "3000", "65535"])
 def test_a_cap_on_live_streams_nginx_takes_passes(cap: str) -> None:
-    main._derive_values(
+    main.derive_values(
         {**BASE, "UNICON_LIVE_STREAMS": cap, "UNICON_LIVE_STREAMS_PER_ADDRESS": cap},
         development=False,
     )

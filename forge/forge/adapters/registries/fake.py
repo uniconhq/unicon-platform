@@ -17,33 +17,22 @@ from forge.domain.environment import (
     LanguageLock,
     MavenJar,
     NpmPackage,
+    PackagesRefused,
     Wheel,
     locked_sets,
     pieces_fingerprint,
 )
-from forge.domain.environment.tools import SOURCES, TOOLS
+from forge.domain.environment.tools import toolchains
+from forge.domain.yaml_models import Problem
 from forge.port.packages import PreparedEnvironment
-
-NEWEST = {
-    "c": "16.2.0",
-    "cpp": "16.2.0",
-    "java": "25.0.2",
-    "python": "3.15.2",
-    "javascript": "26.13.0",
-    "typescript": "6.0.2",
-    "kotlin": "2.4.20",
-    "csharp": "10.0.401",
-    "rust": "1.99.1",
-    "r": "4.6.2",
-    "ruby": "4.0.9",
-}
-"""The version each language's toolchain gives when a task names none."""
 
 
 class FakePackages:
     def __init__(self) -> None:
         self.calls: list[Asked] = []
         self.caps: list[int] = []
+        self.refused: list[Problem] = []
+        """What refuses every preparation, none when nothing does."""
 
     @asynccontextmanager
     async def prepare(
@@ -57,6 +46,8 @@ class FakePackages:
     ) -> AsyncIterator[PreparedEnvironment]:
         self.calls.append(asked)
         self.caps.append(cap)
+        if self.refused:
+            raise PackagesRefused(self.refused)
         files: dict[str, Path] = {}
         with TemporaryDirectory(prefix="unicon-test-packages-") as folder:
 
@@ -78,14 +69,15 @@ def _locked(
     entry: dict[str, object],
     cuda: int | None,
 ) -> LanguageLock:
-    version = str(entry.get("version", NEWEST[language]))
+    held = toolchains()[language]
+    version = str(entry.get("version", f"{held.versions[0]}.2"))
     digest, size = _kept(folder, files, platform, language, entry)
     piece = CondaPiece(
-        name=TOOLS[language],
+        name=held.tool,
         version=version,
         build="test",
         subdir=platform,
-        file_name=f"{TOOLS[language]}-{version}-test.conda",
+        file_name=f"{held.tool}-{version}-test.conda",
         url=f"https://conda.anaconda.org/conda-forge/{platform}/test.conda",
         sha256=digest,
         size=size,
@@ -98,7 +90,7 @@ def _locked(
     for each in cast(list[str], entry.get("packages", [])):
         digest, size = _kept(folder, files, platform, language, each)
         name = each.split(":")[1] if ":" in each else re.split(r"(?<!^)[@=<>!~\[ ;]", each)[0]
-        source = SOURCES[language]
+        source = held.packages
         if source == "r":
             conda.append(
                 piece.model_copy(update={"name": f"r-{name}", "sha256": digest, "size": size})
@@ -136,7 +128,7 @@ def _locked(
             )
     return LanguageLock(
         asked=entry,
-        picked=f"{TOOLS[language]} {version}",
+        picked=f"{held.tool} {version}",
         fingerprint=pieces_fingerprint(conda, wheels, jars, tree),
         conda=conda,
         pypi=wheels,

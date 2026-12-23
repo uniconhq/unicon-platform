@@ -3,43 +3,27 @@ has. Python's own `smtplib` speaks SMTP; it blocks, so each message is sent
 on a thread of its own, and a server that leaves any one step unanswered
 for `SMTP_TIMEOUT_SECONDS` is `Unavailable`. A server that offers no
 encryption where it is asked for, or a certificate that does not verify, is
-`Rejected`, since asking again will not change it. The message goes to the
-one address it names and nobody else. Plain `smtp` is for a server on the
-deployment's own network, such as Mailpit on a development stack; `smtps`
-encrypts from the first byte and `smtp+starttls` upgrades the connection
-before the credentials cross it, the two ways the forge itself is set up.
+`Rejected`, since asking again will not change it.
 """
 
 import asyncio
 import smtplib
 import ssl
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.headerregistry import Address
 from email.message import EmailMessage
 from email.utils import format_datetime, make_msgid
-from typing import Literal
+from typing import override
 
 from forge.domain.errors import Misconfigured, Rejected, Unavailable
-from forge.port.mail import Mail
+from forge.port.mail import Mail, MailPort
+from forge.settings import MailSettings
 
 SMTP_TIMEOUT_SECONDS = 15.0
 
-Protocol = Literal["smtp", "smtps", "smtp+starttls"]
-
-
-@dataclass(frozen=True, slots=True)
-class MailConfig:
-    host: str
-    port: int
-    protocol: Protocol
-    sender: str
-    user: str | None = None
-    password: str | None = field(default=None, repr=False)
-
 
 class SmtpMail:
-    def __init__(self, config: MailConfig) -> None:
+    def __init__(self, config: MailSettings) -> None:
         self._config = config
 
     @property
@@ -61,18 +45,21 @@ class SmtpMail:
         try:
             if config.protocol == "smtps":
                 client: smtplib.SMTP = smtplib.SMTP_SSL(
-                    config.host,
-                    config.port,
+                    config.smtp_addr,
+                    config.smtp_port,
                     timeout=SMTP_TIMEOUT_SECONDS,
                     context=ssl.create_default_context(),
                 )
             else:
-                client = smtplib.SMTP(config.host, config.port, timeout=SMTP_TIMEOUT_SECONDS)
+                client = smtplib.SMTP(
+                    config.smtp_addr, config.smtp_port, timeout=SMTP_TIMEOUT_SECONDS
+                )
             with client:
                 if config.protocol == "smtp+starttls":
                     client.starttls(context=ssl.create_default_context())
-                if config.user:
-                    client.login(config.user, config.password or "")
+                if config.smtp_user:
+                    password = config.smtp_password
+                    client.login(config.smtp_user, password.get_secret_value() if password else "")
                 client.send_message(message, to_addrs=[to])
         except smtplib.SMTPRecipientsRefused as exc:
             codes = sorted({code for code, _ in exc.recipients.values()})
@@ -93,13 +80,14 @@ class SmtpMail:
             raise Unavailable(f"the mail server did not answer: {type(exc).__name__}") from None
 
 
-class NoMail:
+class NoMail(MailPort):
     """Where the deployment names no mail server: nothing is ever sent."""
 
     @property
     def configured(self) -> bool:
         return False
 
+    @override
     async def send(self, mail: Mail) -> None:
         raise Misconfigured("no mail server is configured")
 

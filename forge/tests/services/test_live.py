@@ -1,34 +1,27 @@
-"""Live updates, over a real Postgres and the fake. Every change of a
-grading's status publishes its id once, and nothing is published for a unit
-of work that rolls back. A push from the forge that `check` let in nudges
-the asker and the organisers of a clarification, the contestants of an
-announcement, and a task's contestants only once it is released. A session's
-stream hears what it may and nothing else, whichever process published it,
-carries a kind and an id and never what changed, says it is still there
-when nothing happens, and ends once its session has, without ever keeping
-an idle session alive itself. A stream opened before its process was
-listening, or too slow to keep up, is told to resync, and a session that
-opens too many streams has its oldest ended.
+"""Live updates, over a real Postgres and the fake: what is published, who is
+nudged, and what a session's stream hears, when it resyncs and when it ends.
 """
 
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import timedelta
 
 import psycopg
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.db.tables import Session as SessionRow
-from forge.domain.ids import OrgId, RunId
+from forge.domain.ids import ContestId, PipelineId
 from forge.domain.live import CHANNEL, Audience, Nudge, NudgeKind, read_payload
 from forge.domain.roles import Role, RoleGrant, Scope, contest_scope, task_scope
+from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.broker import QUEUE_MOST, STREAMS_PER_SESSION, Subscription
 from forge.runtime.setup import Setup
-from forge.services import events, gradings, live, sessions, submissions
+from forge.services import entrants, events, grading, live, release, sessions, submissions
+from forge.services.grading.rows import find
 from forge.settings import Settings
 from forge.testing import CALLBACK_PATH, FakeClock
 from tests.services.conftest import (
@@ -37,9 +30,11 @@ from tests.services.conftest import (
     Entered,
     make_task,
     organiser,
+    reached,
     segment,
     signed_in,
     upload,
+    write_contest,
 )
 
 SOURCE = b"print(1)\n"
@@ -70,8 +65,7 @@ async def _submit(setup: Setup, acme: Acme, entered: Entered) -> uuid.UUID:
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     submitted = await submissions.submit(
         setup,
-        entered.session,
-        entered.task,
+        await reached(setup, entered.session, entered.task),
         {
             "code": SubmittedInput(uploads=(made.id,)),
             "language": SubmittedInput(value="python"),
@@ -88,28 +82,28 @@ async def test_each_status_change_of_a_grading_publishes_its_id_once(
     entered: Entered,
     listening: psycopg.AsyncConnection,
 ) -> None:
-    grading = await _submit(setup, acme, entered)
+    row_id = await _submit(setup, acme, entered)
     queued_and_dispatched = await _heard(listening)
 
     async with setup.unit_of_work() as ctx:
-        row = await gradings.find(ctx, grading)
-        assert row is not None and row.run_id is not None
-        run = RunId(row.run_id)
+        row = await find(ctx, row_id)
+        assert row is not None and row.pipeline_id is not None
+        run = PipelineId(row.pipeline_id)
     acme.fake.ci.begin(run)
-    await gradings.sweep(setup)
+    await grading.sweep(setup)
     running = await _heard(listening)
-    # Staff cancel only a grading in system_error: this one's run ended with
+    # A manager cancels only a grading in system_error: this one's run ended with
     # nothing uploaded, which the sweep reads.
     acme.fake.ci.end(run, "failure")
-    await gradings.sweep(setup)
+    await grading.sweep(setup)
     failed = await _heard(listening)
     manager = await organiser(setup, acme.fake, 7, task_scope(entered.task), Role.MANAGER)
-    await gradings.cancel(setup, manager, grading, "The checker crashed; this one is not counted.")
+    await grading.cancel(setup, manager, row_id, "The checker crashed; this one is not counted.")
     cancelled = await _heard(listening)
 
     every = (queued_and_dispatched, running, failed, cancelled)
     for heard in every:
-        assert {(nudge.kind, nudge.id) for nudge in heard} == {(NudgeKind.GRADING, str(grading))}
+        assert {(nudge.kind, nudge.id) for nudge in heard} == {(NudgeKind.GRADING, str(row_id))}
     assert [len(heard) for heard in every] == [2, 1, 1, 1]
     nudge = cancelled[0]
     assert (nudge.user, nudge.entrant, nudge.scope, nudge.contest) == (
@@ -131,11 +125,13 @@ async def test_a_unit_of_work_that_rolls_back_publishes_nothing(
     assert await _heard(listening) == []
 
 
-def _event(repository: str, number: int = 1, *, label: str | None = None) -> bytes:
-    kind = "clarification" if repository.endswith(".desk") else "announcement"
+def _event(
+    repository: str, number: int = 1, *, label: str | None = None, owner: str = "acme"
+) -> bytes:
+    kind = "question" if repository.endswith(".desk") else "announcement"
     return json.dumps(
         {
-            "repository": {"name": repository, "owner": {"login": "acme"}},
+            "repository": {"name": repository, "owner": {"login": owner}},
             "issue": {"number": number, "labels": [{"name": label if label else kind}]},
         }
     ).encode()
@@ -147,17 +143,17 @@ async def test_a_push_nudges_who_may_hear_of_each_kind_of_thread(
     hidden = await make_task(setup, acme, "hidden")
 
     desk = f"spring.{segment(entered.entrant)}.desk"
-    await events.publish(setup, OrgId("acme"), "issue_comment", _event(desk, 2))
-    await events.publish(setup, OrgId("acme"), "issues", _event("spring.contest"))
-    await events.publish(setup, OrgId("acme"), "issues", _event("spring.sum.task"))
-    await events.publish(setup, OrgId("acme"), "issues", _event("spring.hidden.task"))
-    await events.publish(setup, OrgId("other"), "issues", _event("spring.contest"))
-    await events.publish(setup, OrgId("acme"), "push", _event("spring.contest"))
-    await events.publish(setup, OrgId("acme"), "issues", _event("spring.contest", label="bug"))
+    await events.publish(setup, "issue_comment", _event(desk, 2))
+    await events.publish(setup, "issues", _event("spring.contest"))
+    await events.publish(setup, "issues", _event("spring.sum.task"))
+    await events.publish(setup, "issues", _event("spring.hidden.task"))
+    await events.publish(setup, "issues", _event("notes", owner="alice"))
+    await events.publish(setup, "push", _event("spring.contest"))
+    await events.publish(setup, "issues", _event("spring.contest", label="bug"))
 
     asked, contest, released, unreleased = await _heard(listening)
     assert (asked.kind, asked.entrant, asked.scope, asked.contest) == (
-        NudgeKind.CLARIFICATION,
+        NudgeKind.QUESTION,
         str(entered.entrant),
         contest_scope(SPRING),
         None,
@@ -200,10 +196,10 @@ async def test_a_stream_hears_what_another_process_publishes_and_a_stranger_does
     settings: Settings,
     acme: Acme,
     entered: Entered,
-    fake: FakeForge,
+    fake: FakeAdapters,
     clock: FakeClock,
 ) -> None:
-    other = Setup.build(settings, callback_path=CALLBACK_PATH, forge=fake, clock=clock)
+    other = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
     fake.add_user(50, "eve")
     eve = await signed_in(setup, fake, 50)
     mine = live.stream(entered.session.id, setup=other, heartbeat=0.1)
@@ -243,7 +239,7 @@ async def test_a_stream_ends_once_its_session_has(
                 await anext(stream)
 
 
-async def test_an_organisers_audience_holds_their_roles_and_a_contestants_their_contests(
+async def test_an_organisers_audience_holds_their_roles_and_an_entrants_their_contests(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     bob = await live.audience(setup, entered.session)
@@ -253,6 +249,52 @@ async def test_an_organisers_audience_holds_their_roles_and_a_contestants_their_
     assert bob.entrants == frozenset({str(entered.entrant)})
     assert ada.contests == frozenset()
     assert RoleGrant(Scope("acme"), Role.ADMIN) in ada.grants
+
+
+TEAMS = """name: Spring 2026
+start: 2026-09-26T13:00:00Z
+end: 2026-09-26T15:00:00Z
+state: published
+visibility: everyone
+entrants: {most: 2}
+tasks:
+  - {id: sum}
+"""
+
+
+async def test_someone_let_in_to_a_contest_is_told_to_resync_and_then_hears_of_it(
+    setup: Setup, acme: Acme, spring: ContestId
+) -> None:
+    await write_contest(acme.fake, TEAMS)
+    acme.fake.add_user(50, "carol")
+    acme.fake.add_user(51, "dan")
+    carol, dan = await signed_in(setup, acme.fake, 50), await signed_in(setup, acme.fake, 51)
+    team = await entrants.register(setup, await release.seen(setup, carol, SPRING), name="Adders")
+    waiting = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
+    said = Nudge(NudgeKind.ANNOUNCEMENT, "acme/spring#1", contest=SPRING)
+
+    async def heard_after(session: Session, let_in: Callable[[], Awaitable[object]]) -> None:
+        stream = live.stream(session.id, setup=setup, heartbeat=0.1)
+        try:
+            assert await anext(stream) is None
+            assert (await _first(stream)).kind is NudgeKind.RESYNC
+            async with setup.unit_of_work() as ctx:
+                ctx.nudge(said)
+            assert await _within(stream, 3) == []
+            await let_in()
+            assert (await _first(stream)).kind is NudgeKind.RESYNC
+            async with setup.unit_of_work() as ctx:
+                ctx.nudge(said)
+            assert await _first(stream) == said
+        finally:
+            await stream.aclose()
+
+    await heard_after(carol, lambda: entrants.approve(setup, manager, SPRING, team.id))
+    # Moved into a team already approved, dan is let in with no approval.
+    await heard_after(
+        dan, lambda: entrants.move_member(setup, manager, SPRING, waiting.id, 51, team.id)
+    )
 
 
 async def test_a_session_opening_one_stream_too_many_ends_its_oldest(

@@ -1,0 +1,194 @@
+/* The selected box's drawer, from the right, over the graph: its top is set
+ * below the workflow's bar as the page scrolls (Drawer.tsx). */
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  max-width: 100vw;
+  border-left: 1px solid var(--unicon-border-strong);
+  background: var(--unicon-body);
+  box-shadow: -8px 0 24px rgb(0 0 0 / 0.18);
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--unicon-border);
+}
+
+.drawerTitle {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--unicon-text-primary);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.drawerTitle:focus {
+  outline: none;
+}
+
+.drawerClose {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-sm);
+  background: transparent;
+  color: var(--unicon-text-body);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.drawerClose:hover {
+  background: var(--unicon-hover);
+}
+
+.drawerBody {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Add files in the Files drawer: the drop, and beside it the folder the
+ * files go into; one under the other where the drawer is narrow. */
+.addFiles {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--unicon-border);
+}
+
+@media (max-width: 480px) {
+  .addFiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.part {
+  margin: 6px 0 0;
+  color: var(--unicon-text-primary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.outputs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.details summary {
+  cursor: pointer;
+  color: var(--unicon-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.detailList {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: var(--unicon-text-secondary);
+  font-size: 13px;
+}
+
+/* The wires into a port that takes several values, each beside its remove. */
+.wireList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wireList > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* One input or output in its drawer. */
+.declaration {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--unicon-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--unicon-border);
+}
+
+/* What a workflow says it does, its line breaks kept. */
+.described {
+  font-size: 11px;
+  white-space: pre-line;
+}
+
+/* A version's panel: the editor's, every field locked. */
+.locked {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* Locked, its fields are read as plainly as text, not greyed out as fields
+ * waiting to be allowed. */
+.locked :is(input, select, textarea):disabled {
+  opacity: 1;
+  color: var(--unicon-text-body);
+  -webkit-text-fill-color: var(--unicon-text-body);
+  cursor: default;
+}
+
+.problems {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--unicon-text-danger);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.problemText {
+  margin: 0;
+  font-size: 13px;
+  color: var(--unicon-text-danger);
+}

@@ -10,12 +10,6 @@ from forge.domain.ids import ContestId
 from forge.domain.names import EntrantOwner
 from forge.domain.registration import Status, WayKind
 
-PLACES_LOCK = 0x504C4143
-"""The first key of every lock on a contest's places, the second being the
-contest's id hashed by Postgres."""
-PEOPLE_LOCK = 0x50504C45
-"""The first key of every lock on one person in one contest, the second being
-the contest and the user id hashed by Postgres."""
 NO_SUCH_ENTRANT = "There is no such entrant in this contest."
 NOT_IN_ONE = "You have not entered this contest."
 ENDED = "Entrants cannot change once the contest has ended. Ask the organisers."
@@ -23,18 +17,16 @@ ADDRESSES_UNREAD = (
     "Unicon could not check your email addresses just now, so it cannot tell whether you may "
     "register. Try again in a moment."
 )
+NO_TEAM_NAME = "Everyone enters this contest alone, so there is no team name to give."
+NO_TEAM_TO_INVITE = "Everyone enters this contest alone, so there is no team to invite anyone into."
 MEMBER_DAILY_MAX = 10
-"""The most invites an entrant's members send in a day, together: a team
-finds its few people, and no contestant mails strangers through the
+"""A team finds its few people, and no entrant mails strangers through the
 platform."""
 
 
 @dataclass(frozen=True, slots=True)
 class Member:
-    """Someone in an entrant: who they are at the forge, or none once their
-    account is gone, the way they came in by, its kind and its name, and
-    when they joined.
-    """
+    """`user` is none once their account is gone."""
 
     user_id: int
     user: User | None
@@ -45,10 +37,6 @@ class Member:
 
 @dataclass(frozen=True, slots=True)
 class Invited:
-    """An invite into an entrant still waiting: whom it names, whether an
-    organiser or a member sent it, who, and when it lapses.
-    """
-
     invite: uuid.UUID
     username: str | None
     email: str | None
@@ -59,13 +47,10 @@ class Invited:
 
 @dataclass(frozen=True, slots=True)
 class Entrant:
-    """An entrant: its id, its own name, if it has one, and the name it is
-    shown under; where its registration stands, when it was made and the last
-    decision on it with, for a rejection, why; its members, oldest first, and
-    the invites into it still waiting; its extension, how long and on which
-    tasks, every task when it names none; whether it has submitted; whether
-    it has as many members as the contest asks; and whether its roster has
-    locked.
+    """`name` is its own name, if it has one; `display_name` the one it is
+    shown under. `extension_tasks` none means every task, and its members
+    are given only those of them they may see; `complete` whether it has as
+    many members as the contest asks.
     """
 
     id: uuid.UUID
@@ -88,8 +73,7 @@ class Entrant:
 @dataclass(frozen=True, slots=True)
 class Invitation:
     """One of the person's own invites into an entrant of the contest, still
-    waiting: the invite, the entrant, whether an organiser sent it, and when
-    it lapses.
+    waiting.
     """
 
     invite: uuid.UUID
@@ -100,21 +84,29 @@ class Invitation:
 
 @dataclass(frozen=True, slots=True)
 class Refusal:
-    """Why the person cannot register now: the code `register` would refuse
-    with, and its sentence.
-    """
+    """Why the person cannot register now: the code `register` would refuse with."""
 
     code: str
     detail: str
 
 
 @dataclass(frozen=True, slots=True)
+class EntryMay:
+    """None for each change the person may make, and otherwise the sentence
+    the change would refuse with (`refusals`).
+    """
+
+    rename: str | None
+    invite: str | None
+    leave: str | None
+    move: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class Mine:
-    """What the person's registration panel shows: their entrant, if any,
-    and their own invites into the contest's entrants; whether the window is
-    open; whether they can register, and why not when they cannot; whether
-    to ask them for a code, only when a code would let them in; and the
-    contest's size rules and when a roster locks.
+    """What the person's registration panel shows. `asks_code` only when a
+    code would let them in; `leaving_deletes` when nobody would be left and
+    nothing is submitted.
     """
 
     entrant: Entrant | None
@@ -126,14 +118,13 @@ class Mine:
     most: int
     fewest: int
     locks: Locks
+    may: EntryMay
+    leaving_deletes: bool
 
 
 @dataclass(frozen=True, slots=True)
 class Entered:
-    """What accepting a place in a contest did: the entrant the person is in
-    now, its status, and whether accepting `made` it, `joined` it, or found
-    them in it `already`.
-    """
+    """`how` is `made`, `joined` or `already`."""
 
     entrant: EntrantRef
     status: Status
@@ -142,10 +133,9 @@ class Entered:
 
 @dataclass(frozen=True, slots=True)
 class Standing:
-    """The entrant a person is in: its row, the workspace it owns, every
-    member, and when the person joined it, by the package's clock and then
-    their member row's id, which is made in order, which tells a first
-    upload whether its place was made with them on it.
+    """`since` is when the person joined, by the package's clock and then
+    their member row's id, which is made in order; it tells a first upload
+    whether its place was made with them on it.
     """
 
     entrant: EntrantRow

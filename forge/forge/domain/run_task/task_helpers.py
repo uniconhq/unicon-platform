@@ -45,7 +45,8 @@ def _value_problem(wanted: RunInput, given: object, paths: Collection[str]) -> s
                     else f"The task has no file {given}. Add it, or give another file."
                 )
             return None
-    return "This is not a value this input takes."
+        case _:
+            return "This is not a value this input takes."
 
 
 def _read_manifest(

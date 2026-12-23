@@ -5,7 +5,7 @@ ones a signed-in person reads.
 
 from forge.services.announcements import (
     Announcement,
-    AnsweredQuestion,
+    AnnouncementText,
     close,
     contest,
     edit,
@@ -14,15 +14,3 @@ from forge.services.announcements import (
     reopen,
     task,
 )
-
-__all__ = [
-    "Announcement",
-    "AnsweredQuestion",
-    "close",
-    "contest",
-    "edit",
-    "manage",
-    "post",
-    "reopen",
-    "task",
-]

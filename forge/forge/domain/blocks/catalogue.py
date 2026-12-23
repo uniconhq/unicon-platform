@@ -1,9 +1,8 @@
-"""Every block a task's value or a leaderboard's column may use, with its inputs
-and the kind each takes (SIMPLER-CORE.md 10.1 and 14, #511 and #512; the
-leaderboards note's 5.3 and 6.1). It is the
-one allowlist: the editor offers these and nothing else, and the forge runs
-these and nothing else. A block a published version is saved with is not
-dropped while that version still scores.
+"""Every block a task's value or a leaderboard's column may use, with its
+inputs and the kind each takes. It is the one allowlist: the editor offers
+these and nothing else, and forge runs these and nothing else. A block a
+published version is saved with is not dropped while that version still
+scores.
 
 A value is saved as its tree, never as formula text: a node is
 `{block: <name>, <input>: ..., ...}`, an input taking one node or a list of
@@ -16,28 +15,10 @@ them, and a leaf is one of:
 - `{value: <name>}`, another of the task's values;
 - `{fact: <name>}`, a fact of the submission (`TASK_FACTS`).
 
-Every block gives a number. A block has one form or more, each the inputs
-it takes for one kind of thing it is given: `min` and `max` take numbers or
-a group's runs, and the check tells which form a node means from what it is
-given. A fold, a form given a group's runs (`min`, `max`, `sum`, `count`),
-reads them: its `of`
-and `where` are read once for each of them, `weights` gives a run a weight
-by the value of one input set for each run, `{<input>: {<value>: <weight>}}`, a run it
-does not name weighing 1, and `missing` says what a missing report counts
-as, `skip` to leave the run out, or a number.
-
-Each form says where it may be used (`Form.scope`): a task's value, a
-leaderboard's column, or both. `min` and `max` of numbers are both's, a fold
-over a group's runs is a value's, and a fold over a task's results is a
-column's; `exec` and `entered` are a value's alone, so a leaderboard has no
-`exec` (14.2). `otherwise` is both's: in a value it gives its second
-number when its first is missing (stage 5 section 6, item 128).
-
-A leaderboard's column reads, besides numbers (the leaderboards note's 5.10):
+A leaderboard's column reads, besides numbers:
 
 - `{results: <task>}`, the row's results for a task, one per submission
-  that counts, oldest first, for a pick's `from`, a fold's `over` and
-  `best_each`'s `from`;
+  that counts, oldest first;
 - `{value: [<of>, <name>]}`, value or fact `name` of one submission's
   results: `<of>` a task, meaning the submission a `where`, a `by` or a
   fold's `of` is looking at, a pick column of the leaderboard, or a node giving
@@ -46,40 +27,20 @@ A leaderboard's column reads, besides numbers (the leaderboards note's 5.10):
   [<leaderboard>, <name>]}`, a column of another leaderboard's;
 - `{name: <value>}`, the value `best_each` works out again.
 
-A pick, a fold over a task's results and `best_each` take `missing`, as
-a fold over runs does: `skip` leaves out a submission whose `where`,
-`by`, `of` or value read is missing, and a number counts that input as
-the number; with none, such a submission makes the block missing (stage
-5 section 6, item 127).
-
-A pick (`first`, `latest`, `highest`, `lowest`) gives one submission's
-results, or none; `otherwise` gives what it is given, a number or a
-submission's results; every other block gives a number. `if`'s test may
-be a submission's results on a leaderboard: true when there is one.
-
-`entered` reads no node: it is the mark a manager of the task enters for
-the submission, its bounds numbers written out, and a value holds one at
-most, so an entry is the value's own. `exec` is the number a program of
-the task reports from a group's runs: `program` a folder of the task with
-its `program.yaml`, `language` one of `LANGUAGES`, and its limits numbers
-written out, exec's own when left out. A value holds one at most, since
-its program's steps are named after it.
+A block has one form or more, and the check tells which form a node means
+from what it is given. `entered` and `exec` each appear in a value at most
+once: an entry is the value's own, and a program's steps are named after
+its value.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from forge.domain.environment.tools import LANGUAGES as TOOLCHAINS
-
 
 class Kind(StrEnum):
-    """What an input of a block takes, or what a form gives: a number;
-    text; a group's runs; one run of them; a task's results; one
-    submission's results; a number or text; a number or a submission's
-    results (`either`); `best_each`'s value by name and its directions;
-    or what a fold's `weights`, `missing` and an `exec` block's program
-    and language are written as."""
+    """What an input of a block takes, or what a form gives. `either` is a
+    number or a submission's results."""
 
     NUMBER = "number"
     TEXT = "text"
@@ -98,8 +59,6 @@ class Kind(StrEnum):
 
 
 class Scope(StrEnum):
-    """Where a form may be used: a task's value, a leaderboard's column, or both."""
-
     TASK = "task"
     LEADERBOARD = "leaderboard"
     BOTH = "both"
@@ -107,11 +66,9 @@ class Scope(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class BlockInput:
-    """One input of a block: the kind it takes; a list of at least `least`
-    and at most `most` when `least` is given, one node otherwise; whether it
-    may be left out; whether a fold or a pick reads it once for each run
-    or result it goes over; and whether it takes only a number written
-    out, never a block or a leaf.
+    """One input of a block: a list when `least` is given, one node
+    otherwise. `per_run` when a fold or a pick reads it once for each run or
+    result it goes over; `plain` when it takes only a number written out.
     """
 
     kind: Kind
@@ -124,10 +81,8 @@ class BlockInput:
 
 @dataclass(frozen=True, slots=True)
 class Form:
-    """One way a block is given its inputs: what it is given, in words, its
-    inputs, where it may be used, and what it gives: a number, text, a
-    run, a number or text, a submission's results, or, for `otherwise`
-    over submissions, what it is given.
+    """One way a block is given its inputs. `otherwise` over submissions
+    gives what it is given.
     """
 
     given: str
@@ -150,8 +105,7 @@ class Form:
     @property
     def goes_over(self) -> str | None:
         """The input whose task's results the form goes over, reading its
-        per-result inputs once for each: a pick's `from`, a fold's `over`,
-        `best_each`'s `from`; none for a form over no results."""
+        per-result inputs once for each."""
         return next(
             (name for name, given in self.inputs.items() if given.kind is Kind.RESULTS), None
         )
@@ -159,45 +113,32 @@ class Form:
 
 @dataclass(frozen=True, slots=True)
 class Block:
-    """One block: its name, what it gives in words, and its forms."""
-
     name: str
     words: str
     forms: tuple[Form, ...]
 
 
 SKIP = "skip"
-"""A fold's `missing` that leaves out a run whose report is missing."""
 ALL = "all"
-"""The group every task has, every run, built in."""
 MARKED = "marked"
-"""The fact a hold hides on another row: a mark may change until the close."""
+"""The fact a freeze hides on another row: a mark may change until the close."""
 ROW_FACTS = ("attempt", "seconds", "seconds_late", MARKED)
 """The facts every viewer of a row reads with it, which a task's `show`
-needs no entry for, since none is a grading's: which of the row's
-submissions it is, when it was made and how late by the task's due, all
-known as it is made, and whether the row marked it (stage 5 section 6,
-item 124)."""
+needs no entry for, since none is a grading's."""
 SHOWN_FACTS = ("compiled",)
 """The facts a grading gives, each listed in a task's `show` by its name,
 as a value is, so that anything a leaderboard reads of a task its `show` can
-show (item 124)."""
+show."""
 FACTS = (*ROW_FACTS, *SHOWN_FACTS)
-"""A submission's facts (the leaderboards note's 5.2), which a leaderboard's
-column reads beside its values."""
 TASK_FACTS = ("seconds_late", "seconds", "compiled")
-"""The facts a task's value may read (SIMPLER-CORE.md 9.2): not `attempt`,
-which depends on the entrant's other submissions, nor `marked`, which
-changes until the close."""
+"""The facts a task's value may read: not `attempt`, which depends on the
+entrant's other submissions, nor `marked`, which changes until the close."""
 LEAVES = ("runs", "run", "value", "fact", "text", "results", "column", "name")
 TASK_LEAVES = ("runs", "run", "value", "fact", "text")
-"""The leaves a task's value may hold; a leaderboard's column holds `value`,
-`results`, `column` and `name`."""
 LEADERBOARD_LEAVES = ("value", "results", "column", "name")
 DESC = "desc"
 ASC = "asc"
 PICKS = ("first", "latest", "highest", "lowest")
-"""The blocks that give one submission's results."""
 
 NUMBERS = "numbers"
 RUNS = "a group's runs"
@@ -212,14 +153,7 @@ _VALUE = BlockInput(Kind.NUMBER_OR_TEXT)
 _BOUND = BlockInput(Kind.NUMBER, plain=True)
 
 ENTERED = "entered"
-"""The block a manager of the task enters a mark for, one in a value at
-most (SIMPLER-CORE.md 14.2)."""
 EXEC = "exec"
-"""The block a program of the task works out from a group's runs, one in a
-value at most (SIMPLER-CORE.md 14)."""
-LANGUAGES = (*TOOLCHAINS, "ipynb")
-"""The languages an `exec` block's program may be written in: those
-`unicon/exec` takes."""
 EXEC_MEMORY_LIMIT = 256
 """The megabytes an `exec` block's program may use when it gives none,
 `unicon/exec`'s own."""
@@ -250,8 +184,6 @@ _MISSING = BlockInput(Kind.MISSING, optional=True)
 
 
 def _over_results(*, of: bool) -> Form:
-    """A fold over a task's results, a leaderboard's: `of` read for each result
-    `where` keeps."""
     inputs = {"over": BlockInput(Kind.RESULTS)}
     if of:
         inputs["of"] = BlockInput(Kind.NUMBER, per_run=True)
@@ -261,8 +193,6 @@ def _over_results(*, of: bool) -> Form:
 
 
 def _task_pick(*, by: bool) -> Form:
-    """A pick of one of a group's runs, in a task's value: `by` in place of
-    `where` for `highest` and `lowest`."""
     inputs: dict[str, BlockInput] = {"from": BlockInput(Kind.RUNS)}
     if by:
         inputs["by"] = BlockInput(Kind.NUMBER, per_run=True)

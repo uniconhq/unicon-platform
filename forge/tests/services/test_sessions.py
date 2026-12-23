@@ -1,7 +1,6 @@
 """Sessions: the credential is ciphertext at rest, the two lifetimes end a
-session, use is noted once the unit of work ends however it ends, the
-refresh runs before a request's unit of work and is a compare-and-set that
-survives another process winning it, and listing and revoking work.
+session, the refresh is a compare-and-set that survives another process
+winning it, and listing and revoking work.
 """
 
 import asyncio
@@ -11,7 +10,7 @@ from datetime import timedelta
 import psycopg
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.domain.errors import NotFound, SessionExpired, Unauthenticated, Unavailable
 from forge.domain.identity import Credential
 from forge.domain.sessions import Session
@@ -22,7 +21,9 @@ from forge.settings import Settings
 from forge.testing import CALLBACK_PATH, FakeClock, logged
 
 
-async def _signed_in(ctx: Context, fake: FakeForge, user_id: int = 7) -> tuple[Session, Credential]:
+async def _signed_in(
+    ctx: Context, fake: FakeAdapters, user_id: int = 7
+) -> tuple[Session, Credential]:
     credential = fake.mint(user_id)
     session = await sessions.create(
         ctx, user=fake.users[user_id], credential=credential, ip="203.0.113.7", user_agent="Browser"
@@ -39,7 +40,7 @@ def _column(database_url: str, column: str) -> object:
 
 
 async def test_the_credential_is_ciphertext_at_rest(
-    ctx: Context, fake: FakeForge, migrated_database_url: str
+    ctx: Context, fake: FakeAdapters, migrated_database_url: str
 ) -> None:
     session, credential = await _signed_in(ctx, fake)
 
@@ -50,7 +51,7 @@ async def test_the_credential_is_ciphertext_at_rest(
 
 
 async def test_a_session_older_than_the_hard_limit_is_refused(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(ctx.settings.session_hard_ttl)
@@ -60,7 +61,7 @@ async def test_a_session_older_than_the_hard_limit_is_refused(
 
 
 async def test_a_session_unused_for_the_idle_limit_is_refused(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(ctx.settings.session_idle_ttl + timedelta(seconds=1))
@@ -70,7 +71,7 @@ async def test_a_session_unused_for_the_idle_limit_is_refused(
 
 
 async def test_a_fresh_session_is_accepted_and_an_unknown_one_is_not(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(days=13))
@@ -81,7 +82,7 @@ async def test_a_fresh_session_is_accepted_and_an_unknown_one_is_not(
 
 
 async def test_use_moves_the_idle_clock(
-    setup: Setup, ctx: Context, fake: FakeForge, clock: FakeClock
+    setup: Setup, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(days=10))
@@ -93,7 +94,7 @@ async def test_use_moves_the_idle_clock(
 
 
 async def test_use_is_noted_even_when_the_unit_of_work_rolls_back(
-    setup: Setup, ctx: Context, fake: FakeForge, clock: FakeClock
+    setup: Setup, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(days=10))
@@ -114,7 +115,7 @@ async def _fresh(setup: Setup, session_id: uuid.UUID) -> Credential:
 
 
 async def test_a_credential_near_expiry_is_refreshed_once_for_two_callers(
-    setup: Setup, ctx: Context, fake: FakeForge, clock: FakeClock
+    setup: Setup, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=57))
@@ -127,7 +128,7 @@ async def test_a_credential_near_expiry_is_refreshed_once_for_two_callers(
 
 
 async def test_a_credential_far_from_expiry_is_not_refreshed(
-    setup: Setup, ctx: Context, fake: FakeForge, clock: FakeClock
+    setup: Setup, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, credential = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=50))
@@ -137,11 +138,11 @@ async def test_a_credential_far_from_expiry_is_not_refreshed(
 
 
 async def test_a_refresh_another_process_won_is_read_back(
-    setup: Setup, settings: Settings, ctx: Context, fake: FakeForge, clock: FakeClock
+    setup: Setup, settings: Settings, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=57))
-    other = Setup.build(settings, callback_path=CALLBACK_PATH, forge=fake, clock=clock)
+    other = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
 
     try:
         first, second = await asyncio.gather(_fresh(setup, session.id), _fresh(other, session.id))
@@ -152,8 +153,8 @@ async def test_a_refresh_another_process_won_is_read_back(
     assert (await sessions.authenticate(ctx, session.id)).user_id == 7
 
 
-async def test_a_refresh_the_forge_refuses_ends_the_session(
-    setup: Setup, ctx: Context, fake: FakeForge, clock: FakeClock
+async def test_a_refresh_the_git_host_refuses_ends_the_session(
+    setup: Setup, ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=57))
@@ -165,10 +166,10 @@ async def test_a_refresh_the_forge_refuses_ends_the_session(
         await sessions.authenticate(ctx, session.id)
 
 
-async def test_a_refresh_the_forge_does_not_answer_leaves_the_credential_in_use(
+async def test_a_refresh_the_git_host_does_not_answer_leaves_the_credential_in_use(
     setup: Setup,
     ctx: Context,
-    fake: FakeForge,
+    fake: FakeAdapters,
     clock: FakeClock,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -177,7 +178,7 @@ async def test_a_refresh_the_forge_does_not_answer_leaves_the_credential_in_use(
     clock.advance(timedelta(minutes=57))
 
     async def silent(_: Credential) -> Credential:
-        raise Unavailable("The forge did not answer.")
+        raise Unavailable("The git host did not answer.")
 
     monkeypatch.setattr(fake.identity, "refresh_credential", silent)
 
@@ -186,7 +187,7 @@ async def test_a_refresh_the_forge_does_not_answer_leaves_the_credential_in_use(
 
 
 async def test_a_credential_past_its_expiry_is_unavailable_not_a_dead_session(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=61))
@@ -196,7 +197,7 @@ async def test_a_credential_past_its_expiry_is_unavailable_not_a_dead_session(
     assert (await sessions.authenticate(ctx, session.id)).user_id == 7
 
 
-async def test_a_user_sees_and_ends_their_other_sessions(ctx: Context, fake: FakeForge) -> None:
+async def test_a_user_sees_and_ends_their_other_sessions(ctx: Context, fake: FakeAdapters) -> None:
     first, _ = await _signed_in(ctx, fake)
     second, _ = await _signed_in(ctx, fake)
     other, _ = await _signed_in(ctx, fake, user_id=8)
@@ -219,7 +220,7 @@ async def test_a_user_sees_and_ends_their_other_sessions(ctx: Context, fake: Fak
 
 
 async def test_the_sweeper_drops_sessions_nobody_can_be_shown(
-    ctx: Context, fake: FakeForge, clock: FakeClock
+    ctx: Context, fake: FakeAdapters, clock: FakeClock
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     await sessions.revoke(ctx, session.id)

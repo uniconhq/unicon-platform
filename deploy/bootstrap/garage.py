@@ -1,16 +1,5 @@
-"""Garage: cluster layout, buckets and access keys.
-
-Every call goes through the container's own command line, `garage json-api`,
-which speaks the v2 admin API over Garage's internal RPC and prints the same
-JSON the HTTP endpoint would return. That way bootstrap needs no published
-port: it works against `-f compose.yaml` alone, where the admin API, a
-full-control interface, stays inside the compose network. The dev override
-still publishes it on loopback for scripts/check-lfs.py. GARAGE_BINARY is the
-single binary in dxflrs/garage, which is both the server and the
-administration client.
-
-A fresh Garage node stores nothing until a layout is applied, and answers its
-own /health with 503 until then, so this is the first thing bootstrap does.
+"""Garage: cluster layout, buckets and access keys, through the container's
+own `garage json-api`, so the admin API needs no published port.
 """
 
 from __future__ import annotations
@@ -40,12 +29,8 @@ class Garage:
         self._service = service
 
     def _call(self, endpoint: str, payload: Any = None) -> Any:
-        """Invoke one admin API endpoint and return its decoded answer.
-
-        Payloads here are bucket and key names, never secrets, so passing one
-        as an argument is safe. Garage writes its connection log to stderr and
-        the answer to stdout, so only stdout is parsed.
-        """
+        """Payloads here are bucket and key names, never secrets, so passing
+        one as an argument is safe."""
         arguments = [GARAGE_BINARY, "json-api", endpoint]
         if payload is not None:
             arguments.append(json.dumps(payload))
@@ -53,21 +38,15 @@ class Garage:
             output = self._compose.execute(self._service, *arguments)
         except ComposeFailed as failure:
             raise GarageError(f"{endpoint}: {failure}") from failure
+        # Garage writes its log to stderr, so only stdout is parsed.
         return json.loads(output) if output.strip() else None
 
-    def is_answering(self) -> bool:
-        try:
-            self._call("GetClusterStatus")
-        except GarageError:
-            return False
-        return True
-
-    def ensure_layout(self, zone: str = "unicon") -> bool:
+    def ensure_layout(self) -> bool:
         """Give the single node a role. Returns True if this run applied it.
 
-        Capacity is the free space Garage reports on its data partition. On a
-        one-node cluster the number only decides how partitions are spread, and
-        there is nowhere else for them to go.
+        A fresh node stores nothing, and answers /health with 503, until a
+        layout is applied. On a one-node cluster the capacity only decides how
+        partitions are spread, and there is nowhere else for them to go.
         """
         layout = self._call("GetClusterLayout")
         if layout["roles"]:
@@ -85,7 +64,7 @@ class Garage:
                 "roles": [
                     {
                         "id": node["id"],
-                        "zone": zone,
+                        "zone": "unicon",
                         "capacity": node["dataPartition"]["available"],
                         "tags": [],
                     }
@@ -96,7 +75,6 @@ class Garage:
         return True
 
     def ensure_bucket(self, alias: str) -> tuple[str, bool]:
-        """Returns the bucket id and whether this run created it."""
         for existing in self._call("ListBuckets"):
             if alias in existing["globalAliases"]:
                 return str(existing["id"]), False
@@ -126,11 +104,8 @@ class Garage:
         )
 
     def ensure_key(self, name: str) -> tuple[AccessKey, bool]:
-        """Returns the key and whether this run created it.
-
-        Garage lets an existing secret be read back, so a lost .env costs
-        nothing here: the same key is recovered rather than replaced.
-        """
+        """Garage lets an existing secret be read back, so a lost .env costs
+        nothing here: the same key is recovered rather than replaced."""
         for existing in self._call("ListKeys"):
             if existing["name"] == name:
                 info = self._call(

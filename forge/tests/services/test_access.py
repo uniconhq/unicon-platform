@@ -1,14 +1,10 @@
-"""`organiser` reads a person's roles once and applies inheritance: an org
-admin reaches every scope below with what they hold, one org role is seen
-at every contest and task inside, a contest manager reaches the contest's
-tasks and not the org or a sibling contest, someone holding no role is
-refused at every scope naming the scope and the role, and a credential the
-forge refuses ends the session.
+"""`organiser` reads a person's roles once and applies inheritance down from
+the org, refusing someone holding no role at every scope.
 """
 
 import pytest
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.domain.errors import Forbidden, SessionExpired
 from forge.domain.identity import User
 from forge.domain.ids import OrgId
@@ -19,7 +15,7 @@ from forge.runtime.setup import Setup
 from forge.services import access, sessions
 
 
-async def _session(ctx: Context, fake: FakeForge, user_id: int) -> Session:
+async def _session(ctx: Context, fake: FakeAdapters, user_id: int) -> Session:
     session = await sessions.create(
         ctx, user=fake.users[user_id], credential=fake.mint(user_id), ip=None, user_agent=None
     )
@@ -28,7 +24,7 @@ async def _session(ctx: Context, fake: FakeForge, user_id: int) -> Session:
 
 
 async def test_an_org_admin_is_an_organiser_at_every_scope_below(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
@@ -46,7 +42,7 @@ async def test_an_org_admin_is_an_organiser_at_every_scope_below(
 
 
 async def test_a_contest_manager_reaches_its_tasks_and_not_the_org_or_a_sibling(
-    ctx: Context, fake: FakeForge
+    ctx: Context, fake: FakeAdapters
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme", "spring"), Role.MANAGER)
@@ -68,7 +64,7 @@ async def test_a_contest_manager_reaches_its_tasks_and_not_the_org_or_a_sibling(
     "scope", [Scope("acme"), Scope("acme", "spring"), Scope("acme", "spring", "sum")]
 )
 async def test_someone_holding_no_role_is_refused_at_every_scope_naming_it(
-    ctx: Context, fake: FakeForge, scope: Scope
+    ctx: Context, fake: FakeAdapters, scope: Scope
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), Role.ADMIN)
@@ -82,8 +78,8 @@ async def test_someone_holding_no_role_is_refused_at_every_scope_naming_it(
     )
 
 
-async def test_a_credential_the_forge_refuses_ends_the_session(
-    setup: Setup, ctx: Context, fake: FakeForge
+async def test_a_credential_the_git_host_refuses_ends_the_session(
+    setup: Setup, ctx: Context, fake: FakeAdapters
 ) -> None:
     session = await _session(ctx, fake, 7)
     fake.state.revoke_credentials(7)
@@ -96,7 +92,7 @@ async def test_a_credential_the_forge_refuses_ends_the_session(
 
 @pytest.mark.parametrize("held", list(Role))
 async def test_one_org_role_is_seen_at_a_contest_and_a_task_inside_the_org(
-    ctx: Context, fake: FakeForge, held: Role
+    ctx: Context, fake: FakeAdapters, held: Role
 ) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     await fake.orgs.grant_role(7, Scope("acme"), held)

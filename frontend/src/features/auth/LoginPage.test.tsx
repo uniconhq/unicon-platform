@@ -13,16 +13,16 @@ describe('LoginPage', () => {
     expect(screen.getByText(/You will sign in through/)).toBeInTheDocument();
     // The host is said, not linked: Forgejo's front page starts a sign-in of its own.
     expect(
-      await screen.findByText(/You will sign in through forge\.localhost:8080,/),
+      await screen.findByText(/You will sign in through forgejo\.localhost:8080,/),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'forge.localhost:8080' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'forgejo.localhost:8080' })).toBeNull();
   });
 
   it.each([
     ['sign_in_denied', 'You did not approve the sign in.'],
     ['sign_in_invalid', 'The sign in took too long or was started in another tab.'],
-    ['forge_unavailable', 'Forgejo did not answer'],
-    ['forge_misconfigured', 'Forgejo is not set up for Unicon'],
+    ['forgejo_unavailable', 'Forgejo did not answer'],
+    ['forgejo_misconfigured', 'Forgejo is not set up for Unicon'],
     ['something_new', 'Something went wrong on the way back from Forgejo.'],
   ])('explains ?error=%s in words', async (code, message) => {
     renderApp(`/login?error=${code}`);

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { delay, http, HttpResponse } from 'msw';
+import { expectNoWordsWhileSent } from '@/test/sending';
 import { formatDateTime } from '@/lib/time';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
 import type { RoleName } from '@/api/types';
 import { listedContests, orgMay } from '@/test/may';
@@ -45,7 +47,7 @@ describe('the org page', () => {
     ]);
     expect(rows[0]).toHaveTextContent('Draft');
     expect(rows[0]).toHaveTextContent(
-      `${formatDateTime(new Date('2026-10-01T09:00:00Z'))} to ${formatDateTime(new Date('2026-10-01T14:00:00Z'))}`,
+      `${formatDateTime('2026-10-01T09:00:00Z')} to ${formatDateTime('2026-10-01T14:00:00Z')}`,
     );
     expect(rows[2]).toHaveTextContent('Its settings cannot be read');
   });
@@ -121,14 +123,14 @@ describe('the org page', () => {
       server.use(
         signedIn,
         http.get(`${ORG_API}/contests`, () =>
-          broken ? problem(503, 'forge_unavailable') : HttpResponse.json(contests),
+          broken ? problem(503, 'forgejo_unavailable') : HttpResponse.json(contests),
         ),
       );
       renderApp('/orgs/acme');
 
       // The client asks twice more before it shows the error, 0.3 s and then
       // 0.9 s later, on the fake clock.
-      await passTimeUntil(() => screen.getByText('forge_unavailable detail'), {
+      await passTimeUntil(() => screen.getByText('forgejo_unavailable detail'), {
         within: 10_000,
       });
       broken = false;
@@ -140,8 +142,16 @@ describe('the org page', () => {
 });
 
 describe("the org's display name and description", () => {
-  /** The org as the forge holds it, changed by each PATCH; `sent` holds each body. */
-  function profileAt(answer?: () => Response, held: RoleName | null = 'admin') {
+  const SEEN = {
+    display_name: 'Acme Contests',
+    description: 'Contests for Acme engineers.',
+  };
+
+  /** The org as Forgejo holds it, changed by each PATCH; `sent` holds each body. */
+  function profileAt(
+    answer?: (body: { seen: unknown }) => Response | undefined,
+    held: RoleName | null = 'admin',
+  ) {
     let profile: { display_name: string | null; description: string } = {
       display_name: 'Acme Contests',
       description: 'Contests for Acme engineers.',
@@ -150,9 +160,9 @@ describe("the org's display name and description", () => {
     server.use(
       http.get(ORG_API, () => HttpResponse.json({ ...profile, may: orgMay(held) })),
       http.patch(ORG_API, async ({ request }) => {
-        const refused = answer?.();
+        const body = (await request.json()) as typeof profile & { seen: unknown };
+        const refused = answer?.(body);
         if (refused !== undefined) return refused;
-        const body = (await request.json()) as typeof profile;
         sent.push(body);
         profile = {
           display_name: body.display_name === '' ? null : body.display_name,
@@ -164,7 +174,7 @@ describe("the org's display name and description", () => {
     return sent;
   }
 
-  it('shows them as the forge holds them', async () => {
+  it('shows them as Forgejo holds them', async () => {
     server.use(signedIn, contestList);
     profileAt();
     renderApp('/orgs/acme/settings');
@@ -174,7 +184,7 @@ describe("the org's display name and description", () => {
     expect(fields).toHaveTextContent('DescriptionContests for Acme engineers.');
   });
 
-  it('lets an admin change both in place, and shows what the forge then holds', async () => {
+  it('lets an admin change both in place, and shows what Forgejo then holds', async () => {
     server.use(signedIn, contestList);
     const sent = profileAt();
     const user = userEvent.setup();
@@ -194,12 +204,25 @@ describe("the org's display name and description", () => {
 
     await waitFor(() => expect(form).not.toBeInTheDocument());
     expect(sent).toEqual([
-      { display_name: 'Acme Cup', description: 'The yearly Acme cup.' },
+      { display_name: 'Acme Cup', description: 'The yearly Acme cup.', seen: SEEN },
     ]);
     const fields = screen.getByLabelText('About the org');
     await waitFor(() => expect(fields).toHaveTextContent('Display nameAcme Cup'));
     expect(fields).toHaveTextContent('DescriptionThe yearly Acme cup.');
     expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+  });
+
+  it('asks before leaving with changes not saved, and leaves at once after Cancel', async () => {
+    server.use(signedIn, contestList);
+    profileAt();
+    const { router } = renderApp('/orgs/acme/settings');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await userEvent.type(screen.getByRole('textbox', { name: /^Description/ }), '!');
+
+    await expectAskedToLeave(router, 'Your changes to the name and description');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await expectLeavesAtOnce(router);
   });
 
   it('sends an emptied display name, which leaves the org showing its name', async () => {
@@ -216,8 +239,62 @@ describe("the org's display name and description", () => {
       await screen.findByText('Not set, so the org’s name is shown.'),
     ).toBeVisible();
     expect(sent).toEqual([
-      { display_name: '', description: 'Contests for Acme engineers.' },
+      { display_name: '', description: 'Contests for Acme engineers.', seen: SEEN },
     ]);
+  });
+
+  it('shows what someone else changed them to, and saves over it only on being told to', async () => {
+    server.use(signedIn, contestList);
+    const theirs = { display_name: null, description: 'Contests for all.' };
+    const seen: unknown[] = [];
+    const sent = profileAt((body) => {
+      seen.push(body.seen);
+      return seen.length === 1
+        ? problem(409, 'org_changed', {
+            detail: 'Someone changed them after you opened this page.',
+            now: theirs,
+          })
+        : undefined;
+    });
+    renderApp('/orgs/acme/settings');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Edit the org' });
+    const description = within(form).getByRole('textbox', { name: 'Description' });
+    await userEvent.type(description, '!');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+    const changed = await within(form).findByRole('alert');
+    expect(changed).toHaveTextContent(
+      'Someone changed them after you opened this page.',
+    );
+    expect(within(changed).getByLabelText('Display name now')).toHaveValue('');
+    expect(within(changed).getByLabelText('Description now')).toHaveValue(
+      'Contests for all.',
+    );
+    expect(description).toHaveValue('Contests for Acme engineers.!');
+    expect(sent).toEqual([]);
+
+    await userEvent.click(
+      within(form).getByRole('button', { name: 'Save yours over theirs' }),
+    );
+    await waitFor(() => expect(form).not.toBeInTheDocument());
+    expect(seen).toEqual([SEEN, theirs]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('takes no more words while the change is saved', async () => {
+    server.use(signedIn, contestList);
+    profileAt();
+    server.use(http.patch(ORG_API, () => delay('infinite')));
+    renderApp('/orgs/acme/settings');
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const name = screen.getByRole('textbox', { name: /^Display name/ });
+    await expectNoWordsWhileSent(
+      screen.getByRole('textbox', { name: /^Description/ }),
+      screen.getByRole('button', { name: 'Save' }),
+    );
+    await userEvent.type(name, '!');
+    expect(name).toHaveValue('Acme Contests');
   });
 
   it('keeps the form with what was typed when the change is refused', async () => {

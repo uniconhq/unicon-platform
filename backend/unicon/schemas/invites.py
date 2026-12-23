@@ -1,8 +1,4 @@
-"""What the invite routes take and answer with: an invite as organisers and
-the person it is for see it, what accepting one did, and the bodies of
-making one, of opening one by the token its mail carried and of accepting
-one with a code.
-"""
+"""What the invite routes take and answer with."""
 
 import uuid
 from datetime import datetime
@@ -19,14 +15,14 @@ LONGEST_DAYS = 90
 
 
 class InviteRequest(BaseModel):
-    """Who to invite, by exactly one of `username` and `email`, to what, for
-    how many days the invite stands, 14 unless given, and, for a place in a
-    contest, the `entrant` it puts them straight into, by its id, or none to
-    register them on their own. A member's place in an entrant is offered by
-    the entrant's members, never here.
+    """Who to invite, by exactly one of `username` and `email`, for how many
+    days the invite stands, 14 unless given, and, for a place in a contest,
+    the `entrant` it puts them straight into, or none to register them on
+    their own. A member's place in an entrant is offered by the entrant's
+    members, never here.
     """
 
-    grants: Literal["admin", "manager", "observer", "contestant"]
+    grants: Literal["admin", "manager", "observer", "entrant"]
     username: str | None = None
     email: str | None = None
     days: int | None = Field(default=None, ge=1, le=LONGEST_DAYS)
@@ -48,14 +44,11 @@ class OpenInviteRequest(BaseModel):
 
 
 class Invite(BaseModel):
-    """An invite: where it is to, by its names, and the title of the contest
-    it is at or under, null at an org; what it grants, a place in a
-    contest (`contestant`), a member's place in an entrant (`member`) or an
-    organiser role, the entrant it asks someone into, if any, the username
-    or the address it names, who sent it, where it stands, whether it has
-    lapsed, its dates, and what became of its mail: `waiting`, `sent`,
-    `failed`, or `off` where the deployment sends no mail. `may_change`
-    says whether the caller may send it again or withdraw it.
+    """An invite: the title of the contest it is at or under, null at an org;
+    what it grants, a place in a contest (`entrant`), a member's place in
+    an entrant (`member`) or an organiser role; and what became of its mail:
+    `waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.
+    `may_change` says whether the caller may send it again or withdraw it.
     """
 
     id: uuid.UUID

@@ -1,30 +1,17 @@
 """Announcements: an organiser's messages to a contest or a task, and the open
-ones a signed-in person reads.
-
-The organiser's five routes, listing every announcement, closed ones
-included, posting, editing, closing and reopening, are served under the
-contest and the task prefixes, made by `router_at`, so each kind gets its
-own operation names. Listing needs the observer role at the place and the
-rest the manager role. There is no delete: a closed announcement stays
-readable, and one closed by mistake is reopened.
-
-A signed-in person reads the open announcements of a contest they see with
-those of each task released to them, beside the contest's home, and of one
-released task, beside its page. Those need a session and no role; a contest
-or task the caller may not see is not found, the same as one that is not
-there.
+ones a signed-in person reads. There is no delete: a closed announcement
+stays readable, and one closed by mistake is reopened.
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import announcements, contests, tasks
+from forge.api import announcements
 from forge.api.access import Organiser
 from forge.api.types import Role, ScopeKind
 
-from unicon.api.deps import CurrentSession
-from unicon.api.guard import PREFIX, ContestAtPath, TaskAtPath, require
-from unicon.schemas.threads import AnnouncementRequest
+from unicon.api.guard import PREFIX, ContestSeen, TaskSeen, require
+from unicon.schemas.threads import AnnouncementRequest, EditAnnouncementRequest
 
 CONTEST = PREFIX[ScopeKind.CONTEST]
 TASK = PREFIX[ScopeKind.TASK]
@@ -39,13 +26,11 @@ reading = APIRouter(tags=["announcements"])
     summary="The open announcements of a contest and its released tasks",
     response_model=list[Announcement],
 )
-async def list_contest_announcements(
-    session: CurrentSession, scope: ContestAtPath
-) -> tuple[Announcement, ...]:
+async def list_contest_announcements(seen: ContestSeen) -> tuple[Announcement, ...]:
     """The contest's own first, then each released task's in the contest's
     order, each oldest first.
     """
-    return await announcements.contest(session, contests.contest_id_of(scope))
+    return await announcements.contest(seen)
 
 
 @reading.get(
@@ -54,17 +39,12 @@ async def list_contest_announcements(
     summary="The open announcements of a released task",
     response_model=list[Announcement],
 )
-async def list_task_announcements(
-    session: CurrentSession, scope: TaskAtPath
-) -> tuple[Announcement, ...]:
+async def list_task_announcements(seen: TaskSeen) -> tuple[Announcement, ...]:
     """Oldest first."""
-    return await announcements.task(session, tasks.task_id_of(scope))
+    return await announcements.task(seen)
 
 
 def router_at(kind: ScopeKind) -> APIRouter:
-    """The organiser's announcement routes under the prefix of `kind`, a
-    contest or a task.
-    """
     name = kind.value.capitalize()
     router = APIRouter(prefix=PREFIX[kind], tags=["announcements"])
     Observer = Annotated[Organiser, Depends(require(Role.OBSERVER, kind))]
@@ -91,10 +71,15 @@ def router_at(kind: ScopeKind) -> APIRouter:
     )
     async def post(organiser: Manager, body: AnnouncementRequest) -> Announcement:
         """Posted as the caller. An empty or too long title or text is
-        `invalid_message`, naming which.
+        `invalid_message`, naming which. The same `idempotency_key` sent
+        again answers with the announcement it posted.
         """
         return await announcements.post(
-            organiser, organiser.scope, title=body.title, body=body.body
+            organiser,
+            organiser.scope,
+            title=body.title,
+            body=body.body,
+            idempotency_key=body.idempotency_key,
         )
 
     @router.patch(
@@ -103,10 +88,18 @@ def router_at(kind: ScopeKind) -> APIRouter:
         summary="Change an announcement's title and text",
         response_model=Announcement,
     )
-    async def edit(organiser: Manager, number: int, body: AnnouncementRequest) -> Announcement:
-        """Changed as the caller, keeping what it answers."""
+    async def edit(organiser: Manager, number: int, body: EditAnnouncementRequest) -> Announcement:
+        """Changed as the caller, keeping what it answers. One that no longer
+        says `seen` is `announcement_changed`, with the title and body it has
+        now as `now`, unless it already says what was sent.
+        """
         return await announcements.edit(
-            organiser, organiser.scope, number, title=body.title, body=body.body
+            organiser,
+            organiser.scope,
+            number,
+            title=body.title,
+            body=body.body,
+            seen=body.seen,
         )
 
     @router.post(

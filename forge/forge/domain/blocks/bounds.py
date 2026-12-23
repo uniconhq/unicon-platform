@@ -1,34 +1,10 @@
-"""The most and the least a task's value or a leaderboard's column can give
-(stage 5 section 6, item 5; the leaderboards note's 9.2), the same for
-every row, and which self-reported values a column reads (item 7).
+"""The most and the least a task's value or a leaderboard's column can give,
+the same for every row, and which self-reported values a column reads.
 
-Bounds are carried where every part has one and are none otherwise:
-
-- a number is its own; a run's report column its plan's `at_least` and
-  `at_most`, a fold's `missing` number widening them; a
-  key's column the least and most its runs take; an `entered` block what
-  it declares; `compiled` and `marked` 0 to 1; `attempt` 1 to the task's
-  `submissions.max`;
-- through arithmetic, the comparisons, `min`, `max`, `floor` and `ceil`;
-  a division whose divisor's bounds hold 0 has none;
-- a fold over a group by its number of runs and their weights, and a fold
-  over a task's results by the task's `submissions.max`, none without
-  one, a `missing` number widening them; a `where`, or a `missing: skip`,
-  may leave out all but one;
-- a pick's value is the value's bounds, `best_each` its value's, worked
-  out again from the bounds of each value it reads widened by its
-  `missing` number when it has one, and `if` and `otherwise` the widest of
-  their branches; `sum_best` the sum of the `k` greatest least and most
-  bounds.
-
-None for `seconds`, `seconds_late`, an `exec` block, whose program's
-declared bounds the plan does not keep, and a group with no runs. A bound
-past `MOST_BITS` is none, as such a number is.
-
-Each tree is walked by recursion, the save keeping it at most
-`check.MOST_DEPTH` deep; the values are walked one after another, each
-after those it reads (`evaluate.in_order`), so a chain of values costs no
-frames.
+Bounds are carried where every part has one and are none otherwise. Each tree
+is walked by recursion, the save keeping it at most `check.MOST_DEPTH` deep;
+the values are walked one after another (`evaluate.in_order`), so a chain of
+values costs no frames.
 """
 
 import math
@@ -43,7 +19,6 @@ from forge.domain.blocks.numbers import exact
 from forge.domain.definitions import Leaderboard
 
 Bounds = tuple[Fraction, Fraction] | None
-"""The least and the most a number can be, or none when either is unknown."""
 
 ZERO_ONE: Bounds = (Fraction(0), Fraction(1))
 _TRUTHS = ("lt", "le", "gt", "ge", "eq", "ne", "and", "or", "not")
@@ -59,7 +34,6 @@ def _kept(bounds: Bounds) -> Bounds:
 
 
 def widest(*given: Bounds) -> Bounds:
-    """The bounds holding each of `given`, none when any is none."""
     if not given or any(each is None for each in given):
         return None
     known = [each for each in given if each is not None]
@@ -67,7 +41,6 @@ def widest(*given: Bounds) -> Bounds:
 
 
 def _over_numbers(name: str, given: Sequence[Bounds]) -> Bounds:
-    """A block over numbers, its inputs' bounds `given`."""
     if name in _TRUTHS:
         return ZERO_ONE
     if any(each is None for each in given):
@@ -105,7 +78,8 @@ def _over_numbers(name: str, given: Sequence[Bounds]) -> Bounds:
             return (Fraction(math.floor(first[0])), Fraction(math.floor(first[1])))
         case "ceil":
             return (Fraction(math.ceil(first[0])), Fraction(math.ceil(first[1])))
-    return None
+        case _:
+            return None
 
 
 def _summed(each: Bounds, most: Fraction, least: Fraction, *, some: bool) -> Bounds:
@@ -125,10 +99,8 @@ def value_bounds(
     columns: Mapping[str, Column],
     given: Mapping[str, Bounds] | None = None,
 ) -> dict[str, Bounds]:
-    """Each of a task's values' bounds: `groups` each group's runs, `all`
-    among them, as a fold reads them, `columns` each report's column as
-    the plan gives it, and `given` the bounds of values read but not in
-    `values`."""
+    """`groups` includes `all`, as a fold reads them; `given` holds the
+    bounds of values read but not in `values`."""
     found: dict[str, Bounds] = dict(given or {})
 
     def node(tree: object, runs: Sequence[RunResult] | None, missing: object) -> Bounds:
@@ -221,7 +193,6 @@ def _run_column(
 
 
 def fact_bounds(name: str, most: int | None) -> Bounds:
-    """A submission's fact's bounds, `most` its task's `submissions.max`."""
     if name in ("marked", "compiled"):
         return ZERO_ONE
     if name == "attempt" and most is not None:
@@ -236,11 +207,9 @@ def column_bounds(
     most: Mapping[str, int | None],
     trees: Mapping[str, Mapping[str, object]],
 ) -> dict[ColumnRef, Bounds]:
-    """Each number column's bounds, of the leaderboards worked out on read:
-    `tasks` each task's values' bounds, a task the leaderboard reads with none
-    there giving none, `most` each task's `submissions.max`, and `trees`
-    each task's values' trees, which `best_each` with a `missing` number
-    works out again."""
+    """Each number column's bounds, of the leaderboards worked out on read.
+    `trees` are each task's values' trees, which `best_each` with a `missing`
+    number works out again."""
     found: dict[ColumnRef, Bounds] = {}
     for leaderboard, name in checked.order:
         shape = checked.shapes[leaderboard][name]
@@ -386,9 +355,8 @@ class _ColumnBounds:
 def self_reported_parts(
     checked: LeaderboardsCheck, reported: Mapping[str, frozenset[str]]
 ) -> dict[ColumnRef, tuple[tuple[str, str], ...]]:
-    """Each column's self-reported parts: each task and value it reads,
-    directly or through the columns it reads, that reads a column the
-    entrant could set, `reported` each task's such values (#504)."""
+    """Each task and value a column reads, directly or through the columns
+    it reads, that reads a column the entrant could set."""
     found: dict[ColumnRef, tuple[tuple[str, str], ...]] = {}
     for leaderboard, name in checked.order:
         shape = checked.shapes[leaderboard][name]
@@ -399,14 +367,3 @@ def self_reported_parts(
             parts.update(found.get(other, ()))
         found[(leaderboard, name)] = tuple(sorted(parts))
     return found
-
-
-__all__ = [
-    "ZERO_ONE",
-    "Bounds",
-    "column_bounds",
-    "fact_bounds",
-    "self_reported_parts",
-    "value_bounds",
-    "widest",
-]

@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { serverNow } from '@/lib/time';
 import { $api } from './query';
 
+/** Always, as a device's own clock can be corrected while a page is open. */
 const AGAIN_MS = 60_000;
 
 /** `byDevice`: the server's time never came, so countdowns use the browser's clock. */
 function useServerTime(): { measured: boolean; byDevice: boolean } {
   const query = $api.useQuery('get', '/api/v1/time', undefined, {
-    refetchInterval: (found) => (found.state.data === undefined ? AGAIN_MS : false),
+    refetchInterval: AGAIN_MS,
   });
   return {
     measured: query.isFetched,

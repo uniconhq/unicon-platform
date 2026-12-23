@@ -99,9 +99,9 @@ class OAuth:
 def _grant_refusal(exc: Rejected) -> Exception:
     error = str(exc.extra.get("error", ""))
     if error in SPENT_GRANT_ERRORS:
-        return Forbidden(f"the forge will not renew this credential: {error}")
+        return Forbidden(f"Forgejo will not renew this credential: {error}")
     if error == INVALID_CLIENT:
-        return Misconfigured("the forge does not recognise this platform's registration")
+        return Misconfigured("Forgejo does not recognise this platform's registration")
     return exc
 
 

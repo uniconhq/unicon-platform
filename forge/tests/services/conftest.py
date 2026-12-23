@@ -1,14 +1,7 @@
-"""What the organiser-path tests share: the org acme made with ada as its
-admin, the built-in workflow `unicon/classic@v6` public at the fake as
-bootstrap makes it, a contest and a task made the way an organiser makes
-them, a checked `Organiser` for anyone, and what the fake holds, to
-compare before and after a create that failed. For the contestant's side: a session for anyone,
-the contest's settings written as a test needs them, a task made and one
-published by a save of its starter, its save's runs checked, a contestant
-entered alone in a running contest, and a file uploaded as a browser
-uploads one. A test that moves
-the clock on by more than a credential lives and then calls an action as
-someone passes the guard first, `identity.current`, as every request does.
+"""What the service tests share: the org acme with ada as its admin, a contest and
+a task made the way an organiser makes them, sessions, an entered entrant and uploads.
+A test that moves the clock on by more than a credential lives and then calls an action
+as someone passes the guard first, `identity.current`, as every request does.
 """
 
 import copy
@@ -18,15 +11,16 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import select
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.db.tables import Grading
+from forge.domain import release as rules
 from forge.domain.content import Edit
 from forge.domain.definitions import State, parse_contest, statement_written
-from forge.domain.grading import GradingStatus
-from forge.domain.identity import PLATFORM
-from forge.domain.ids import ContestId, OrgId, TaskId
+from forge.domain.grading import UNFINISHED
+from forge.domain.identity import PLATFORM, AsUser
+from forge.domain.ids import ContestId, OrgId, PipelineId, TaskId
 from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, Scope, task_id_of
 from forge.domain.sessions import Session
@@ -37,13 +31,18 @@ from forge.services import (
     entrants,
     identity,
     orgs,
-    pipelines,
+    part_uploads,
+    release,
     sessions,
     tasks,
     uploads,
+    workflows,
 )
 from forge.services.access import Organiser
-from forge.services.task_save import Published
+from forge.services.grading.concluding import Ending
+from forge.services.grading.ending import end
+from forge.services.release import SeenTask
+from forge.services.tasks.save import Published
 from forge.testing import head_request, prepared, save_task, seed_classic, start_classic
 
 ACME = OrgId("acme")
@@ -61,7 +60,7 @@ tasks:
 """
 
 
-async def signed_in(setup: Setup, fake: FakeForge, user_id: int) -> Session:
+async def signed_in(setup: Setup, fake: FakeAdapters, user_id: int) -> Session:
     """A session of the user's own, as a sign-in makes one."""
     async with setup.unit_of_work() as ctx:
         return await sessions.create(
@@ -70,7 +69,7 @@ async def signed_in(setup: Setup, fake: FakeForge, user_id: int) -> Session:
 
 
 async def organiser(
-    setup: Setup, fake: FakeForge, user_id: int, scope: Scope, role: Role = Role.OBSERVER
+    setup: Setup, fake: FakeAdapters, user_id: int, scope: Scope, role: Role = Role.OBSERVER
 ) -> Organiser:
     """The user signed in and checked, as the host's guard does, for `role`
     at `scope`.
@@ -78,24 +77,28 @@ async def organiser(
     return await access.organiser(setup, await signed_in(setup, fake, user_id), scope, role)
 
 
-def forge_state(fake: FakeForge) -> dict[str, Any]:
-    """Everything a create could make or change at the fake forge: each org
-    with its roles, labels and event push, the users, and the files of every
+def opened_as(fake: FakeAdapters, door: str) -> list[int | None]:
+    """Who each `door` was opened as, by their id: none for the platform."""
+    called = [call.identity for call in fake.calls_to(door)]
+    return [as_.user_id if isinstance(as_, AsUser) else None for as_ in called]
+
+
+def git_host_state(fake: FakeAdapters) -> dict[str, Any]:
+    """Everything a create could make or change at the fake git host: each org
+    with its roles and labels, the users, and the files of every
     place.
     """
     state = fake.state
     return copy.deepcopy(
         {
-            "orgs": {
-                name: (org.roles, org.labels, org.event_push) for name, org in state.orgs.items()
-            },
+            "orgs": {name: (org.roles, org.labels) for name, org in state.orgs.items()},
             "users": state.users,
             "places": {key: repo.files for key, repo in state.repos.items()},
         }
     )
 
 
-async def write_contest(fake: FakeForge, content: str, contest: ContestId = SPRING) -> None:
+async def write_contest(fake: FakeAdapters, content: str, contest: ContestId = SPRING) -> None:
     """The contest's `contest.yaml` replaced by `content`, as an admin's save
     would leave it; acme/spring's unless another is named.
     """
@@ -108,6 +111,16 @@ async def write_contest(fake: FakeForge, content: str, contest: ContestId = SPRI
         message="Settings",
         expected=current.token,
     )
+
+
+async def released(setup: Setup, session: Session, task: TaskId) -> SeenTask:
+    """As the routes for reading one's own submissions check it."""
+    return await release.seen_task(setup, session, task, rules.released)
+
+
+async def reached(setup: Setup, session: Session, task: TaskId) -> SeenTask:
+    """As the routes for submitting check it."""
+    return await release.seen_task(setup, session, task, rules.reached)
 
 
 async def make_task(setup: Setup, acme: Acme, name: str) -> TaskId:
@@ -156,30 +169,39 @@ async def publish(
 
 
 async def checked(setup: Setup, task: TaskId) -> None:
-    """Each save row of `task` ended `done` with every run accepted, as its
-    save pipeline would, and the publications it checks taken over, a
-    change to how the task grades grading its submissions again."""
-    async with setup.unit_of_work() as ctx:
-        await ctx.db.execute(
-            update(Grading)
-            .where(Grading.task_id == task, Grading.pipeline == "save")
-            .values(status=GradingStatus.DONE, result={"schema_version": 6, "runs": []})
-        )
-    async with setup.unit_of_work() as ctx:
-        await pipelines.take_over(ctx, task)
+    """The save row of `task` still unfinished ended `done`, as its save
+    pipeline would with every run accepted, its publication live and the
+    task's submissions graded again when it changes how the task grades."""
+    await check_passes(setup, task)
     await setup.settle()
+
+
+async def check_passes(setup: Setup, task: TaskId) -> None:
+    async with setup.unit_of_work() as ctx:
+        save = await ctx.db.scalar(
+            select(Grading).where(
+                Grading.task_id == task, Grading.pipeline == "save", Grading.status.in_(UNFINISHED)
+            )
+        )
+        if save is not None:
+            await end(
+                ctx,
+                save.id,
+                Ending(result={"schema_version": 6, "runs": []}),
+                pipeline=PipelineId(save.pipeline_id) if save.pipeline_id is not None else None,
+            )
 
 
 @dataclass(frozen=True, slots=True)
 class Acme:
     """The org, with ada (7) its admin as an `Organiser`."""
 
-    fake: FakeForge
+    fake: FakeAdapters
     ada: Organiser
 
 
 @pytest.fixture
-async def acme(setup: Setup, fake: FakeForge) -> Acme:
+async def acme(setup: Setup, fake: FakeAdapters) -> Acme:
     await orgs.create_by_operator(setup, ACME, description="Acme", admin_username="ada")
     await seed_classic(fake)
     ada = await organiser(setup, fake, 7, Scope("acme"), Role.MANAGER)
@@ -189,7 +211,6 @@ async def acme(setup: Setup, fake: FakeForge) -> Acme:
 
 @pytest.fixture
 async def spring(setup: Setup, acme: Acme) -> ContestId:
-    """The contest acme/spring."""
     await contests.create(setup, acme.ada, ACME, "spring", title="Spring 2026")
     acme.fake.reset_calls()
     return SPRING
@@ -221,7 +242,7 @@ async def entered(setup: Setup, acme: Acme, sum_task: TaskId) -> Entered:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
     await publish(setup, acme, sum_task, statement=b"Add two numbers.\n")
     bob = await signed_in(setup, acme.fake, 8)
-    entrant = await entrants.register(setup, bob, SPRING)
+    entrant = await entrants.register(setup, await release.seen(setup, bob, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     await entrants.approve(setup, manager, SPRING, entrant.id)
     acme.fake.reset_calls()
@@ -230,7 +251,7 @@ async def entered(setup: Setup, acme: Acme, sum_task: TaskId) -> Entered:
 
 async def upload(
     setup: Setup,
-    fake: FakeForge,
+    fake: FakeAdapters,
     session: Session,
     task: TaskId,
     content: bytes,
@@ -245,8 +266,7 @@ async def upload(
     await identity.current(session.id, setup=setup)
     slot = await uploads.slot(
         setup,
-        session,
-        task,
+        await reached(setup, session, task),
         input=input,
         filename=filename,
         size=len(content),
@@ -255,11 +275,69 @@ async def upload(
     if not slot.ready:
         door = await uploads.door(setup, session, slot.id, length=len(content))
         fake.uploads.send(door.path, door.authorization, content)
-    return await uploads.complete(setup, session, task, slot.id)
+    return await uploads.complete(setup, await reached(setup, session, task), slot.id)
+
+
+async def send_parts(
+    setup: Setup,
+    fake: FakeAdapters,
+    session: Session,
+    transfer: part_uploads.Transfer,
+    content: bytes,
+) -> uuid.UUID:
+    """A file an organiser sends in parts, the way their browser does: each
+    part to its signed address, then finished and stored at the git host.
+    """
+    if transfer.status == "open":
+        count = -(-len(content) // transfer.part_size)
+        urls = await part_uploads.sign(setup, session, transfer.id, range(1, count + 1))
+        for number, url in urls.items():
+            start = (number - 1) * transfer.part_size
+            fake.objects.put(url, content[start : start + transfer.part_size])
+        found = await part_uploads.read(setup, session, transfer.id)
+        await part_uploads.finish(
+            setup, session, transfer.id, [(part.number, part.etag) for part in found.parts]
+        )
+        await setup.settle()
+    return transfer.id
+
+
+async def task_file(setup: Setup, acme: Acme, task: TaskId, path: str, content: bytes) -> uuid.UUID:
+    """A file ada sends into the task at `path`, ready for a save to name."""
+    transfer = await part_uploads.start_task(
+        setup,
+        acme.ada,
+        task,
+        path=path,
+        digest=hashlib.sha256(content).hexdigest(),
+        size=len(content),
+    )
+    return await send_parts(
+        setup, acme.fake, await signed_in(setup, acme.fake, 7), transfer, content
+    )
+
+
+async def workflow_file(
+    setup: Setup, fake: FakeAdapters, session: Session, workflow: str, path: str, content: bytes
+) -> uuid.UUID:
+    """A file sent into the workflow `owner/name` at `path`, ready for a draft
+    save to name.
+    """
+    owner, name = workflow.split("/")
+    transfer = await workflows.start_part_file(
+        setup,
+        session,
+        owner,
+        name,
+        path=path,
+        digest=hashlib.sha256(content).hexdigest(),
+        size=len(content),
+    )
+    return await send_parts(setup, fake, session, transfer, content)
 
 
 def segment(entrant: uuid.UUID) -> str:
-    """How an entrant's workspace is named at the forge, between a contest
+    """How an entrant's workspace is named at the git host, between a contest
     and the word that ends a repository's name.
     """
     return EntrantOwner(entrant).segment

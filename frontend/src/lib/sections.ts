@@ -22,7 +22,7 @@ export const ORG_SECTIONS = [
   {
     key: 'questions',
     label: 'Open questions',
-    segment: 'clarifications',
+    segment: 'questions',
     card: 'grid',
   },
   { key: 'settings', label: 'Settings', segment: 'settings', card: 'grid' },
@@ -53,7 +53,7 @@ export const CONTEST_SECTIONS = [
     line: "Every submission's grading in the contest. Grade one again from here.",
   },
   {
-    key: 'boards',
+    key: 'leaderboards',
     label: 'Leaderboards',
     segment: 'leaderboards',
     card: 'grid',
@@ -84,10 +84,8 @@ export const CONTEST_SECTIONS = [
 
 /**
  * A task's sections for running it, each a page of its own. What builds the
- * task (its workflow, inputs, runs, scoring, checks, toolchains and
- * statement) is on the task's own page, as the cards `TASK_BUILD_CARDS`
- * lists, each file it holds changed on the card it belongs to; its Settings
- * page holds its title and, for its admins, every file to read (M51).
+ * task is on the task's own page, as the cards `TASK_BUILD_CARDS` lists; its
+ * Settings page holds its title and, for its admins, every file to read.
  */
 export const TASK_SECTIONS = [
   {
@@ -162,7 +160,7 @@ export function taskCardPath(
  */
 export const CONTEST_VIEW_SECTIONS = [
   { key: 'tasks', label: 'Tasks', segment: '', card: 'grid' },
-  { key: 'boards', label: 'Leaderboards', segment: 'leaderboards', card: 'grid' },
+  { key: 'leaderboards', label: 'Leaderboards', segment: 'leaderboards', card: 'grid' },
   { key: 'questions', label: 'Questions', segment: 'questions', card: 'grid' },
 ] as const satisfies readonly Section[];
 
@@ -170,7 +168,6 @@ export type OrgSectionKey = (typeof ORG_SECTIONS)[number]['key'];
 export type ContestSectionKey = (typeof CONTEST_SECTIONS)[number]['key'];
 export type TaskSectionKey = (typeof TASK_SECTIONS)[number]['key'];
 
-/** A section's own address, under the address of its level. */
 function under(base: string, segment: string): string {
   return segment === '' ? base : `${base}/${segment}`;
 }
@@ -180,7 +177,7 @@ export function orgSectionPath(org: string, key: OrgSectionKey): string {
 }
 
 /**
- * Where staff read one entrant's submissions to a task: the contest's
+ * Where organisers read one entrant's submissions to a task: the contest's
  * gradings, kept to that task and entrant.
  */
 export function entrantGradingsPath(

@@ -1,11 +1,6 @@
 """The git host's areas over Forgejo, assembled from one area object per
 port area over three shared collaborators: `Users`, `Repos` and `Teams`.
-May import `forge.port`,
-`forge.domain` and the shared `adapters` modules, never `adapters.ci`,
-`forge.services` or `forge.db`.
 """
-
-from dataclasses import dataclass
 
 from forge.adapters.forgejo_http import ForgejoAuth, Http
 from forge.adapters.git.forgejo.content import ForgejoContent
@@ -19,53 +14,59 @@ from forge.adapters.git.forgejo.uploads import ForgejoUploads
 from forge.adapters.git.forgejo.users import Users
 from forge.adapters.git.forgejo.workflows import ForgejoWorkflows
 from forge.adapters.git.forgejo.workspaces import ForgejoWorkspaces
-from forge.adapters.http import new_client
+from forge.adapters.http import BULK_CALLS, BULK_TIMEOUT, new_client
+from forge.settings import ForgejoSettings
 
 
-@dataclass(frozen=True, slots=True)
-class ForgejoConfig:
-    """`platform_account` is the account `admin_token` belongs to, the one
-    account protected versions are reserved for.
-    """
-
-    public_url: str
-    internal_url: str
-    admin_token: str
-    platform_account: str
-    oauth_client_id: str
-    oauth_client_secret: str
-    sign_in_redirect_uri: str
-    sign_ups_open: bool
-
-
-class ForgejoForge:
-    def __init__(self, config: ForgejoConfig, *, client: Http | None = None) -> None:
+class ForgejoGitHost:
+    def __init__(
+        self,
+        config: ForgejoSettings,
+        *,
+        public_url: str,
+        sign_in_redirect_uri: str,
+        client: Http | None = None,
+        bulk: Http | None = None,
+    ) -> None:
         """Assemble the areas over Forgejo. `client` replaces the HTTP
         client, which is how a test puts a recording transport under the
-        whole adapter. Closing this closes the client.
+        whole adapter, and `bulk` the one uploads into the large-file store
+        go over, the same as `client` when only that is given. The CI's
+        artifact downloads have a client of their own (`downloads`), so
+        uploads that take up to an hour never hold up a grading's results.
+        Closing this closes them all.
         """
-        http = client or Http(new_client(config.internal_url), ForgejoAuth(config.admin_token))
+        token = config.admin_token.get_secret_value()
+        internal_url = str(config.internal_url or public_url)
+        auth = ForgejoAuth(token)
+        http = client or Http(new_client(internal_url), auth)
         self._client = http
+        self._bulk = (
+            bulk
+            or client
+            or Http(new_client(internal_url, timeout=BULK_TIMEOUT, calls=BULK_CALLS), auth)
+        )
+        self._downloads = client or Http(new_client(internal_url, calls=BULK_CALLS), auth)
 
         users = Users(http)
-        repos = Repos(http, platform_account=config.platform_account, public_url=config.public_url)
+        repos = Repos(http, platform_account=config.platform_account, public_url=public_url)
         teams = Teams(http)
         oauth = OAuth(
             http,
-            public_url=config.public_url,
+            public_url=public_url,
             client_id=config.oauth_client_id,
-            client_secret=config.oauth_client_secret,
-            redirect_uri=config.sign_in_redirect_uri,
+            client_secret=config.oauth_client_secret.get_secret_value(),
+            redirect_uri=sign_in_redirect_uri,
         )
 
         self.identity = ForgejoIdentity(
-            oauth, users, public_url=config.public_url, sign_ups_open=config.sign_ups_open
+            oauth, users, public_url=public_url, sign_ups_open=config.registration_open
         )
         self.orgs = ForgejoOrgs(http, teams, users, platform_account=config.platform_account)
         self.content = ForgejoContent(repos, teams, users)
         self.workspaces = ForgejoWorkspaces(repos, users, teams)
         self.threads = ForgejoThreads(http)
-        self.uploads = ForgejoUploads(http, config.admin_token)
+        self.uploads = ForgejoUploads(http, token, bulk=self._bulk)
         self.workflows = ForgejoWorkflows(repos, users)
 
     @property
@@ -77,5 +78,18 @@ class ForgejoForge:
         """The HTTP client the CI shares."""
         return self._client
 
+    @property
+    def bulk(self) -> Http:
+        """The HTTP client uploads into the large-file store go over."""
+        return self._bulk
+
+    @property
+    def downloads(self) -> Http:
+        """The HTTP client the CI's artifact downloads go over."""
+        return self._downloads
+
     async def aclose(self) -> None:
         await self._client.aclose()
+        for own in {id(each): each for each in (self._bulk, self._downloads)}.values():
+            if own is not self._client:
+                await own.aclose()

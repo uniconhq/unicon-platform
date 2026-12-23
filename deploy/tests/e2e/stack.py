@@ -1,12 +1,9 @@
-"""What every end-to-end test on the running stack does the same way:
-making people with the operator's command, signing them in through
-Forgejo's pages, and driving the organiser's and the entrant's pages.
+"""What every end-to-end test on the running stack does the same way.
 
-The tests run against a stack that is already up with the `app` profile,
-and are skipped unless `UNICON_E2E_URL` names the app, for
-example `http://localhost:8080`. `UNICON_E2E_COMPOSE` is the compose command
-the accounts are made with, run from this repository; it defaults to the dev
-stack's own files.
+The tests run against a stack already up with the `app` profile, and are
+skipped unless `UNICON_E2E_URL` names the app, for example
+`http://localhost:8080`. `UNICON_E2E_COMPOSE` is the compose command the
+accounts are made with, run from this repository.
 """
 
 from __future__ import annotations
@@ -60,10 +57,7 @@ def _browser_dropped(error: Error) -> bool:
 
 
 def _through_a_network_change(load: Callable[[], object]) -> None:
-    """Run `load` again when the browser aborts it before a page exists.
-
-    Any other failure is the test's own.
-    """
+    """Run `load` again when the browser aborts it before a page exists."""
     for attempt in range(3):
         try:
             load()
@@ -93,8 +87,7 @@ def save_until(page: Page, save: Locator, done: Locator) -> None:
     """Click `save` until `done` shows. The runner's Chrome drops a request
     in flight when its network changes, as it does each time a grading
     starts a container, and the page then says it cannot reach Unicon and
-    keeps the work. A person saves again then, and so does this, up to three
-    times. Any other outcome is the test's own.
+    keeps the work. A person saves again then, and so does this.
     """
     offline = page.get_by_role("alert").filter(has_text=OFFLINE)
     for attempt in range(3):
@@ -134,10 +127,9 @@ def create_account(username: str) -> str:
 
 
 def sign_in(page: Page, username: str, password: str) -> None:
-    """Through the app's sign-in link and Forgejo's pages: the sign-in form,
-    the change of the first password, and the consent page when it asks.
-    Each step waits for the address to leave the page it was on, so what it
-    reads next is the page the last one led to.
+    """Through the app's sign-in link and Forgejo's pages. Each step waits
+    for the address to leave the page it was on, so what it reads next is
+    the page the last one led to.
     """
     open_page(page, f"{APP}/login?next=%2F")
     page.get_by_role("main").get_by_role(
@@ -165,12 +157,10 @@ def create(
     page: Page, name: str, button: str, start: str, workflow: str | None = None
 ) -> None:
     """Make `name` with the dialog the button `start` opens on the page, and
-    open its page. A new org's page comes up by itself; a new contest or task
-    is a row of the list it was made from, a task's row named with its
-    letter. `workflow`, for a task, is the one it runs, `owner/name@version`,
-    chosen at its newest version. The new page is known by its title: the
-    router swaps pages in a transition, so for a moment the address is the
-    new page's while the old one is still shown.
+    open its page. `workflow`, for a task, is the one it runs,
+    `owner/name@version`. The new page is known by its title: the router
+    swaps pages in a transition, so for a moment the address is the new
+    page's while the old one is still shown.
     """
     page.get_by_role("button", name=start, exact=True).click()
     dialog = page.get_by_role("dialog", name=start)
@@ -215,9 +205,8 @@ def save_task(page: Page) -> Locator:
 
 def write_statement(page: Page, task_page: str, text: str) -> None:
     """Write the task's statement on its Statement card and save it, which
-    publishes it, publishing the change when the contest is running and the
-    save asks. A contest opens only once each task's published statement is
-    written, not the starter's placeholder.
+    publishes it. A contest opens only once each task's published statement
+    is written, not the starter's placeholder.
     """
     open_page(page, f"{task_page}?card=statement")
     page.get_by_role("textbox", name="Statement source").fill(text)
@@ -261,10 +250,9 @@ def submission_rate(page: Page, count: int, per: int) -> None:
 def upload_run_file(
     page: Page, row: int, field: str, name: str, content: bytes
 ) -> None:
-    """Give one cell of the Runs card `content`, as a file called `name`,
-    which is where the editor stores it. `row` is the row's place on the
-    page, starting at 1. A cell that already holds a file, as `SUM`'s first
-    row does, takes a new one through its Replace."""
+    """`row` is the row's place on the page, starting at 1. A cell that
+    already holds a file, as `SUM`'s first row does, takes a new one through
+    its Replace."""
     file: FilePayload = {
         "name": name,
         "mimeType": "application/octet-stream",
@@ -315,10 +303,10 @@ def open_contest(page: Page, org: str, contest: str) -> None:
 def task_timeline(
     page: Page, org: str, contest: str, row: str, **times: datetime
 ) -> None:
-    """A task's timeline from the line on its row on the contest's page,
-    which opens the task's place in the contest: each of `opens`, `due` and
-    `closes` given set at that time. While the contest runs, a change that
-    moves what entrants see asks first, and this says yes.
+    """A task's timeline from the line on its row on the contest's page:
+    each of `opens`, `due` and `closes` given set at that time. While the
+    contest runs, a change that moves what entrants see asks first, and this
+    says yes.
     """
     open_page(page, f"{APP}/orgs/{org}/contests/{contest}")
     page.get_by_role("button", name=f"Change {row} in this contest").click()
@@ -352,7 +340,6 @@ def register(page: Page, org: str, contest: str) -> None:
 
 
 def approve(organiser: Page, org: str, contest: str, who: str) -> None:
-    """Approve `who`'s registration from the contest's Entrants page."""
     open_page(organiser, f"{APP}/orgs/{org}/contests/{contest}/entrants")
     row = (
         organiser.get_by_role("table", name="Entrants")

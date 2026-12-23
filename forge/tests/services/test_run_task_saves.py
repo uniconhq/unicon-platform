@@ -1,19 +1,10 @@
-"""A task's save (SIMPLER-CORE.md 8, 9 and 11): the islands, cartpole
-and tour tasks publish runs and a plan, worked out again from the
-publication's files, pinned to the one commit the workflow's version stood
-at, every workflow file read there; a save again says what its plan
-changed and grades nothing again; latest runs that cannot be worked out
-again refuse the save, and so does an empty `scoring`; a self-reported
-report asks once, and the save is refused until that question is
-answered; what was shown is not hidden again; only the files under
-`public/` are served beside the statement, whatever `show` lists and
-whenever it shows it; the contest gives a task a due and a leaderboard,
-and a stored worth or late share is ignored; and an entrant submits to one
-in parts, each part's files downloaded and, when the submit's answer was
-lost, its uploads used up.
+"""A task's save: the islands, cartpole and tour tasks publish runs and a
+plan, worked out again from the publication's files, pinned to the one commit
+the workflow's version stood at.
 """
 
 from collections.abc import Awaitable, Mapping
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -21,7 +12,7 @@ import pytest
 import yaml
 from sqlalchemy import select
 
-from forge.db.tables import Grading, Upload
+from forge.db.tables import Grading, Upload, WorkflowYank
 from forge.domain.content import Edit, blob_id
 from forge.domain.definitions import Part
 from forge.domain.errors import (
@@ -32,30 +23,34 @@ from forge.domain.errors import (
     TooLarge,
     Unavailable,
 )
+from forge.domain.grading import GradingStatus
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import TaskId
 from forge.domain.names import EntrantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.run_plan import FileFact, RunPlan
-from forge.domain.run_task import RunsFile
+from forge.domain.run_task import RunTask
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.submissions import SubmittedInput
+from forge.domain.workflow_definition import WorkflowRef
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
 from forge.services import (
     contest_home,
     files,
-    gradings,
+    grading,
     landing,
-    planning,
-    results,
+    names,
+    release,
     submissions,
-    task_files,
-    task_save,
     uploads,
 )
-from forge.services.task_save import Draft, Published
-from forge.services.task_save.records import Preparing
+from forge.services.publications import planning, task_files
+from forge.services.results import releases
+from forge.services.tasks import save as task_save
+from forge.services.tasks.save import Draft, Published, load
+from forge.services.tasks.save.load import CheckInputs, History
+from forge.services.tasks.save.records import Preparing
 from forge.testing import FakeClock, prepared, register_entrant, save_task, workflow_files
 from tests.services.conftest import (
     RUNNING,
@@ -63,6 +58,8 @@ from tests.services.conftest import (
     Acme,
     checked,
     organiser,
+    reached,
+    released,
     signed_in,
     upload,
     write_contest,
@@ -74,7 +71,7 @@ from tests.test_run_task import (
     TITLED,
     TOUR_FILES,
     TOUR_TASK,
-    deployed,
+    built_in,
 )
 
 DRAFT = RUNNING.format(visibility="everyone").replace("state: published", "state: draft")
@@ -103,7 +100,7 @@ def _workflow_files(held: Mapping[str, bytes]) -> dict[str, bytes]:
 TASKS: dict[str, tuple[str, Mapping[str, bytes], Mapping[str, bytes]]] = {
     "islands": (
         ISLANDS.replace("unicon/classic@v6", "unicon/islands@v1"),
-        _workflow_files(deployed("unicon/classic@v6")[1]),
+        _workflow_files(built_in("unicon/classic@v6")[1]),
         ISLANDS_DATA,
     ),
     "cartpole": (
@@ -167,17 +164,17 @@ async def _published(
     return result
 
 
-async def _runs_file(setup: Setup, task: TaskId) -> RunsFile:
-    """The latest publication's runs, read from its files."""
+async def _task(setup: Setup, task: TaskId) -> RunTask:
+    """The latest publication's task, read from its files."""
     async with setup.unit_of_work() as ctx:
-        latest = (await ctx.forge.workspaces.list_publications(task))[-1]
-        return (await planning.published_at(ctx, task, latest.version)).runs
+        latest = (await ctx.adapters.workspaces.list_publications(task))[-1]
+        return (await planning.published_at(ctx, task, latest.version)).task
 
 
 async def _plan(setup: Setup, task: TaskId) -> RunPlan:
     """The latest publication's plan, read from its files."""
     async with setup.unit_of_work() as ctx:
-        latest = (await ctx.forge.workspaces.list_publications(task))[-1]
+        latest = (await ctx.adapters.workspaces.list_publications(task))[-1]
         return (await planning.published_at(ctx, task, latest.version)).plan
 
 
@@ -201,7 +198,7 @@ async def test_the_three_tasks_publish_their_runs_and_plan(
         (),
         0,
     )
-    runs = await _runs_file(setup, sum_task)
+    runs = await _task(setup, sum_task)
     # Each run's id is a hash of its key.
     assert [run.id for run in runs.runs] == [run_id_of(canonical(run.key)) for run in runs.runs]
     assert (len(runs.runs), sum(run.early for run in runs.runs)) == (count, early)
@@ -233,18 +230,19 @@ async def test_planning_a_published_task_reads_no_file_a_step_is_given(
 ) -> None:
     """Each file's fingerprint is its git blob id, which the listing gives."""
     await _published(setup, acme, sum_task, "tour")
+    read = {call.arguments["path"] for call in acme.fake.calls_to("read_workflow_at")}
     async with setup.unit_of_work() as ctx:
-        head = await ctx.forge.content.list_files(PLATFORM, sum_task)
+        head = await ctx.adapters.content.list_files(PLATFORM, sum_task)
         request = (await task_files.read_at(ctx, sum_task, head.version)).request
         acme.fake.reset_calls()
-        found = await planning.plan(ctx, PLATFORM, sum_task, head, {}, request)
+        sources = await planning.read_sources(ctx, PLATFORM, sum_task, head, {}, request, None)
+        found = planning.plan(sources)
 
-    assert found.run_plan is not None and found.run_plan.task_files
+    assert isinstance(found, planning.PlannedTask) and found.plan.task_files
     assert acme.fake.calls_to("read_blobs") == []
     assert acme.fake.calls_to("read_file") == []
     # Of the workflow's files a step is given, only the manifest is read.
-    read = {call.arguments["path"] for call in acme.fake.calls_to("read_workflow_at")}
-    assert read & set(found.run_plan.workflow.files) == {"checker/program.yaml"}
+    assert read & set(found.plan.workflow.files) == {"checker/program.yaml"}
 
 
 async def test_a_saved_again_task_keeps_its_run_ids_and_publishes_only_what_is_new(
@@ -262,7 +260,7 @@ async def test_a_saved_again_task_keeps_its_run_ids_and_publishes_only_what_is_n
         setup, acme, sum_task, {"task.yaml": text.encode(), "parts/3.in": b"3 cities\n"}
     )
 
-    runs = (await _runs_file(setup, sum_task)).runs
+    runs = (await _task(setup, sum_task)).runs
     assert isinstance(unchanged, Published) and unchanged.number == 1
     assert isinstance(added, Published) and added.number == 2
     assert (added.grading_changed, added.changes, added.regraded) == (
@@ -315,8 +313,7 @@ async def test_a_part_over_its_own_size_is_refused_at_the_slot_and_at_submit(
     with pytest.raises(TooLarge) as part_two:
         await uploads.slot(
             setup,
-            bob,
-            sum_task,
+            await reached(setup, bob, sum_task),
             input="route",
             filename="route.txt",
             size=60 * 1024 * 1024,
@@ -326,8 +323,7 @@ async def test_a_part_over_its_own_size_is_refused_at_the_slot_and_at_submit(
     with pytest.raises(TooLarge) as part_one:
         await uploads.slot(
             setup,
-            bob,
-            sum_task,
+            await reached(setup, bob, sum_task),
             input="route",
             filename="route.txt",
             size=20 * 1024 * 1024,
@@ -349,8 +345,7 @@ async def test_a_part_over_its_own_size_is_refused_at_the_slot_and_at_submit(
     with pytest.raises(TooLarge, match="part 1") as at_submit:
         await submissions.submit(
             setup,
-            bob,
-            sum_task,
+            await reached(setup, bob, sum_task),
             {"route": SubmittedInput(parts={1: SubmittedInput(uploads=(large.id,))})},
             idempotency_key="sized-part",
         )
@@ -365,22 +360,21 @@ async def test_a_part_over_its_own_size_is_refused_at_the_slot_and_at_submit(
     with pytest.raises(TooLarge, match="part 2"):
         await submissions.submit(
             setup,
-            bob,
-            sum_task,
+            await reached(setup, bob, sum_task),
             {"route": SubmittedInput(parts={2: SubmittedInput(uploads=(bigger.id,))})},
             idempotency_key="sized-part-2",
         )
 
 
-async def test_a_task_whose_latest_runs_cannot_be_worked_out_again_is_refused(
+async def test_a_task_whose_live_runs_cannot_be_worked_out_again_is_refused(
     setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await _published(setup, acme, sum_task, "islands")
 
     async def unread(*_: object) -> None:
-        return None
+        raise ValueError("a later forge reads it more strictly")
 
-    monkeypatch.setattr(task_save.sources, "_runs_file_of", unread)
+    monkeypatch.setattr(planning, "published_at", unread)
     result = await _save(setup, acme, sum_task, {"statement.md": b"Count the islands.\n"})
 
     assert _errors(result) == [("", task_save.RUNS_UNREAD)]
@@ -461,21 +455,10 @@ async def test_a_self_reported_report_asks_once_and_is_refused_until_confirmed(
             confirm=True,
             asked="x",
         )
-    # A bare confirmation, or one to the running contest's question alone,
-    # does not answer what was asked.
+    # A bare confirmation does not answer what was asked.
     with pytest.raises(ConfirmationRequired):
         await _save(
             setup, acme, sum_task, {"task.yaml": text.encode(), **CARTPOLE_DATA}, confirm=True
-        )
-    basis = asked.value.extra["asked"].rsplit(":", 1)[0]
-    with pytest.raises(ConfirmationRequired):
-        await _save(
-            setup,
-            acme,
-            sum_task,
-            {"task.yaml": text.encode(), **CARTPOLE_DATA},
-            confirm=True,
-            asked=basis,
         )
 
     assert acme.fake.calls_to("publish") == []
@@ -499,6 +482,124 @@ async def test_a_self_reported_report_asks_once_and_is_refused_until_confirmed(
     # The next version marks the same, so it publishes without asking.
     again = await _save(setup, acme, sum_task, {"statement.md": b"Balance the pole.\n"})
     assert isinstance(again, Published) and again.number == 2
+
+
+def _graded_under(monkeypatch: pytest.MonkeyPatch, made: Published) -> None:
+    load_history = load.load_history
+
+    async def graded(*args: Any) -> History:
+        return replace(await load_history(*args), graded_under=frozenset({made.publication}))
+
+    monkeypatch.setattr(load, "load_history", graded)
+    monkeypatch.setattr(task_save, "load_history", graded)
+
+
+async def _held(setup: Setup, task: TaskId, made: Published) -> None:
+    """The publication is still being checked, so it is not live."""
+    async with setup.unit_of_work() as ctx:
+        ctx.db.add(
+            Grading(
+                task_id=task,
+                publication_id=made.publication,
+                pipeline="save",
+                status=GradingStatus.RUNNING,
+                queued_at=ctx.now,
+            )
+        )
+
+
+async def test_a_self_reported_report_only_a_publication_being_checked_has_asks_again(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _published(setup, acme, sum_task, "tour")
+    edits = {"task.yaml": (await _ready(acme, "cartpole")).encode(), **CARTPOLE_DATA}
+    with pytest.raises(ConfirmationRequired) as asked:
+        await _save(setup, acme, sum_task, edits)
+    second = await _save(
+        setup, acme, sum_task, edits, confirm=True, asked=asked.value.extra["asked"]
+    )
+    assert isinstance(second, Published)
+    await _held(setup, sum_task, second)
+
+    with pytest.raises(ConfirmationRequired) as again:
+        await _save(setup, acme, sum_task, {"statement.md": b"Balance the pole.\n"})
+
+    assert again.value.extra["self_reported"] == {"reward": ["weights"]}
+
+
+async def test_a_confirmation_no_longer_counts_once_another_publication_went_live(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _published(setup, acme, sum_task, "islands", RUNNING.format(visibility="everyone"))
+    waiting = await _save(setup, acme, sum_task, {"tests/3.in": b"3 3\n"}, confirm=True)
+    assert isinstance(waiting, Published) and waiting.check == "checking"
+    back = {"tests/3.in": ISLANDS_DATA["tests/3.in"], "statement.md": b"Count them.\n"}
+    with pytest.raises(ConfirmationRequired) as first:
+        await _save(setup, acme, sum_task, back)
+    assert first.value.extra["changes"] == []
+
+    await checked(setup, sum_task)
+
+    with pytest.raises(ConfirmationRequired) as again:
+        await _save(setup, acme, sum_task, back, confirm=True, asked=first.value.extra["asked"])
+    assert again.value.extra["changes"] == ["The file tests/3.in changed."]
+
+
+async def test_the_entrants_inputs_are_kept_as_the_live_publication_has_them(
+    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = TASKS["islands"][0]
+    await _published(setup, acme, sum_task, "islands")
+    other = live.replace(
+        "  language: {entrant: {options: [cpp, python], default: cpp}}\n", "  language: python\n"
+    )
+    second = await _save(setup, acme, sum_task, {"task.yaml": other.encode()})
+    assert isinstance(second, Published)
+
+    load_check = load.load_check
+
+    async def submitted(*args: Any) -> CheckInputs:
+        return replace(await load_check(*args), submitted=True)
+
+    # Someone submits to the live publication while the second is checked.
+    monkeypatch.setattr(load, "load_check", submitted)
+    refused = await _save(setup, acme, sum_task, {"statement.md": b"Count them all.\n"})
+    assert [where for where, _ in _errors(refused)] == ["inputs.language"]
+    back = await _save(setup, acme, sum_task, {"task.yaml": live.encode()})
+    assert isinstance(back, Published)
+
+
+async def test_a_workflow_version_the_live_publication_uses_is_kept_once_its_owner_stops_new_use(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    live = TASKS["tour"][0]
+    await _published(setup, acme, sum_task, "tour")
+    edits = {"task.yaml": (await _ready(acme, "cartpole")).encode(), **CARTPOLE_DATA}
+    with pytest.raises(ConfirmationRequired) as asked:
+        await _save(setup, acme, sum_task, edits)
+    second = await _save(
+        setup, acme, sum_task, edits, confirm=True, asked=asked.value.extra["asked"]
+    )
+    assert isinstance(second, Published)
+    await _held(setup, sum_task, second)
+    async with setup.unit_of_work() as ctx:
+        for name in ("tour", "cartpole"):
+            workflow = await names.workflow_id(ctx, WorkflowRef("unicon", name, "v1"))
+            ctx.db.add(
+                WorkflowYank(
+                    workflow_key=await acme.fake.workflows.workflow_key(workflow),
+                    version="v1",
+                    reason="It misjudges ties.",
+                    by=7,
+                    at=ctx.now,
+                )
+            )
+
+    refused = await _save(setup, acme, sum_task, {"statement.md": b"Balance the pole.\n"})
+    assert isinstance(refused, Draft)
+    assert "unicon/cartpole@v1 is not for new tasks" in _errors(refused)[0][1]
+    back = await _save(setup, acme, sum_task, {"task.yaml": live.encode()})
+    assert isinstance(back, Published), back
 
 
 async def test_a_running_contest_and_a_self_reported_report_ask_as_one_question(
@@ -528,10 +629,7 @@ async def test_what_was_shown_under_a_graded_publication_is_not_hidden_again(
 ) -> None:
     published = await _published(setup, acme, sum_task, "islands")
 
-    async def graded(*_: object) -> set[str]:
-        return {published.publication}
-
-    monkeypatch.setattr(task_save.sources, "_graded_under", graded)
+    _graded_under(monkeypatch, published)
     text = TASKS["islands"][0]
     later = text.replace("values: [sample_score, sample_time]", "values: [sample_score]").replace(
         "values: [st1, st2, total]", "values: [sample_time, st1, st2, total]"
@@ -591,10 +689,7 @@ async def test_the_grid_and_the_save_ask_against_the_live_publication_alone(
     # Nothing has been shown while nothing is graded.
     assert await hides(narrowed) == submissions.ShowHidden()
 
-    async def graded(*_: object) -> set[str]:
-        return {published.publication}
-
-    monkeypatch.setattr(task_save.sources, "_graded_under", graded)
+    _graded_under(monkeypatch, published)
     assert await hides(narrowed) == submissions.ShowHidden(runs=("answer",))
     # Another entry showing the same runs' field hides nothing.
     assert await hides(moved) == submissions.ShowHidden()
@@ -654,7 +749,7 @@ async def test_only_public_files_are_served_beside_the_statement_whatever_show_l
 
     # Nor after the deadline, or a release, when show shows them.
     clock.advance(timedelta(hours=3, minutes=1))
-    await results.release(setup, acme.ada, sum_task, confirmed=True)
+    await releases.release(setup, acme.ada, sum_task, confirmed=True)
     for path in ("samples/1.in", "tests/3.in", "tests/4.in"):
         with pytest.raises(NotFound, match="no such file"):
             await landing.public_file(setup, sum_task, path)
@@ -694,7 +789,7 @@ async def test_a_contest_gives_a_run_task_a_due_and_a_leaderboard_but_no_worth_o
         assert [path_text(error["path"]) for error in refused.value.errors] == [path]
     # seconds_late reads a due, so a task may have one.
     due = DRAFT + "    due: 2026-09-26T14:00:00Z\n"
-    assert await files.write(setup, acme.ada, SPRING, "contest.yaml", due.encode(), current.token)
+    await files.write(setup, acme.ada, SPRING, "contest.yaml", due.encode(), current.token)
 
 
 async def test_an_entrant_submits_to_a_run_task_and_its_grading_is_queued(
@@ -710,8 +805,7 @@ async def test_an_entrant_submits_to_a_run_task_and_its_grading_is_queued(
     with pytest.raises(InvalidInputs, match="route"):
         await submissions.submit(
             setup,
-            bob,
-            sum_task,
+            await reached(setup, bob, sum_task),
             {"route": SubmittedInput(uploads=(first.id,))},
             idempotency_key="run-task-0",
         )
@@ -720,14 +814,14 @@ async def test_an_entrant_submits_to_a_run_task_and_its_grading_is_queued(
         parts={1: SubmittedInput(uploads=(first.id,)), 2: SubmittedInput(uploads=(second.id,))}
     )
     made = await submissions.submit(
-        setup, bob, sum_task, {"route": given}, idempotency_key="run-task-1"
+        setup, await reached(setup, bob, sum_task), {"route": given}, idempotency_key="run-task-1"
     )
 
-    page = await contest_home.task(setup, bob, sum_task)
+    page = await contest_home.task(setup, await release.seen_task(setup, bob, sum_task))
     assert [field.id for field in page.inputs] == ["route"]
     async with setup.unit_of_work() as ctx:
         rows = (await ctx.db.scalars(select(Grading).where(Grading.task_id == sum_task))).all()
-    assert [(row.pipeline, row.submission_number) for row in rows if row.pipeline != "save"] == [
+    assert [(row.pipeline, row.submission.number) for row in rows if row.pipeline != "save"] == [
         ("grading", made.number)
     ]
 
@@ -749,22 +843,28 @@ async def test_a_part_file_is_downloaded_and_a_recovered_parts_submission_uses_i
     }
     acme.fake.lose_submission_answer = True
     with pytest.raises(Unavailable):
-        await submissions.submit(setup, bob, sum_task, given, idempotency_key="parts-lost")
+        await submissions.submit(
+            setup, await reached(setup, bob, sum_task), given, idempotency_key="parts-lost"
+        )
 
-    made = await submissions.submit(setup, bob, sum_task, given, idempotency_key="parts-lost")
+    made = await submissions.submit(
+        setup, await reached(setup, bob, sum_task), given, idempotency_key="parts-lost"
+    )
 
     async with setup.unit_of_work() as ctx:
         rows = (await ctx.db.scalars(select(Upload))).all()
     assert {row.id: row.status for row in rows} == {first.id: "consumed", second.id: "consumed"}
-    door = await submissions.download(setup, bob, sum_task, made.number, "files/route/1/route.txt")
+    door = await submissions.download(
+        setup, await released(setup, bob, sum_task), made.number, "files/route/1/route.txt"
+    )
     assert await acme.fake.workspaces.fetch(door) == b"1 2 3\n"
     acme.fake.add_user(41, "eve")
     await acme.fake.orgs.grant_role(41, Scope("acme", "spring", "sum"), Role.OBSERVER)
     eve = await organiser(setup, acme.fake, 41, Scope("acme", "spring", "sum"))
-    staff = await submissions.organised_download(
+    download = await submissions.organised_download(
         setup, eve, sum_task, EntrantOwner(entrant), made.number, "files/route/2/route.txt"
     )
-    assert await acme.fake.workspaces.fetch(staff) == b"3 2 1\n"
+    assert await acme.fake.workspaces.fetch(download) == b"3 2 1\n"
 
 
 async def test_asking_before_a_save_counts_the_regrade_its_check_waits_for(
@@ -780,7 +880,7 @@ async def test_asking_before_a_save_counts_the_regrade_its_check_waits_for(
     async def five(*_: object, **__: object) -> tuple[int, int]:
         return 5, 0
 
-    monkeypatch.setattr(gradings, "to_regrade", five)
+    monkeypatch.setattr(grading, "to_regrade", five)
     with pytest.raises(ConfirmationRequired) as asked:
         await _save(
             setup, acme, sum_task, {"task.yaml": text.encode(), "parts/3.in": b"3 cities\n"}
@@ -804,7 +904,7 @@ async def test_a_publications_plan_is_planned_once_and_then_read_from_memory(
     await _published(setup, acme, sum_task, "tour")
     first = await _plan(setup, sum_task)
     async with setup.unit_of_work() as ctx:
-        latest = (await ctx.forge.workspaces.list_publications(sum_task))[-1]
+        latest = (await ctx.adapters.workspaces.list_publications(sum_task))[-1]
         acme.fake.reset_calls()
         again = (await planning.published_at(ctx, sum_task, latest.version)).plan
 

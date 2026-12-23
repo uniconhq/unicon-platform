@@ -6,7 +6,7 @@ import { ApiError, isApiError } from '@/api/problem';
  */
 const STALL_MS = 30_000;
 
-// The forge stores the file before answering, which can take minutes. The proxy waits as long.
+// Forgejo stores the file before answering, which can take minutes. The proxy waits as long.
 const ANSWER_MS = 300_000;
 
 function failed(cut = false): ApiError {
@@ -35,7 +35,7 @@ function onThisOrigin(url: string): string {
  * `XMLHttpRequest`, not `fetch`, for upload progress. Every refusal fails the
  * same way; where the upload stands is read back afterwards.
  */
-export async function sendToForge(
+export async function sendToForgejo(
   url: string,
   file: File,
   onShare: (share: number) => void,

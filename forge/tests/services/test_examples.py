@@ -1,16 +1,6 @@
-"""The examples of SIMPLER-CORE.md 9 and 10 and TASK-FORMAT.md 3.7, written
-from the blocks as the leaderboards note's 5.8 does, saved and scored end
-to end against the fake CI with result fixtures (stage 5, phase 5.9): the
-note's 5.9, Ana and Ben over ICPC's `a` and `b` with the hold from 4:00;
-islands with its checks, and the olympiad's `results` with `best_each`, a
-column reading a value not shown yet hidden before the reveal; cartpole with
-the course's `gradebook` and `cartpole_ranking`, the `search` mark entered
-from the grading queue and reaching its row only as its cell does;
-Kaggle's `house-prices`, one axis over its public and private split, each
-split's RMSE reported by the checker, ranked lowest first on two leaderboards,
-a malformed submission ranking nowhere while the rest still count; and a
-course keeping the best two of three homework with `sum_best`, beside a
-final that takes one submission.
+"""The worked examples, written from the blocks, saved and scored end to end
+against the fake CI with result fixtures: ICPC with a freeze, islands, cartpole,
+Kaggle's `house-prices`, and a course keeping the best two of three homework.
 """
 
 import uuid
@@ -29,7 +19,9 @@ from forge.domain.leaderboards import LeaderboardView, LeaderboardViewRow
 from forge.domain.roles import Role, Scope
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entries, hold, leaderboards, marks, planning, submissions
+from forge.services import submissions
+from forge.services.publications import planning
+from forge.services.results import entries, entry_queue, freeze, leaderboards, marks
 from forge.testing import FakeClock, register_entrant, workflow_files
 from tests.services.conftest import (
     RUNNING,
@@ -38,19 +30,20 @@ from tests.services.conftest import (
     checked,
     make_task,
     organiser,
+    reached,
     signed_in,
     upload,
     write_contest,
 )
-from tests.services.test_pipelines import (
+from tests.services.test_publication_checks import (
     CHECK_FILES,
     CHECKS,
     _checks_run,
     _ended,
+    _observer,
     _rows,
-    _staff,
 )
-from tests.services.test_run_read import CODE, _report, _save
+from tests.services.test_read_artifacts import CODE, _report, _save
 from tests.services.test_run_task_saves import CARTPOLE_DATA, ISLANDS_DATA, TASKS
 from tests.test_leaderboards import GRADEBOOK, ICPC, OLYMPIAD
 
@@ -107,7 +100,7 @@ scoring:
     after_deadline:
       values: [private]
 """
-"""TASK-FORMAT.md 3.7's Kaggle task: one axis over the two splits, each
+"""The Kaggle task: one axis over the two splits, each
 split's RMSE a value, the public one shown during the contest."""
 HOUSE_DATA = {"answers/public.csv": b"1,100\n", "answers/private.csv": b"2,200\n"}
 KAGGLE_LEADERBOARDS = """\
@@ -148,11 +141,11 @@ leaderboards:
     sort: [{private: asc}, {at: asc}]
     display: [private, at]
 """
-"""The leaderboards note's two Kaggle leaderboards, lowest first: the public
+"""Two Kaggle leaderboards, lowest first: the public
 one by each row's best public RMSE, the private one by the better of
 its marked submissions' private RMSE, or, with none marked, the private
 RMSE of its best public submission; each pick skipping a submission
-with no RMSE, as its `missing` says (stage 5 section 6, item 127)."""
+with no RMSE, as its `missing` says."""
 
 GRADES = """\
 tasks:
@@ -207,7 +200,7 @@ SEARCH = _judged(
     "    score: {block: entered, at_least: 0, at_most: 1}\n",
     "    always:\n      values: [score]\n      runs: [{of: all, fields: [verdict, score]}]\n",
 )
-"""A search assignment marked by hand: its score a mark from 0 to 1 staff
+"""A search assignment marked by hand: its score a mark from 0 to 1 a manager
 enter, its tests shown with it."""
 CARTPOLE_TEXT = TASKS["cartpole"][0]
 
@@ -276,7 +269,7 @@ async def _submit(
     if field == "code":
         given["language"] = SubmittedInput(value="python")
     submitted = await submissions.submit(
-        setup, session, task, given, idempotency_key=uuid.uuid4().hex
+        setup, await reached(setup, session, task), given, idempotency_key=uuid.uuid4().hex
     )
     await setup.settle()
     [row] = [each for each in await _rows(setup, "grading") if each.status != GradingStatus.DONE]
@@ -352,7 +345,7 @@ def _hidden(row: LeaderboardViewRow) -> list[str]:
 
 
 def _places(leaderboard: LeaderboardView) -> list[tuple[str, int | None, int]]:
-    return [(row.name, row.place, row.held) for row in leaderboard.rows]
+    return [(row.name, row.place, row.frozen) for row in leaderboard.rows]
 
 
 async def _leaderboard(setup: Setup, session: Any, key: str) -> LeaderboardView:
@@ -360,15 +353,15 @@ async def _leaderboard(setup: Setup, session: Any, key: str) -> LeaderboardView:
     return leaderboard
 
 
-async def test_ana_and_ben_rank_over_a_and_b_as_the_note_writes_through_the_hold(
+async def test_ana_and_ben_rank_over_a_and_b_through_the_freeze(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
-    # The leaderboards note's 5.9: a contest from 10:00 to 15:00, its
-    # hold from 14:00, 4:00 into it, until staff end it.
+    # A contest from 10:00 to 15:00, its freeze from 14:00, 4:00 into it,
+    # until a manager ends it.
     clock.set(at(10, 5))
     await _workflows(acme)
-    held = ICPC.replace("2026-06-01T13:00:00Z", "2026-09-26T14:00:00Z")
-    await write_contest(acme.fake, BASE + held)
+    frozen = ICPC.replace("2026-06-01T13:00:00Z", "2026-09-26T14:00:00Z")
+    await write_contest(acme.fake, BASE + frozen)
     a = await _task(setup, acme, "a", SOLVED)
     b = await _task(setup, acme, "b", SOLVED)
     ana = await _entrant(setup, acme, 20, "ana")
@@ -378,20 +371,20 @@ async def test_ana_and_ben_rank_over_a_and_b_as_the_note_writes_through_the_hold
     for minute, result in ((10, _tests(3)), (15, _tests(0, compiled=False)), (21, _tests(4))):
         clock.set(at(10, minute))
         await _submit(setup, acme, ana, a, result)
-    # Ben: `b` accepted at 4:30, after the hold's `from`.
+    # Ben: `b` accepted at 4:30, after the freeze's `from`.
     clock.set(at(14, 30))
     await _submit(setup, acme, ben, b, _tests(4))
     clock.set(at(14, 40))
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
-    as_staff = await _leaderboard(setup, staff, "standings")
+    as_organiser = await _leaderboard(setup, observer, "standings")
     as_ben = await _leaderboard(setup, ben, "standings")
     as_ana = await _leaderboard(setup, ana, "standings")
 
-    # Staff: one solve each; Ana's a_tries is 1, the compile error no
+    # Organisers: one solve each; Ana's a_tries is 1, the compile error no
     # try, and her a_time 21 + 20 = 41; Ben's 270; Ana first.
-    assert _places(as_staff) == [("ana", 1, 0), ("ben", 2, 0)]
-    first, second = as_staff.rows
+    assert _places(as_organiser) == [("ana", 1, 0), ("ben", 2, 0)]
+    first, second = as_organiser.rows
     assert _numbers(first) == {
         "solved": 1,
         "penalty": 41,
@@ -410,22 +403,22 @@ async def test_ana_and_ben_rank_over_a_and_b_as_the_note_writes_through_the_hold
         "b_tries": 0,
         "b_time": 270,
     }
-    # Ben reads both rows live as staff do: the task shows compiled, so
+    # Ben reads both rows live as organisers do: the task shows compiled, so
     # the tries, the times and the penalty that read it are shown to
-    # everyone (stage 5 section 6, item 124).
-    assert _places(as_ben) == _places(as_staff)
-    assert [_numbers(row) for row in as_ben.rows] == [_numbers(row) for row in as_staff.rows]
+    # everyone.
+    assert _places(as_ben) == _places(as_organiser)
+    assert [_numbers(row) for row in as_ben.rows] == [_numbers(row) for row in as_organiser.rows]
     assert [_hidden(row) for row in as_ben.rows] == [[], []]
-    # Ana sees Ben's `b` results empty: 0 solved and one held, and herself
+    # Ana sees Ben's `b` results empty: 0 solved and one frozen, and herself
     # first.
     assert _places(as_ana) == [("ana", 1, 0), ("ben", 2, 1)]
     assert _numbers(as_ana.rows[1]) == dict.fromkeys(_numbers(as_ana.rows[1]), 0)
-    assert as_ana.held_from == at(14, 0)
+    assert as_ana.frozen_from == at(14, 0)
 
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
-    assert await hold.end_hold(setup, manager, SPRING, confirmed=True)
+    assert await freeze.end_freeze(setup, manager, SPRING, confirmed=True)
 
-    # The hold ended: every viewer sees what Ben saw.
+    # The freeze ended: every viewer sees what Ben saw.
     for session in (ana, ben, None):
         leaderboard = await _leaderboard(setup, session, "standings")
         assert _places(leaderboard) == _places(as_ben)
@@ -456,7 +449,7 @@ async def test_islands_with_its_checks_ranks_on_the_olympiad_leaderboard_by_the_
     await _submit(setup, acme, ben, islands, one_wrong)
     clock.set(at(12, 0))
     await _submit(setup, acme, ana, islands, _islands({**samples, "r3": 1, "r4": 1}))
-    staff = await _staff(setup, acme)
+    observer = await _observer(setup, acme)
 
     # Before the reveal the total, st1 and st2 are shown to no entrant, so
     # the column reading them has no number on any row, not points so far,
@@ -467,8 +460,8 @@ async def test_islands_with_its_checks_ranks_on_the_olympiad_leaderboard_by_the_
     assert [_numbers(row) for row in before.rows] == [{"islands_score": None}] * 2
     assert [_hidden(row) for row in before.rows] == [["islands_score"], []]
     assert before.dropped == ("islands_score",)
-    # Staff read every value at once.
-    assert [_numbers(row) for row in (await _leaderboard(setup, staff, "results")).rows] == [
+    # Organisers read every value at once.
+    assert [_numbers(row) for row in (await _leaderboard(setup, observer, "results")).rows] == [
         {"islands_score": 100},
         {"islands_score": 40},
     ]
@@ -503,7 +496,7 @@ async def test_the_course_gradebook_reads_cartpole_and_the_search_mark_entered_f
     ranking = await _leaderboard(setup, None, "cartpole_ranking")
     assert _places(ranking) == [("ana", 1, 0), ("ben", 2, 0)]
     assert [_numbers(row) for row in ranking.rows] == [{"reward": 500}, {"reward": 237}]
-    # Ana reads her own gradebook row, with no place (item 86): no mark
+    # Ana reads her own gradebook row, with no place: no mark
     # yet, so search_mark is 0, and cartpole counts in full, 500 being
     # past 475.
     [mine] = (await _leaderboard(setup, ana, "gradebook")).rows
@@ -514,16 +507,18 @@ async def test_the_course_gradebook_reads_cartpole_and_the_search_mark_entered_f
     # the gradebook's search_mark and the total reading it, and a manager enters its mark there.
     clock.set(at(15, 5))
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
-    [row] = await entries.queue(setup, manager, search)
+    [row] = await entry_queue.queue(setup, manager, search)
     assert (row.name, row.submissions) == (
         "ana",
         (
-            entries.Queued(
-                1, (("gradebook", "search_mark"), ("gradebook", "total")), (("score", None),)
+            entry_queue.Queued(
+                1,
+                (("gradebook", "search_mark"), ("gradebook", "total")),
+                (entry_queue.QueuedMark("score", None, Fraction(0), Fraction(1)),),
             ),
         ),
     )
-    await entries.enter(setup, manager, search, row.owner, 1, "score", "0.8")
+    await entries.enter(setup, manager, search, row.owner, 1, "score", "0.8", seen=None)
 
     [mine] = (await _leaderboard(setup, ana, "gradebook")).rows
     assert _numbers(mine) == {

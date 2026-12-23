@@ -5,7 +5,7 @@ type Schemas = components['schemas'];
 
 /**
  * An entrant reads the gradebook, one row and no place, and ICPC while a
- * hold is on. The API is stubbed.
+ * freeze is on. The API is stubbed.
  */
 
 const ENTRANT = '0e000000-0000-4000-8000-000000000007';
@@ -25,14 +25,14 @@ const GRADEBOOK = {
   ],
   sort: [{ column: 'points', way: 'desc' }],
   dropped: [],
-  staff: false,
-  held_from: null,
+  as_organiser: false,
+  frozen_from: null,
   rows: [
     {
       place: null,
       grading: null,
-      held: 0,
-      row: { entrant: ENTRANT, name: 'carol' },
+      frozen: 0,
+      entrant: { id: ENTRANT, name: 'carol' },
       cells: [
         {
           column: 'points',
@@ -57,14 +57,14 @@ const ICPC = {
   ],
   sort: [{ column: 'solved', way: 'desc' }],
   dropped: [],
-  staff: false,
-  held_from: '2030-10-01T13:00:00Z',
+  as_organiser: false,
+  frozen_from: '2030-10-01T13:00:00Z',
   rows: [
     {
       place: 1,
       grading: null,
-      held: 3,
-      row: { entrant: ENTRANT, name: 'carol' },
+      frozen: 3,
+      entrant: { id: ENTRANT, name: 'carol' },
       cells: [
         {
           column: 'solved',
@@ -118,7 +118,7 @@ async function stub(page: Page) {
   );
 }
 
-test('an entrant reads the gradebook and ICPC during a hold', async ({ page }) => {
+test('an entrant reads the gradebook and ICPC during a freeze', async ({ page }) => {
   await stub(page);
   await page.goto('/contests/acme/spring/leaderboards');
 
@@ -132,6 +132,42 @@ test('an entrant reads the gradebook and ICPC during a hold', async ({ page }) =
   );
 
   const icpc = page.getByRole('table', { name: 'ICPC' });
-  await expect(icpc.getByRole('row', { name: /carol/ })).toContainText('3 held');
-  await expect(page.getByText(/Held from /)).toBeVisible();
+  await expect(icpc.getByRole('row', { name: /carol/ })).toContainText(
+    '3 since the freeze',
+  );
+  await expect(page.getByText(/^Frozen since /)).toBeVisible();
+});
+
+test('on a phone a leaderboard of many columns scrolls, not the page', async ({
+  page,
+}) => {
+  await stub(page);
+  const names = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'solved', 'penalty'];
+  const wide: Schemas['Leaderboard'] = {
+    ...ICPC,
+    headers: ICPC.headers.flatMap((header) =>
+      names.map((name) => ({ ...header, name })),
+    ),
+    rows: ICPC.rows.map((row) => ({
+      ...row,
+      cells: row.cells.flatMap((cell) =>
+        names.map((column) => ({ ...cell, column, number: '100' })),
+      ),
+    })),
+  };
+  await page.route('**/api/v1/orgs/acme/contests/spring/leaderboards', (route) =>
+    json(route, [wide]),
+  );
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/contests/acme/spring/leaderboards');
+
+  const last = page.getByRole('columnheader', { name: 'penalty' });
+  await expect(last).toBeAttached();
+  expect(
+    await page
+      .locator('html')
+      .evaluate((el: { scrollWidth: number }) => el.scrollWidth),
+  ).toBeLessThanOrEqual(375);
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport({ ratio: 1 });
 });

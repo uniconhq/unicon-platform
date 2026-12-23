@@ -1,14 +1,12 @@
 #!/bin/sh
-# One Postgres server, two databases, two roles: forgejo and unicon. Each
-# role owns exactly its own database and can reach no other.
+# Each role owns exactly its own database and can reach no other.
 #
 # Never one shared database. Forgejo runs its own migrations and already owns
-# tables called user, team, org and session, and its state is only half in the
-# database anyway. Unicon never reads Forgejo tables directly.
+# tables called user, team, org and session. Unicon never reads Forgejo tables
+# directly.
 #
 # The Postgres entrypoint runs this once, on the first start of an empty data
-# directory. Changing a password in .env afterwards does not change it here;
-# use ALTER ROLE, or throw the volume away.
+# directory; bootstrap re-applies the role passwords from .env on every run.
 set -eu
 
 create_database() {

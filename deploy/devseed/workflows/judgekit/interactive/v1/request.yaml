@@ -1,6 +1,6 @@
 # judgekit/interactive@v1, request.yaml: one run of an entrant's program
 # against the task's judge, the two steps linked both ways, and the verdict
-# the verdict script gives from how each ended. The format is TASK-FORMAT.md 1.3.
+# the verdict script gives from how each ended.
 inputs:
   code:
     type: folder

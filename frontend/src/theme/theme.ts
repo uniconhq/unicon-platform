@@ -2,7 +2,7 @@ import { createTheme, type MantineColorsTuple } from '@mantine/core';
 import type { Colour } from '@/api/types';
 
 /**
- * The design handoff's colours, type scale and radii, decided values. The
+ * The design's colours, type scale and radii, decided values. The
  * status tones are keyed by the outcome colours the server sends.
  */
 
@@ -136,7 +136,6 @@ export type UniconThemeOther = {
 };
 
 declare module '@mantine/core' {
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   export interface MantineThemeOther extends UniconThemeOther {}
 }
 
@@ -213,7 +212,7 @@ export const theme = createTheme({
   fontFamilyMonospace: '"JetBrains Mono Variable", "JetBrains Mono", monospace',
 
   /**
-   * The handoff's type scale in Mantine's own five slots. Mantine's defaults
+   * The type scale in Mantine's own five slots. Mantine's defaults
    * are a different ladder, and every component it draws for you reads them.
    *
    *   xs 12  mono: code, statuses, ids

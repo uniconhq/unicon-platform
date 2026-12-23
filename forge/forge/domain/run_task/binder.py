@@ -12,12 +12,13 @@ from forge.domain.definitions import (
     Form,
     Part,
     TaskDefinition,
+    form_limits,
     form_problems,
 )
 from forge.domain.port_values import scalar_to_text, type_in_words
 from forge.domain.primitives import Port
-from forge.domain.program_manifest import EXEC_OWN_NAMES, PROGRAM_FILE, parse_program
-from forge.domain.run_task.models import EntrantInput, ProgramValue, Run, RunsFile
+from forge.domain.program_manifest import PROGRAM_FILE, exec_own_names, parse_program
+from forge.domain.run_task.models import EntrantInput, ProgramValue, Run
 from forge.domain.run_task.records import MOST_RUNS
 from forge.domain.run_task.show_rules import (
     ShowNames,
@@ -52,9 +53,7 @@ from forge.domain.yaml_models import InvalidDefinition, Path, Problem, is_number
 
 
 def manifest_inputs(checked: RunWorkflowCheck) -> set[str]:
-    """Every workflow input wired into a manifest port, whose `program.yaml`
-    the task's save reads.
-    """
+    """Their `program.yaml` is read by the task's save."""
     return {
         program.manifest.input
         for step in checked.steps.values()
@@ -76,10 +75,10 @@ class _Binder:
         self.checked = checked
         self.paths = paths
         self.problems: list[Problem] = []
+        self.refused: list[Problem] = []
         self.settings: dict[str, object] = {}
         self.entrant: dict[str, EntrantInput] = {}
         self.where: dict[str, Path] = {}
-        """Where in the request each workflow input is filled."""
         self.repeated: dict[str, list[object]] = {}
         """Each input set for each run, with its values in the runs' order."""
         self.ids: dict[str, str] = {}
@@ -87,7 +86,10 @@ class _Binder:
     def refuse(self, at: Path, message: str) -> None:
         self.problems.append(Problem(path=at, message=message))
 
-    # 8.1: inputs
+    def refuse_at_save(self, at: Path, message: str) -> None:
+        self.refused.append(Problem(path=at, message=message))
+
+    # inputs
 
     def bind(self) -> None:
         declared = self.workflow.inputs
@@ -142,6 +144,8 @@ class _Binder:
         for path, message in problems:
             self.refuse((*at, ENTRANT, *path), message)
         details = Form() if problems else Form.model_validate(form)
+        for path, message in form_limits(details):
+            self.refuse_at_save((*at, ENTRANT, *path), message)
         parts = details.parts or []
         # A form refused still counts its parts, so the runs are checked against them.
         given = form.get("parts")
@@ -156,8 +160,6 @@ class _Binder:
         )
 
     def _per_run(self) -> None:
-        """Each input set for each run: a task's value per run, checked as
-        `inputs` checks it, or the number of the entrant's part it runs."""
         declared = self.workflow.inputs
         rows = self.task.runs
         for name in self.task.columns:
@@ -194,8 +196,6 @@ class _Binder:
                 )
 
     def _parts_run(self, name: str, entrant: EntrantInput) -> None:
-        """Each run's part of the entrant input `name`, a number from 1,
-        and every part taken by some run."""
         if not entrant.parts:
             first = next(index for index, row in enumerate(self.task.runs) if name in row)
             self.refuse(
@@ -224,22 +224,20 @@ class _Binder:
                     f"No run takes part {number} of {name}. Give it a run, or remove it.",
                 )
 
-    # 8.2: the runs
+    # the runs
 
     def make_runs(self) -> list[Run]:
-        """One run per entry of `runs`, in their order, or one run of an empty
-        key for a task that lists none, each with its id, a hash of its key;
-        none while an entry is refused."""
+        """One run of an empty key for a task that lists none; none while an
+        entry is refused."""
         if self.problems:
             return []
         rows = self.task.runs
         if len(rows) > MOST_RUNS:
-            self.refuse(
+            self.refuse_at_save(
                 ("runs",),
                 f"These are {len(rows)} runs, and a task can have at most {MOST_RUNS}. Give "
                 "fewer runs.",
             )
-            return []
         # In the workflow's order, as the request reads back from grade.yml.
         columns = [name for name in self.workflow.inputs if name in self.task.columns]
         seen: dict[str, int] = {}
@@ -260,7 +258,7 @@ class _Binder:
         self.ids = {run.canonical: run.id for run in runs}
         return runs
 
-    # 9.1: groups
+    # groups
 
     def groups(self, runs: Sequence[Run]) -> dict[str, tuple[str, ...]]:
         found: dict[str, tuple[str, ...]] = {ALL: tuple(run.id for run in runs)}
@@ -312,9 +310,9 @@ class _Binder:
                 return "Give each value as text, a number or true or false."
         return None
 
-    # 9.2 and 9.5: names and values
+    # names and values
 
-    def scoring(self, runs: Sequence[Run], manifests: Mapping[str, bytes]) -> ValuesCheck:
+    def scoring(self, manifests: Mapping[str, bytes]) -> ValuesCheck:
         scoring = self.task.scoring
         for path, message in check_names(scoring.groups, scoring.values):
             self.refuse(("scoring", *path), message)
@@ -335,10 +333,8 @@ class _Binder:
         self, manifests: Mapping[str, bytes]
     ) -> tuple[dict[str, str | None], set[str], dict[str, tuple[str, ...]]]:
         """Each column of a run, none for a number a fold may read and the
-        reason for any other; the columns that are text a formula may read:
-        the text of an input set for each run, and an outcome, read as its
-        word; and each outcome column's words. A step's text output is shown
-        with the run and is not among them.
+        reason for any other. A step's text output is shown with the run and
+        is not among the texts a formula may read.
         """
         columns: dict[str, str | None] = {}
         texts: set[str] = set()
@@ -370,8 +366,7 @@ class _Binder:
         return columns, texts, words
 
     def _deferred_port(self, report: ResolvedReport, manifests: Mapping[str, bytes]) -> Port | None:
-        """The type a value of a manifest the task gives has, in the first
-        file the task fills it with that reads and declares it; two files that
+        """Read from the first file that declares it; two files that
         disagree are refused at `manifest_types`.
         """
         program = report.made_by
@@ -394,11 +389,8 @@ class _Binder:
         manifests: Mapping[str, bytes],
         values: ValuesCheck,
     ) -> dict[str, ProgramValue]:
-        """Each value's `exec` program, its blocks checked (`values`): its
-        folder one of the task's, holding a `program.yaml` that declares
-        one value, a number that is never left out, with which way is
-        better; and its group holding runs. A value whose blocks were
-        refused is left out, so each mistake is said once.
+        """A value whose blocks were refused is left out, so each mistake is
+        said once.
         """
         scoring = self.task.scoring
         refused = {path[1] for path, _ in values.problems if len(path) > 1 and path[0] == "values"}
@@ -434,7 +426,7 @@ class _Binder:
                 )
                 continue
             try:
-                read = parse_program(text, path, own_names=EXEC_OWN_NAMES)
+                read = parse_program(text, path, own_names=exec_own_names())
             except InvalidDefinition as invalid:
                 self.refuse((*at, "program"), f"{path} does not read: {invalid.detail}")
                 continue
@@ -467,7 +459,7 @@ class _Binder:
             )
         return found
 
-    # 9.4: show
+    # show
 
     def show(self, manifests: Mapping[str, bytes]) -> None:
         scoring = self.task.scoring
@@ -478,10 +470,9 @@ class _Binder:
                 if name in SHOWN_FACTS:
                     problem = _compiled_later(moment, scoring, self.repeated)
                     if problem is not None:
-                        self.refuse(("scoring", "show", moment, "outputs", index), problem)
+                        self.refuse_at_save(("scoring", "show", moment, "outputs", index), problem)
 
     def show_names(self, manifests: Mapping[str, bytes]) -> ShowNames:
-        """What the task's `show` may name, as the task binds its workflow."""
         outputs: dict[str, bool | None] = {}
         for name, report in self.checked.reports.items():
             port = report.port or self._deferred_port(report, manifests)
@@ -496,7 +487,7 @@ class _Binder:
             outputs=outputs,
         )
 
-    # 8.1, kept: limits, manifests
+    # limits, manifests
 
     def limits(self, runs: Sequence[Run]) -> None:
         for name, uses in self.checked.uses.items():
@@ -522,7 +513,7 @@ class _Binder:
                 continue
             blamed = next((origin for origin in (first[1], second[1]) if origin is not None), None)
             at = self.where.get(blamed, ("inputs",)) if blamed is not None else ("inputs",)
-            self.refuse(
+            self.refuse_at_save(
                 at,
                 f"{order.longer} is given a manifest, so it judges, and needs a longer wall "
                 f"time limit than {order.shorter}: {scalar_to_text(first[0])} seconds is not "
@@ -533,9 +524,6 @@ class _Binder:
             return
 
     def _wall(self, limit: WallLimit, run: Run) -> tuple[int | Decimal, str | None] | None:
-        """The wall time limit `limit` is in `run`, and the input it comes
-        from.
-        """
         if isinstance(limit.limit, str):
             found = self._input_number(limit.limit, run)
         else:
@@ -549,11 +537,7 @@ class _Binder:
         assert isinstance(value, int | Decimal)
         return value, name
 
-    def manifests(self, runs: Sequence[Run], manifests: Mapping[str, bytes]) -> None:
-        """A manifest the task gives: never the entrant's, each file there
-        and reading, and each value the workflow reads of it declared, of
-        a type its port takes.
-        """
+    def manifests(self, manifests: Mapping[str, bytes]) -> None:
         entrant = sorted(manifest_inputs(self.checked) & set(self.entrant))
         for name in entrant:
             self.refuse(
@@ -571,9 +555,8 @@ class _Binder:
             if program is None or not isinstance(program.manifest, InputManifest):
                 continue
             name = program.manifest.input
-            for path in self._filled_with(name):
+            for path, at in self._filled_at(name).items():
                 read = _read_manifest(path, manifests, program)
-                at = self.where.get(name, ("inputs", name))
                 if read is None:
                     self._unread(at, path, manifests, program)
                     continue
@@ -630,9 +613,9 @@ class _Binder:
                     )
 
     def manifest_types(self, manifests: Mapping[str, bytes]) -> None:
-        """Every value of the files the task fills one manifest with has one
-        type in all of them, whether or not the workflow reads it: the step
-        declares each value once, as one output of every run.
+        """A value has one type in all the files, whether or not the
+        workflow reads it: the step declares each value once, as one output of
+        every run.
         """
         for step in self.checked.steps.values():
             for program in [step.program, *step.programs.values()]:
@@ -699,15 +682,10 @@ class _Binder:
                     )
 
     def manifest_outputs(self, manifests: Mapping[str, bytes]) -> dict[str, dict[str, Port]]:
-        """Each step's outputs that a manifest the task gives declares, keyed
-        as the step writes them, `<program>.<value>` for one of its
-        programs: every value of every file the task fills the manifest
-        with, of the one type `manifest_types` holds them to. A value is
-        optional where the file says so or one of those files leaves it
-        out, and every value of one of the step's programs, read however
-        the program ended, as a manifest of the workflow's
-        makes them (`run_workflow._outputs`); the step's own program's are
-        not.
+        """Keyed `<program>.<value>` for one of the step's programs. A value
+        is optional where the file says so or one of those files leaves it
+        out, and every value of one of the step's programs is, read however
+        the program ended; the step's own program's are not.
         """
         found: dict[str, dict[str, Port]] = {}
         for step in self.checked.steps.values():
@@ -744,17 +722,23 @@ class _Binder:
                 self.refuse(at, f"{path}{where}: {problem['message']}")
 
     def _filled_with(self, name: str) -> list[str]:
-        """The task files an input is filled with, once or in each run."""
+        return sorted(self._filled_at(name))
+
+    def _filled_at(self, name: str) -> dict[str, Path]:
+        """At the place a problem with it is shown, so a bad file given in
+        one run lands on that run's row."""
         value = self.settings.get(name)
         if isinstance(value, str):
-            return [value]
-        return sorted({each for each in self.repeated.get(name, []) if isinstance(each, str)})
+            return {value: self.where.get(name, ("inputs", name))}
+        found: dict[str, Path] = {}
+        for index, each in enumerate(self.repeated.get(name, [])):
+            if isinstance(each, str):
+                found.setdefault(each, ("runs", index, name))
+        return dict(sorted(found.items()))
 
-    # #504: what the entrant could set
+    # what the entrant could set
 
     def self_reported(self) -> dict[str, frozenset[str]]:
-        """Each column the entrant could set, with the entrant inputs that
-        let them."""
         entrant = frozenset(self.entrant)
         marks: dict[str, frozenset[str]] = {}
         for name, report in self.checked.reports.items():
@@ -768,8 +752,6 @@ class _Binder:
         return marks
 
     def shared_box(self) -> bool:
-        """Whether the entrant's code runs in the same box as a program
-        given the organiser's manifest, such as a harness."""
         entrant = frozenset(self.entrant)
         return any(
             program.manifest is not None and bool(program.controlled_by & entrant)
@@ -777,29 +759,24 @@ class _Binder:
             for program in (step.program, *step.programs.values())
         )
 
-    # 8.1, kept: the entrant's inputs once anyone has submitted
+    # the entrant's inputs once anyone has submitted
 
-    def entrant_kept(self, previous: RunsFile) -> None:
-        now = {name: (each.type, each.parts) for name, each in self.entrant.items()}
-        for name in sorted(previous.entrant.keys() | now.keys()):
-            then, given = previous.entrant.get(name), now.get(name)
-            if then == given:
-                continue
+    def entrant_kept(self, previous: Mapping[str, EntrantInput]) -> None:
+        for name in sorted(previous.keys() | self.entrant.keys()):
+            then, given = previous.get(name), self.entrant.get(name)
             at = self.where.get(name, ("inputs",))
             if then is None:
                 said = f"{name} was not the entrant's"
             elif given is None:
                 said = f"{name} was the entrant's"
-            elif then[0] != given[0]:
-                said = f"{name} was {type_in_words(then[0])}"
+            elif then.type != given.type:
+                said = f"{name} was {type_in_words(then.type)}"
+            elif (then.parts is None) == (given.parts is None):
+                continue  # more or fewer parts keeps each part's layout
+            elif then.parts is None:
+                said = f"{name} was given once"
             else:
-                said = (
-                    f"{name} was given once"
-                    if then[1] is None
-                    else f"{name} was given in {then[1]} parts"
-                )
-                if given[1] is not None and then[1] is not None:
-                    continue  # more or fewer parts keeps each part's layout
+                said = f"{name} was given in {then.parts} parts"
             self.refuse(
                 at,
                 f"{said}, and entrants have submitted, so which inputs are theirs, and of what "
@@ -808,8 +785,6 @@ class _Binder:
 
 
 def _part_details(form: Form) -> tuple[tuple[str | None, int], ...] | None:
-    """Each part's title and largest size, the input's own when the part
-    gives none, or none when no part gives either."""
     parts = form.parts or []
     if all(part.title is None and part.max_size is None for part in parts):
         return None
@@ -820,5 +795,4 @@ def _part_details(form: Form) -> tuple[tuple[str | None, int], ...] | None:
 
 
 def _part_number(value: object, parts: int) -> bool:
-    """Whether `value` is the number of one of `parts` parts."""
     return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= parts

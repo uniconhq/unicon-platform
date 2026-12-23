@@ -1,28 +1,22 @@
-"""Every main request path runs on a pool of one connection. A request that
-asked for a second connection while it held the first would wait on the
-pool for a second and fail, so these tests fail on any path that nests a
-checkout, which under load locks the whole platform up: sign-in, the guard
-with and without a refresh, `/me`, the list of contests, a contest's home,
-a task's page, an upload's slot, door and completion, a submit and the
-start of its grading after the commit, reading it back, the organiser's
-guard and their list of gradings, and a credential the forge refuses.
-Each request is the guard's `identity.current` and then one action, the way
-the backend calls them. A first upload slot holds no connection at all
-while the forge makes the person's place, which takes it seconds.
+"""Every main request path runs on a pool of one connection, so these tests
+fail on any path that nests a checkout, which under load locks the whole
+platform up.
 """
 
+import asyncio
 import hashlib
+import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-import sqlalchemy.exc
 from sqlalchemy import text
 
-from forge.adapters.fakes import FakeForge
-from forge.domain.errors import SessionExpired
+from forge.adapters.fakes import FakeAdapters
+from forge.db.engine import POOL_SIZE, PoolSize
+from forge.domain.errors import NotReady, SessionExpired
 from forge.domain.keys import key_from_name
 from forge.domain.roles import Role
 from forge.domain.sessions import Session
@@ -31,37 +25,36 @@ from forge.runtime.setup import Setup
 from forge.services import (
     access,
     contest_home,
-    gradings,
+    grading,
     identity,
     landing,
+    locks,
+    release,
     sign_in,
     submissions,
     uploads,
 )
+from forge.services.submissions import submitting
+from forge.services.turns import Turns
 from forge.settings import Settings
-from forge.testing import CALLBACK_PATH, FakeClock
-from tests.services.conftest import SPRING, Acme, Entered
+from forge.testing import CALLBACK_PATH, FakeClock, register_entrant
+from tests.services.conftest import SPRING, Acme, Entered, reached, released, signed_in, upload
 
 SOURCE = b"print(1)\n"
 
 
 @pytest.fixture
-async def one(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncIterator[Setup]:
-    """A setup over the same database and forge whose pool holds exactly one
+async def one(settings: Settings, fake: FakeAdapters, clock: FakeClock) -> AsyncIterator[Setup]:
+    """A setup over the same database and fakes whose pool holds exactly one
     connection and waits one second for it.
     """
     built = Setup.build(
-        settings.model_copy(
-            update={
-                "database_pool_size": 1,
-                "database_pool_overflow": 0,
-                "database_pool_wait": timedelta(seconds=1),
-            }
-        ),
+        settings,
         callback_path=CALLBACK_PATH,
-        forge=fake,
+        adapters=fake,
         clock=clock,
         keys=key_from_name,
+        pool=PoolSize(kept=1, overflow=0, wait=timedelta(seconds=1)),
     )
     try:
         yield built
@@ -69,7 +62,7 @@ async def one(settings: Settings, fake: FakeForge, clock: FakeClock) -> AsyncIte
         await built.stop()
 
 
-async def test_signing_in_and_reading_who_one_is(one: Setup, fake: FakeForge) -> None:
+async def test_signing_in_and_reading_who_one_is(one: Setup, fake: FakeAdapters) -> None:
     started = sign_in.start("/", setup=one)
     query = parse_qs(urlsplit(fake.consent_redirect(started.url)).query)
 
@@ -88,7 +81,7 @@ async def test_signing_in_and_reading_who_one_is(one: Setup, fake: FakeForge) ->
     assert me.degraded is False
 
 
-async def test_a_contestants_whole_path_to_a_graded_submission(
+async def test_an_entrants_whole_path_to_a_graded_submission(
     one: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     clock.advance(timedelta(minutes=57))
@@ -99,16 +92,15 @@ async def test_a_contestants_whole_path_to_a_graded_submission(
     listed = await contest_home.contests(one, await guard())
     assert [summary.contest for summary in listed] == [SPRING]
     assert await landing.contests(one)
-    home = await contest_home.home(one, await guard(), SPRING)
+    home = await contest_home.home(one, await release.seen(one, await guard(), SPRING))
     assert [entry.task for entry in home.tasks] == [entered.task]
-    page = await contest_home.task(one, await guard(), entered.task)
+    page = await contest_home.task(one, await release.seen_task(one, await guard(), entered.task))
     assert page.task == entered.task
     assert acme.fake.refreshes == 1
 
     slot = await uploads.slot(
         one,
-        await guard(),
-        entered.task,
+        await reached(one, await guard(), entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),
@@ -116,19 +108,18 @@ async def test_a_contestants_whole_path_to_a_graded_submission(
     )
     door = await uploads.door(one, await guard(), slot.id, length=len(SOURCE))
     acme.fake.uploads.send(door.path, door.authorization, SOURCE)
-    await uploads.complete(one, await guard(), entered.task, slot.id)
+    await uploads.complete(one, await reached(one, await guard(), entered.task), slot.id)
 
     made = await submissions.submit(
         one,
-        await guard(),
-        entered.task,
+        await reached(one, await guard(), entered.task),
         {
             "code": SubmittedInput(uploads=(slot.id,)),
             "language": SubmittedInput(value="python"),
         },
         idempotency_key="one-connection",
     )
-    [read] = await submissions.mine(one, await guard(), entered.task)
+    [read] = await submissions.mine(one, await released(one, await guard(), entered.task))
     assert read.number == made.number
     assert made.grading is not None
     assert [call.arguments["grading"] for call in acme.fake.calls_to("start")] == [made.grading.id]
@@ -140,10 +131,10 @@ async def test_an_organiser_reads_the_gradings_of_a_task(
     session = await identity.current((await _ada(one, acme)).id, setup=one)
     manager = await access.organiser_at(one, session, Role.MANAGER, "acme", "spring", "sum")
 
-    assert await gradings.list_gradings(one, manager, entered.task) is not None
+    assert await grading.list_gradings(one, manager, entered.task) is not None
 
 
-async def test_a_credential_the_forge_refuses_ends_the_session_on_one_connection(
+async def test_a_credential_the_git_host_refuses_ends_the_session_on_one_connection(
     one: Setup, acme: Acme
 ) -> None:
     session = await _ada(one, acme)
@@ -172,12 +163,62 @@ async def _ada(one: Setup, acme: Acme) -> Session:
 async def test_the_pool_of_one_refuses_a_second_connection_while_one_is_held(one: Setup) -> None:
     async with one.unit_of_work() as outer:
         await outer.db.execute(text("select 1"))
-        with pytest.raises(sqlalchemy.exc.TimeoutError):
+        with pytest.raises(NotReady, match="Try again"):
             async with one.unit_of_work() as inner:
                 await inner.db.execute(text("select 1"))
 
 
-async def test_a_first_slot_holds_no_connection_while_the_forge_makes_the_place(
+async def test_submits_past_the_ones_let_in_wait_with_no_connection(
+    settings: Settings, setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(submitting, "_turn", Turns(1))
+    people = []
+    for user in (20, 21, 22):
+        acme.fake.add_user(user, f"user{user}")
+        await register_entrant(setup, SPRING, user)
+        people.append(await signed_in(setup, acme.fake, user))
+    made = [
+        await upload(setup, acme.fake, person, entered.task, SOURCE)
+        for person in (entered.session, *people)
+    ]
+    two = Setup.build(
+        settings,
+        pool=PoolSize(kept=2, overflow=0, wait=timedelta(seconds=1)),
+        callback_path=CALLBACK_PATH,
+        adapters=acme.fake,
+        clock=setup.clock,
+        keys=key_from_name,
+    )
+
+    async def submitted(session: Session, file: uuid.UUID) -> int:
+        seen = await reached(two, session, entered.task)
+        inputs = {
+            "code": SubmittedInput(uploads=(file,)),
+            "language": SubmittedInput(value="python"),
+        }
+        return (await submissions.submit(two, seen, inputs, idempotency_key=str(file))).number
+
+    try:
+        # Held as a regrade holds it, for longer than anyone waits for a connection.
+        async with setup.unit_of_work() as regrade:
+            await locks.hold_task(regrade, entered.task)
+            sending = [
+                asyncio.create_task(submitted(session, file.id))
+                for session, file in zip((entered.session, *people), made, strict=True)
+            ]
+            await asyncio.sleep(1.5)
+            assert await contest_home.contests(two, entered.session)
+        assert await asyncio.gather(*sending) == [1, 1, 1, 1]
+        await two.settle()
+    finally:
+        await two.stop()
+
+
+def test_the_submits_let_in_at_once_leave_connections_for_everyone_else() -> None:
+    assert POOL_SIZE.kept > submitting.SUBMITS_AT_ONCE
+
+
+async def test_a_first_slot_holds_no_connection_while_the_git_host_makes_the_place(
     one: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     real = acme.fake.workspaces.open_submission_place
@@ -192,8 +233,7 @@ async def test_a_first_slot_holds_no_connection_while_the_forge_makes_the_place(
 
     slot = await uploads.slot(
         one,
-        session,
-        entered.task,
+        await reached(one, session, entered.task),
         input="code",
         filename="main.py",
         size=len(SOURCE),

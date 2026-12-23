@@ -1,11 +1,6 @@
-"""What the workflow routes take and answer with. Forge checks the owner,
-the name and who may do what; these models say what shape each body has. A
-workflow goes out by the owner and the name a person calls it by,
-`<owner>/<name>`, and never by its id at the forge, which is built from an
-org's key. A draft travels as its request, with the token it was read
-with, which a save carries back; none saves a workflow not saved yet. A primitive goes out
-with its declared ports, so the editor's palette shows each with its type
-and its marks.
+"""What the workflow routes take and answer with. A workflow goes out as
+`<owner>/<name>`, never by its id at Forgejo, which is built from an org's
+key.
 """
 
 from datetime import datetime
@@ -106,9 +101,8 @@ class WorkflowSearch(BaseModel):
 class WorkflowDraft(BaseModel):
     """A workflow's draft: its request as its `main.yml` and `values.yaml`
     hold it, with the token a save carries back, one for both, none for a
-    workflow not saved yet.
-    `revision` names the saved repository, including its files, for
-    publishing exactly that save.
+    workflow not saved yet. `revision` names the saved repository, including
+    its files, for publishing exactly that save.
     """
 
     request: Values
@@ -142,9 +136,8 @@ class SaveDraft(BaseModel):
 
 
 class VersionContent(BaseModel):
-    """A workflow's request at one version, read back from its `main.yml`
-    and `values.yaml`, and the inputs it declares as a task's form shows
-    them, none when the request no longer reads as a workflow."""
+    """A workflow's request at one version, and the inputs it declares, none
+    when the request no longer reads as a workflow."""
 
     request: Values
     inputs: list[DeclaredInput]
@@ -155,10 +148,10 @@ class VersionContent(BaseModel):
 
 
 class CreateVersion(BaseModel):
-    """A name to freeze the saved draft under, `v` and a whole number from
-    1 with no leading zero, such as `v1` or `v10`, and the token
-    the caller saved it with, so the version is of that save; with none, of
-    whatever is saved now. `revision` also checks that the files have not moved.
+    """A name to freeze the saved draft under, such as `v1` or `v10`, and the
+    token the caller saved it with, so the version is of that save; with
+    none, of whatever is saved now. `revision` also checks that the files
+    have not moved.
     """
 
     version: str
@@ -186,9 +179,9 @@ class CheckDefinition(BaseModel):
 
 class DefinitionProblem(BaseModel):
     """One problem: where in the request, as its keys and list indices,
-    such as `["steps", 1, "with", "binary"]`, empty for the file as a whole,
-    and what is wrong there. `step` is the flat step a problem inside a box
-    belongs to, when the path can only name the box; none otherwise.
+    such as `["steps", 1, "with", "binary"]`, empty for the file as a whole.
+    `step` is the flat step a problem inside a box belongs to, when the path
+    can only name the box; none otherwise.
     """
 
     path: list[str | int]
@@ -248,10 +241,8 @@ class BoxOutput(BaseModel):
     and no unit. `once` is whether it is given once for every run, which
     `show` lists under `outputs`, rather than for each run, which a run
     entry lists: null when its port does not say and the task's repeated
-    inputs were not given. `outcomes` are an outcome's words, each with
-    its colour, null on any other output. `kind` is what a task's formula
-    reads it as: a number, as one whose port is not known yet is taken, or
-    text.
+    inputs were not given. `kind` is what a task's formula reads it as: a
+    number, as one whose port is not known yet is taken, or text.
     """
 
     name: str
@@ -282,12 +273,10 @@ class BoxOutput(BaseModel):
 
 
 class WorkflowBox(BaseModel):
-    """A workflow version as a box. `run` is false for a workflow of the
-    test format, and then both lists are empty. `description` is what the
-    workflow says it does, or null when it says nothing.
+    """A workflow version as a box. `description` is what the workflow says it
+    does, or null when it says nothing.
     """
 
-    run: bool
     inputs: list[BoxInput]
     outputs: list[BoxOutput]
     newer_version: str | None
@@ -296,7 +285,6 @@ class WorkflowBox(BaseModel):
     @classmethod
     def of(cls, found: ForgeBox) -> Self:
         return cls(
-            run=found.run,
             inputs=[BoxInput.of(item) for item in found.inputs],
             outputs=[BoxOutput.of(item) for item in found.outputs],
             newer_version=found.newer_version,
@@ -305,19 +293,13 @@ class WorkflowBox(BaseModel):
 
 
 class PrimitivePort(BaseModel):
-    """One port: its type, the options an enum takes, whether it may be left out,
-    on an input whether the primitive runs what arrives there, on a `number`
-    output which way is `better` and the bounds every value lies within,
-    both inclusive, on a `programs` port the `inputs` each program takes and
-    the `outputs` the primitive gives of each, on a file or folder input
-    whether it takes several values, a list wired one item at a time
-    (`many`), and a sentence saying what it takes or gives back, none when
-    the primitive gives none. An outcome output carries `outcomes`: each
-    word it may give, in the declaration's order, with the colour it is
-    shown in (`finished`: green); none on every other port. `reserved` marks
-    the declaration's own `outcome` port, which forge alone reads and no
-    workflow wires. An input port's `accepts` lists the types a wire into it
-    may carry; an output's is none.
+    """One port: on a `number` output the bounds every value lies within,
+    both inclusive; on a file or folder input whether it takes several
+    values, a list wired one item at a time (`many`). An outcome output
+    carries `outcomes`: each word it may give, in the declaration's order,
+    with the colour it is shown in; none on every other port. `reserved`
+    marks the declaration's own `outcome` port, which forge alone reads and
+    no workflow wires. An output's `accepts` is none.
     """
 
     type: str
@@ -380,13 +362,11 @@ def _ports(
 
 
 class LimitSource(BaseModel):
-    """A container limit raised to `n * scale + add` when that is more,
-    `scale` and `add` exactly as the declaration writes them, `n` read
-    from exactly one of `input`; `sum`, the sum of an input over every
-    program of a programs port, `<port>.<input>`; and `max`, the largest
-    of one. The other two are null. The input is a number, or an enum
-    whose options the declaration gives each a number, which this leaves
-    out.
+    """A container limit raised to `n * scale + add` when that is more, `n`
+    read from exactly one of `input`; `sum`, the sum of an input over every
+    program of a programs port, `<port>.<input>`; and `max`, the largest of
+    one. The input is a number, or an enum whose options the declaration
+    gives each a number, which this leaves out.
     """
 
     input: str | None = None
@@ -410,9 +390,8 @@ Limit = Literal["time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory
 
 
 class PrimitiveForm(BaseModel):
-    """One way to use a primitive. The editor shows `description`; the
-    ports and limits are what a step of this form gives and takes. Nothing
-    here is the step's choice of form: the save picks it.
+    """One way to use a primitive. Nothing here is the step's choice of form:
+    the save picks it.
     """
 
     description: str | None = None
@@ -439,9 +418,7 @@ class PrimitiveForm(BaseModel):
 
 class Primitive(BaseModel):
     """A primitive, `ref` being what a step's `use:` names and `name` the id
-    a new step of it takes. Its declaration is in `title` and
-    `description`, what the editor shows of it, and in `forms`, the ways to
-    use it.
+    a new step of it takes.
     """
 
     ref: str

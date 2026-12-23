@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
-import type { OrganisedEntrant } from '@/api/types';
+import { delay, http, HttpResponse } from 'msw';
+import { expectNoWordsWhileSent } from '@/test/sending';
+import type { OrganisedEntrant } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
-import { CONTEST_API, organisedEntrant } from '@/test/contestant';
+import { CONTEST_API, organisedEntrant } from '@/test/entrant';
 
 const PAGE = '/orgs/acme/contests/spring/entrants';
 const ROWS = `${CONTEST_API}/organise/entrants`;
@@ -126,6 +127,17 @@ describe('the entrants page', () => {
     ).toBeDisabled();
   });
 
+  it('says a manager added someone, as only managers can', async () => {
+    server.use(signedIn);
+    entrantsWith([
+      { ...red, members: [{ ...dee, way_kind: 'organiser', way_name: null }] },
+    ]);
+    renderApp(PAGE);
+
+    await screen.findByRole('table', { name: 'Entrants' });
+    expect(row('Red')).toHaveTextContent('Added by a manager');
+  });
+
   it('filters by status, kept in the address', async () => {
     server.use(signedIn);
     entrantsWith([red, blue]);
@@ -197,6 +209,20 @@ describe('the entrants page', () => {
         body: null,
       },
     ]);
+  });
+
+  it('takes no more words of a reason while a rejection is sent', async () => {
+    server.use(signedIn);
+    entrantsWith([
+      organisedEntrant({ id: 'e-dee', display_name: 'dee', members: [dee] }),
+    ]);
+    server.use(http.post(`${ROWS}/:id/reject`, () => delay('infinite')));
+    renderApp(PAGE);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reject dee' }));
+    const form = within(screen.getByRole('form', { name: 'Reject dee' }));
+    const reason = form.getByRole('textbox', { name: /Reason/ });
+    await userEvent.type(reason, 'No.');
+    await expectNoWordsWhileSent(reason, form.getByRole('button', { name: 'Reject' }));
   });
 
   it('sends extra time over a year and shows the refusal in the server’s words', async () => {
@@ -322,6 +348,42 @@ describe('the entrants page', () => {
     });
   });
 
+  it.each(['rejected' as const, 'removed' as const, 'withdrawn' as const])(
+    'offers no extra time for an entrant %s, and no move into it',
+    async (status) => {
+      server.use(signedIn);
+      entrantsWith([{ ...red, status }, blue]);
+      const user = userEvent.setup();
+      renderApp(PAGE);
+
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Change the name, members and extra time of Red',
+        }),
+      );
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog).toHaveTextContent(
+        `It is ${status}, so it cannot be given extra time.`,
+      );
+      expect(
+        within(dialog).queryByRole('textbox', { name: /Extra minutes/ }),
+      ).toBeNull();
+      expect(within(dialog).getByRole('button', { name: 'Move dee' })).toBeEnabled();
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'Change the name, members and extra time of Blue',
+        }),
+      );
+      const blues = await screen.findByRole('dialog');
+      expect(within(blues).queryByRole('button', { name: 'Move eve' })).toBeNull();
+      expect(
+        within(blues).getByRole('textbox', { name: /Extra minutes/ }),
+      ).toBeVisible();
+    },
+  );
+
   it('invites someone straight into a team', async () => {
     let body: unknown = null;
     server.use(
@@ -352,7 +414,7 @@ describe('the entrants page', () => {
     expect(
       await within(dialog).findByText('Invited finn. They join Blue once they accept.'),
     ).toBeVisible();
-    expect(body).toEqual({ grants: 'contestant', username: 'finn', entrant: 'e-blue' });
+    expect(body).toEqual({ grants: 'entrant', username: 'finn', entrant: 'e-blue' });
   });
 
   it('keeps a team that has submitted from being deleted, saying why', async () => {
@@ -373,6 +435,38 @@ describe('the entrants page', () => {
       within(dialog).queryByRole('button', { name: 'Delete this entrant' }),
     ).toBeNull();
     expect(dialog).toHaveTextContent('It has submitted, so it stays with its results.');
+  });
+
+  it('asks before approving an entrant whose extra time outlasts results shown, and approves once confirmed', async () => {
+    server.use(signedIn);
+    const sent = entrantsWith([organisedEntrant()]);
+    server.use(
+      http.post(`${ROWS}/:id/approve`, async ({ request }) => {
+        const text = await request.text();
+        const body = text === '' ? null : (JSON.parse(text) as { confirm: boolean });
+        sent.push({ path: 'approve', body });
+        return body?.confirm === true
+          ? HttpResponse.json(organisedEntrant({ status: 'approved' }))
+          : problem(409, 'confirmation_required', {
+              hiding: ['Hidden results of sum were shown from 13:00.'],
+            });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(PAGE);
+
+    await user.click(await screen.findByRole('button', { name: 'Approve carol' }));
+    expect(
+      await screen.findByRole('list', { name: 'Entrants have already seen this' }),
+    ).toHaveTextContent('Hidden results of sum were shown from 13:00.');
+    expect(row('carol')).not.toHaveTextContent('Approved');
+
+    await user.click(screen.getByRole('button', { name: 'Approve all the same' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((each) => each.body)).toEqual([null, { confirm: true }]);
+    expect(
+      screen.queryByRole('list', { name: 'Entrants have already seen this' }),
+    ).toBeNull();
   });
 
   it('says a refusal where the action was taken', async () => {

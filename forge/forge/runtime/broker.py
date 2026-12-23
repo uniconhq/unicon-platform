@@ -1,22 +1,19 @@
 """The broker one process keeps for live updates: the streams its sessions
 hold open, and one connection that listens for the nudges every process
 publishes through Postgres (`NOTIFY` on `live.CHANNEL`), so a nudge reaches
-a stream whichever process wrote it or took the forge's push.
+a stream whichever process wrote it or took the git host's push.
 
 The connection is opened when the first stream subscribes and closed when
-the last one leaves, so a process nobody is watching holds nothing and a
-test or an operator's command never opens it. It is outside the pool,
-which is why a process uses one connection more than its pool while anyone
-is watching. When it drops it is opened again a second later, and every
-stream is told to `resync`, since nudges sent meanwhile were missed. A
-stream that subscribed before the connection was listening is told the
-same once it is, for the nudges sent while it was opening.
+the last one leaves, so a process nobody is watching holds nothing. It is
+outside the pool, which is why a process uses one connection more than its
+pool while anyone is watching. When it drops it is opened again a second
+later, and every stream is told to `resync`, since nudges sent meanwhile
+were missed. A stream that subscribed before the connection was listening
+is told the same once it is, for the nudges sent while it was opening.
 
-Each stream has a queue of `QUEUE_MOST` nudges. A stream that falls that
-far behind, because its browser stopped reading, has its queue emptied and
-is told to `resync` instead, so one slow reader never holds up the rest or
-grows without bound. A nudge goes only to a stream whose `Audience` hears
-it.
+A stream that falls `QUEUE_MOST` nudges behind, because its browser stopped
+reading, has its queue emptied and is told to `resync` instead, so one slow
+reader never holds up the rest or grows without bound.
 
 A session holds at most `STREAMS_PER_SESSION` streams in a process, one for
 each tab it has open; opening one more ends the oldest, so a script cannot
@@ -44,12 +41,6 @@ RESYNC = Nudge(NudgeKind.RESYNC, "")
 
 @dataclass(eq=False)
 class Subscription:
-    """One stream's place in the broker: who it speaks to, which its owner
-    may change, the session it is for, the nudges waiting for it, whether it
-    subscribed before the broker was listening, and whether the broker has
-    ended it.
-    """
-
     audience: Audience
     session: uuid.UUID | None = None
     queue: asyncio.Queue[Nudge] = field(default_factory=lambda: asyncio.Queue(QUEUE_MOST))
@@ -112,7 +103,6 @@ class Broker:
                 await self.stop()
 
     def deliver(self, nudge: Nudge) -> None:
-        """Hand a nudge to every stream that hears it."""
         for subscription in list(self._subscriptions):
             subscription.offer(nudge)
 
@@ -144,8 +134,8 @@ class Broker:
                         self.deliver(nudge)
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:
-                log.warning("broker.listen_lost", error=type(exc).__name__, detail=str(exc))
+            except Exception:
+                log.exception("broker.listen_lost")
                 self.ready.clear()
                 missed = True
                 await asyncio.sleep(RETRY_SECONDS)

@@ -1,4 +1,4 @@
-import { Code, Stack } from '@mantine/core';
+import { Code, Group, Stack } from '@mantine/core';
 import { Button } from '@/ui/Button';
 import { SectionTitle } from '@/ui/SectionTitle';
 import { BodyText } from '@/ui/BodyText';
@@ -6,13 +6,9 @@ import { toApiError } from '@/api/problem';
 import { describeError } from '@/api/describe-error';
 
 /**
- * What a page shows when something failed: `heading`, what it was doing
- * ("Couldn't load" unless said), over the server's sentence. Inside the
- * shell, never a full-page replacement, so the person keeps their navigation
- * and their drafts. The code underneath is for a support message.
- *
- * `compact` is the heading and the sentence alone, for a menu or a dialog
- * that has no room for a code or a retry. `alert` announces it as it appears.
+ * What a page shows when something failed. Inside the shell, never a
+ * full-page replacement, so the person keeps their navigation and their
+ * drafts. The code underneath is for a support message.
  */
 export function ErrorBlock({
   error,
@@ -34,6 +30,13 @@ export function ErrorBlock({
     <>
       <BodyText tone="secondary">{title}</BodyText>
       <BodyText tone="secondary">{message}</BodyText>
+      {onRetry !== undefined && (
+        <Group gap={8}>
+          <Button size="xs" variant="secondary" onClick={onRetry}>
+            Try again
+          </Button>
+        </Group>
+      )}
     </>
   ) : (
     <Stack gap="xs" align="flex-start" py="lg">

@@ -1,13 +1,7 @@
-"""Keeping the database role passwords in step with .env.
-
-postgres/init only runs on the first start of an empty data directory. A stack
-whose .env was regenerated while the volume survived would then have
-passwords nobody can use, and the only symptom is Forgejo failing to
-authenticate. Setting them on every run makes .env the truth instead.
-
-The connection is over the container socket, where the image trusts local
-connections, so this works whether or not the superuser password in .env
-matches the one the volume was built with.
+"""Keeping the database role passwords in step with .env. postgres/init only
+runs on an empty data directory, so a .env regenerated while the volume
+survived would leave passwords nobody can use. The container socket trusts
+local connections, so this works whatever the superuser password is.
 """
 
 from __future__ import annotations
@@ -20,12 +14,8 @@ ROLES = ("forgejo", "unicon")
 def sync_role_passwords(
     compose: Compose, service: str, passwords: dict[str, str]
 ) -> None:
-    """Set every role password from .env.
-
-    The statements go over stdin rather than --command: an argument would show
-    up in the container process list and in anything that quoted the failing
-    command.
-    """
+    """The statements go over stdin rather than --command, so no password
+    shows up in the container process list."""
     statements = "".join(
         f"ALTER ROLE {role} WITH PASSWORD '{_quote(passwords[role])}';\n"
         for role in ROLES
@@ -45,9 +35,7 @@ def sync_role_passwords(
 
 
 def _quote(password: str) -> str:
-    """Escape for a single-quoted SQL literal.
-
-    Passwords here are generated URL-safe so this never fires, but a password
-    typed into .env by hand should not be able to end the statement.
+    """Passwords here are generated URL-safe so this never fires, but a
+    password typed into .env by hand should not be able to end the statement.
     """
     return password.replace("'", "''")

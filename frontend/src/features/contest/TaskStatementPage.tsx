@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import type { TaskPage } from '@/api/types';
+import type { TaskPage } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Card } from '@/ui/Card';
 import { Markdown } from '@/ui/Markdown';
@@ -32,16 +32,12 @@ const MEANWHILE_MS = 60_000;
 
 const PAGE = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/page';
 
-/** At most `count` in any window of `seconds`, in words. */
 function rate(count: number, seconds: number): string {
   const window = seconds === 1 ? 'second' : `${seconds} seconds`;
   return `At most ${count} in any ${window}`;
 }
 
-/**
- * When the task falls due, if it does, and closes for this person, their
- * extension included; and the caps a submit is counted against.
- */
+/** The due and close times include this person's extension. */
 function LimitList({ page }: { page: TaskPage }) {
   const { submissions } = page;
   return (
@@ -49,13 +45,13 @@ function LimitList({ page }: { page: TaskPage }) {
       {page.due !== null && (
         <>
           <dt>Due</dt>
-          <dd>{formatDateTime(new Date(page.due))}</dd>
+          <dd>{formatDateTime(page.due)}</dd>
         </>
       )}
       {page.closes !== null && (
         <>
           <dt>Closes</dt>
-          <dd>{formatDateTime(new Date(page.closes))}</dd>
+          <dd>{formatDateTime(page.closes)}</dd>
         </>
       )}
       <dt>Submissions allowed</dt>
@@ -71,10 +67,8 @@ function Back({ org, contest }: { org: string; contest: string }) {
 }
 
 /**
- * A task the person cannot open, in words with the way back to the contest:
- * one not released yet, one the organisers withdrew or removed from the
- * contest, as a link kept from before reaches it, or a wrong address. They
- * read alike, so a withdrawn task says nothing of itself.
+ * A task not released yet, one the organisers withdrew or removed, and a
+ * wrong address read alike, so a withdrawn task says nothing of itself.
  */
 function NoSuchTask({ org, contest }: { org: string; contest: string }) {
   return (
@@ -91,11 +85,7 @@ function NoSuchTask({ org, contest }: { org: string; contest: string }) {
   );
 }
 
-/**
- * What the task shows before any submission, the settings and the runs'
- * inputs its show names now, under the statement; nothing when it shows
- * neither.
- */
+/** What the task shows before any submission. */
 function Shown({
   where,
   runs,
@@ -109,7 +99,7 @@ function Shown({
   return (
     <Card>
       <div className={classes.stack}>
-        <SectionTitle>Tests</SectionTitle>
+        <SectionTitle>Runs</SectionTitle>
         <ShownTask
           runs={runs}
           inputs={inputs}
@@ -120,14 +110,6 @@ function Shown({
   );
 }
 
-/**
- * A released task as a signed-in person reads it: first the time left on it
- * for them, counted to its due and its close, and the way to ask the
- * organisers about it; then its announcements, the statement, the tests and
- * settings it shows, its times and limits, the panel they submit from while
- * the task is open, or why it is not, and their submissions. Crossing the due or the close reads the page
- * again at once.
- */
 function SignedInTask({
   org,
   contest,
@@ -138,14 +120,13 @@ function SignedInTask({
   task: string;
 }) {
   const queryClient = useQueryClient();
-  const view = queryView(
-    $api.useQuery(
-      'get',
-      PAGE,
-      { params: { path: { org, contest, task } } },
-      { refetchInterval: MEANWHILE_MS },
-    ),
+  const query = $api.useQuery(
+    'get',
+    PAGE,
+    { params: { path: { org, contest, task } } },
+    { refetchInterval: MEANWHILE_MS },
   );
+  const view = queryView(query);
   const readAgain = useCallback(() => {
     void queryClient.invalidateQueries({
       queryKey: $api.queryOptions('get', PAGE, {
@@ -154,60 +135,70 @@ function SignedInTask({
     });
   }, [queryClient, org, contest, task]);
 
-  if (view.state === 'error' && view.error.status === 404)
-    return <NoSuchTask org={org} contest={contest} />;
+  const refused = view.state === 'error';
   return (
-    <Loaded view={view} rows={6}>
-      {(page) => {
-        const asks = page.release.closed !== 'not_approved';
-        return (
-          <Stack gap="md">
-            <div className={classes.links}>
-              <Back org={org} contest={contest} />
-              <BackToOrganising org={org} contest={contest} />
-            </div>
-            <PageTitle>{headingOf(page)}</PageTitle>
-            <Countdown
-              {...taskCountdown(page.due, page.closes)}
-              onBoundary={readAgain}
-              row
-            />
-            {asks && (
-              <div className={classes.links}>
-                <PageLink
-                  to={`${contestViewSectionPath(org, contest, 'questions')}?${ASK_ABOUT}=${encodeURIComponent(task)}`}
-                >
-                  Ask a question about this task
-                </PageLink>
-              </div>
-            )}
-            <TaskAnnouncements org={org} contest={contest} task={task} />
-            <Card>
-              <Markdown task={{ org, contest, task }}>{page.statement}</Markdown>
-            </Card>
-            <Shown
-              where={{ org, contest, task }}
-              runs={page.runs}
-              inputs={page.shown_inputs}
-            />
-            <Card>
-              <div className={classes.stack}>
-                <SectionTitle>Limits</SectionTitle>
-                <LimitList page={page} />
-              </div>
-            </Card>
-            <TaskSubmissions org={org} contest={contest} task={task} page={page} />
-          </Stack>
-        );
-      }}
-    </Loaded>
+    <Stack gap="md">
+      {refused && view.error.status === 404 ? (
+        <NoSuchTask org={org} contest={contest} />
+      ) : (
+        <Loaded view={view} rows={6}>
+          {(page) => {
+            const asks = page.release.closed !== 'not_approved';
+            return (
+              <>
+                <div className={classes.links}>
+                  <Back org={org} contest={contest} />
+                  <BackToOrganising org={org} contest={contest} />
+                </div>
+                <PageTitle>{headingOf(page)}</PageTitle>
+                <Countdown
+                  {...taskCountdown(page.due, page.closes)}
+                  onBoundary={readAgain}
+                  row
+                />
+                {asks && (
+                  <div className={classes.links}>
+                    <PageLink
+                      to={`${contestViewSectionPath(org, contest, 'questions')}?${ASK_ABOUT}=${encodeURIComponent(task)}`}
+                    >
+                      Ask a question about this task
+                    </PageLink>
+                  </div>
+                )}
+                <TaskAnnouncements org={org} contest={contest} task={task} />
+                <Card>
+                  <Markdown task={{ org, contest, task }}>{page.statement}</Markdown>
+                </Card>
+                <Shown
+                  where={{ org, contest, task }}
+                  runs={page.runs}
+                  inputs={page.shown_inputs}
+                />
+                <Card>
+                  <div className={classes.stack}>
+                    <SectionTitle>Limits</SectionTitle>
+                    <LimitList page={page} />
+                  </div>
+                </Card>
+              </>
+            );
+          }}
+        </Loaded>
+      )}
+      {query.data !== undefined && (
+        <TaskSubmissions
+          org={org}
+          contest={contest}
+          task={task}
+          page={query.data}
+          refused={refused}
+        />
+      )}
+    </Stack>
   );
 }
 
-/**
- * A released task of a public contest as a visitor reads it, which is its
- * statement and what its show shows before any submission. Any other task asks them to sign in.
- */
+/** Any task but a released one of a public contest asks a visitor to sign in. */
 function PublicTask({
   org,
   contest,
@@ -247,12 +238,7 @@ function PublicTask({
   );
 }
 
-/**
- * A task's page for a contestant or a visitor, at one address for both: the
- * statement, and for a signed-in person when it falls due and closes and the
- * caps a submit is counted against, why they may not submit now, when they may not, and their own
- * submissions, with the panel to make another while the task is open.
- */
+/** A task's page for an entrant or a visitor, at one address for both. */
 export function TaskStatementPage() {
   const { org, contest, task } = useTaskParams();
   return (

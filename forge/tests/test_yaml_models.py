@@ -1,8 +1,5 @@
 """Every definition file is read as YAML 1.2's core schema, whatever `%YAML`
-line it starts with: only `true` and `false` are booleans, so `no`, `NO` and
-`on` are text, `1_000`, `1:30` and a date are text, a leading zero is no
-octal, every number that is not whole is the exact `Decimal` it is
-written as, and an anchor or an alias is refused. `one_line` writes a
+line it starts with, and an anchor or an alias is refused. `one_line` writes a
 value so that the same reader reads it back.
 """
 
@@ -14,6 +11,7 @@ import yaml
 
 from forge.domain.definitions import parse_contest, parse_task
 from forge.domain.yaml_models import (
+    MOST_NESTED,
     InvalidDefinition,
     dump_yaml,
     load_mapping,
@@ -97,6 +95,20 @@ def test_a_key_given_twice_is_refused_at_its_line() -> None:
         "Unicon could not read the task's settings, because of a mistake on line 3: the setting "
         "'name' is given twice."
     )
+
+
+def test_a_part_nested_too_deep_is_refused_at_its_line() -> None:
+    def nested(deep: int) -> str:
+        return "name: a\nvalues: " + "{of: " * (deep - 1) + "1" + "}" * (deep - 1) + "\n"
+
+    assert load_mapping("contest.yaml", nested(MOST_NESTED))["name"] == "a"
+    for deep in (MOST_NESTED + 1, 5000):
+        with pytest.raises(InvalidDefinition) as raised:
+            load_mapping("contest.yaml", nested(deep))
+        assert raised.value.errors[0]["message"] == (
+            "Unicon could not read the contest's settings, because of a mistake on line 2: parts "
+            "are nested more than 150 deep."
+        )
 
 
 ALIASED_TASK = """\

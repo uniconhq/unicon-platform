@@ -1,7 +1,9 @@
 import { $api } from '@/api/query';
-import type { FeedEntry, RegradeChangeKind, RegradeSummary } from '@/api/types';
-import { useFallbackPoll } from '@/live';
+import type { FeedEntry, RegradeSummary } from '@/api/schema';
+import type { RegradeChangeKind } from '@/api/types';
 import { formatDateTime } from '@/lib/time';
+import { readWhile } from '@/lib/unfinished';
+import { counted } from '@/lib/counted';
 import { FAILED_WORDS } from './feed';
 
 export const REGRADES = '/api/v1/orgs/{org}/contests/{contest}/gradings/regrades';
@@ -11,7 +13,10 @@ export function useRegrades(path: { org: string; contest: string }) {
     'get',
     REGRADES,
     { params: { path } },
-    { refetchInterval: useFallbackPoll(30_000) },
+    {
+      refetchInterval: (query) =>
+        readWhile(query.state.data?.some((summary) => summary.running)),
+    },
   );
 }
 
@@ -32,14 +37,7 @@ export type SummaryPart = {
   linked: boolean;
 };
 
-function counted(count: number, one: string, many: string): string {
-  return `${String(count)} ${count === 1 ? one : many}`;
-}
-
-/**
- * Counts in the order of #448; a count of 0 is left out, and so are the
- * regraded, which "graded" holds.
- */
+/** A count of 0 is left out, and so are the regraded, which "graded" holds. */
 export function summaryParts(summary: RegradeSummary): SummaryPart[] {
   const { counts } = summary;
   const parts: SummaryPart[] = [
@@ -72,7 +70,7 @@ export function regradeOf(summary: RegradeSummary): string {
 }
 
 export function causeWords(summary: RegradeSummary): string {
-  const at = formatDateTime(new Date(summary.started_at));
+  const at = formatDateTime(summary.started_at);
   if (summary.cause === 'save') {
     return `After a save that changed how the task grades, ${at}, against publication ${String(summary.publication)}.`;
   }

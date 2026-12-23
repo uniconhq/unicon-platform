@@ -15,7 +15,7 @@ origin. Rules live in `forge`, which the backend wraps.
 src/
   api/       generated types, fetch client, query and change helpers, error text
   lib/       server clock, addresses, route params, shared helpers
-  session/   who is signed in, sign-out, the forge address
+  session/   who is signed in, sign-out, Forgejo's address
   live/      the live update stream
   theme/     design tokens, fonts, CSS variables
   ui/        shell and wrappers over Mantine, shared views
@@ -33,11 +33,12 @@ pnpm install
 pnpm dev            # http://localhost:5173
 ```
 
-The dev server forwards `/api` and the upload paths to `http://localhost:8080`,
-where the `deploy` compose stack serves. Use another backend with
-`VITE_API_PROXY=http://localhost:8000 pnpm dev`. The settings are listed in
-[`.env.example`](.env.example). Signing in from `:5173` ends on `:8080`; going
-back to `:5173` keeps you signed in.
+The dev server forwards `/api` and the upload and download paths to
+`http://localhost:8080`, where the `deploy` compose stack serves. Use another
+backend with `VITE_API_PROXY=http://localhost:8000 pnpm dev`; uploads and
+downloads then fail, since only the proxy in `deploy` carries files. The
+settings are listed in [`.env.example`](.env.example). Signing in from `:5173`
+ends on `:8080`; going back to `:5173` keeps you signed in.
 
 Checks (CI runs all of them):
 

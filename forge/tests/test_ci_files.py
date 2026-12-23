@@ -1,8 +1,5 @@
-"""The files forge builds from a request (6.2, 6.3, 6.7, 6.8): each
-fixture's files as written down beside this test, a version's request read
-back from its two files, nothing people typed in a Forgejo file, the data
-a task's `task.yaml` holds, and no job holding a token but the job token
-and its grading's own.
+"""The files forge builds from a request, each fixture's files as written down beside
+this test, and no job holding a token but the job token and its grading's own.
 
 Set `UNICON_WRITE_GOLDEN=1` to write the fixtures afresh, then read them.
 """
@@ -11,6 +8,7 @@ import os
 import subprocess
 from collections.abc import Mapping
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +27,6 @@ from forge.domain.ci_files.jobs import (
     VALUE_MAX,
 )
 from forge.domain.ci_files.main_file import (
-    LOCK_FILE,
     MAIN_FILE,
     MainFacts,
     WorkflowUse,
@@ -53,6 +50,7 @@ from forge.domain.content import blob_id, named_by
 from forge.domain.definitions import task_of
 from forge.domain.definitions.basics import TASK_FILE
 from forge.domain.environment import (
+    LOCK_FILE,
     PLATFORMS,
     TASK_SET,
     Environment,
@@ -68,13 +66,15 @@ from forge.domain.run_plan import (
     files_named,
     plan_runs,
 )
-from forge.domain.run_plan.environment_plan import asked_of, fitted, with_environment
+from forge.domain.run_plan.environment_plan import asked_of, with_environment
+from forge.domain.run_plan.values import FromEntrant, PerRun, Plain, TaskFile
 from forge.domain.run_task import RunTask, check_run_task
 from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
 from forge.domain.workflow_definition import VALUES_FILE, run_workflow_of
 from forge.domain.yaml_models import dump_yaml, load_mapping, load_yaml
-from forge.services.workflow_boxes import primitive_use
+from forge.services.publications.workflow_boxes import primitive_use
 from forge.testing import classic_task
+from tests.conftest import EXEC_REPO
 
 GOLDEN = Path(__file__).parent / "fixtures" / "ci_files"
 TESTING_DATA = Path(__file__).parent.parent / "forge" / "testing_data"
@@ -155,6 +155,7 @@ def _golden(case: str, files: Mapping[str, bytes]) -> None:
     assert written == dict(files)
 
 
+OLD_IMAGE = b"${{ fromJSON(inputs.run).exec_image }}"
 SUBMISSION_TOKEN = "${{ fromJSON(inputs.run).submission_token }}"
 
 
@@ -171,6 +172,42 @@ def test_no_job_holds_a_token_but_the_job_token_and_its_gradings_own() -> None:
                     given = step["with"]
                     assert given.get("token", SUBMISSION_TOKEN) == SUBMISSION_TOKEN, path
                     assert "repository" not in given or given.get("ref"), path
+
+
+def test_every_job_names_execs_image_but_on_a_machine_that_runs_it_already() -> None:
+    images = [
+        job["container"]["image"]
+        for path in GOLDEN.rglob("*.yml")
+        for job in (yaml.safe_load(path.read_text()).get("jobs") or {}).values()
+        if "uses" not in job
+    ]
+    asked = "fromJSON(inputs.run).exec_image"
+    assert set(images) == {f"${{{{ env.UNICON_EXEC_IMAGE != {asked} && {asked} || '' }}}}"}
+
+
+def test_a_saved_workflow_whose_jobs_name_the_image_alone_is_built_again_with_the_new_one() -> None:
+    built = workflow_files(CLASSIC, MAIN_FACTS)
+    old = built[MAIN_FILE].replace(str(CONTAINER["image"]).encode(), OLD_IMAGE)
+    assert old != built[MAIN_FILE]
+
+    assert workflow_files(read_request(old, built[VALUES_FILE]), MAIN_FACTS) == built
+
+
+def test_each_dispatched_file_cancels_the_run_before_it_on_its_line() -> None:
+    """A new attempt's dispatch cancels the run the attempt before it left,
+    queued or running, by the line its `run` input names; a called
+    workflow's own `concurrency` would be ignored."""
+    found = sorted(
+        path
+        for path in GOLDEN.rglob("*.yml")
+        if path.name in ("grade.yml", "save.yml", "score.yml")
+    )
+    assert {path.name for path in found} == {"grade.yml", "save.yml", "score.yml"}
+    for path in found:
+        assert yaml.safe_load(path.read_text())["concurrency"] == {
+            "group": "${{ fromJSON(inputs.run).line }}",
+            "cancel-in-progress": True,
+        }, path
 
 
 def test_every_checkout_pulls_its_lfs_files_after_it_with_its_own_token() -> None:
@@ -198,8 +235,22 @@ def test_every_checkout_pulls_its_lfs_files_after_it_with_its_own_token() -> Non
     assert pulled
 
 
+def test_forge_writes_the_jobs_exec_is_tested_on() -> None:
+    """Each of exec's `contract/jobs/` holds the steps and the call's inputs
+    that reach exec, as the golden of its name has them."""
+    found = sorted((EXEC_REPO / "contract" / "jobs").glob("*/*.yml"))
+    assert found
+    for path in found:
+        golden = GOLDEN / path.parent.name / ".forgejo" / "workflows" / path.name
+        written = yaml.safe_load(golden.read_text())["jobs"]
+        for name, job in yaml.safe_load(path.read_text())["jobs"].items():
+            for step in job.get("steps", []):
+                assert step in written[name]["steps"], (path, name)
+            for port, value in job.get("with", {}).items():
+                assert written[name]["with"][port] == value, (path, name, port)
+
+
 def test_every_exec_job_gives_every_input_its_form_requires() -> None:
-    """exec's tests run these jobs as they stand."""
     forms = exec_declaration().forms.values()
     found = 0
     for path in sorted(GOLDEN.rglob("*.yml")):
@@ -281,10 +332,9 @@ def _saved(request: dict[str, Any], files: Mapping[str, bytes]) -> tuple[dict[st
             for key, environment in asked.items()
         }
     )
-    built = fitted(plan, lock, task.entrant)
-    assert built.plan is not None, built.problems
+    built = with_environment(plan, lock, task.entrant)
     facts = task_facts(
-        built.plan,
+        built,
         task,
         workflow=WORKFLOW,
         declarations=CLASSIC["inputs"],
@@ -604,6 +654,39 @@ def test_a_reference_is_an_item_only_of_a_port_that_takes_several() -> None:
     ]
 
 
+def test_a_port_that_takes_several_is_given_a_list_never_a_mapping() -> None:
+    raw = {
+        "steps": [
+            {
+                "use": "unicon/exec",
+                "with": {
+                    "program": {"a": "${{ inputs.code }}"},
+                    "language": "python",
+                    "programs": {"p": {"program": {"b": "${{ inputs.code }}"}}},
+                },
+            }
+        ]
+    }
+    assert [problem["path"] for problem in identifier_problems(raw)] == [
+        ("steps", 0, "with", "program"),
+        ("steps", 0, "with", "programs", "p", "program"),
+    ]
+
+
+def test_a_program_named_as_a_port_is_no_port_that_takes_several() -> None:
+    raw = {
+        "steps": [
+            {
+                "use": "unicon/exec",
+                "with": {
+                    "programs": {"program": {"program": ["${{ inputs.b }}"]}},
+                },
+            }
+        ]
+    }
+    assert identifier_problems(raw) == []
+
+
 def test_a_port_that_takes_several_writes_each_item_as_its_own_port_and_reads_back() -> None:
     request = {
         "inputs": {"code": {"type": "folder"}, "helper": {"type": "file"}},
@@ -687,6 +770,13 @@ def test_a_version_may_not_pass_its_own_files_to_a_box() -> None:
     assert [problem["path"] for problem in problems] == [("steps", 0, "with", "d")]
 
 
+def test_a_version_refuses_a_step_id_that_starts_with_a_digit() -> None:
+    problems = version_problems({"steps": [{"id": "1a", "use": "x", "with": {}}]}, frozenset())
+    assert problems == [
+        {"path": ("steps", 0, "id"), "message": "A step's id starts with a lowercase letter."}
+    ]
+
+
 def test_a_version_may_not_pass_its_own_files_to_a_box_inside_a_list() -> None:
     given = {"d": ["${{ inputs.code }}", "${{ workflow.d/ }}"]}
     request = {"steps": [{"id": "box", "use": "acme/inner@v1", "with": given}]}
@@ -700,12 +790,12 @@ def test_a_tasks_facts_come_from_its_plan_and_task_yaml_holds_none_of_grade_yml(
 
     assert [job.path for job in facts.builds] == ["build-compare"]
     assert facts.grade.values == {
-        "code": '{"entrant": "code"}',
-        "language": '{"entrant": "language"}',
-        "input": '{"task": ["/1.in"]}',
-        "answer": '{"task": ["/1.ans"]}',
-        "time_limit": '"2"',
-        "memory_limit": '"256"',
+        "code": FromEntrant("code"),
+        "language": FromEntrant("language"),
+        "input": PerRun((TaskFile("1.in"),)),
+        "answer": PerRun((TaskFile("1.ans"),)),
+        "time_limit": Plain(2),
+        "memory_limit": Plain(256),
     }
     assert size_problems(facts, task_of(request)) == []
     files = _built(request, facts)
@@ -746,12 +836,12 @@ scoring:
         workflow=WORKFLOW,
         grade=Call(
             {
-                "code": '{"entrant": "code", "part": [1, 2]}',
-                "language": '"python"',
-                "input": '{"task": ["/1.in", "/1.in"]}',
-                "answer": '{"task": ["/1.ans", "/2.ans"]}',
-                "time_limit": '"2.5"',
-                "memory_limit": '"256"',
+                "code": PerRun((FromEntrant("code", 1), FromEntrant("code", 2))),
+                "language": Plain("python"),
+                "input": PerRun((TaskFile("1.in"), TaskFile("1.in"))),
+                "answer": PerRun((TaskFile("1.ans"), TaskFile("2.ans"))),
+                "time_limit": Plain(Decimal("2.5")),
+                "memory_limit": Plain(256),
             }
         ),
     )
@@ -763,7 +853,7 @@ scoring:
 
 def test_a_value_over_the_most_a_step_takes_is_refused_where_the_task_gives_it() -> None:
     request, facts = _check_task()
-    many = exact_json.dumps({"task": ["/" + "x" * 100] * (VALUE_MAX // 100)})
+    many = PerRun((TaskFile("x" * 100),) * (VALUE_MAX // 100))
     grade = replace(facts.grade, values={**facts.grade.values, "input": many})
     check = replace(facts.checks[0], values={**facts.checks[0].values, "input": many, "code": many})
     problems = size_problems(replace(facts, grade=grade, checks=[check]), task_of(request))
@@ -776,7 +866,7 @@ def test_a_value_over_the_most_a_step_takes_is_refused_where_the_task_gives_it()
 
 def test_task_files_over_what_one_checkout_takes_together_are_refused() -> None:
     request, facts = _check_task()
-    half = exact_json.dumps({"task": ["/" + "x" * 100] * (VALUE_MAX // 200)})
+    half = PerRun((TaskFile("x" * 100),) * (VALUE_MAX // 200))
     grade = replace(facts.grade, values={**facts.grade.values, "input": half})
     check = replace(facts.checks[0], values={**grade.values, "answer": half})
     assert size_problems(replace(facts, grade=grade), task_of(request)) == []
@@ -812,7 +902,7 @@ def test_the_lock_is_a_task_file_and_each_exec_step_reads_its_own_set() -> None:
     assert _prep(_jobs(built[SAVE_PATH])["build-compare"])["PORT_environment"] == (
         exact_json.dumps({"task": "/lock.json", "set": own_set(None)})
     )
-    assert read_task(built[TASK_FILE], built[LOCK_FILE]).lock == lock.model_dump(mode="json")
+    assert read_task(built[TASK_FILE], built[LOCK_FILE]).lock == lock
     assert LOCK_FILE not in _built(request, replace(facts, lock=None))
 
 

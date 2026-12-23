@@ -1,17 +1,6 @@
-"""A person's files on their way into a repository at the forge. The browser
-works out the file's digest, asks for a slot, sends the bytes to the address
-the slot names, and says when they are there; forge asks the forge whether
-the place holds them.
-
-A contestant's slot, for one of the task's contestant inputs, needs a
-session and no role: forge checks that the caller may submit to the task
-now. An organiser's slot, for a file they put into the task at a path, needs
-the manager role at the task, and the next save that names the upload
-writes the pointer to it there. Both are completed by the same route, which
-needs a session alone, since an upload is its owner's alone, for one task,
-and anyone else's is no such upload.
-
-The bytes themselves go through the upload door and never through here
+"""A person's files on their way into a repository at Forgejo: an
+entrant's, through a slot, and an organiser's, sent in parts. The bytes
+themselves go through the upload door and never through here
 (`unicon.api.door`).
 """
 
@@ -23,13 +12,12 @@ from forge.api import part_uploads, tasks, uploads
 from forge.api.access import Organiser
 from forge.api.types import Role, ScopeKind
 
-from unicon.api.deps import CurrentSession
-from unicon.api.guard import PREFIX, TaskAtPath, require
+from unicon.api.deps import Arrived, CurrentSession
+from unicon.api.guard import PREFIX, TaskReached, require
 from unicon.schemas.uploads import (
     FinishParts,
     PartUploadRequest,
     SignParts,
-    TaskFileUploadRequest,
     Upload,
     UploadRequest,
     UploadSlot,
@@ -43,6 +31,10 @@ router = APIRouter(prefix=TASK, tags=["submissions"])
 TaskManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.TASK))]
 
 
+def _place(organiser: Organiser) -> part_uploads.TaskPlace:
+    return part_uploads.TaskPlace(tasks.task_id_of(organiser.scope))
+
+
 @router.post(
     "/uploads",
     operation_id="requestUploadSlot",
@@ -51,49 +43,21 @@ TaskManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.TASK)
     response_model=UploadSlot,
 )
 async def request_upload_slot(
-    session: CurrentSession, scope: TaskAtPath, body: UploadRequest
+    arrived: Arrived, seen: TaskReached, body: UploadRequest
 ) -> uploads.Slot:
-    """The address to send the file to, or `ready` for a file the forge
-    already holds, which needs no upload at all. A path the input does not
-    take is `invalid_inputs` and a file over the input's `max_size`
-    `too_large`, naming the limit and the input.
+    """`ready` for a file Forgejo already holds, which needs no upload at
+    all. A path the input does not take is `invalid_inputs` and a file over
+    the input's `max_size` `too_large`.
     """
     return await uploads.slot(
-        session,
-        tasks.task_id_of(scope),
+        seen,
         input=body.input,
         filename=body.filename,
         size=body.size,
         sha256=body.sha256,
         content_type=body.content_type,
         part=body.part,
-    )
-
-
-@router.post(
-    "/organise/uploads",
-    operation_id="requestTaskFileUploadSlot",
-    summary="Ask for a slot to upload one file into the task at a path",
-    status_code=CREATED,
-    response_model=UploadSlot,
-    tags=["files"],
-)
-async def request_task_file_upload_slot(
-    organiser: TaskManager, body: TaskFileUploadRequest
-) -> uploads.Slot:
-    """The address to send the file to, or `ready` for a file the task's
-    place at the forge already holds. Nothing is in the task until a save
-    names the upload for the same path. A path that leaves the task is
-    `invalid_path`, and a name, digest or size that is not one
-    `invalid_inputs`, naming the path.
-    """
-    return await uploads.task_file_slot(
-        organiser,
-        tasks.task_id_of(organiser.scope),
-        path=body.path,
-        size=body.size,
-        sha256=body.sha256,
-        content_type=body.content_type,
+        arrived=arrived,
     )
 
 
@@ -103,16 +67,12 @@ async def request_task_file_upload_slot(
     summary="Say an upload's bytes are there",
     response_model=Upload,
 )
-async def complete_upload(
-    session: CurrentSession, scope: TaskAtPath, upload: uuid.UUID
-) -> uploads.Upload:
-    """Forge asks the forge whether the place holds the object: `verified`
-    when it does, `upload_not_ready` when it does not. The forge keeps
-    nothing that is not what its address named, so an upload either arrived
-    as declared or did not arrive. Asked again, it answers the same. A
-    contestant's upload and an organiser's are completed alike.
+async def complete_upload(seen: TaskReached, upload: uuid.UUID) -> uploads.Upload:
+    """`upload_not_ready` when Forgejo does not hold the object yet.
+    Forgejo keeps nothing that is not what its address named, so an upload
+    either arrived as declared or did not arrive.
     """
-    return await uploads.complete(session, tasks.task_id_of(scope), upload)
+    return await uploads.complete(seen, upload)
 
 
 @router.post(
@@ -141,9 +101,9 @@ async def start_task_part_upload(
     response_model=list[part_uploads.Transfer],
 )
 async def list_task_part_uploads(
-    session: CurrentSession, scope: TaskAtPath
+    session: CurrentSession, organiser: TaskManager
 ) -> tuple[part_uploads.Transfer, ...]:
-    return await part_uploads.opened(session, part_uploads.TaskPlace(tasks.task_id_of(scope)))
+    return await part_uploads.opened(session, _place(organiser))
 
 
 @router.get(
@@ -153,22 +113,18 @@ async def list_task_part_uploads(
     response_model=part_uploads.Transfer,
 )
 async def read_task_part_upload(
-    session: CurrentSession, scope: TaskAtPath, upload: uuid.UUID
+    session: CurrentSession, organiser: TaskManager, upload: uuid.UUID
 ) -> part_uploads.Transfer:
-    return await part_uploads.read(
-        session, upload, place=part_uploads.TaskPlace(tasks.task_id_of(scope))
-    )
+    return await part_uploads.read(session, upload, place=_place(organiser))
 
 
 @router.post(
     "/organise/part-uploads/{upload}/sign", operation_id="signTaskUploadParts", tags=["files"]
 )
 async def sign_task_upload_parts(
-    session: CurrentSession, scope: TaskAtPath, upload: uuid.UUID, body: SignParts
+    session: CurrentSession, organiser: TaskManager, upload: uuid.UUID, body: SignParts
 ) -> dict[int, str]:
-    return await part_uploads.sign(
-        session, upload, body.numbers, place=part_uploads.TaskPlace(tasks.task_id_of(scope))
-    )
+    return await part_uploads.sign(session, upload, body.numbers, place=_place(organiser))
 
 
 @router.post(
@@ -178,13 +134,13 @@ async def sign_task_upload_parts(
     response_model=part_uploads.Transfer,
 )
 async def finish_task_part_upload(
-    session: CurrentSession, scope: TaskAtPath, upload: uuid.UUID, body: FinishParts
+    session: CurrentSession, organiser: TaskManager, upload: uuid.UUID, body: FinishParts
 ) -> part_uploads.Transfer:
     return await part_uploads.finish(
         session,
         upload,
         [(part.number, part.etag) for part in body.parts],
-        place=part_uploads.TaskPlace(tasks.task_id_of(scope)),
+        place=_place(organiser),
     )
 
 
@@ -195,8 +151,6 @@ async def finish_task_part_upload(
     response_model=part_uploads.Transfer,
 )
 async def abort_task_part_upload(
-    session: CurrentSession, scope: TaskAtPath, upload: uuid.UUID
+    session: CurrentSession, organiser: TaskManager, upload: uuid.UUID
 ) -> part_uploads.Transfer:
-    return await part_uploads.abort(
-        session, upload, place=part_uploads.TaskPlace(tasks.task_id_of(scope))
-    )
+    return await part_uploads.abort(session, upload, place=_place(organiser))

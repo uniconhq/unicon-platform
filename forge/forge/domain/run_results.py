@@ -1,36 +1,12 @@
-"""A task's grading worked out (SIMPLER-CORE.md 9.2, 9.3 and 11.3):
-its runs, read from its row, its facts, and its values.
+"""A task's grading worked out: its runs, read from its row, its facts, and
+its values. Nothing here is stored: a value is worked out on every read.
 
-A submission's grading is one row (#647). Its runs are the task's live
-publication's, each read by its id from the row's result. A run the row
-does not hold **waits** (`SYSTEM_ERROR`) only when it is one of
-`waiting`: the runs the row's own plan holds while the row is still to
-give them (`scores.run_scored`), so a run a later save added, which the
-row's plan does not hold, **never ran** (`NOT_RUN`): its reports are
-missing until the regrade that save started gives it. No value shows a
-number built on runs that have not run, and none waits on a row whose
-plan never held the run.
-
-A run that faulted keeps its `system_error` state, and waits too. Each
-run reads the reports of the steps done once beside its own. A run the
-row holds that the live publication dropped is kept apart (`dropped`),
-for organisers.
-
-The facts (`facts_of`): `seconds_late` and `seconds`
-(`forge.domain.release`), and `compiled`, 0 when a step that compiles the
-entrant's code (`compilers`) returned `compile_error`, which the row's
-`once` steps say, a step done per run's read from the first item of its
-batch, else 1. As a run does, `compiled` **waits** while such a step has
-no outcome and the row's own plan holds it while the row is still to give
-it (`compiling_waiting`), so nothing reads it as 1 before its compile has
-run. Nothing here is stored: a value is worked out on every read.
-
-A check's runs are worked out the same way, from what its copies of the
-steps got at the save, with `seconds_late` and `seconds` 0, and read
-against what it expects (`check_failing`).
-
-Every value is worked out here, one reading an `entered` mark among them;
-what an entrant is served of them is `forge.domain.run_showing`'s.
+A run the row does not hold waits (`SYSTEM_ERROR`) only when the row's own
+plan holds it, so a run a later save added never ran (`NOT_RUN`): its
+reports are missing until the regrade that save started gives it. No value
+shows a number built on runs that have not run, and none waits on a row
+whose plan never held the run. `compiled` waits the same way, so nothing
+reads it as 1 before its compile has run.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -55,19 +31,13 @@ from forge.domain.run_plan import COMPILE_ERROR, RunPlan
 from forge.domain.run_task import Run, holds
 
 NOT_RUN = "not_run"
-"""The state a run reads with when the grading never ran it."""
 
 
 @dataclass(frozen=True, slots=True)
 class RunGrading:
-    """A grading's runs as its values and its readers read them: each run
-    of the live publication the row holds, as its result has it, by id;
-    the ids of those its plan shows during the contest (`early`); every run
-    as a fold reads it; what the steps done once reported and returned; the
-    `compiled` fact, none while it waits; each run the row holds that the
-    live publication no longer has, by id; the number each value's program
-    reported, by the value's name; the values whose program waits; and why
-    each value whose program ran has no number.
+    """`compiled` is none while it waits. `dropped` are the runs the row
+    holds that the live publication no longer has, kept apart for
+    organisers.
     """
 
     results: Mapping[str, Mapping[str, Any]]
@@ -83,19 +53,15 @@ class RunGrading:
 
 @dataclass(frozen=True, slots=True)
 class Worked:
-    """A grading and what it works out to: each value's outcome and the
-    facts it read."""
-
     grading: RunGrading
     outcomes: Mapping[str, Outcome]
     facts: Mapping[str, Fraction]
 
 
 def compilers(plan: RunPlan) -> frozenset[str]:
-    """The steps whose `compile_error` makes `compiled` 0 (stage 4 open
-    79): those the plan says compile the entrant's code, a workflow's,
-    never a value's program's nor a check's copy. A compile error is the
-    same for every item of such a step."""
+    """The steps whose `compile_error` makes `compiled` 0: never a value's
+    program's nor a check's copy. A compile error is the same for every
+    item of such a step."""
     return frozenset(
         name
         for name, step in plan.steps.items()
@@ -113,13 +79,9 @@ def run_grading(
     programs_waiting: Collection[str] = (),
     compiling_waiting: Collection[str] = (),
 ) -> RunGrading:
-    """The grading of the live publication's `runs` from its row's result,
-    none for a row with none; `early` the runs its plan shows during the
-    contest; `waiting` the runs that wait when the row does not hold them;
-    `compiling` the steps `compiled` reads; `programs_waiting` the values
-    whose program the row does not give while it is still to give it; and
-    `compiling_waiting` those of `compiling` that wait, the same way, when
-    the row does not give their outcome.
+    """`waiting` are the runs that wait when the row does not hold them;
+    `compiling_waiting` are those of `compiling` that wait, the same way,
+    when the row does not give their outcome.
     """
     live = {run.id for run in runs}
     held = {str(run["id"]): run for run in (result or {}).get("runs", ())}
@@ -162,8 +124,7 @@ def run_grading(
 def facts_of(
     due: datetime | None, start: datetime, at: datetime, compiled: int | None
 ) -> dict[str, Fraction]:
-    """The facts of a submission made `at`, against the row's `due` and the
-    contest's `start`, with `compiled`, left out while it waits."""
+    """`compiled` is left out while it waits."""
     return {
         "seconds_late": seconds_late(due, at),
         "seconds": seconds(start, at),
@@ -171,25 +132,29 @@ def facts_of(
     }
 
 
+def groups_of(scoring: Scoring, runs: Sequence[Run]) -> dict[str, tuple[Run, ...]]:
+    """The runs of each group, and every run as `ALL`: the same for every
+    submission, so worked out once for them all."""
+    return {ALL: tuple(runs)} | {
+        name: tuple(run for run in runs if holds(picked, run.key))
+        for name, picked in scoring.groups.items()
+    }
+
+
 def worked_out(
     scoring: Scoring,
-    runs: Sequence[Run],
+    groups: Mapping[str, Sequence[Run]],
     grading: RunGrading,
     facts: Mapping[str, Fraction],
     columns: Mapping[str, Column],
     entered: Mapping[str, Fraction] | None = None,
 ) -> dict[str, Outcome]:
-    """Each of the scoring's values over the grading, its groups' runs in
-    the task's order, `all` among them, `columns` each report's bounds as
-    the live plan gives them, and `entered` the mark entered for each value
-    of the submission; a value reading `compiled` waits while it does.
+    """`columns` are each report's bounds as the live plan gives them. A
+    value reading `compiled` waits while it does.
     """
-    groups = {ALL: [grading.read[run.id] for run in runs]}
-    for name, picked in scoring.groups.items():
-        groups[name] = [grading.read[run.id] for run in runs if holds(picked, run.key)]
     return evaluate(
         scoring.values,
-        groups,
+        {name: [grading.read[run.id] for run in runs] for name, runs in groups.items()},
         facts,
         columns,
         entered=entered,
@@ -207,13 +172,9 @@ def check_failing(
     result: Mapping[str, Any],
     expect: Mapping[str, object],
 ) -> list[str]:
-    """What a check's `result` did not get of what it expects, a sentence
-    each, at most `MOST_FAILING` and one saying how many more: a value
-    whose number or text is not the one expected, worked out from the
-    check's runs as a submission's are, with `seconds_late` and `seconds` 0
-    (stage 5 section 6 item 9) and `compiled` from the check's own steps
-    done once, with why a value's program gave no number when it gave
-    none; none when it got all of it."""
+    """A sentence each, at most `MOST_FAILING` and one saying how many
+    more. Worked out from the check's runs as a submission's are, with
+    `seconds_late` and `seconds` 0."""
     grading = run_grading(runs, result, waiting=(), compiling=compiling)
     assert grading.compiled is not None, "nothing of a check waits"
     facts = {
@@ -221,7 +182,7 @@ def check_failing(
         "seconds": Fraction(0),
         "compiled": Fraction(grading.compiled),
     }
-    outcomes = worked_out(scoring, runs, grading, facts, columns)
+    outcomes = worked_out(scoring, groups_of(scoring, runs), grading, facts, columns)
     found: list[str] = []
     for name, raw in expect.items():
         outcome = outcomes.get(name)
@@ -242,15 +203,3 @@ def check_failing(
         more = len(found) - MOST_FAILING + 1
         found = [*found[: MOST_FAILING - 1], f"And {more} more like these."]
     return found
-
-
-__all__ = [
-    "NOT_RUN",
-    "RunGrading",
-    "Worked",
-    "check_failing",
-    "compilers",
-    "facts_of",
-    "run_grading",
-    "worked_out",
-]

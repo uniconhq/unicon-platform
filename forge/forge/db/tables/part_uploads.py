@@ -7,7 +7,7 @@ from sqlalchemy import BigInteger, CheckConstraint, Index, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from forge.db.base import Base, Timestamped
-from forge.domain.ids import new_id
+from forge.domain.ids import TaskId, WorkflowId, new_id
 from forge.domain.uploads import PartUploadStatus
 
 
@@ -16,8 +16,8 @@ class PartUpload(Base, Timestamped):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     owner_user_id: Mapped[int] = mapped_column(BigInteger)
-    task_id: Mapped[str | None]
-    workflow_id: Mapped[str | None]
+    task_id: Mapped[TaskId | None]
+    workflow_id: Mapped[WorkflowId | None]
     path: Mapped[str]
     digest: Mapped[str]
     size: Mapped[int] = mapped_column(BigInteger)

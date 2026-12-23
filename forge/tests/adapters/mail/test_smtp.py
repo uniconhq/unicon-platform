@@ -1,8 +1,5 @@
 """The mail area over SMTP, against a server in this process that speaks just
-enough SMTP to take a message, or refuse it: a message arrives with the
-sender, the address and the text it was given; a server that refuses the
-address is `Rejected`, one that is busy or not there is `Unavailable`, and
-a deployment without a server sends nothing.
+enough SMTP to take a message, or refuse it.
 """
 
 import socketserver
@@ -12,9 +9,10 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from forge.adapters.mail.smtp import MailConfig, NoMail, SmtpMail
+from forge.adapters.mail.smtp import NoMail, SmtpMail
 from forge.domain.errors import Misconfigured, Rejected, Unavailable
 from forge.port.mail import Mail
+from forge.settings import MailSettings
 
 
 @dataclass
@@ -64,7 +62,9 @@ def server() -> Iterator[Server]:
 
 def _mail(port: int) -> SmtpMail:
     return SmtpMail(
-        MailConfig(host="127.0.0.1", port=port, protocol="smtp", sender="Unicon <u@example.test>")
+        MailSettings(
+            smtp_addr="127.0.0.1", smtp_port=port, protocol="smtp", sender="Unicon <u@example.test>"
+        )
     )
 
 

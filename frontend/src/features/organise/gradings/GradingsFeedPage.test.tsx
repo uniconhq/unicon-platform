@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
-import { http, HttpResponse } from 'msw';
-import type { FeedEntry, Grading, RegradeSummary } from '@/api/types';
+import { delay, http, HttpResponse } from 'msw';
+import { expectNoWordsWhileSent } from '@/test/sending';
+import type { FeedEntry, Grading, RegradeSummary } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
-import { organisedEntrant } from '@/test/contestant';
+import { organisedEntrant } from '@/test/entrant';
 import { CONTEST_API, onlyAtSum, standingList, taskList } from '@/test/organiser';
 import { passTime, withFakeTimers } from '@/test/timers';
+import { nth } from '@/test/nth';
 
 const FEED = '/orgs/acme/contests/spring/gradings';
 
@@ -31,8 +33,31 @@ const grading: Grading = {
   regrade: null,
   change: null,
   last_good: null,
-  submitted_by: null,
+  submitted_by: 7,
   scored: false,
+};
+
+/** What the feed says a manager may do to a row a system error stopped. */
+const BROKEN_MAY: FeedEntry['may'] = {
+  retry: null,
+  score_again: 'Only a done grading can be scored again, and this one failed.',
+  cancel: null,
+};
+
+/** What it says of a row still waiting to be graded. */
+const WAITING_MAY: FeedEntry['may'] = {
+  retry: 'This grading is queued and has not finished, so it cannot be retried yet.',
+  score_again: 'Only a done grading can be scored again, and this one is queued.',
+  cancel:
+    'Only a grading that failed with a system error can be cancelled, and this one is queued.',
+};
+
+/** What it says of a done row whose task scores nothing with a program. */
+const DONE_MAY: FeedEntry['may'] = {
+  retry: null,
+  score_again: 'This grading has no scoring to run again.',
+  cancel:
+    'Only a grading that failed with a system error can be cancelled, and this one is done.',
 };
 
 const ada = { entrant: 'e-ada', entrant_name: 'ada', user_id: 11, username: 'ada' };
@@ -48,6 +73,7 @@ const stuckFirst: FeedEntry = {
   task: 'sum',
   label: 'B',
   may_manage: true,
+  may: BROKEN_MAY,
   by: ada,
   grading: {
     ...grading,
@@ -62,6 +88,7 @@ const retried: FeedEntry = {
   task: 'sum',
   label: 'B',
   may_manage: true,
+  may: WAITING_MAY,
   by: ada,
   grading: {
     ...stuckFirst.grading,
@@ -77,6 +104,7 @@ const sortByTeam: FeedEntry = {
   task: 'sort',
   label: 'A',
   may_manage: true,
+  may: DONE_MAY,
   by: lovelaces,
   grading: { ...grading, id: 'g-sort-1', submission_number: 1 },
 };
@@ -84,6 +112,11 @@ const cancelled: FeedEntry = {
   task: 'sort',
   label: 'A',
   may_manage: true,
+  may: {
+    ...DONE_MAY,
+    retry:
+      'The organisers cancelled this submission, which ends it, so it is not graded again.',
+  },
   by: ada,
   grading: {
     ...grading,
@@ -131,6 +164,7 @@ const nowGraded: FeedEntry = {
   task: 'sum',
   label: 'B',
   may_manage: true,
+  may: DONE_MAY,
   by: ada,
   grading: {
     ...grading,
@@ -165,7 +199,7 @@ describe("the contest's gradings feed", () => {
         return HttpResponse.json([]);
       }),
       http.get(`${CONTEST_API}/gradings/queue`, () =>
-        HttpResponse.json({ queued: 4, dispatched: 2, failed: 0 }),
+        HttpResponse.json({ queued: 4, dispatched: 2, failed: 0, total: 6 }),
       ),
     );
     feedAnswering(() => feed);
@@ -209,8 +243,8 @@ describe("the contest's gradings feed", () => {
             name: 'Lovelaces',
             display_name: 'Lovelaces',
             members: [
-              { ...organisedEntrant().members[0]!, user_id: 12 },
-              organisedEntrant().members[0]!,
+              { ...nth(organisedEntrant().members, 0), user_id: 12 },
+              nth(organisedEntrant().members, 0),
             ],
           }),
         ]),
@@ -274,7 +308,7 @@ describe("the contest's gradings feed", () => {
     expect(screen.getByRole('textbox', { name: 'Submitted by' })).toHaveValue('');
   });
 
-  it('offers the tasks me names in the filter to someone refused the list', async () => {
+  it('offers in the filter the tasks the caller holds a role at', async () => {
     server.use(...onlyAtSum);
     feedAnswering(() => []);
     renderApp(FEED);
@@ -343,7 +377,7 @@ describe("the contest's gradings feed", () => {
       signedIn,
       taskList,
       http.get(`${CONTEST_API}/gradings/queue`, () =>
-        HttpResponse.json({ queued: 0, dispatched: 0, failed: 2 }),
+        HttpResponse.json({ queued: 0, dispatched: 0, failed: 2, total: 6 }),
       ),
     );
     const asked = feedAnswering(() => []);
@@ -369,6 +403,29 @@ describe("the contest's gradings feed", () => {
     expect(
       screen.getByText(/again once by itself\. If that fails too, it waits for you/),
     ).toBeVisible();
+  });
+
+  it('reads the counts again on asking, after they could not be read', async () => {
+    const user = userEvent.setup();
+    let refuses = true;
+    server.use(
+      signedIn,
+      taskList,
+      http.get(`${CONTEST_API}/gradings/queue`, () =>
+        refuses
+          ? problem(429, 'rate_limited')
+          : HttpResponse.json({ queued: 4, dispatched: 2, failed: 0, total: 6 }),
+      ),
+    );
+    feedAnswering(() => feed);
+    renderApp(FEED);
+    expect(await screen.findByText('rate_limited detail')).toBeVisible();
+
+    refuses = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByLabelText('Waiting to be graded')).toHaveTextContent(
+      'Not sent to a machine yet4',
+    );
   });
 
   it('is linked from the contest page', async () => {
@@ -404,7 +461,7 @@ describe('acting on the feed', () => {
       taskList,
       http.get(`${CONTEST_API}/gradings/queue`, () => {
         queueReads += 1;
-        return HttpResponse.json({ queued: 0, dispatched: 0, failed: 0 });
+        return HttpResponse.json({ queued: 0, dispatched: 0, failed: 0, total: 6 });
       }),
       http.post(`${CONTEST_API}/tasks/:task/gradings/:grading/retry`, ({ params }) => {
         retriedAt.push(`${String(params.task)}/${String(params.grading)}`);
@@ -415,7 +472,7 @@ describe('acting on the feed', () => {
           status: 'queued' as const,
         };
         now = [
-          { ...sortByTeam, grading: again },
+          { ...sortByTeam, may: WAITING_MAY, grading: again },
           { ...sortByTeam, grading: { ...sortByTeam.grading, latest: false } },
         ];
         return HttpResponse.json(again);
@@ -425,10 +482,16 @@ describe('acting on the feed', () => {
     renderApp(FEED);
 
     const name = 'A submission 1 by Lovelaces (grace), attempt 1';
-    expect(await screen.findByRole('button', { name: `Retry ${name}` })).toBeVisible();
-    expect(screen.queryByRole('button', { name: `Cancel ${name}` })).toBeNull();
+    expect(await screen.findByRole('button', { name: `Retry ${name}` })).toBeEnabled();
+    const cancel = screen.getByRole('button', { name: `Cancel ${name}` });
+    expect(cancel).toHaveAttribute('aria-disabled', 'true');
+    expect(cancel).toHaveAccessibleDescription(DONE_MAY.cancel ?? '');
     // Nothing of the task is worked out by a program, so there is no scoring to run.
-    expect(screen.queryByRole('button', { name: `Score ${name} again` })).toBeNull();
+    const score = screen.getByRole('button', { name: `Score ${name} again` });
+    expect(score).toHaveAttribute('aria-disabled', 'true');
+    expect(score).toHaveAccessibleDescription(
+      'This grading has no scoring to run again.',
+    );
     await userEvent.click(screen.getByRole('button', { name: `Retry ${name}` }));
     const dialog = await screen.findByRole('dialog', {
       name: 'Grade submission 1 again?',
@@ -458,15 +521,16 @@ describe('acting on the feed', () => {
       within(group).getByRole('button', { name: 'Show earlier attempts (1)' }),
     ).toBeVisible();
     expect(
-      screen.queryByRole('button', {
+      screen.getByRole('button', {
         name: 'Cancel A submission 1 by Lovelaces (grace), attempt 2',
       }),
-    ).toBeNull();
+    ).toHaveAccessibleDescription(WAITING_MAY.cancel ?? '');
   });
 
   it('scores a done grading again once asked, without a new attempt', async () => {
     const scoredRow = {
       ...sortByTeam,
+      may: { ...DONE_MAY, score_again: null },
       grading: { ...sortByTeam.grading, scored: true },
     };
     const asked: string[] = [];
@@ -550,6 +614,71 @@ describe('acting on the feed', () => {
     expect(sent).toEqual([
       ['sum', stuckFirst.grading.id, { reason: 'Our grader broke.' }],
     ]);
+  });
+
+  it('takes no more words of a cancel’s sentence while it is sent', async () => {
+    server.use(
+      signedIn,
+      taskList,
+      http.post(`${CONTEST_API}/tasks/:task/gradings/:grading/cancel`, () =>
+        delay('infinite'),
+      ),
+    );
+    feedAnswering(() => [stuckFirst]);
+    renderApp(FEED);
+    await userEvent.click(
+      await screen.findByRole('button', {
+        name: 'Cancel B submission 3 by ada, attempt 1',
+      }),
+    );
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'Cancel submission 3?' }),
+    );
+    const field = dialog.getByRole('textbox', { name: /^What the entrant reads/ });
+    await userEvent.type(field, 'It broke.');
+    await expectNoWordsWhileSent(
+      field,
+      dialog.getByRole('button', { name: 'Cancel the submission' }),
+    );
+  });
+
+  it('holds its dialog open while a cancel is sent, so it is sent once and nothing else is asked', async () => {
+    let sent = 0;
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      signedIn,
+      taskList,
+      http.post(`${CONTEST_API}/tasks/:task/gradings/:grading/cancel`, async () => {
+        sent += 1;
+        await held;
+        return HttpResponse.json({ ...stuckFirst.grading, status: 'cancelled' });
+      }),
+    );
+    feedAnswering(() => [stuckFirst, sortByTeam]);
+    const user = userEvent.setup();
+    renderApp(FEED);
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Cancel B submission 3 by ada, attempt 1',
+      }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: 'Cancel submission 3?' });
+    await user.type(
+      within(dialog).getByRole('textbox', { name: /^What the entrant reads/ }),
+      'It broke.',
+    );
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Cancel the submission' }),
+    );
+    await waitFor(() => expect(sent).toBe(1));
+
+    expect(within(dialog).getByRole('button', { name: 'Not now' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(dialog).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toBe(1);
   });
 
   it.each([
@@ -672,7 +801,7 @@ describe('acting on the feed', () => {
     expect(within(sum).queryByRole('button', { name: /^(Retry|Cancel)/ })).toBeNull();
   });
 
-  it('offers no Retry on a submission staff cancelled, since a cancel is final', async () => {
+  it('greys Retry on a submission organisers cancelled, saying a cancel is final', async () => {
     server.use(signedIn, taskList);
     feedAnswering(() => [cancelled, sortByTeam]);
     renderApp(FEED);
@@ -682,9 +811,13 @@ describe('acting on the feed', () => {
         name: 'Retry A submission 1 by Lovelaces (grace), attempt 1',
       }),
     ).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: 'Retry A submission 1 by ada, attempt 1' }),
-    ).toBeNull();
+    const retry = screen.getByRole('button', {
+      name: 'Retry A submission 1 by ada, attempt 1',
+    });
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(retry).toHaveAccessibleDescription(
+      'The organisers cancelled this submission, which ends it, so it is not graded again.',
+    );
   });
 
   it('says which result stands while a broken latest attempt has none, and offers nothing to change it', async () => {
@@ -692,6 +825,7 @@ describe('acting on the feed', () => {
     feedAnswering(() => [
       {
         ...retried,
+        may: BROKEN_MAY,
         grading: { ...stuckFirst.grading, id: 'g-sum-2', attempt: 2, last_good: 1 },
       },
       {
@@ -748,7 +882,11 @@ describe('acting on the feed', () => {
   it('says a cancel keeps the earlier result, and that its sentence stays with the organisers', async () => {
     server.use(signedIn, taskList);
     feedAnswering(() => [
-      { ...retried, grading: { ...stuckFirst.grading, attempt: 2, last_good: 1 } },
+      {
+        ...retried,
+        may: BROKEN_MAY,
+        grading: { ...stuckFirst.grading, attempt: 2, last_good: 1 },
+      },
     ]);
     const user = userEvent.setup();
     renderApp(FEED);
@@ -777,7 +915,11 @@ describe('acting on the feed', () => {
   it('says a retry leaves the earlier result standing until it finishes with one', async () => {
     server.use(signedIn, taskList);
     feedAnswering(() => [
-      { ...retried, grading: { ...stuckFirst.grading, attempt: 2, last_good: 1 } },
+      {
+        ...retried,
+        may: BROKEN_MAY,
+        grading: { ...stuckFirst.grading, attempt: 2, last_good: 1 },
+      },
     ]);
     const user = userEvent.setup();
     renderApp(FEED);
@@ -799,12 +941,17 @@ describe('acting on the feed', () => {
     );
   });
 
-  // #625: a retry is the one way to grade an attempt again, so it alone
-  // names the limit.
+  // A retry is the one way to grade an attempt again, so it alone names the
+  // limit.
   it('names an attempt over the limit before a retry', async () => {
     server.use(signedIn, taskList);
     const over: FeedEntry = {
       ...retried,
+      may: {
+        ...BROKEN_MAY,
+        cancel:
+          'Only a grading that failed with a system error can be cancelled, and this one is over the limit.',
+      },
       grading: {
         ...stuckFirst.grading,
         attempt: 2,
@@ -967,6 +1114,26 @@ describe('what a regrade changed', () => {
     expect(screen.getByRole('link', { name: 'Show every grading' })).toBeVisible();
   });
 
+  it('says a long regrade’s list is cut short, which has no pages, and pages through any other', async () => {
+    const user = userEvent.setup();
+    server.use(signedIn, taskList);
+    regrades([REGRADE]);
+    const asked = feedAnswering(() =>
+      Array.from({ length: 100 }, (_, at) => ({
+        ...retried,
+        grading: { ...retried.grading, id: `g-${String(at)}`, submission_number: at },
+      })),
+    );
+    renderApp(`${FEED}?regrade=${REGRADE.id}`);
+    expect(await screen.findByText(/^Only 100 of its submissions/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: 'Show every grading' }));
+    await user.click(await screen.findByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(asked).toContain('before=g-99'));
+    expect(screen.queryByText(/^Only 100 of its submissions/)).toBeNull();
+  });
+
   it('takes a summary off for everyone once a manager dismisses it', async () => {
     server.use(signedIn, taskList);
     const dismissed = regrades([REGRADE]);
@@ -1005,15 +1172,17 @@ describe('what a regrade changed', () => {
       /After a save that changed how the task grades, .*, against publication 3\. Still running: 20 submissions are being graded\./,
     );
     expect(within(summary).queryByRole('button', { name: /Dismiss/ })).toBeNull();
+    // What it changed is a manager's of the task alone, as its page is.
+    expect(within(summary).queryByRole('link', { name: 'What it changed' })).toBeNull();
   });
 });
 
 describe('the feed without the stream', () => {
   withFakeTimers();
 
-  it('reads the feed and the queue again every ten seconds while one is to finish', async () => {
+  it('reads the feed and the queue again every minute', async () => {
     let now: FeedEntry[] = [retried];
-    let depth = { queued: 1, dispatched: 0, failed: 0 };
+    let depth = { queued: 1, dispatched: 0, failed: 0, total: 6 };
     server.use(
       signedIn,
       taskList,
@@ -1024,8 +1193,8 @@ describe('the feed without the stream', () => {
 
     const sum = await screen.findByRole('rowgroup', { name: 'B submission 3 by ada' });
     now = [{ ...retried, grading: { ...retried.grading, status: 'done' } }];
-    depth = { queued: 0, dispatched: 0, failed: 0 };
-    await passTime(10_000);
+    depth = { queued: 0, dispatched: 0, failed: 0, total: 6 };
+    await passTime(60_000);
 
     await waitFor(() => expect(sum).toHaveTextContent('Done'));
     await waitFor(() =>
@@ -1072,7 +1241,7 @@ describe('the feed kept up to date', () => {
 
   it('shows a grading that changed, and the queue, once the stream says one did', async () => {
     let now: FeedEntry[] = [retried];
-    let depth = { queued: 1, dispatched: 0, failed: 0 };
+    let depth = { queued: 1, dispatched: 0, failed: 0, total: 6 };
     server.use(
       signedIn,
       taskList,
@@ -1089,7 +1258,7 @@ describe('the feed kept up to date', () => {
     FakeSource.last?.onopen?.();
 
     now = [{ ...retried, grading: { ...retried.grading, status: 'running' } }];
-    depth = { queued: 0, dispatched: 0, failed: 0 };
+    depth = { queued: 0, dispatched: 0, failed: 0, total: 6 };
     FakeSource.last?.emit('grading');
 
     await waitFor(() => expect(sum).toHaveTextContent('Running'));

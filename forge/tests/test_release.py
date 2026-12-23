@@ -1,5 +1,5 @@
 """Released, visible and open, late and revealed, and who sees a contest at
-all, worked out from `contest.yaml`, a row's extension and the clock. A
+all, worked out from `contest.yaml`, an entrant's extension and the clock. A
 task's timeline is its entry in the contest's `tasks`.
 """
 
@@ -18,7 +18,7 @@ from forge.domain.release import (
     due_of,
     has_started,
     in_words,
-    is_running,
+    leaderboards_visible_to,
     openness,
     reached,
     released,
@@ -109,7 +109,7 @@ def test_a_task_is_open_until_its_own_close() -> None:
     assert openness(TIMELINE, "b", closes) == Openness(False, Closed.CLOSED)
 
 
-def test_an_extension_on_some_tasks_moves_the_rows_close_on_those_only() -> None:
+def test_an_extension_on_some_tasks_moves_the_entrants_close_on_those_only() -> None:
     extension = Extension(timedelta(hours=1), frozenset({"b"}))
     closes = END - timedelta(minutes=30)
 
@@ -135,19 +135,17 @@ def test_the_first_reason_that_applies_is_given() -> None:
     assert openness(contest(), "a", AFTER).reason is Closed.CLOSED
 
 
-def test_a_rows_due_is_the_entrys_due_with_its_extension() -> None:
+def test_an_entrants_due_is_the_entrys_due_with_their_extension() -> None:
     a, b = TIMELINE.tasks
     due = END - timedelta(hours=1)
 
-    assert due_of(TIMELINE, a, Extension(timedelta(hours=1))) is None
-    assert due_of(TIMELINE, b, NONE) == due
-    assert due_of(TIMELINE, b, Extension(timedelta(hours=1), frozenset({"b"}))) == (
-        due + timedelta(hours=1)
-    )
-    assert due_of(TIMELINE, b, Extension(timedelta(hours=1), frozenset({"a"}))) == due
+    assert due_of(a, Extension(timedelta(hours=1))) is None
+    assert due_of(b, NONE) == due
+    assert due_of(b, Extension(timedelta(hours=1), frozenset({"b"}))) == (due + timedelta(hours=1))
+    assert due_of(b, Extension(timedelta(hours=1), frozenset({"a"}))) == due
 
 
-def test_a_task_reveals_when_it_has_closed_for_every_row() -> None:
+def test_a_task_reveals_when_it_has_closed_for_every_entrant() -> None:
     a, b = TIMELINE.tasks
     extensions = [
         Extension(timedelta(hours=1)),
@@ -161,24 +159,26 @@ def test_a_task_reveals_when_it_has_closed_for_every_row() -> None:
 
 
 READERS = {
-    "visitor": {"has_session": False, "is_contestant": False, "is_organiser": False},
-    "signed-in": {"has_session": True, "is_contestant": False, "is_organiser": False},
-    "contestant": {"has_session": True, "is_contestant": True, "is_organiser": False},
-    "organiser": {"has_session": True, "is_contestant": False, "is_organiser": True},
+    "visitor": {"has_session": False, "approved": False, "is_organiser": False},
+    "signed-in": {"has_session": True, "approved": False, "is_organiser": False},
+    "invited": {"has_session": True, "approved": False, "invited": True, "is_organiser": False},
+    "entrant": {"has_session": True, "approved": True, "is_organiser": False},
+    "organiser": {"has_session": True, "approved": False, "is_organiser": True},
 }
 
 
 @pytest.mark.parametrize(
     ("state", "visibility", "sees"),
     [
-        ("published", "everyone", {"visitor", "signed-in", "contestant", "organiser"}),
-        ("published", "signed-in", {"signed-in", "contestant", "organiser"}),
-        ("published", "hidden", {"contestant", "organiser"}),
-        ("archived", "everyone", {"organiser"}),
+        ("published", "everyone", {"visitor", "signed-in", "invited", "entrant", "organiser"}),
+        ("published", "signed-in", {"signed-in", "invited", "entrant", "organiser"}),
+        ("published", "hidden", {"invited", "entrant", "organiser"}),
+        ("archived", "everyone", {"entrant", "organiser"}),
+        ("archived", "hidden", {"entrant", "organiser"}),
         ("draft", "everyone", {"organiser"}),
     ],
 )
-def test_a_contest_is_seen_by_exactly_the_readers_its_visibility_names(
+def test_a_contest_is_seen_by_exactly_the_readers_its_state_and_visibility_name(
     state: str, visibility: str, sees: set[str]
 ) -> None:
     the_contest = contest(state, visibility=visibility)
@@ -187,13 +187,33 @@ def test_a_contest_is_seen_by_exactly_the_readers_its_visibility_names(
     } == sees
 
 
-def test_a_contest_is_running_while_published_between_its_dates() -> None:
-    assert is_running(contest(), START)
-    assert is_running(contest(), DURING)
-    assert not is_running(contest(), END)
-    assert not is_running(contest(), START - SECOND)
-    assert not is_running(contest("draft"), DURING)
-    assert not is_running(contest("archived"), DURING)
+LEADERBOARDS = (
+    "leaderboards:\n"
+    "  standings:\n"
+    "    audience: {who: everyone}\n"
+    "    columns: {n: {block: count, over: {results: a}}}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("state", "who", "reach"),
+    [
+        ("archived", "everyone", set(READERS)),
+        ("archived", "entrants", {"entrant", "organiser"}),
+        ("published", "everyone", {"invited", "entrant", "organiser"}),
+        ("draft", "everyone", {"organiser"}),
+    ],
+)
+def test_anyone_reaches_an_archived_contests_leaderboards_for_everyone_and_nobody_else_more(
+    state: str, who: str, reach: set[str]
+) -> None:
+    the_contest = parse_contest(
+        f"name: C\nstart: {START.isoformat()}\nend: {END.isoformat()}\nstate: {state}\n"
+        "visibility: hidden\ntasks: [{id: a}]\n" + LEADERBOARDS.replace("everyone", who)
+    )
+    assert {
+        reader for reader, flags in READERS.items() if leaderboards_visible_to(the_contest, **flags)
+    } == reach
 
 
 def test_a_contest_has_started_once_published_and_past_its_start() -> None:

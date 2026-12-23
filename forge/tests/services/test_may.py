@@ -1,11 +1,5 @@
 """What a page is told the reader may do agrees with what the action then
-allows, for an admin, a manager, an observer and an entrant, who holds no
-role: the org's, the contest's and the task's flags, each holder's and
-invite's, each grading's, regrade's and question's, each listed task's,
-and the owners one may make a workflow under. The list of contests needs
-the observer role at the org, one contest's read and the list of tasks at
-the contest, and who one is names the contests and tasks one holds a role
-at.
+allows, for an admin, a manager, an observer and an entrant, who holds no role.
 """
 
 import uuid
@@ -25,21 +19,22 @@ from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.yaml_models import load_mapping
 from forge.runtime.setup import Setup
 from forge.services import (
-    clarifications,
     contests,
     files,
-    gradings,
+    grading,
     identity,
     invites,
     machines,
     may,
     orgs,
-    regrades,
+    questions,
+    release,
     roles,
     tasks,
     workflows,
 )
 from forge.services.access import Organiser
+from forge.services.results import regrades
 from forge.testing import head_request, request_text, save_task
 from tests.services.conftest import (
     ACME,
@@ -63,6 +58,7 @@ PEOPLE = {
 ORG = Scope("acme")
 CONTEST = Scope("acme", "spring")
 TASK = Scope("acme", "spring", "sum")
+KEY = "one-press-of-the-button"
 
 
 def _holding(acme: Acme, scope: Scope, held: Role | None) -> Organiser:
@@ -80,7 +76,7 @@ def _holding(acme: Acme, scope: Scope, held: Role | None) -> Organiser:
 async def _person(setup: Setup, acme: Acme, scope: Scope, held: Role | None) -> Organiser:
     """erin (60), signed in, holding `held` at `scope` and nothing else; an
     entrant, holding nothing, is `_holding` nothing, every check refusing
-    them before the forge is asked."""
+    them before the git host is asked."""
     if held is None:
         return _holding(acme, scope, None)
     acme.fake.add_user(60, "erin")
@@ -118,9 +114,13 @@ async def test_the_orgs_flags_agree_with_its_actions(setup: Setup, acme: Acme, w
     acme.fake.add_user(51, "dave")
     person = await _person(setup, acme, ORG, PEOPLE[who])
     told = may.at_org(person.grants, ORG)
+    made = await acme.fake.orgs.read_org(ACME)
 
     seen = {
-        "edit": (told.edit, await _allowed(orgs.update(setup, person, ACME, description="New"))),
+        "edit": (
+            told.edit,
+            await _allowed(orgs.update(setup, person, ACME, description="New", seen=made)),
+        ),
         "create_contest": (
             told.create_contest,
             await _allowed(contests.create(setup, person, ACME, "autumn")),
@@ -374,24 +374,24 @@ async def test_a_gradings_and_a_regrades_flags_agree_with_retrying_and_dismissin
 ) -> None:
     await _submit(setup, acme, entered, clock, 1)
     await _stands(setup, 1, **RIGHT)
-    rejudged = await gradings.rejudge(setup, acme.ada, entered.task)
+    rejudged = await grading.rejudge(setup, acme.ada, entered.task)
     assert rejudged.regrade is not None
     await _stands(setup, 1, **FAILED)
     [failed] = [row for row in await _rows(setup) if row.attempt == 2]
     person = await _person(setup, acme, TASK, PEOPLE[who])
 
     if PEOPLE[who] is None:
-        assert not await _allowed(gradings.feed(setup, person, SPRING))
+        assert not await _allowed(grading.feed(setup, person, SPRING))
         assert not await _allowed(regrades.latest(setup, person, SPRING))
         with pytest.raises(NotFound):
-            await gradings.retry(setup, person, failed.id)
+            await grading.retry(setup, person, failed.id)
         assert not await _allowed(regrades.dismiss(setup, person, entered.task, rejudged.regrade))
         return
-    [entry] = await gradings.feed(setup, person, SPRING, latest=True)
+    [entry] = await grading.feed(setup, person, SPRING, latest=True)
     [summary] = await regrades.latest(setup, person, SPRING)
     _agree(
         {
-            "grading": (entry.may_manage, await _allowed(gradings.retry(setup, person, failed.id))),
+            "grading": (entry.may_manage, await _allowed(grading.retry(setup, person, failed.id))),
             "regrade": (
                 summary.may_manage,
                 await _allowed(regrades.dismiss(setup, person, entered.task, rejudged.regrade)),
@@ -412,19 +412,19 @@ async def test_a_gradings_flag_agrees_with_cancelling_it_and_rejudging_its_task(
 
     if PEOPLE[who] is None:
         with pytest.raises(NotFound):
-            await gradings.cancel(setup, person, failed.id, reason)
-        assert not await _allowed(gradings.rejudge(setup, person, entered.task))
+            await grading.cancel(setup, person, failed.id, reason)
+        assert not await _allowed(grading.rejudge(setup, person, entered.task))
         return
-    [entry] = await gradings.feed(setup, person, SPRING, latest=True)
+    [entry] = await grading.feed(setup, person, SPRING, latest=True)
     _agree(
         {
             "cancel": (
                 entry.may_manage,
-                await _allowed(gradings.cancel(setup, person, failed.id, reason)),
+                await _allowed(grading.cancel(setup, person, failed.id, reason)),
             ),
             "rejudge": (
                 entry.may_manage,
-                await _allowed(gradings.rejudge(setup, person, entered.task)),
+                await _allowed(grading.rejudge(setup, person, entered.task)),
             ),
         }
     )
@@ -434,18 +434,23 @@ async def test_a_gradings_flag_agrees_with_cancelling_it_and_rejudging_its_task(
 async def test_a_questions_flag_agrees_with_marking_it_answered(
     setup: Setup, acme: Acme, entered: Entered, who: str
 ) -> None:
-    asked = await clarifications.ask(
-        setup, entered.session, SPRING, title="Input size?", body="How big is n?", task="sum"
+    asked = await questions.ask(
+        setup,
+        await release.seen(setup, entered.session, SPRING),
+        title="Input size?",
+        body="How big is n?",
+        task="sum",
+        idempotency_key=KEY,
     )
     assert asked.may_answer is False
     person = await _person(setup, acme, CONTEST, PEOPLE[who])
-    marked = clarifications.mark(setup, person, SPRING, asked.asker, asked.number)
+    marked = questions.mark(setup, person, SPRING, asked.asker, asked.number)
 
     if PEOPLE[who] is None:
-        assert not await _allowed(clarifications.of_contest(setup, person, SPRING))
+        assert not await _allowed(questions.of_contest(setup, person, SPRING))
         assert not await _allowed(marked)
         return
-    [read] = await clarifications.of_contest(setup, person, SPRING)
+    [read] = await questions.of_contest(setup, person, SPRING)
     _agree({"answer": (read.may_answer, await _allowed(marked))})
 
 
@@ -453,24 +458,31 @@ async def test_a_questions_flag_agrees_with_marking_it_answered(
 async def test_an_inbox_questions_flag_agrees_with_replying_unmarking_and_answering_publicly(
     setup: Setup, acme: Acme, entered: Entered, who: str
 ) -> None:
-    asked = await clarifications.ask(
-        setup, entered.session, SPRING, title="Input size?", body="How big is n?", task="sum"
+    asked = await questions.ask(
+        setup,
+        await release.seen(setup, entered.session, SPRING),
+        title="Input size?",
+        body="How big is n?",
+        task="sum",
+        idempotency_key=KEY,
     )
     person = await _person(setup, acme, CONTEST, PEOPLE[who])
     asker, number = asked.asker, asked.number
-    reply = clarifications.reply(setup, person, SPRING, asker, number, body="Up to 10^5.")
-    unmark = clarifications.unmark(setup, person, SPRING, asker, number)
-    public = clarifications.answer_publicly(
+    reply = questions.reply(
+        setup, person, SPRING, asker, number, body="Up to 10^5.", idempotency_key=KEY
+    )
+    unmark = questions.unmark(setup, person, SPRING, asker, number)
+    public = questions.answer_publicly(
         setup, person, SPRING, asker, number, title="On n", body="n is at most 10^5."
     )
 
     if PEOPLE[who] is None:
-        assert not await _allowed(clarifications.inbox(setup, entered.session, "acme"))
+        assert not await _allowed(questions.inbox(setup, entered.session, "acme"))
         assert not await _allowed(reply)
         assert not await _allowed(unmark)
         assert not await _allowed(public)
         return
-    [read] = await clarifications.inbox(setup, await signed_in(setup, acme.fake, 60), "acme")
+    [read] = await questions.inbox(setup, await signed_in(setup, acme.fake, 60), "acme")
     _agree(
         {
             "reply": (read.may_answer, await _allowed(reply)),
@@ -487,29 +499,34 @@ async def test_each_listed_tasks_flag_agrees_with_changing_it(
     person = await _person(setup, acme, CONTEST, PEOPLE[who])
 
     if PEOPLE[who] is None:
-        assert not await _allowed(tasks.list_tasks(setup, person, SPRING))
+        assert await tasks.list_tasks(setup, person, SPRING) == ()
         return
     [listed] = await tasks.list_tasks(setup, person, SPRING)
     allowed = await _allowed(files.write(setup, person, SUM, "notes.txt", b"new", None))
     _agree({"sum": (listed.may_manage, allowed)})
 
 
-async def test_the_tasks_list_needs_the_observer_role_at_the_contest(
+async def test_the_tasks_list_answers_with_the_tasks_the_reader_holds_a_role_at(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     other = await make_task(setup, acme, "other")
 
     at_sum = _holding(acme, TASK, Role.ADMIN)
     at_contest = _holding(acme, CONTEST, Role.OBSERVER)
+    nowhere = _holding(acme, CONTEST, None)
+    elsewhere = _holding(acme, Scope("acme", "autumn"), Role.ADMIN)
 
-    with pytest.raises(Forbidden):
-        await tasks.list_tasks(setup, at_sum, SPRING)
+    assert [
+        (each.id, each.may_manage) for each in await tasks.list_tasks(setup, at_sum, SPRING)
+    ] == [(SUM, True)]
     assert [
         (each.id, each.may_manage) for each in await tasks.list_tasks(setup, at_contest, SPRING)
     ] == [(other, False), (SUM, False)]
+    for none in (nowhere, elsewhere):
+        assert await tasks.list_tasks(setup, none, SPRING) == ()
 
 
-async def test_the_contests_list_needs_the_observer_role_at_the_org(
+async def test_the_contests_list_answers_with_the_contests_the_reader_holds_a_role_in(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await contests.create(setup, acme.ada, ACME, "autumn")
@@ -517,11 +534,14 @@ async def test_the_contests_list_needs_the_observer_role_at_the_org(
     at_task = _holding(acme, TASK, Role.ADMIN)
     at_contest = _holding(acme, CONTEST, Role.ADMIN)
     at_org = _holding(acme, ORG, Role.OBSERVER)
+    nowhere = _holding(acme, ORG, None)
     elsewhere = _holding(acme, Scope("other"), Role.ADMIN)
 
-    for refused in (at_task, at_contest, elsewhere):
-        with pytest.raises(Forbidden):
-            await contests.list_contests(setup, refused, ACME)
+    for inside in (at_task, at_contest):
+        [listed] = await contests.list_contests(setup, inside, ACME)
+        assert (listed.id, listed.state is not None) == (SPRING, True)
+    for none in (nowhere, elsewhere):
+        assert await contests.list_contests(setup, none, ACME) == ()
     assert [each.id for each in await contests.list_contests(setup, at_org, ACME)] == [
         ContestId("acme/autumn"),
         SPRING,
@@ -535,8 +555,7 @@ async def test_each_listed_contest_tells_its_flags_for_the_reader(
     held = PEOPLE[who]
     reader = _holding(acme, ORG, held)
     if held is None:
-        with pytest.raises(Forbidden):
-            await contests.list_contests(setup, reader, ACME)
+        assert await contests.list_contests(setup, reader, ACME) == ()
         return
 
     (listed,) = await contests.list_contests(setup, reader, ACME)
@@ -565,9 +584,9 @@ async def test_a_contest_only_manager_reads_the_contest_with_a_managers_flags(
 ) -> None:
     at_contest = _holding(acme, CONTEST, Role.MANAGER)
 
-    with pytest.raises(Forbidden):
-        await contests.list_contests(setup, at_contest, ACME)
+    [listed] = await contests.list_contests(setup, at_contest, ACME)
     read = await contests.read(setup, at_contest, SPRING)
+    assert listed.may == read.may
 
     assert read.may.manage and read.may.see_people and read.may.manage_people
     assert not (read.may.edit_admin_settings or read.may.give_admin)

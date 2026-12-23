@@ -14,9 +14,8 @@ import classes from './SessionList.module.css';
 const SESSIONS_KEY = $api.queryOptions('get', '/api/v1/me/sessions').queryKey;
 
 /**
- * Every session Unicon has issued for this person, with the one they are
- * reading it on marked. Revoking belongs here rather than in Forgejo, which
- * knows nothing about Unicon's cookies. Two of the buttons end the session
+ * Revoking belongs here rather than in Forgejo, which knows nothing about
+ * Unicon's cookies. Two of the buttons end the session
  * doing the clicking, so both take the same way out as the sign-out menu item.
  */
 export function SessionList() {
@@ -65,8 +64,8 @@ export function SessionList() {
                     )}
                   </div>
                   <BodyText tone="secondary">
-                    Signed in {formatDateTime(new Date(session.created_at))} · last seen{' '}
-                    {formatDateTime(new Date(session.last_seen_at))}
+                    Signed in {formatDateTime(session.created_at)} · last seen{' '}
+                    {formatDateTime(session.last_seen_at)}
                   </BodyText>
                 </div>
                 <span className={classes.action}>

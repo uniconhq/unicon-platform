@@ -1,16 +1,9 @@
-"""What goes into the two cookies the hosting process sets, and what comes
-out of them. The session cookie carries a session id and nothing else, signed
-under `UNICON_SESSION_SIGNING_KEY` so a forged id is refused without a
-database read. The sign-in cookie carries what checks a sign-in's answer, for
-the few minutes a sign-in takes. The key never leaves the package: the host
-puts the string this module makes into a header, hands back the string it
-reads from one, and names and flags the cookies itself.
+"""What goes into the session and sign-in cookies, and what comes out of them.
+They are signed so a forged id is refused without a database read; the key never
+leaves the package.
 
-A cookie signed up to `CLOCK_SLACK` in the future still reads: one process
-may sign it with a clock a second ahead of the one that reads it, or the
-machine's clock may be stepped back a moment after it was signed, and a
-person whose sign-in was refused for that would see only the sign-in page
-again. Every refusal is logged with its reason and never the cookie.
+A cookie signed up to `CLOCK_SLACK` in the future still reads: one process may
+sign it with a clock a second ahead of the one that reads it.
 """
 
 import time
@@ -37,9 +30,7 @@ CLOCK_SLACK = timedelta(seconds=2)
 
 @dataclass(frozen=True, slots=True)
 class CookiePolicy:
-    """How the host marks the two cookies: `Secure` or not, and how many
-    seconds each lives.
-    """
+    """How the host marks the two cookies."""
 
     secure: bool
     session_max_age: int
@@ -51,9 +42,7 @@ def session_value(session: Session, *, setup: ActionSetup | None = None) -> str:
 
 
 def session_id(value: str | None, *, setup: ActionSetup | None = None) -> uuid.UUID | None:
-    """The session id a cookie carries, or none when it is empty, forged or
-    older than the session's hard lifetime.
-    """
+    """None when it is empty, forged or older than the session's hard lifetime."""
     if not value:
         return None
     settings = _settings(setup)
@@ -70,9 +59,7 @@ def sign_in_value(attempt: SignInAttempt, *, setup: ActionSetup | None = None) -
 
 
 def sign_in_attempt(value: str | None, *, setup: ActionSetup | None = None) -> SignInAttempt | None:
-    """The sign-in a cookie carries, or none when it is empty, forged or
-    older than a sign-in may take.
-    """
+    """None when it is empty, forged or older than a sign-in may take."""
     if not value:
         return None
     settings = _settings(setup)
@@ -98,9 +85,7 @@ def _settings(setup: ActionSetup | None) -> Settings:
 
 
 def _read(settings: Settings, salt: str, value: str, lifetime: timedelta, cookie: str) -> Any:
-    """What a cookie signed under `salt` carries, or none when it is forged,
-    older than `lifetime`, or signed more than `CLOCK_SLACK` from now.
-    """
+    """Every refusal is logged with its reason and never the cookie."""
     try:
         payload, signed = _serializer(settings, salt).loads(value, return_timestamp=True)
     except BadSignature:

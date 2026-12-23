@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RegradeSummary } from '@/api/types';
+import type { RegradeSummary } from '@/api/schema';
 import { formatDateTime } from '@/lib/time';
 import { causeWords, changeOf, runningWords, summaryParts } from './regrades';
 
@@ -66,7 +66,7 @@ describe("a regrade's summary", () => {
     expect(summaryParts(summary()).every((part) => part.linked)).toBe(true);
   });
 
-  it('links no list for the graded while it would also hold those not graded (#448)', () => {
+  it('links no list for the graded while it would also hold those not graded', () => {
     const parts = summaryParts(
       summary({
         total: 125,
@@ -80,7 +80,7 @@ describe("a regrade's summary", () => {
   });
 
   it('says what started it, by whom and when', () => {
-    const at = formatDateTime(new Date('2026-10-12T14:00:00Z'));
+    const at = formatDateTime('2026-10-12T14:00:00Z');
     expect(causeWords(summary())).toBe(
       `After a rejudge by alice, ${at}, against publication 3.`,
     );

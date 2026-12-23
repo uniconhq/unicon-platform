@@ -7,8 +7,8 @@ class RegisterUrl(BaseModel):
     url: str | None
 
 
-class ForgeUrl(BaseModel):
-    """Where a browser reaches the forge's own pages: sign-in and the account
+class ForgejoUrl(BaseModel):
+    """Where a browser reaches Forgejo's own pages: sign-in and the account
     settings. No trailing slash.
     """
 

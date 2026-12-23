@@ -1,50 +1,14 @@
-"""The bootstrap run, in the order the pieces need each other.
-
-Garage first, because Forgejo needs an S3 key in its environment before it
-starts or it would store the first LFS objects on local disk and only move to
-Garage after a restart. Forgejo next, then the proxy, because Forgejo's
-sign-in pages are reached through it.
-
-Every step checks before it creates, and .env is rewritten after each one, so an
+"""The bootstrap run, in the order the pieces need each other. Every step
+checks before it creates, and .env is rewritten after each one, so an
 interrupted run can be resumed by running it again.
-
-After the accounts and the OAuth application, and before the proxy lets
-anyone sign up, the orgs `actions` and `forgejo` get the copies of the
-actions every job uses, each `main` at its pin (actions.py). Then the forge
-gets the platform org, its package store and exec's copy in its container
-registry, the exec the image manifest names (images.py, exec_copy.py),
-which UNICON_EXEC_IMAGE names. The platform makes no workflows: an
-organiser picks or makes one for each task, and a development stack's seed
-makes its own through the API (devseed).
-
-On a development stack, the one whose compose files include compose.dev.yaml,
-bootstrap also registers the runner that overlay runs at Forgejo, writes
-its id, token and labels to .env, the labels measured from this machine's
-Docker (runners.py), and brings it up to it.
-
-Garage holds Forgejo's bucket, FORGEJO_LFS_BUCKET, with every file a person
-uploads, and the backend's two, UNICON_BUCKETS. Nothing a browser sends
-goes into a bucket the platform signs for: it goes through the upload door
-into Forgejo's own.
-
-GENERATORS lists every key .env holds that is generated here rather than
-discovered from a service. A key already carrying a value is left alone.
-
-UNLOCKS names, for each generated secret that data on disk depends on, the
-volume that data lives in: Forgejo's four secrets decrypt and sign what is in
-forgejo-data, the backend's token key decrypts the credentials in
-postgres-data, and Garage's RPC secret is what the node in garage-meta was
-formed with. A run that finds one of those keys missing while its volume is
-still on the machine stops, because a fresh value would not be a fresh start:
-it would leave data nothing can read. The other generated values are
-re-applied on every run or only invalidate what can be made again, so a
-missing one is simply generated. Volume names are the compose project's
-name, then the volume name.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import ipaddress
+import json
 from collections.abc import Callable, Collection
 from pathlib import Path
 from urllib.parse import urlparse
@@ -54,6 +18,7 @@ import httpx
 from bootstrap import (
     actions,
     envfile,
+    events_hook,
     exec_copy,
     images,
     postgres,
@@ -64,7 +29,6 @@ from bootstrap.compose import Compose, ComposeFailed
 from bootstrap.forgejo import Forgejo, ForgejoError, OAuthApplication
 from bootstrap.garage import Garage, GarageError
 from bootstrap.platform_repos import PLATFORM_ORG, PlatformRepos
-from bootstrap.readiness import NotReady, wait_for
 from bootstrap.summary import Summary
 
 BACKEND_ACCOUNT = "unicon-backend"
@@ -78,8 +42,11 @@ DEVELOPMENT_OVERLAY = "compose.dev.yaml"
 LIVE_STREAMS_CEILING = 65535
 """The most connections nginx's `limit_conn` takes for a cap."""
 
-GRADING_SERVICES = ("forge-host", "runner-exec")
+GRADING_SERVICES = ("forgejo-host", "runner-exec")
 
+# Each generated secret that data on disk depends on, and the volume that data
+# lives in. A run that finds one missing while its volume is still here stops:
+# a fresh value would leave data nothing can read.
 UNLOCKS: dict[str, str] = {
     "FORGEJO_SECRET_KEY": "forgejo-data",
     "FORGEJO_INTERNAL_TOKEN": "forgejo-data",
@@ -102,13 +69,12 @@ GENERATORS: dict[str, Callable[[], str]] = {
     "GARAGE_ADMIN_TOKEN": secret_values.opaque_token,
     "UNICON_SESSION_SIGNING_KEY": secret_values.key_32_bytes,
     "UNICON_TOKEN_ENCRYPTION_KEY": secret_values.key_32_bytes,
+    "UNICON_EVENT_SECRET": secret_values.key_32_bytes,
 }
 
 
 class LostEnvironment(Exception):
-    """A secret is gone from .env while the volume it unlocks is still on the
-    machine.
-    """
+    """A secret is gone from .env while the volume it unlocks is still here."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -123,48 +89,63 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         previous = envfile.load(env_path)
-        _refuse_to_regenerate_over_existing_data(compose, env_path, previous)
-        values = _starting_values(template, previous)
+        refuse_to_regenerate_over_existing_data(compose, env_path, previous)
+        values = starting_values(template, previous)
 
         _generate_missing_secrets(values, summary)
-        _derive_values(values, development=development)
+        derive_values(values, development=development)
         manifest = images.load(images.choose(options.directory, options.images))
         print(f"images from {manifest.path.name}")
-        values["UNICON_EXEC_IMAGE"] = exec_copy.copy_name(
-            manifest.exec, values["FORGEJO_PUBLIC_URL"]
-        )
+        # An earlier run's exec stays in .env until this one's copy is in
+        # Forgejo, so a run that stops before then leaves gradings an image
+        # they can pull. Compose starts nothing without a name, so where one is
+        # missing, all are written now.
+        image_names = {
+            "UNICON_EXEC_IMAGE": exec_copy.copy_name(
+                manifest.exec, values["FORGEJO_PUBLIC_URL"]
+            ),
+            "EXEC_SOURCE_IMAGE": manifest.exec,
+            "UNICON_STANDARD_IMAGE": manifest.standard,
+        }
+        if not all(values.get(key) for key in image_names):
+            values.update(image_names)
         if development:
             spec = runners.measured(manifest.exec)
             values.update(runners.labels(spec))
-        relabelled = runners.relabelled(previous, values)
+            values.update(runners.identity(values.get(runners.SECRET)))
+        reconfigured = runners.reconfigured(previous, values)
         envfile.write(env_path, template, values)
 
+        # Garage first: Forgejo needs its S3 key in its environment before it
+        # starts, or it stores the first LFS objects on local disk.
         _start_storage(compose, values, summary)
         envfile.write(env_path, template, values)
 
         _start_forgejo(compose, values, summary)
         envfile.write(env_path, template, values)
+        make_events_hook(compose, values, summary)
+        envfile.write(env_path, template, values)
 
         _copy_actions(compose, values, summary)
 
-        _seed_platform(compose, values, summary)
+        seed_platform(compose, values, summary)
         _copy_exec(compose, values, summary, manifest.exec)
+        values.update(image_names)
+        envfile.write(env_path, template, values)
 
         compose.up("proxy")
         if development:
-            _register_dev_runners(compose, values, summary)
-            envfile.write(env_path, template, values)
+            _register_dev_runner(compose, values)
 
         recreate_changed(compose, "backend")
         if development:
-            recreate_changed(compose, *GRADING_SERVICES, force=relabelled)
+            recreate_changed(compose, *GRADING_SERVICES, force=reconfigured)
     except (
         ComposeFailed,
         envfile.MissingTemplate,
         ForgejoError,
         GarageError,
         LostEnvironment,
-        NotReady,
         ValueError,
         OSError,
         httpx.HTTPError,
@@ -215,24 +196,14 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
 
 
 def is_development(files: list[str]) -> bool:
-    """Whether the compose files are a development stack's: the dev overlay
-    is one of them.
-    """
     return any(Path(file).name == DEVELOPMENT_OVERLAY for file in files)
 
 
-def _refuse_to_regenerate_over_existing_data(
+def refuse_to_regenerate_over_existing_data(
     compose: Compose, env_path: Path, previous: dict[str, str]
 ) -> None:
-    """Stop rather than generate a secret again for data that exists.
-
-    Fresh secrets over a surviving volume are not a fresh start. Forgejo's
-    SECRET_KEY decrypts what is already in its database and a new one cannot
-    read any of it; the run would look like it succeeded and leave an instance
-    whose stored OAuth secrets and two-factor seeds are gone. The check is per
-    key, so a .env that is present but has lost one line, or is empty, is
-    caught the same as a .env that is gone.
-    """
+    """The check is per key, so a .env that has lost one line, or is empty, is
+    caught the same as a .env that is gone."""
     lost = [key for key in UNLOCKS if not previous.get(key)]
     if not lost:
         return
@@ -253,37 +224,21 @@ def _refuse_to_regenerate_over_existing_data(
             )
 
 
-def _starting_values(template: Path, previous: dict[str, str]) -> dict[str, str]:
-    """Template defaults, overridden by anything a previous run already wrote."""
+def starting_values(template: Path, previous: dict[str, str]) -> dict[str, str]:
     values = {k: v for k, v in envfile.defaults(template).items() if v}
     values.update({k: v for k, v in previous.items() if v})
     return values
 
 
-def _derive_values(values: dict[str, str], *, development: bool) -> None:
-    """Values that are a restatement of another one, recomputed every run.
-
-    They are written with the generated secrets rather than at the end, so an
-    interrupted run still leaves a .env the services can start from.
-
-    FORGEJO_DOMAIN follows FORGEJO_PUBLIC_URL, because Forgejo puts DOMAIN in
-    clone URLs and mail, and a value set twice drifts; so does
-    FORGEJO_PUBLIC_PORT, where the development stack's runners reach it.
-    MAIL_ENABLED follows MAIL_SMTP_ADDR, so Forgejo's mailer is on exactly
-    when there is a server to send through, and MAIL_PROTOCOL follows
-    MAIL_SMTP_PORT, so the mail is always encrypted: TLS from the start on
-    465, STARTTLS required on any other port.
-
-    SIGN_UP_OPEN is the one switch for people making their own accounts, and
-    the two settings that carry it out follow from it:
-    FORGEJO_DISABLE_REGISTRATION, which makes Forgejo take or refuse a
-    sign-up, and UNICON_FORGE_REGISTRATION_OPEN, which decides whether the
-    landing page offers Create account. Set apart, one could say open while
-    the other said closed. FORGEJO_REFRESH_TOKEN_HOURS follows
-    UNICON_SESSION_HARD_TTL for the same reason: a Unicon session that
-    outlives the Forgejo refresh token behind it can no longer act for the
-    person, so the two are one length of time, in Forgejo's unit.
+def derive_values(values: dict[str, str], *, development: bool) -> None:
+    """Values that are a restatement of another one, recomputed every run,
+    because a value set twice drifts. A Unicon session that outlives the
+    Forgejo refresh token behind it can no longer act for the person, so
+    FORGEJO_REFRESH_TOKEN_HOURS follows UNICON_SESSION_HARD_TTL.
     """
+    # Everything that uses either address puts a path after it.
+    for key in ("UNICON_PUBLIC_URL", "FORGEJO_PUBLIC_URL"):
+        values[key] = values.get(key, "").rstrip("/")
     public_url = values["FORGEJO_PUBLIC_URL"]
     host = urlparse(public_url).hostname
     if not host:
@@ -297,19 +252,18 @@ def _derive_values(values: dict[str, str], *, development: bool) -> None:
         "smtps" if values.get("MAIL_SMTP_PORT") == "465" else "smtp+starttls"
     )
     open_sign_up = sign_up_open(values, development=development)
-    values["UNICON_FORGE_REGISTRATION_OPEN"] = "true" if open_sign_up else "false"
+    values["UNICON_FORGEJO_REGISTRATION_OPEN"] = "true" if open_sign_up else "false"
     values["FORGEJO_DISABLE_REGISTRATION"] = "false" if open_sign_up else "true"
     values["FORGEJO_REFRESH_TOKEN_HOURS"] = refresh_token_hours(values)
     refuse_sign_up_without_mail(values, development=development)
     refuse_mail_without_sender(values)
     refuse_bad_stream_caps(values)
+    refuse_bad_front(values)
 
 
 def sign_up_open(values: dict[str, str], *, development: bool) -> bool:
-    """Whether SIGN_UP_OPEN opens sign-up. Empty means closed, except on a
-    development stack, where the dev overlay sends every mail to Mailpit and
-    sign-up is how a developer makes an account.
-    """
+    """Empty means closed, except on a development stack, where sign-up is
+    how a developer makes an account."""
     switch = values.get("SIGN_UP_OPEN", "")
     if switch not in ("", "true", "false"):
         raise ValueError(
@@ -320,9 +274,8 @@ def sign_up_open(values: dict[str, str], *, development: bool) -> bool:
 
 
 def refresh_token_hours(values: dict[str, str]) -> str:
-    """UNICON_SESSION_HARD_TTL in whole hours, rounded up, so the refresh
-    token never runs out before the session does.
-    """
+    """Rounded up, so the refresh token never runs out before the session
+    does."""
     given = values.get("UNICON_SESSION_HARD_TTL", "")
     seconds = int(given) if given.isdigit() else 0
     if seconds <= 0:
@@ -334,13 +287,12 @@ def refresh_token_hours(values: dict[str, str]) -> str:
 
 
 def refuse_sign_up_without_mail(values: dict[str, str], *, development: bool) -> None:
-    """Stop when sign-up is open and there is no mail server. Forgejo turns
-    its address confirmation off without a word when it cannot send mail, and
-    a contest's email_pattern would then let in anyone who types an address.
-    A development stack has Mailpit, which the dev overlay names itself.
+    """Forgejo turns its address confirmation off without a word when it
+    cannot send mail, and a contest's email_pattern would then let in anyone
+    who types an address. A development stack has Mailpit.
     """
     if (
-        values.get("UNICON_FORGE_REGISTRATION_OPEN") == "true"
+        values.get("UNICON_FORGEJO_REGISTRATION_OPEN") == "true"
         and not development
         and not values.get("MAIL_SMTP_ADDR")
     ):
@@ -353,10 +305,8 @@ def refuse_sign_up_without_mail(values: dict[str, str], *, development: bool) ->
 
 
 def refuse_mail_without_sender(values: dict[str, str]) -> None:
-    """Stop when a mail server is named without a sender or with a port that
-    is not a number. The backend refuses to start on either, and with it
-    every page, where Forgejo would only log it.
-    """
+    """The backend refuses to start on either, and with it every page, where
+    Forgejo would only log it."""
     if not values.get("MAIL_SMTP_ADDR"):
         return
     if not values.get("MAIL_FROM", "").strip():
@@ -370,10 +320,8 @@ def refuse_mail_without_sender(values: dict[str, str]) -> None:
 
 
 def refuse_bad_stream_caps(values: dict[str, str]) -> None:
-    """Stop when a cap on live streams is not a number nginx takes. The proxy
-    refuses to start on one, and with it sign-in and every page; empty is
-    the default compose fills in.
-    """
+    """The proxy refuses to start on a cap nginx does not take, and with it
+    sign-in and every page."""
     for key in ("UNICON_LIVE_STREAMS", "UNICON_LIVE_STREAMS_PER_ADDRESS"):
         given = values.get(key, "")
         if given and not (given.isdigit() and 1 <= int(given) <= LIVE_STREAMS_CEILING):
@@ -382,6 +330,22 @@ def refuse_bad_stream_caps(values: dict[str, str]) -> None:
                 f"holds, a whole number from 1 to {LIVE_STREAMS_CEILING}, or empty "
                 "for the default."
             )
+
+
+def refuse_bad_front(values: dict[str, str]) -> None:
+    """The proxy takes who a visitor is from the word of the address given
+    here, and does not start on one nginx cannot read."""
+    given = values.get("UNICON_TRUSTED_FRONT", "")
+    if not given:
+        return
+    with contextlib.suppress(ValueError):
+        if ipaddress.ip_network(given).prefixlen > 0:
+            return
+    raise ValueError(
+        f"UNICON_TRUSTED_FRONT is {given!r}. It is the one address or network, "
+        "such as 10.0.0.5, that what ends https connects from, never every "
+        "address, or empty where nothing is in front of the proxy."
+    )
 
 
 def _generate_missing_secrets(values: dict[str, str], summary: Summary) -> None:
@@ -395,8 +359,7 @@ def _generate_missing_secrets(values: dict[str, str], summary: Summary) -> None:
 
 def _start_storage(compose: Compose, values: dict[str, str], summary: Summary) -> None:
     print("starting postgres and garage")
-    compose.up("postgres", "garage")
-    wait_for("postgres", lambda: compose.is_healthy("postgres"))
+    compose.up("postgres", "garage", wait=True)
     postgres.sync_role_passwords(
         compose,
         "postgres",
@@ -407,7 +370,6 @@ def _start_storage(compose: Compose, values: dict[str, str], summary: Summary) -
     )
 
     garage = Garage(compose, "garage")
-    wait_for("garage", garage.is_answering)
     summary.record("garage cluster layout", garage.ensure_layout())
 
     bucket_ids: dict[str, str] = {}
@@ -434,8 +396,7 @@ def _start_storage(compose: Compose, values: dict[str, str], summary: Summary) -
 
 def _start_forgejo(compose: Compose, values: dict[str, str], summary: Summary) -> None:
     print("starting forgejo")
-    compose.up("forgejo")
-    wait_for("forgejo", lambda: compose.is_healthy("forgejo"), timeout_seconds=300.0)
+    compose.up("forgejo", wait=True)
 
     forgejo = Forgejo(compose, "forgejo")
     summary.record(
@@ -448,10 +409,10 @@ def _start_forgejo(compose: Compose, values: dict[str, str], summary: Summary) -
         ),
     )
 
-    if forgejo.token_is_valid(values.get("UNICON_FORGE_ADMIN_TOKEN", "")):
+    if forgejo.token_is_valid(values.get("UNICON_FORGEJO_ADMIN_TOKEN", "")):
         summary.record("forgejo admin token", created=False)
     else:
-        values["UNICON_FORGE_ADMIN_TOKEN"] = forgejo.mint_access_token(
+        values["UNICON_FORGEJO_ADMIN_TOKEN"] = forgejo.mint_access_token(
             BACKEND_ACCOUNT, values["FORGEJO_BACKEND_PASSWORD"]
         )
         summary.record("forgejo admin token", created=True)
@@ -462,85 +423,84 @@ def _start_forgejo(compose: Compose, values: dict[str, str], summary: Summary) -
         name="Unicon",
         redirect_uri=f"{values['UNICON_PUBLIC_URL']}/api/v1/auth/callback",
         known=_known_application(
-            values.get("UNICON_FORGE_OAUTH_CLIENT_ID"),
-            values.get("UNICON_FORGE_OAUTH_CLIENT_SECRET"),
+            values.get("UNICON_FORGEJO_OAUTH_CLIENT_ID"),
+            values.get("UNICON_FORGEJO_OAUTH_CLIENT_SECRET"),
         ),
     )
-    values["UNICON_FORGE_OAUTH_CLIENT_ID"] = unicon_app.client_id
-    values["UNICON_FORGE_OAUTH_CLIENT_SECRET"] = unicon_app.client_secret
+    values["UNICON_FORGEJO_OAUTH_CLIENT_ID"] = unicon_app.client_id
+    values["UNICON_FORGEJO_OAUTH_CLIENT_SECRET"] = unicon_app.client_secret
     summary.record("forgejo oauth application Unicon", created)
 
 
 def _copy_actions(compose: Compose, values: dict[str, str], summary: Summary) -> None:
     print("copying the actions")
     forgejo = Forgejo(compose, "forgejo")
-    token = values["UNICON_FORGE_ADMIN_TOKEN"]
+    token = values["UNICON_FORGEJO_ADMIN_TOKEN"]
     repos = PlatformRepos(forgejo, token)
     for copy, moved in actions.copy_actions(forgejo, repos, (BACKEND_ACCOUNT, token)):
         summary.record(f"action copy {copy} at its pin", moved)
 
 
-def _seed_platform(compose: Compose, values: dict[str, str], summary: Summary) -> None:
-    """The platform org and its package store."""
+def seed_platform(compose: Compose, values: dict[str, str], summary: Summary) -> None:
     repos = PlatformRepos(
-        Forgejo(compose, "forgejo"), values["UNICON_FORGE_ADMIN_TOKEN"]
+        Forgejo(compose, "forgejo"), values["UNICON_FORGEJO_ADMIN_TOKEN"]
     )
     summary.record(f"forgejo organisation {PLATFORM_ORG}", repos.ensure_platform_org())
     summary.record(
         "package store unicon/packages",
-        repos.ensure_repository(PLATFORM_ORG, "packages"),
+        # The first branch pushed to an empty repository becomes its default,
+        # which cannot be deleted, and here every other branch is one lock's.
+        repos.ensure_repository(PLATFORM_ORG, "packages", first_commit=True),
     )
 
 
 def _copy_exec(
     compose: Compose, values: dict[str, str], summary: Summary, source: str
 ) -> None:
-    """exec's copy in the platform org's container registry."""
     print("copying exec into forgejo")
     forgejo = Forgejo(compose, "forgejo")
     copied = exec_copy.ensure_copy(
-        compose, forgejo, values["UNICON_FORGE_ADMIN_TOKEN"], source
+        compose, forgejo, values["UNICON_FORGEJO_ADMIN_TOKEN"], source
     )
     summary.record(f"exec copy {exec_copy.REPOSITORY}", copied)
 
 
-def _register_dev_runners(
+def make_events_hook(
     compose: Compose, values: dict[str, str], summary: Summary
 ) -> None:
-    """The development stack's runner, registered at Forgejo once and again
-    when Forgejo no longer knows the one in .env."""
-    forgejo = Forgejo(compose, "forgejo")
-    token = values["UNICON_FORGE_ADMIN_TOKEN"]
-    known = runners.registered(forgejo, token)
-    if values.get("DEV_RUNNER_EXEC_UUID") in known:
-        summary.record("runner exec", created=False)
-        return
-    values["DEV_RUNNER_EXEC_UUID"], values["DEV_RUNNER_EXEC_TOKEN"] = runners.register(
-        forgejo, token, "dev-exec"
+    secret = values["UNICON_EVENT_SECRET"]
+    made = events_hook.ensure(
+        Forgejo(compose, "forgejo"),
+        values["UNICON_FORGEJO_ADMIN_TOKEN"],
+        secret,
+        made_for=values.get(events_hook.MADE_FOR, ""),
     )
-    summary.record("runner exec", created=True)
+    values[events_hook.MADE_FOR] = events_hook.fingerprint(secret)
+    summary.record("forgejo events hook", made)
+
+
+def _register_dev_runner(compose: Compose, values: dict[str, str]) -> None:
+    runners.register(
+        Forgejo(compose, "forgejo"),
+        values[runners.SECRET],
+        "dev-exec",
+        json.loads(values["DEV_RUNNER_EXEC_LABELS"]),
+    )
 
 
 def recreate_changed(
     compose: Compose, *services: str, force: Collection[str] = ()
 ) -> None:
-    """Bring each running service up to the values now in .env.
-
-    A running container keeps the environment it started with, so a re-minted
-    token would sit in .env while the backend kept presenting the revoked one.
-    `up` recreates a container when the configuration compose works out from
-    the compose files and .env, interpolated values included, differs from
-    the one the container was made with, and leaves it alone otherwise; so
-    every running service gets an `up` and compose decides. A service that is
-    not running is left as it is, since the app and the dev overlay's
-    runners run only when someone started the `app` profile; whatever starts
-    them with `up` gives them the new values.
+    """Bring each running service up to the values now in .env, since a
+    running container keeps the environment it started with.
 
     Compose leaves a config's interpolated `content` out of what it compares,
     so a runner whose labels changed looks unchanged to it: each service in
     `force` is recreated whether compose sees a change or not.
     """
     for service in services:
+        # One not running is skipped: the app and dev runners run only with the
+        # `app` profile, and whatever starts them gets the new values.
         if not compose.is_running(service):
             continue
         before = compose.container_id(service)

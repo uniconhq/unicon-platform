@@ -1,7 +1,7 @@
-"""The mail area: handing a message to the mail server the forge already
+"""The mail area: handing a message to the mail server the git host already
 sends its own mail through (password resets, address confirmations), so one
-server and one set of credentials serve both. It travels with the forge for
-the reason the object store does: the deployment that runs the forge names
+server and one set of credentials serve both. It travels with the git host for
+the reason the object store does: the deployment that runs the git host names
 the server beside it. A deployment without a mail server has an area that
 says so and sends nothing.
 """

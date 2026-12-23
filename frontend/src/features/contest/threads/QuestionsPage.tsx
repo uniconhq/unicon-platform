@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
-import type { AnnouncementLink, Clarification, ContestHome } from '@/api/types';
+import { useSendKey } from '@/api/send-key';
+import type { AnnouncementLink, Question, ContestHome } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
@@ -14,10 +15,10 @@ import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { Textarea } from '@/ui/Textarea';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
+import { LeaveGuard } from '@/ui/LeaveGuard';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { contestHomePath } from '@/lib/contest-paths';
 import { inTeams } from '@/lib/entrants';
-import { useFallbackPoll } from '@/live';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_VIEW_SECTIONS, contestSectionPath, sectionOf } from '@/lib/sections';
 import { announcementAnchor } from '@/ui/threads/anchors';
@@ -25,109 +26,121 @@ import { QuestionThread } from '@/ui/threads/ThreadParts';
 import { BySession } from '../BySession';
 import { ASK_WORDS, notIn, type NotIn } from '../entry/not-in';
 import { labelOf } from '@/lib/task-names';
+import { readWhile } from '@/lib/unfinished';
 import { SignInPrompt } from '../SignInPrompt';
 import { ASK_ABOUT, QUESTIONS, useMyQuestions } from './questions';
 import classes from '@/ui/threads/threads.module.css';
 import { Group, Stack } from '@/ui/layout';
 
-/**
- * A contestant's follow-up, folded behind "Follow up" until it is wanted and
- * opening in place; sending one opens an answered question again.
- */
 function FollowUp({
   org,
   contest,
-  clarification,
+  question,
   onSent,
 }: {
   org: string;
   contest: string;
-  clarification: Clarification;
+  question: Question;
   onSent: () => Promise<void>;
 }) {
   const followUp = $api.useMutation('post', `${QUESTIONS}/{number}/comments`, {
     onSuccess: () => onSent(),
   });
+  const sendKey = useSendKey<string>();
   const [body, setBody] = useState('');
   const [open, setOpen] = useState(false);
+  const [closed, setClosed] = useState<'sent' | 'cancelled' | null>(null);
 
-  const send = (event: FormEvent) => {
+  const close = (how: 'sent' | 'cancelled') => {
+    setOpen(false);
+    setClosed(how);
+  };
+
+  const send = (event: SubmitEvent) => {
     event.preventDefault();
     if (followUp.isPending) return;
     followUp.mutate(
       {
-        params: { path: { org, contest, number: clarification.number } },
-        body: { body },
+        params: { path: { org, contest, number: question.number } },
+        body: { body, idempotency_key: sendKey.keyFor(body) },
       },
       {
         onSuccess: () => {
+          sendKey.forget();
           setBody('');
-          setOpen(false);
+          close('sent');
         },
       },
     );
   };
 
-  if (!open) {
-    return (
-      <Group gap={8}>
-        <Button
-          size="xs"
-          variant="secondary"
-          label={`Follow up ${clarification.title}`}
-          onClick={() => {
-            followUp.reset();
-            setOpen(true);
-          }}
-        >
-          Follow up
-        </Button>
-      </Group>
-    );
-  }
   return (
-    <form
-      className={classes.form}
-      onSubmit={send}
-      aria-label={`Follow up ${clarification.title}`}
-    >
-      <Textarea
-        label="Follow up"
-        value={body}
-        onChange={setBody}
-        rows={3}
-        required
-        autoFocus
-      />
-      {clarification.answered && (
-        <BodyText tone="secondary">
-          Sending this opens the question again for the organisers.
-        </BodyText>
-      )}
-      {followUp.error !== null && (
-        <ErrorBlock error={followUp.error} compact heading="Couldn’t send" />
-      )}
-      <Group gap={8}>
-        <Button
-          type="submit"
-          size="xs"
-          variant="secondary"
-          loading={followUp.isPending}
+    <>
+      {open ? (
+        <form
+          className={classes.form}
+          onSubmit={send}
+          aria-label={`Follow up ${question.title}`}
         >
-          Send
-        </Button>
-        <Button size="xs" variant="secondary" onClick={() => setOpen(false)}>
-          Cancel
-        </Button>
-      </Group>
-    </form>
+          <Textarea
+            label="Follow up"
+            value={body}
+            onChange={setBody}
+            rows={3}
+            required
+            readOnly={followUp.isPending}
+            autoFocus
+          />
+          {question.answered && (
+            <BodyText tone="secondary">
+              Sending this opens the question again for the organisers.
+            </BodyText>
+          )}
+          {followUp.error !== null && (
+            <ErrorBlock error={followUp.error} compact heading="Couldn’t send" />
+          )}
+          <Group gap={8}>
+            <Button
+              type="submit"
+              size="xs"
+              variant="secondary"
+              loading={followUp.isPending}
+            >
+              Send
+            </Button>
+            <Button size="xs" variant="secondary" onClick={() => close('cancelled')}>
+              Cancel
+            </Button>
+          </Group>
+          <LeaveGuard dirty={body !== ''} what="The words of your follow-up" />
+        </form>
+      ) : (
+        <Group gap={8}>
+          <Button
+            size="xs"
+            variant="secondary"
+            // The form it opened took the focus with it.
+            autoFocus={closed !== null}
+            label={`Follow up ${question.title}`}
+            onClick={() => {
+              followUp.reset();
+              setOpen(true);
+              setClosed(null);
+            }}
+          >
+            Follow up
+          </Button>
+        </Group>
+      )}
+      <div role="status">
+        {closed === 'sent' && (
+          <BodyText tone="secondary">Your follow-up was sent.</BodyText>
+        )}
+      </div>
+    </>
   );
 }
 
-/**
- * The form a contestant asks with, naming a released task if they like, the
- * one `about` names to begin with.
- */
 function AskForm({
   org,
   contest,
@@ -142,23 +155,30 @@ function AskForm({
   onAsked: () => Promise<void>;
 }) {
   const ask = $api.useMutation('post', QUESTIONS, { onSuccess: () => onAsked() });
+  const sendKey = useSendKey<string>();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
-  const [task, setTask] = useState(about);
+  const [picked, setPicked] = useState(about);
+  const task = tasks.some(({ name }) => name === picked) ? picked : '';
 
-  const send = (event: FormEvent) => {
+  const send = (event: SubmitEvent) => {
     event.preventDefault();
     if (ask.isPending) return;
+    const question = { title, body, task: task === '' ? null : task };
     ask.mutate(
       {
         params: { path: { org, contest } },
-        body: { title, body, task: task === '' ? null : task },
+        body: {
+          ...question,
+          idempotency_key: sendKey.keyFor(JSON.stringify(question)),
+        },
       },
       {
         onSuccess: () => {
+          sendKey.forget();
           setTitle('');
           setBody('');
-          setTask('');
+          setPicked('');
         },
       },
     );
@@ -166,15 +186,29 @@ function AskForm({
 
   return (
     <form className={classes.form} onSubmit={send} aria-label="Ask">
-      <TextInput label="Question" value={title} onChange={setTitle} required />
-      <Textarea label="Details" value={body} onChange={setBody} rows={3} required />
+      <TextInput
+        label="Question"
+        value={title}
+        onChange={setTitle}
+        required
+        readOnly={ask.isPending}
+      />
+      <Textarea
+        label="Details"
+        value={body}
+        onChange={setBody}
+        rows={3}
+        required
+        readOnly={ask.isPending}
+      />
       {tasks.length > 0 && (
         <Select
           label="About the task"
           value={task}
           placeholder="The contest as a whole"
           options={tasks.map((found) => ({ value: found.name, label: found.title }))}
-          onChange={setTask}
+          onChange={setPicked}
+          disabled={ask.isPending}
         />
       )}
       {ask.error !== null && (
@@ -185,18 +219,18 @@ function AskForm({
           Ask
         </Button>
       </Group>
+      <LeaveGuard
+        dirty={title !== '' || body !== ''}
+        what="The words of your question"
+      />
     </form>
   );
 }
 
 /**
- * A contestant's questions to the organisers, private to them and the
- * organisers: a form to ask, about the task the address names when it names
- * one of the contest's, and every question they asked with the answers under
- * it, newest first. Commenting again on an answered question is how they
- * follow up; it reopens the question rather than starting a new one. In a
- * contest entered in teams, a question is the team's, and everyone in it
- * reads it.
+ * Commenting again on an answered question is how they follow up; it reopens
+ * the question rather than starting a new one. In a contest entered in teams,
+ * a question is the team's, and everyone in it reads it.
  */
 function Questions({
   org,
@@ -218,8 +252,7 @@ function Questions({
       title: label === null ? task.title : `${label} · ${task.title}`,
     };
   });
-  const named = search.get(ASK_ABOUT);
-  const about = tasks.some((task) => task.name === named) ? (named ?? '') : '';
+  const about = search.get(ASK_ABOUT) ?? '';
   const view = queryView(useMyQuestions(org, contest));
   const openAnnouncement = useOpenAnnouncements(org, contest);
   // A withdrawn task's announcements are off the contest's page with it.
@@ -265,13 +298,13 @@ function Questions({
                 <BodyText tone="secondary">No questions asked yet.</BodyText>
               ) : (
                 <ol className={classes.questions} aria-label="Your questions">
-                  {[...asked].reverse().map((clarification) => (
-                    <li key={clarification.number}>
+                  {[...asked].reverse().map((question) => (
+                    <li key={question.number}>
                       <QuestionThread
-                        clarification={clarification}
+                        question={question}
                         asker={team ? 'Your team' : 'You'}
                         taskTitle={
-                          tasks.find((task) => task.name === clarification.task)?.title
+                          tasks.find((task) => task.name === question.task)?.title
                         }
                         announcementAt={(link) =>
                           openAnnouncement(link)
@@ -284,7 +317,7 @@ function Questions({
                         <FollowUp
                           org={org}
                           contest={contest}
-                          clarification={clarification}
+                          question={question}
                           onSent={readAgain}
                         />
                       </QuestionThread>
@@ -301,11 +334,10 @@ function Questions({
 }
 
 /**
- * Whether an announcement a public answer posted can still be read on the
- * contest's page, which lists only open announcements: false once the
- * organisers closed it or its task was withdrawn, so its message on the
- * question says why rather than link to nothing. Taken as open until the list is read. The list is the one
- * the contest's page reads, so it is read once for both.
+ * The contest's page lists only open announcements: one the organisers closed
+ * or whose task was withdrawn is false, so its message on the question says
+ * why rather than link to nothing. The list is the one the contest's page
+ * reads, so it is read once for both.
  */
 function useOpenAnnouncements(
   org: string,
@@ -315,7 +347,6 @@ function useOpenAnnouncements(
     'get',
     '/api/v1/orgs/{org}/contests/{contest}/home/announcements',
     { params: { path: { org, contest } } },
-    { refetchInterval: useFallbackPoll(60_000) },
   );
   return (link) =>
     open.data === undefined ||
@@ -331,16 +362,17 @@ function Back({ org, contest }: { org: string; contest: string }) {
   return <PageLink to={contestHomePath(org, contest)}>Back to the contest</PageLink>;
 }
 
-/**
- * The questions page as a signed-in person reads it: theirs to ask once
- * their entry is approved, and otherwise what they need first. The contest's
- * home is read for that and for its tasks, as its page reads it.
- */
 function SignedInQuestions({ org, contest }: { org: string; contest: string }) {
   const view = queryView(
-    $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/home', {
-      params: { path: { org, contest } },
-    }),
+    $api.useQuery(
+      'get',
+      '/api/v1/orgs/{org}/contests/{contest}/home',
+      { params: { path: { org, contest } } },
+      {
+        refetchInterval: ({ state: { data } }) =>
+          readWhile(data?.registration.entrant?.status === 'pending'),
+      },
+    ),
   );
   return (
     <Page>
@@ -381,10 +413,6 @@ function SignedInQuestions({ org, contest }: { org: string; contest: string }) {
   );
 }
 
-/**
- * A contest's questions to its organisers, at one address for everyone: a
- * signed-in person's own, and for a visitor a way to sign in first.
- */
 export function QuestionsPage() {
   const { org, contest } = useContestParams();
   return (

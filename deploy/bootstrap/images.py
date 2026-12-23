@@ -1,32 +1,9 @@
-"""The image manifest: the one image every grading job runs in, by digest.
+"""The image manifest: the one image every grading job runs in, and the one a
+Standard grading machine is, which holds that same exec. Both are by digest,
+because what a stack grades with must not change under it.
 
-`images.json` in this repo is the release manifest. It pins exec as
-released, the image every job of a grading run runs in, which holds exec
-and what the job's own steps need. Bootstrap copies it into Forgejo's own
-registry and writes that copy to `.env` as UNICON_EXEC_IMAGE, which every
-job names through its run input (exec_copy.py).
-
-    {"images": {"exec": "ghcr.io/uniconhq/primitive-exec:v5.0.0@sha256:<64 hex>"}}
-
-The release manifest names exec with its release tag beside the digest.
-The tag says which release that is, so forge's tests can check that the
-`primitive.yaml` forge ships a copy of is that release's; the digest is
-what runs.
-
-A development machine builds it from the primitive-exec checkout instead,
-pushes it to a registry on localhost to learn its digest, and writes
-`images.local.json` in the same shape, with no tag
-(scripts/build-images.py). Bootstrap reads the local manifest when it is
-there and the release manifest otherwise, unless told which with --images.
-
-The image is a reference by digest, because what a stack grades with must
-not change under it: a tag can be moved, a digest cannot. A manifest that
-names a tag with no digest is refused before anything starts.
-
-Bootstrap refuses a manifest with no exec, so a stack is set up only
-once an exec is named. No exec with what a job's steps need is released
-yet, so the release manifest names none and only a local build sets a
-stack up.
+    {"images": {"exec": "ghcr.io/uniconhq/primitive-exec:v5.0.0@sha256:<64 hex>",
+                "standard": "ghcr.io/uniconhq/standard:v5.0.0@sha256:<64 hex>"}}
 """
 
 from __future__ import annotations
@@ -41,6 +18,7 @@ RELEASE_MANIFEST = "images.json"
 LOCAL_MANIFEST = "images.local.json"
 
 EXEC = "exec"
+STANDARD = "standard"
 
 _BY_DIGEST = re.compile(
     r"^[a-z0-9]+(?:[.-][a-z0-9]+)*(?::[0-9]+)?"
@@ -61,10 +39,16 @@ class Manifest:
 
     @property
     def exec(self) -> str:
-        """The image every job of a grading run runs in."""
-        if EXEC not in self.images:
-            raise ManifestError(f"{self.path}: `images` has no {EXEC}")
-        return self.images[EXEC]
+        return self._image(EXEC)
+
+    @property
+    def standard(self) -> str:
+        return self._image(STANDARD)
+
+    def _image(self, name: str) -> str:
+        if name not in self.images:
+            raise ManifestError(f"{self.path}: `images` has no {name}")
+        return self.images[name]
 
 
 def is_by_digest(reference: str) -> bool:
@@ -72,9 +56,6 @@ def is_by_digest(reference: str) -> bool:
 
 
 def choose(directory: Path, given: Path | None) -> Path:
-    """The manifest this run reads: the one asked for, else the local one
-    when a build has written it, else the release manifest.
-    """
     if given is not None:
         return given if given.is_absolute() else directory / given
     local = directory / LOCAL_MANIFEST
@@ -82,7 +63,6 @@ def choose(directory: Path, given: Path | None) -> Path:
 
 
 def load(path: Path) -> Manifest:
-    """Read and check a manifest."""
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:

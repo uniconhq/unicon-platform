@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Clarification } from '@/api/types';
+import type { Question } from '@/api/schema';
 import { question } from '@/test/server';
 import { waitedWords, waitingSince } from './waiting';
 
-function asked(messages: Clarification['messages']): Clarification {
+function asked(messages: Question['messages']): Question {
   return question({ asked_at: '2026-09-12T09:00:00Z', messages });
 }
 

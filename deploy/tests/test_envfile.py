@@ -122,12 +122,12 @@ def test_a_key_the_template_gained_since_env_was_written_takes_its_default(
 ) -> None:
     """A rerun over an older .env carries the new key at the template's
     default, and a value the older .env holds wins over the template's."""
-    from bootstrap.main import _starting_values
+    from bootstrap.main import starting_values
 
-    values = _starting_values(template, {"FILLED": "kept", "KEPT": "from .env"})
+    values = starting_values(template, {"FILLED": "kept", "KEPT": "from .env"})
 
     assert values == {"FILLED": "kept", "KEPT": "from .env"}
-    assert _starting_values(template, {}) == {"KEPT": "from the template"}
+    assert starting_values(template, {}) == {"KEPT": "from the template"}
 
 
 def test_only_the_development_overlay_lets_exec_run_under_root_docker() -> None:
@@ -155,7 +155,7 @@ def test_compose_names_what_bootstrap_makes() -> None:
 
     assert f"UNICON_S3_UPLOADS_BUCKET: {main.UPLOADS_BUCKET}\n" in text
     assert f"UNICON_S3_RESULTS_BUCKET: {main.RESULTS_BUCKET}\n" in text
-    assert f"UNICON_FORGE_PLATFORM_ACCOUNT: {main.BACKEND_ACCOUNT}\n" in text
+    assert f"UNICON_FORGEJO_PLATFORM_ACCOUNT: {main.BACKEND_ACCOUNT}\n" in text
 
 
 def test_a_missing_template_ends_the_run_like_any_failure(

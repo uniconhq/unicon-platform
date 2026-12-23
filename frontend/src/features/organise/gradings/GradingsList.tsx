@@ -1,13 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import type { QueryView } from '@/api/query';
-import type { FeedEntry, Rejudged } from '@/api/types';
+import { queryView } from '@/api/query';
+import type { FeedEntry, Rejudged } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
+import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { Group } from '@/ui/layout';
 import { FeedTable, type RowActions } from './FeedTable';
 import { AskingDialog, AttemptActions, RejudgeOutcome } from './FeedActions';
 import { titleOf } from './feed';
+import type { Gradings } from './pages';
+import { counted } from '@/lib/counted';
 import { useGradingActions, type Asking } from './use-grading-actions';
 
 type ContestPath = { org: string; contest: string };
@@ -22,30 +25,30 @@ export type RejudgeOffer =
   { task: string; button?: string } | { tasks: string[]; task: string | null };
 
 /**
- * Gradings as the contest's feed and a task's page both show them: each
- * submission once, headed by its highest attempt, with the earlier ones
- * opening below it. A manager of a row's task gets its latest attempt's
- * Retry and, for a system error, Cancel; and Rejudge as `rejudge` offers it,
- * of the tasks they manage. Each asks first in a dialog through the task's
- * own routes, which shows a refusal and closes once the change has gone
- * through. An observer reads the table alone.
+ * Gradings as the contest's feed and a task's page both show them. A manager
+ * of a row's task gets its latest attempt's actions and Rejudge; an observer
+ * reads the table alone.
  */
 export function GradingsList({
   path,
-  view,
+  gradings,
+  total,
   showTask,
   rejudge,
   empty,
   footer,
 }: {
   path: ContestPath;
-  view: QueryView<FeedEntry[]>;
+  gradings: Gradings;
+  /** How many there are in all, where that is known. */
+  total?: number;
   /** False where every row is of one task. */
   showTask: boolean;
   rejudge: RejudgeOffer | null;
   empty: string;
   footer?: (entries: FeedEntry[]) => ReactNode;
 }) {
+  const view = queryView(gradings);
   const actions = useGradingActions(path);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [rejudged, setRejudged] = useState<{
@@ -58,17 +61,16 @@ export function GradingsList({
     titleOf(task, entries.find((entry) => entry.task === task)?.label ?? null);
 
   const ask = (next: Asking | null) => {
-    actions.reset();
+    actions.dismiss();
     setAsking(next);
   };
 
   const confirm = async () => {
     if (asking === null) return;
     const done = await actions.run(asking);
-    if (done === false) return;
-    if (done !== true && asking.kind === 'rejudge') {
-      setRejudged({ title: asking.title, rejudged: done });
-    }
+    if (!done.ok) return;
+    if (done.value !== null && asking.kind === 'rejudge')
+      setRejudged({ title: asking.title, rejudged: done.value });
     setAsking(null);
   };
 
@@ -144,6 +146,7 @@ export function GradingsList({
                 actions={rowActions}
               />
               {footer?.(entries)}
+              <ShowMore gradings={gradings} shown={entries.length} total={total} />
             </>
           )
         }
@@ -156,6 +159,38 @@ export function GradingsList({
         onConfirm={() => void confirm()}
         onClose={() => ask(null)}
       />
+    </>
+  );
+}
+
+function ShowMore({
+  gradings,
+  shown,
+  total,
+}: {
+  gradings: Gradings;
+  shown: number;
+  total?: number;
+}) {
+  if (!gradings.hasNextPage) return null;
+  return (
+    <>
+      {total !== undefined && (
+        <BodyText tone="secondary">
+          The newest {shown} of {counted(total, 'grading')}.
+        </BodyText>
+      )}
+      {gradings.isFetchNextPageError && <ErrorBlock error={gradings.error} compact />}
+      <Group gap={8}>
+        <Button
+          size="xs"
+          variant="secondary"
+          loading={gradings.isFetchingNextPage}
+          onClick={() => void gradings.fetchNextPage()}
+        >
+          Show more
+        </Button>
+      </Group>
     </>
   );
 }

@@ -1,8 +1,8 @@
-"""What a contest save changes that can move results or standings (#459)."""
+"""What a contest save changes that can move results or standings."""
 
 from datetime import datetime
 
-from forge.domain.definitions import ContestDefinition, Hold
+from forge.domain.definitions import ContestDefinition, Freeze
 from forge.domain.release import in_words
 
 
@@ -10,11 +10,11 @@ def _time(value: datetime | None) -> str:
     return in_words(value) if value is not None else "no due time"
 
 
-def _hold(value: Hold | None) -> str:
+def _freeze(value: Freeze | None) -> str:
     if value is None:
-        return "no hold"
-    until = "staff end it" if value.until == "staff" else in_words(value.until)
-    return f"a hold from {in_words(value.from_)} until {until}"
+        return "no freeze"
+    until = "a manager ends it" if value.until == "organisers" else in_words(value.until)
+    return f"a freeze from {in_words(value.from_)} until {until}"
 
 
 def contest_changes(before: ContestDefinition, after: ContestDefinition) -> tuple[str, ...]:
@@ -53,13 +53,16 @@ def contest_changes(before: ContestDefinition, after: ContestDefinition) -> tupl
                 f"{earlier_marks} to {later_marks}."
             )
     for name in sorted(before.leaderboards.keys() | after.leaderboards.keys()):
-        old_board, new_board = before.leaderboards.get(name), after.leaderboards.get(name)
-        board = new_board if new_board is not None else old_board
-        assert board is not None
-        title = board.title_or(name)
-        if old_board is None or new_board is None:
+        old_leaderboard, new_leaderboard = (
+            before.leaderboards.get(name),
+            after.leaderboards.get(name),
+        )
+        leaderboard = new_leaderboard if new_leaderboard is not None else old_leaderboard
+        assert leaderboard is not None
+        title = leaderboard.title_or(name)
+        if old_leaderboard is None or new_leaderboard is None:
             changes.append(
-                f"The {title} leaderboard is {'added' if old_board is None else 'removed'}."
+                f"The {title} leaderboard is {'added' if old_leaderboard is None else 'removed'}."
             )
             continue
         for key, label in (
@@ -68,8 +71,10 @@ def contest_changes(before: ContestDefinition, after: ContestDefinition) -> tupl
             ("sort", "ranking changes"),
             ("display", "displayed columns change"),
         ):
-            if getattr(old_board, key) != getattr(new_board, key):
+            if getattr(old_leaderboard, key) != getattr(new_leaderboard, key):
                 changes.append(f"The {title} leaderboard's {label}.")
-    if before.hold != after.hold:
-        changes.append(f"The contest changes from {_hold(before.hold)} to {_hold(after.hold)}.")
+    if before.freeze != after.freeze:
+        changes.append(
+            f"The contest changes from {_freeze(before.freeze)} to {_freeze(after.freeze)}."
+        )
     return tuple(changes)

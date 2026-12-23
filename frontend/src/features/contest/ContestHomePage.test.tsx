@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
-import type { ContestHome, TaskRelease } from '@/api/types';
+import type { ContestHome, TaskRelease } from '@/api/schema';
 
 import { formatWhen } from '@/lib/time';
 import { renderApp } from '@/test/render';
@@ -16,8 +16,9 @@ import {
   homesInTurn,
   publicContest,
   registration,
-} from '@/test/contestant';
+} from '@/test/entrant';
 import { passTime, withFakeTimers } from '@/test/timers';
+import { nth } from '@/test/nth';
 
 const PAGE = '/contests/acme/spring';
 
@@ -28,11 +29,17 @@ const standing: ContestHome['standing'] = ['points', 'speed'].map((key) => ({
   sort: [],
   dropped: [],
   rows: [
-    { row: { entrant: 'bob', name: 'Bob' }, place: 1, cells: [], held: 0, grading: 0 },
+    {
+      entrant: { id: 'bob', name: 'Bob' },
+      place: 1,
+      cells: [],
+      frozen: 0,
+      grading: 0,
+    },
   ],
   audience: { rows: 'own', who: 'entrants' },
-  held_from: null,
-  staff: false,
+  frozen_from: null,
+  as_organiser: false,
 }));
 
 describe('the contest page for a signed-in person', () => {
@@ -63,6 +70,15 @@ describe('the contest page for a signed-in person', () => {
     );
   });
 
+  it('opens at an address whose anchor cannot be read', async () => {
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/home`, () => HttpResponse.json(home())),
+    );
+    renderApp(`${PAGE}#100%`);
+    expect(await screen.findByRole('list', { name: 'Tasks' })).toBeVisible();
+  });
+
   it('runs in race order once the person is in: time, tasks, leaderboard, announcements, questions, then the entry', async () => {
     server.use(
       signedIn,
@@ -76,13 +92,13 @@ describe('the contest page for a signed-in person', () => {
 
     const timer = await screen.findByRole('timer', { name: 'Contest countdown' });
     const tasks = screen.getByRole('heading', { name: 'Tasks' });
-    const board = await screen.findByRole('heading', { name: 'Your standing' });
+    const leaderboard = await screen.findByRole('heading', { name: 'Your standing' });
     const announcements = screen.getByRole('heading', { name: 'Announcements' });
     const questions = screen.getByRole('region', {
       name: 'Questions to the organisers',
     });
     const entry = screen.getByRole('status', { name: 'Registration' });
-    const order = [timer, tasks, board, announcements, questions, entry];
+    const order = [timer, tasks, leaderboard, announcements, questions, entry];
     for (const [index, element] of order.slice(1).entries()) {
       expect(
         order[index]?.compareDocumentPosition(element),
@@ -141,7 +157,7 @@ describe('the contest page for a signed-in person', () => {
     expect(screen.queryByText('Nothing is on a leaderboard yet.')).toBeNull();
   });
 
-  it('shows each standing with a link to its board and omits boards without rows', async () => {
+  it('shows each standing with a link to its leaderboard and omits leaderboards without rows', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/home`, () =>
@@ -150,7 +166,7 @@ describe('the contest page for a signed-in person', () => {
             registration: registration({ status: 'approved' }),
             standing: [
               ...standing,
-              { ...standing[0]!, key: 'empty', title: 'Empty', rows: [] },
+              { ...nth(standing, 0), key: 'empty', title: 'Empty', rows: [] },
             ],
           }),
         ),
@@ -158,10 +174,10 @@ describe('the contest page for a signed-in person', () => {
     );
     renderApp(PAGE);
     expect(await screen.findByRole('heading', { name: 'Your standing' })).toBeVisible();
-    for (const board of standing)
-      expect(screen.getByRole('link', { name: board.title })).toHaveAttribute(
+    for (const leaderboard of standing)
+      expect(screen.getByRole('link', { name: leaderboard.title })).toHaveAttribute(
         'href',
-        `${PAGE}/leaderboards/${board.key}`,
+        `${PAGE}/leaderboards/${leaderboard.key}`,
       );
     expect(screen.queryByRole('table', { name: 'Empty' })).toBeNull();
   });
@@ -180,7 +196,7 @@ describe('the contest page for a signed-in person', () => {
     ).toHaveAttribute('href', '/orgs/acme/contests/spring');
   });
 
-  it('offers a contestant no way to the organisers’ pages', async () => {
+  it('offers an entrant no way to the organisers’ pages', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/home`, () => HttpResponse.json(home())),
@@ -362,6 +378,27 @@ describe('the contest page for a signed-in person', () => {
     expect(c).toHaveTextContent('No longer takes submissions');
   });
 
+  it('tells one who waits, in a contest whose tasks are hidden till then, who lets them in', async () => {
+    server.use(
+      signedIn,
+      http.get(`${CONTEST_API}/home`, () =>
+        HttpResponse.json(
+          home({ registration: registration(), tasks: [], standing: [] }),
+        ),
+      ),
+    );
+    renderApp(PAGE);
+
+    expect(
+      await screen.findByText(
+        'No tasks to see yet. An organiser has to approve your registration first: after that, the tasks show here once they are released.',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('list', { name: 'Tasks' })).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it.each([
     ['who may register', { registration: entry() }, 'Register to submit'],
     [
@@ -389,7 +426,7 @@ describe('the contest page for a signed-in person', () => {
               ...who,
               tasks: [
                 {
-                  ...home().tasks[0]!,
+                  ...nth(home().tasks, 0),
                   release: {
                     released: true,
                     visible: true,
@@ -454,7 +491,7 @@ describe('the contest page for a signed-in person', () => {
 
   it.each([
     ['registration_closed', 403],
-    ['is_staff', 403],
+    ['is_organiser', 403],
     ['invite_required', 403],
     ['domain_not_allowed', 403],
     ['already_registered', 409],
@@ -538,10 +575,41 @@ describe('the contest page while the person waits', () => {
     renderApp(PAGE);
 
     expect(await screen.findByText('Your registration is waiting')).toBeVisible();
+    await passTime(20_000);
+    expect(screen.getByText('Your registration is waiting')).toBeVisible();
     await passTime(10_000);
     const status = await screen.findByRole('status', { name: 'Registration' });
     expect(await within(status).findByText('You are in')).toBeVisible();
     expect(status).toHaveTextContent('Submit to any task that is open.');
+  });
+
+  it('shows within half a minute that a teammate took an invite', async () => {
+    const team = { name: 'Red', display_name: 'Red', status: 'approved' } as const;
+    const waiting = {
+      invite: 'i-dee',
+      username: 'dee',
+      email: null,
+      invited_by: 7,
+      by_organiser: false,
+      expires_at: '2026-09-20T09:00:00Z',
+    };
+    server.use(
+      signedIn,
+      homesInTurn([
+        home({
+          registration: entry({
+            most: 3,
+            entrant: entrant({ ...team, invites: [waiting] }),
+          }),
+        }),
+        home({ registration: entry({ most: 3, entrant: entrant(team) }) }),
+      ]),
+    );
+    renderApp(PAGE);
+
+    expect(await screen.findByText(/^dee/)).toBeVisible();
+    await passTime(30_000);
+    await waitFor(() => expect(screen.queryByText(/^dee/)).toBeNull());
   });
 
   it('reads the home only now and then once the person is in', async () => {
@@ -555,9 +623,9 @@ describe('the contest page while the person waits', () => {
     renderApp(PAGE);
 
     expect(await screen.findByText('You are in')).toBeVisible();
-    await passTime(10_000);
-    expect(screen.getByText('You are in')).toBeVisible();
     await passTime(50_000);
+    expect(screen.getByText('You are in')).toBeVisible();
+    await passTime(10_000);
     expect(await screen.findByText('You were removed from this contest')).toBeVisible();
   });
 });
@@ -646,5 +714,40 @@ describe('the contest page at its start', () => {
     expect(screen.getByRole('timer', { name: 'Contest countdown' })).toHaveTextContent(
       /^Contest ends in /,
     );
+  });
+
+  it('shows a visitor the tasks as the contest starts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-09-12T10:00:00Z') });
+    onTestFinished(() => void vi.useRealTimers());
+    const start = '2026-09-12T10:15:00Z';
+    let tasks: typeof publicContest.tasks = [];
+    server.use(
+      http.get(`${PUBLIC_API}/:org/:contest`, () =>
+        HttpResponse.json({ ...publicContest, start, tasks }),
+      ),
+    );
+    renderApp(PAGE);
+
+    expect(await screen.findByText('No tasks are released yet.')).toBeVisible();
+    expect(await screen.findByText(/^Contest starts in /)).toBeVisible();
+    tasks = publicContest.tasks;
+    vi.setSystemTime(Date.parse(start));
+    expect(await screen.findByRole('link', { name: 'Sum of Two' })).toBeVisible();
+  });
+
+  it('shows a visitor the tasks within a minute when the read at the start failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    let tasks: typeof publicContest.tasks = [];
+    server.use(
+      http.get(`${PUBLIC_API}/:org/:contest`, () =>
+        HttpResponse.json({ ...publicContest, tasks }),
+      ),
+    );
+    renderApp(PAGE);
+    expect(await screen.findByText('No tasks are released yet.')).toBeVisible();
+    tasks = publicContest.tasks;
+    await passTime(60_000);
+    expect(await screen.findByRole('link', { name: 'Sum of Two' })).toBeVisible();
   });
 });

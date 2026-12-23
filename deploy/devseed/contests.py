@@ -1,8 +1,5 @@
-"""The seed's three contests' settings, `contest.yaml`, at the times the
-seed runs them: Spring Open 2026, which ran this morning and has closed;
-Summer Relay 2026, running for two weeks, in teams of up to two; and Autumn
-Open 2026, a draft two months out.
-"""
+"""The seed's three contests' settings, `contest.yaml`, at the times the seed
+runs them."""
 
 from __future__ import annotations
 
@@ -167,7 +164,6 @@ def hundred_if_solved(task: str) -> dict[str, Any]:
 
 
 def points(columns: dict[str, Any]) -> dict[str, Any]:
-    """A leaderboard of each task's points and their total, highest first."""
     total = {"block": "add", "of": [{"column": name} for name in columns]}
     return {
         "columns": {**columns, "total": total},

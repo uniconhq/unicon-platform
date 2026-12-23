@@ -1,0 +1,27 @@
+{
+  "schema_version": 6,
+  "batch": [
+    {
+      "run": "r7Kq2",
+      "outputs": {
+        "output": {
+          "folder": "out/1/output"
+        },
+        "time_ms": 412,
+        "memory_kb": 18432,
+        "ended": "finished",
+        "outcome": "finished"
+      }
+    },
+    {
+      "run": "r7Kq3",
+      "outputs": {
+        "time_ms": 3,
+        "memory_kb": 9216,
+        "ended": "finished",
+        "outcome": "finished",
+        "values_error": "its score is 'x', not a decimal number"
+      }
+    }
+  ]
+}

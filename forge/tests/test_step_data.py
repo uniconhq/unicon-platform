@@ -1,7 +1,6 @@
-"""What a task's step hands back: its artifact, read within its caps and
-only when safe, what its `outputs.json` must be, the pipeline left once steps with nothing to do are
-taken out, result version 6 built from a fake set of outputs, and the fake
-store's links.
+"""What a task's step hands back: its artifact, read within its caps, its
+`outputs.json`, the pipeline left once steps with nothing to do are taken out, result
+version 6 built from a fake set of outputs, and the fake store's links.
 """
 
 import hashlib
@@ -14,6 +13,7 @@ import zipfile
 from collections.abc import Mapping
 from datetime import timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, get_args
 
 import pytest
@@ -27,20 +27,29 @@ from forge.domain.primitives import exec_declaration
 from forge.domain.run_plan import PipelineStep, RunEntry, RunPlan
 from forge.domain.run_task import canonical
 from forge.domain.run_task.show_rules import run_id_of
-from forge.domain.step_data import (
+from forge.domain.step_artifact import (
+    OUTPUTS_MB,
+    OUTPUTS_TOTAL_MB,
     UPLOADS_MAX,
+    Declares,
     Fault,
+    StepArtifact,
+    StepRead,
+    Upload,
+    finished,
+    open_upload,
+    read_artifact,
+    read_outputs,
+    read_step,
+    zip_cap,
+)
+from forge.domain.step_data import (
     Faulted,
     Found,
     Item,
     RunState,
-    StepArtifact,
-    Upload,
     all_passed,
     chain_of,
-    finished,
-    read_artifact,
-    read_outputs,
     result_of,
     results_key,
     score_of,
@@ -48,7 +57,6 @@ from forge.domain.step_data import (
     unreported,
     with_score,
     without,
-    zip_cap,
 )
 from tests.test_run_plan import planned
 from tests.test_run_task import (
@@ -61,7 +69,7 @@ from tests.test_run_task import (
     MEAN,
     MEAN_MANIFEST,
     MEAN_PATHS,
-    deployed,
+    built_in,
 )
 
 SHA = "0" * 64
@@ -70,7 +78,7 @@ GRADING = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
 
 def _planned(task: str, paths: frozenset[str], **kw: Any) -> RunPlan:
     primitives = {"unicon/exec": exec_declaration()}
-    _, files = deployed("unicon/classic@v6")
+    _, files = built_in("unicon/classic@v6")
     found = planned(primitives, task, files["request.yaml"].decode(), files, paths, **kw)
     assert found.plan is not None, found.problems
     return found.plan
@@ -112,8 +120,10 @@ def _lying(content: bytes) -> bytes:
     return bytes(found)
 
 
-def _read(content: bytes, *, item_mb: int = 1, items: int = 1) -> StepArtifact:
-    return read_artifact(io.BytesIO(content), item_mb=item_mb, items=items, ceiling=CEILING)
+def _read(content: bytes, *, output_mb: int = 1, items: int = 1) -> StepArtifact:
+    return read_artifact(
+        io.BytesIO(content), io.BytesIO(), output_mb=output_mb, items=items, ceiling=CEILING
+    )
 
 
 OUTPUTS = ("outputs.json", b'{"schema_version": 6, "outputs": {"outcome": "finished"}}')
@@ -124,13 +134,20 @@ CEILING = 2048 * MB
 # Artifacts
 
 
-def test_an_artifact_gives_its_outputs_and_files_under_out() -> None:
-    found = _read(_zipped(OUTPUTS, ("out/r1/output", b"3\n")))
+def test_an_artifact_gives_its_outputs_and_files_under_out(tmp_path: Path) -> None:
+    unpacked = tmp_path / "unpacked"
+    with unpacked.open("wb") as into:
+        content = _zipped(OUTPUTS, ("out/r1/output", b"3\n"), ("out/r2/output", b"42\n"))
+        found = read_artifact(io.BytesIO(content), into, output_mb=1, items=2, ceiling=CEILING)
 
     assert found.outputs == {"schema_version": 6, "outputs": {"outcome": "finished"}}
-    assert found.files == {"out/r1/output": Upload(hashlib.sha256(b"3\n").hexdigest(), 2)}
-    with found.open("out/r1/output") as opened:
-        assert opened.read() == b"3\n"
+    assert found.files == {
+        "out/r1/output": Upload(hashlib.sha256(b"3\n").hexdigest(), 2),
+        "out/r2/output": Upload(hashlib.sha256(b"42\n").hexdigest(), 3, at=2),
+    }
+    for path, content in {"out/r1/output": b"3\n", "out/r2/output": b"42\n"}.items():
+        with open_upload(str(unpacked), found.files[path]) as opened:
+            assert opened.read() == content
     assert results_key(GRADING, "solution", "out/r1/output") == (
         f"results/{GRADING}/steps/solution/out/r1/output"
     )
@@ -158,7 +175,10 @@ def test_a_step_left_with_no_run_uploads_skipped_alone() -> None:
         pytest.param(_zipped(OUTPUTS, ("out/" + "x" * 1024, b"1")), id="long_path"),
         pytest.param(_zipped(OUTPUTS, ("out/x", b"1"), ("out/X", b"2")), id="alike_but_case"),
         pytest.param(_zipped(OUTPUTS, ("out/x", b"1" * (MB + 1))), id="file_over_cap"),
-        pytest.param(_zipped(OUTPUTS, ("out/x", b"1" * MB), ("out/y", b"1")), id="files_over_cap"),
+        pytest.param(
+            _zipped(OUTPUTS, *[(f"out/{n}", b"1" * MB) for n in range(1 + OUTPUTS_MB)]),
+            id="files_over_cap",
+        ),
         pytest.param(_zipped(OUTPUTS, ("out/x", b"1"), method=zipfile.ZIP_BZIP2), id="bzip2"),
         pytest.param(
             _zipped(OUTPUTS, *[(f"out/{n}", b"") for n in range(UPLOADS_MAX + 2)]), id="too_many"
@@ -172,17 +192,19 @@ def test_an_artifact_out_of_bounds_or_not_safe_is_the_steps_fault(content: bytes
         _read(content)
 
 
-def test_a_batch_may_write_what_each_of_its_items_may() -> None:
-    content = _zipped(OUTPUTS, ("out/x", b"1" * MB), ("out/y", b"1" * MB))
+def test_a_batch_shares_what_it_may_write_beside_each_items_outputs() -> None:
     many = _zipped(OUTPUTS, *[(f"out/{n}", b"") for n in range(UPLOADS_MAX + 2)])
+    large = [(f"out/{n}", b"1" * MB) for n in range(1 + 2 * OUTPUTS_MB)]
 
-    assert len(_read(content, items=2).files) == 2
     assert len(_read(many, items=2).files) == UPLOADS_MAX + 2
-    assert zip_cap(1, 2, CEILING) > 2 * MB
+    assert len(_read(_zipped(OUTPUTS, *large[1:]), items=2).files) == 2 * OUTPUTS_MB
+    with pytest.raises(Fault, match="over what the step may write"):
+        _read(_zipped(OUTPUTS, *large), items=2)
+    assert zip_cap(1, 2, CEILING) > (1 + 2 * OUTPUTS_MB) * MB
 
 
 def test_an_artifact_is_never_past_the_deployments_ceiling_however_many_items() -> None:
-    """64 MB for each of 1,000 runs passes every cap per item, but not the
+    """The outputs of 1,000 runs keep every cap per item, but not the
     ceiling, zipped or unpacked; with none, only the caps per item hold."""
     assert zip_cap(64, 1000, CEILING) == CEILING
     assert zip_cap(64, 1000, None) > CEILING
@@ -191,7 +213,7 @@ def test_an_artifact_is_never_past_the_deployments_ceiling_however_many_items() 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(zipfile.ZipFile, "infolist", lambda self: [entry])
         with pytest.raises(Fault, match="over what the step may write"):
-            _read(_zipped(OUTPUTS), item_mb=64, items=1000)
+            _read(_zipped(OUTPUTS), output_mb=64, items=1000)
 
 
 # outputs.json
@@ -264,6 +286,11 @@ def test_a_batch_answers_some_of_its_runs(islands: RunPlan) -> None:
         (_batch("r1", "r2", outcome="unfinished", log="a \x00 byte"), "NUL"),
         ({"schema_version": 6, "outputs": {"outcome\x00": "finished"}}, "NUL"),
         ({"schema_version": 6, "error": "a \x00 byte"}, "NUL"),
+        (_batch("r1", "r2", outcome="unfinished", log="a \ud800 half"), "half of a character"),
+        (_batch("r1", "r2", memory_kb=Decimal("1e200000")), "more than 1000 digits"),
+        (_batch("r1", "r2", memory_kb=Decimal("1e-200000")), "more than 1000 digits"),
+        (_batch("r1", "r2", memory_kb=Decimal("1e999999999")), "more than 1000 digits"),
+        (_batch("r1", "r2", memory_kb=int(Decimal("9" * 140_000))), "more than 1000 digits"),
     ],
 )
 def test_an_outputs_json_that_is_not_the_steps_outputs_is_a_fault(
@@ -271,6 +298,64 @@ def test_an_outputs_json_that_is_not_the_steps_outputs_is_a_fault(
 ) -> None:
     with pytest.raises(Fault, match=fault):
         read_outputs(document, islands.steps["solution"], ["r1", "r2"], {})
+
+
+def test_an_outputs_json_no_step_writes_is_refused_before_it_is_read_through(
+    islands: RunPlan,
+) -> None:
+    """Each of these unpacks from kilobytes, and took from a minute to for
+    ever to read or check."""
+    many = json.dumps({"schema_version": 6, "batch": [{}] * 100}).encode()
+
+    with pytest.raises(Fault, match="more than the step's runs and outputs"):
+        read_outputs(json.loads(many), islands.steps["solution"], ["r1", "r2"], {})
+    with pytest.raises(Fault, match="more than 1000 digits"):
+        _read(_zipped(("outputs.json", b"7" * MB)))
+    with pytest.raises(Fault, match=f"outputs.json is over {OUTPUTS_TOTAL_MB * MB} bytes"):
+        _read(_zipped(("outputs.json", b" " * (OUTPUTS_TOTAL_MB * MB + 1))), items=1000)
+
+
+def _step_read(
+    tmp_path: Path, plan: RunPlan, document: object, runs: list[str], room: int = MB
+) -> StepRead:
+    zipped = tmp_path / "zipped"
+    zipped.write_bytes(_zipped(("outputs.json", json.dumps(document).encode())))
+    return read_step(
+        str(zipped),
+        str(tmp_path / "unpacked"),
+        Declares.of(plan.steps["solution"]),
+        runs,
+        output_mb=1,
+        ceiling=CEILING,
+        room=room,
+    )
+
+
+def test_a_text_every_run_gives_the_same_stays_with_the_first_the_plan_names(
+    islands: RunPlan, tmp_path: Path
+) -> None:
+    document = _batch("r2", "r1", outcome="unfinished", log="built")
+
+    found = _step_read(tmp_path, islands, document, ["r1", "r2"]).items
+
+    assert found is not None
+    assert [(item.run, item.outputs.get("log")) for item in found] == [
+        ("r1", "built"),
+        ("r2", None),
+    ]
+
+
+def test_a_step_gives_no_more_text_than_a_grading_has_room_for(
+    islands: RunPlan, tmp_path: Path
+) -> None:
+    long = _batch("r1", outcome="unfinished", log="x" * MB)
+    longer = _batch("r1", outcome="unfinished", log="x" * (OUTPUTS_MB * MB + 1))
+
+    assert _step_read(tmp_path, islands, long, ["r1"], 2 * MB).size > MB
+    with pytest.raises(Fault, match="more text than the platform keeps"):
+        _step_read(tmp_path, islands, long, ["r1"], MB)
+    with pytest.raises(Fault, match="more than 1024 files or 8 MB of text"):
+        _step_read(tmp_path, islands, longer, ["r1", "r2"], 100 * MB)
 
 
 def test_a_file_an_output_names_takes_a_name_an_upload_takes(islands: RunPlan) -> None:
@@ -283,7 +368,7 @@ def test_a_file_an_output_names_takes_a_name_an_upload_takes(islands: RunPlan) -
         document = _batch("r1", outcome="unfinished", ended="crashed", **outputs)
         return read_outputs(document, islands.steps["solution"], ["r1"], uploads)
 
-    # A job places what an upload may be named (Decision 10), and no more.
+    # A job places what an upload may be named, and no more.
     with pytest.raises(Fault, match=r"'out/bad/\.git', which a job cannot place"):
         read(output={"folder": "out/bad"})
     [item] = read(output={"folder": "out/my file"})
@@ -322,7 +407,6 @@ def test_an_item_finished_only_when_its_outcome_is_finished_with_no_values_error
 def test_a_step_with_nothing_to_do_is_left_out_and_the_rest_keep_their_order(
     islands: RunPlan,
 ) -> None:
-    """#630: the steps run in their order, so leaving one out keeps it."""
     early = islands.pipeline("grading")
 
     assert [held.step for held in early] == ["solution", "compare"]
@@ -551,7 +635,7 @@ def test_a_runs_states_are_the_ones_result_schema_lists() -> None:
 
 def test_a_values_error_is_never_kept_under_an_output_the_workflow_names() -> None:
     """An entrant reads a run's texts by the names its run entry shows, so
-    the judge's staff-only text is not kept under the workflow's output
+    the judge's organiser-only text is not kept under the workflow's output
     `judge_values_error`, which `after` gives and never gave here."""
     taken = JUDGED_THEN.replace(
         "  why: ${{ steps.judge.values_error }}\n",
@@ -775,7 +859,7 @@ def test_a_program_that_gave_no_number_gives_its_value_nothing_with_why(
     score = score_of(mean, _with_mean({("exec-mean", None): program}))
 
     assert score == {"values": {}, "missing": {"mean": why}, "error": None}
-    # A value given nothing is missing, not waiting for staff.
+    # A value given nothing is missing, not waiting for a manager.
     assert unreported(score, ["mean"]) == frozenset()
 
 

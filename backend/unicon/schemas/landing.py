@@ -1,6 +1,5 @@
 """What the routes that need no session answer with: the public contests and
-the statements of their released tasks, and nothing a contestant's own view
-holds.
+the statements of their released tasks.
 """
 
 from datetime import datetime
@@ -12,9 +11,7 @@ from unicon.schemas.contest_home import ContestNames, TaskRun
 
 
 class PublicTask(BaseModel):
-    """A released task of a public contest: its name, the label the contest
-    gives it, and its title.
-    """
+    """A released task of a public contest."""
 
     name: str
     label: str
@@ -22,9 +19,8 @@ class PublicTask(BaseModel):
 
 
 class PublicContest(BaseModel):
-    """A public contest `where` it is, by the names of its org and itself,
-    with its title as `name`, what it says of itself and when it runs.
-    `tasks` are its released tasks, and empty in the list of contests.
+    """A public contest, with its title as `name`. `tasks` are its released
+    tasks, and empty in the list of contests.
     """
 
     where: ContestNames
@@ -37,8 +33,7 @@ class PublicContest(BaseModel):
 
 class PublicStatement(BaseModel):
     """A released task of a public contest with its statement in Markdown,
-    and the runs and settings its `show` shows now, as a task's page has
-    them.
+    and the runs and settings its `show` shows now.
     """
 
     task: PublicTask

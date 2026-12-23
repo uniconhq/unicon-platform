@@ -16,6 +16,19 @@ describe('an error in words', () => {
     });
   });
 
+  it('says a busy server is busy, whatever the page was doing', () => {
+    const busy = new ApiError({
+      code: 'not_ready',
+      status: 503,
+      title: 'Not ready',
+      detail: 'The server cannot answer now.',
+    });
+    expect(describeError(busy, 'Couldn’t save')).toEqual({
+      title: 'Unicon is busy right now',
+      message: 'What you have here is kept. Try again in a moment.',
+    });
+  });
+
   it('keeps its own words for an error the browser made, never its exception text', () => {
     const down = new ApiError({
       code: 'network_error',

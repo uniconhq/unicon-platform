@@ -1,20 +1,7 @@
-"""exec's copy in Forgejo's own container registry, the image every job
-runs in.
-
-exec is released to ghcr.io, which a grading machine behind its wall does
-not reach. So each run copies the exec the image manifest names
-(images.py) into Forgejo's registry as `unicon/primitive-exec`, keeping
-its digest, and every job names that copy on Forgejo's own hostname, the
-one machines reach (proxy/nginx.conf), and pulls it with its own token.
-A new exec reaches every machine with its first job.
-
-crane copies it, every platform with the digest kept, on this machine's
-network, which reaches both the manifest's registry and Forgejo's address
-on the compose network, since Forgejo publishes no port. Its credential is
-a registry token Forgejo gives for the admin token, handed to crane in its
-config file, since the token endpoint Forgejo names is on its public URL,
-which this machine may not reach. The copy is tagged with its digest:
-Forgejo's cleanup removes a manifest no tag holds.
+"""exec's copy in Forgejo's own container registry, the image every job runs
+in. exec is released to ghcr.io, which a grading machine behind its wall does
+not reach. The copy is tagged with its digest: Forgejo's cleanup removes a
+manifest no tag holds.
 """
 
 from __future__ import annotations
@@ -39,24 +26,25 @@ REPOSITORY = f"{PLATFORM_ORG}/{NAME}"
 
 
 def tag(source: str) -> str:
-    """The copy's tag: its digest, as a tag may be written."""
     return source.rpartition("@")[2].replace(":", "-")
 
 
-def copy_name(source: str, forge_url: str) -> str:
+def copy_name(source: str, forgejo_url: str) -> str:
     """UNICON_EXEC_IMAGE: the copy by its digest, on Forgejo's hostname."""
     digest = source.rpartition("@")[2]
-    return f"{urlparse(forge_url).netloc}/{REPOSITORY}@{digest}"
+    return f"{urlparse(forgejo_url).netloc}/{REPOSITORY}@{digest}"
 
 
 def ensure_copy(compose: Compose, forgejo: Forgejo, token: str, source: str) -> bool:
-    """Copy `source` into Forgejo unless it is there. True when copied."""
+    """True when copied."""
     version = f"/packages/{PLATFORM_ORG}/container/{NAME}/{tag(source)}"
     status, _ = forgejo.api("GET", version, token=token)
     if status == 200:
         return False
     if status != 404:
         raise ForgejoError(f"looking for exec's copy: Forgejo answered {status}")
+    # The token endpoint Forgejo names is on its public URL, which this
+    # machine may not reach, so the token is handed to crane in its config.
     status, body = forgejo.api(
         "GET",
         "/v2/token",
@@ -74,8 +62,7 @@ def ensure_copy(compose: Compose, forgejo: Forgejo, token: str, source: str) -> 
 
 
 def _crane(config: dict[str, object], *arguments: str) -> None:
-    """crane, given `config` as a file in its container, never as an
-    argument."""
+    """`config` goes in as a file in its container, never as an argument."""
     container = _docker(
         "create",
         "--network",

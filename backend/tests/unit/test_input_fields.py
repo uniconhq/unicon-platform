@@ -1,4 +1,4 @@
-"""A contestant input as its form is served: a number input's default and
+"""An entrant input as its form is served: a number input's default and
 bounds as the exact digits the task gives, every other default as it is.
 """
 

@@ -1,22 +1,11 @@
+import { orderColumns, type End, type Item, type Segment } from './column-order';
+
 /**
  * Where boxes and wires stand, for the workflow editor and the task's
- * formula and scoring cards alike. The rules:
- *
- * - Columns. Inputs stand in the first column and outputs in the last.
- *   Every other box stands one column right of the furthest box that feeds
- *   it, or at `least`. Empty columns close up.
- * - Slots. A wire that skips columns runs through a slot in each column it
- *   crosses, shared by every wire from the same port, so no wire passes
- *   behind a box. The first slot carries the wire's label.
- * - Order. Each column starts in `order`, then is swept a few times each
- *   way by where its wires come from and go, keeping the order with the
- *   fewest crossings.
- * - Colour. Inputs, files and outputs take their palette's colour, and the
- *   columns between take the middle colours in turn and back. A wire and
- *   its slots take the colour of the box they leave.
- * - Sizes. Every part of a box has a fixed height, so where a wire meets a
- *   box is worked out here, never measured: a closed box on its title
- *   line, an open one at its port's row.
+ * formula and scoring cards alike. A wire that skips columns runs through a
+ * slot in each column it crosses, so no wire passes behind a box. Every part
+ * of a box has a fixed height, so where a wire meets a box is worked out
+ * here, never measured.
  */
 
 /** A port's row, and the space below and between boxes. */
@@ -161,9 +150,12 @@ export type Layout<W extends GraphWire = GraphWire> = {
   crossings: number;
 };
 
-const SWEEPS = 4;
+/** A wire of the box selected stands out, and every other is dimmed. */
+export function marking(selected: string | null, from: string, to: string) {
+  const marked = selected !== null && (from === selected || to === selected);
+  return { marked, dimmed: selected !== null && !marked };
+}
 
-/** How many rows an open box's ports take. */
 function rowsOf(box: GraphBox): number {
   return box.ports.reduce((rows, port) => rows + (port.rows ?? 1), 0);
 }
@@ -181,7 +173,6 @@ export function rowsTop(box: { warned?: boolean }): number {
   return HEAD + (box.warned ? LINE : 0);
 }
 
-/** The row a port starts at, after the rows of the ports before it. */
 function rowOf(box: GraphBox, side: GraphPort['side'], name: string): number {
   let rows = 0;
   for (const port of box.ports) {
@@ -191,7 +182,6 @@ function rowOf(box: GraphBox, side: GraphPort['side'], name: string): number {
   return 0;
 }
 
-/** How far down a box a wire meets it. */
 function meetsAt(
   box: GraphBox,
   side: GraphPort['side'],
@@ -203,19 +193,6 @@ function meetsAt(
   if (!box.open) return face + PIN;
   const row = box.rowHeight ?? GEOMETRY.row;
   return face + rowsTop(box) + rowOf(box, side, port) * row + row / 2;
-}
-
-function compare(a: (number | string)[], b: (number | string)[]): number {
-  for (let at = 0; at < Math.max(a.length, b.length); at += 1) {
-    const x = a[at];
-    const y = b[at];
-    if (x === y) continue;
-    if (x === undefined) return -1;
-    if (y === undefined) return 1;
-    if (typeof x === 'number' && typeof y === 'number') return x - y;
-    return String(x) < String(y) ? -1 : 1;
-  }
-  return 0;
 }
 
 /** Each box's column, before empty ones close up. A cycle, which a draft can hold, is cut. */
@@ -248,9 +225,6 @@ function ranks(boxes: GraphBox[], wires: readonly GraphWire[]): Map<string, numb
   for (const box of boxes) if (box.role === 'output') rank.set(box.id, last + 1);
   return rank;
 }
-
-type Item = { key: string; column: number; rows: number; order: (number | string)[] };
-type End = { item: string; row: number };
 
 export function layoutGraph<W extends GraphWire>(
   boxes: GraphBox[],
@@ -330,14 +304,7 @@ export function layoutGraph<W extends GraphWire>(
   for (const slot of slots.values()) items.set(slot.key, slot);
   const chainOf = new Map(forward.map((wire, at) => [wire, at]));
 
-  const order: string[][] = Array.from({ length: columns }, () => []);
-  for (const item of [...items.values()].sort(
-    (a, b) => compare(a.order, b.order) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-  ))
-    order[item.column]?.push(item.key);
-
   // The wires' parts between neighbouring columns, each once.
-  type Segment = { from: End; to: End; column: number };
   const segments: Segment[] = [];
   const seen = new Set<string>();
   forward.forEach((wire, at) => {
@@ -360,87 +327,8 @@ export function layoutGraph<W extends GraphWire>(
     }
   });
 
-  const positions = (current: string[][]) => {
-    const offset = new Map<string, number>();
-    for (const keys of current) {
-      let rows = 0;
-      for (const key of keys) {
-        offset.set(key, rows);
-        rows += items.get(key)?.rows ?? 1;
-      }
-    }
-    return (end: End) => (offset.get(end.item) ?? 0) + end.row;
-  };
-  const crossingsOf = (current: string[][]) => {
-    const at = positions(current);
-    let total = 0;
-    for (let col = 0; col + 1 < columns; col += 1) {
-      const between = segments.filter((segment) => segment.column === col);
-      for (let one = 0; one < between.length; one += 1)
-        for (let two = one + 1; two < between.length; two += 1) {
-          const a = between[one];
-          const b = between[two];
-          if (a === undefined || b === undefined) continue;
-          if ((at(a.from) - at(b.from)) * (at(a.to) - at(b.to)) < 0) total += 1;
-        }
-    }
-    return total;
-  };
-  const mean = (values: number[]) =>
-    values.length === 0
-      ? null
-      : values.reduce((sum, value) => sum + value, 0) / values.length;
-  const sweep = (current: string[][], col: number, down: boolean) => {
-    const at = positions(current);
-    const incoming = (key: string) =>
-      mean(
-        segments
-          .filter((segment) => segment.to.item === key)
-          .map((segment) => at(segment.from)),
-      );
-    const outgoing = (key: string) =>
-      mean(
-        segments
-          .filter((segment) => segment.from.item === key)
-          .map((segment) => at(segment.to)),
-      );
-    const keyed = (current[col] ?? []).map((key, place) => {
-      const first = down ? incoming(key) : outgoing(key);
-      const second = down ? outgoing(key) : incoming(key);
-      return { key, place, first, second, order: items.get(key)?.order ?? [] };
-    });
-    // Only what has a wire on the side swept from moves; the rest keep their places.
-    const movable = keyed
-      .filter((entry) => entry.first !== null)
-      .sort(
-        (a, b) =>
-          (a.first ?? 0) - (b.first ?? 0) ||
-          (a.second ?? Infinity) - (b.second ?? Infinity) ||
-          compare(a.order, b.order) ||
-          a.place - b.place,
-      );
-    let moved = 0;
-    const next = keyed.map((entry) =>
-      entry.first === null ? entry.key : (movable[moved++]?.key ?? entry.key),
-    );
-    const copy = current.map((keys) => [...keys]);
-    copy[col] = next;
-    return copy;
-  };
-  let best = order;
-  let bestCrossings = crossingsOf(order);
-  let current = order;
-  for (let round = 0; round < SWEEPS; round += 1) {
-    for (let col = 1; col < columns; col += 1) current = sweep(current, col, true);
-    const down = crossingsOf(current);
-    if (down < bestCrossings) [best, bestCrossings] = [current, down];
-    for (let col = columns - 2; col >= 0; col -= 1)
-      current = sweep(current, col, false);
-    const up = crossingsOf(current);
-    if (up < bestCrossings) [best, bestCrossings] = [current, up];
-  }
+  const { order, crossings } = orderColumns(items, segments, columns);
 
-  // Each column is as wide as its widest open box.
   const widthOf = (box: GraphBox) =>
     box.open ? (box.wide ?? shape.width) : shape.width;
   const spans: { x: number; width: number }[] = [];
@@ -456,7 +344,7 @@ export function layoutGraph<W extends GraphWire>(
   const spanOf = (col: number) => spans[col] ?? { x: 0, width: shape.width };
   const placedAt = new Map<string, { y: number; height: number }>();
   let height = 0;
-  for (const keys of best) {
+  for (const keys of order) {
     let y = 0;
     for (const key of keys) {
       const box = byId.get(key);
@@ -536,7 +424,7 @@ export function layoutGraph<W extends GraphWire>(
     wires: placedWires,
     width: Math.max(0, right - shape.gap),
     height,
-    crossings: bestCrossings,
+    crossings,
   };
 }
 

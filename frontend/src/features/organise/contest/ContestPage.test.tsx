@@ -1,15 +1,22 @@
-import { describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import type { RegradeSummary, SaveRequest, TaskStanding } from '@/api/types';
-import { isoOf, localOf } from '../forms/times';
+import type {
+  RegradeSummary,
+  SaveRequest,
+  TaskStanding,
+  UnlistedTask,
+} from '@/api/schema';
+import { isoOf, localOf } from '../shared/times';
 import { CONTEST_SECTIONS } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
-import { home } from '@/test/contestant';
+import { home } from '@/test/entrant';
 import { taskMay } from '@/test/may';
+import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
-import { problem, server, signedIn, signedInAs } from '@/test/server';
+import { comeBackToTab, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
+import { afterAnswers, problem, server, signedIn, signedInAs } from '@/test/server';
 import {
   CONTEST_API,
   contestSettings,
@@ -24,16 +31,13 @@ import {
   taskList,
   published,
 } from '@/test/organiser';
+import { passTime, withFakeTimers } from '@/test/timers';
 import { workflowItem } from '@/test/workflows';
 
 const CONTEST = '/orgs/acme/contests/spring';
 
-function at(iso: string): string {
-  return formatDateTime(new Date(iso));
-}
-
 describe("the contest page's header", () => {
-  it('names the contest, says where it stands, and leads to the page its contestants see', async () => {
+  it('names the contest, says where it stands, and leads to the page its entrants see', async () => {
     server.use(signedIn, standingList, ...repoFiles);
     renderApp(CONTEST);
 
@@ -57,17 +61,17 @@ describe("the contest page's header", () => {
     [
       'a contest yet to start',
       { start: '2026-09-14T14:30:00Z', end: '2026-09-20T00:00:00Z' },
-      `Starts ${at('2026-09-14T14:30:00Z')} · in 2d 4h`,
+      `Starts ${formatDateTime('2026-09-14T14:30:00Z')} · in 2d 4h`,
     ],
     [
       'a live contest',
       { start: '2026-09-01T00:00:00Z', end: '2026-09-26T07:30:00Z' },
-      `Live · ends ${at('2026-09-26T07:30:00Z')} · in 13d 21h`,
+      `Live · ends ${formatDateTime('2026-09-26T07:30:00Z')} · in 13d 21h`,
     ],
     [
       'an ended contest',
       { start: '2026-09-01T00:00:00Z', end: '2026-09-10T00:00:00Z' },
-      `Ended ${at('2026-09-10T00:00:00Z')}`,
+      `Ended ${formatDateTime('2026-09-10T00:00:00Z')}`,
     ],
   ] as const)('says where %s stands in one badge', async (_, dates, text) => {
     server.use(
@@ -123,7 +127,7 @@ describe("the contest's settings at a glance", () => {
         .map((term) => term.textContent),
     ).toEqual(['Schedule', 'How people enter', 'Teams', 'Who sees it']);
     expect(values).toEqual([
-      `${at('2026-10-01T09:00:00Z')} to ${at('2026-10-01T14:00:00Z')}`,
+      `${formatDateTime('2026-10-01T09:00:00Z')} to ${formatDateTime('2026-10-01T14:00:00Z')}`,
       'Anyone you invite, or anyone with an @u.nus.edu email can register from when the contest opens until the contest ends. Each is approved straight away. At most 500 entrants can register.',
       'Teams of 2 to 3 people, fixed when the contest starts',
       'Anyone, signed in or not',
@@ -137,7 +141,7 @@ describe("the contest's settings at a glance", () => {
   });
 });
 
-describe("the contest's regrades (#448)", () => {
+describe("the contest's regrades", () => {
   it('sums up a task’s latest regrade on the contest page, each count a link to those submissions on Gradings', async () => {
     const regrade: RegradeSummary = {
       id: '0199a2c1-0000-7000-8000-0000000000bb',
@@ -228,10 +232,6 @@ describe("the contest's tasks", () => {
         ['B · Sum of two', '/orgs/acme/contests/spring/tasks/sum'],
       ]),
     );
-    const status = screen.getByRole('region', { name: 'Status' });
-    expect(
-      await within(status).findByRole('link', { name: /^A · Sorting: / }),
-    ).toBeVisible();
   });
 
   it("says each task's latest publication and its timeline as one line, defaults resolved", async () => {
@@ -240,17 +240,19 @@ describe("the contest's tasks", () => {
 
     const sort = await screen.findByRole('listitem', { name: 'A · sort' });
     // The first publication has none before it to have changed from.
-    expect(sort).toHaveTextContent(`Publication 1, ${at('2026-09-20T10:00:00Z')}`);
+    expect(sort).toHaveTextContent(
+      `Publication 1, ${formatDateTime('2026-09-20T10:00:00Z')}`,
+    );
     expect(sort).not.toHaveTextContent(/grades|grading/);
     expect(sort).toHaveTextContent(
-      `open for the whole contest; due ${at('2026-10-08T09:00:00Z')}`,
+      `open for the whole contest; due ${formatDateTime('2026-10-08T09:00:00Z')}`,
     );
 
     const sum = screen.getByRole('listitem', { name: 'B · sum' });
     expect(sum).toHaveTextContent('open for the whole contest');
   });
 
-  it('names a time of its own, and the marks a marked board lets each entrant make', async () => {
+  it('names a time of its own, and the marks the server says each entrant may make', async () => {
     const [sort] = standings;
     if (sort === undefined) throw new Error('standings has sort');
     server.use(
@@ -259,6 +261,7 @@ describe("the contest's tasks", () => {
         HttpResponse.json([
           {
             ...sort,
+            marks: 2,
             timeline: {
               ...sort.timeline,
               release_at: '2026-10-02T09:00:00Z',
@@ -274,13 +277,7 @@ describe("the contest's tasks", () => {
             end: '2026-10-15T09:00:00Z',
             state: 'draft',
             visibility: 'signed-in',
-            leaderboards: [
-              {
-                key: 'final',
-                columns: [{ name: 'marked', formula: { value: ['sort', 'marked'] } }],
-              },
-            ],
-            tasks: [{ id: 'sort', marks: 2 }],
+            tasks: [{ id: 'sort' }],
           }),
         ),
       ),
@@ -289,7 +286,7 @@ describe("the contest's tasks", () => {
     renderApp(CONTEST);
 
     expect(await screen.findByRole('listitem', { name: 'A · sort' })).toHaveTextContent(
-      `opens ${at('2026-10-02T09:00:00Z')}; due ${at('2026-10-08T09:00:00Z')}; closes with the contest; an entrant may mark up to 2 submissions`,
+      `opens ${formatDateTime('2026-10-02T09:00:00Z')}; due ${formatDateTime('2026-10-08T09:00:00Z')}; closes with the contest; an entrant may mark up to 2 submissions`,
     );
   });
 
@@ -298,7 +295,9 @@ describe("the contest's tasks", () => {
     renderApp(CONTEST);
 
     const sum = await screen.findByRole('listitem', { name: 'B · sum' });
-    expect(sum).toHaveTextContent(`Publication 2, ${at('2026-09-21T10:00:00Z')}`);
+    expect(sum).toHaveTextContent(
+      `Publication 2, ${formatDateTime('2026-09-21T10:00:00Z')}`,
+    );
     expect(sum).not.toHaveTextContent(/unchanged|how it grades/);
     expect(sum).toHaveTextContent('1 problem in its last save');
     expect(within(sum).queryByRole('list', { name: 'Errors' })).toBeNull();
@@ -311,6 +310,7 @@ describe("the contest's tasks", () => {
       withdrawn: false,
       submissions: 0,
       take_out: 'remove',
+      marks: null,
       state: {
         head: 'a1',
         latest: null,
@@ -318,6 +318,7 @@ describe("the contest's tasks", () => {
         errors: [{ path: [], message: 'task.yaml is missing.' }],
         statement_written: false,
         head_statement_written: false,
+        missing: [],
         toolchains: {},
         results: { history: [], released: false },
         may: taskMay('admin'),
@@ -425,12 +426,12 @@ describe("the contest's tasks", () => {
     expect(await within(cards).findByText('0 organisers')).toBeVisible();
   });
 
-  it("shows the settings' errors at their paths and lists the tasks by name when the settings do not read", async () => {
+  it("shows the settings' errors at their paths and lists the tasks by name when the settings cannot be read", async () => {
     server.use(
       signedIn,
       ...repoFiles,
       taskList,
-      // As the backend answers the forge's InvalidDefinition naming contest.yaml.
+      // As the backend answers forge's `InvalidDefinition` naming contest.yaml.
       http.get(`${CONTEST_API}/organise/tasks`, () =>
         problem(422, 'invalid_definition', {
           title: 'Unprocessable Content',
@@ -475,30 +476,27 @@ describe("the contest's tasks", () => {
     expect(screen.getByRole('button', { name: 'New task' })).toBeVisible();
   });
 
-  it('leads someone with a role only at a task to it from what me names, both lists refused', async () => {
+  it('leads someone with a role only at a task to it, each list holding what they hold a role in', async () => {
     server.use(...onlyAtSum, ...repoFiles);
     const user = userEvent.setup();
     renderApp('/orgs/acme');
 
     const contests = await screen.findByRole('list', { name: 'Contests' });
-    expect(
-      screen.getByText('Contests of this org where you have a role:'),
-    ).toBeVisible();
-    await user.click(within(contests).getByRole('link', { name: 'spring' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await user.click(await within(contests).findByRole('link', { name: 'spring' }));
 
-    expect(
-      await screen.findByText('Tasks of this contest where you have a role:'),
-    ).toBeVisible();
-    const own = screen.getByRole('list', { name: 'Tasks' });
-    expect(
-      within(own)
-        .getAllByRole('link')
-        .map((link) => [link.textContent, link.getAttribute('href')]),
-    ).toEqual([['sum', '/orgs/acme/contests/spring/tasks/sum']]);
+    const own = await screen.findByRole('list', { name: 'Tasks' });
+    await waitFor(() =>
+      expect(
+        within(own)
+          .getAllByRole('link')
+          .map((link) => [link.textContent, link.getAttribute('href')]),
+      ).toEqual([['B · sum', '/orgs/acme/contests/spring/tasks/sum']]),
+    );
     expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
   });
 
-  it("shows a manager with a role only at the contest its buttons, refused the org's list", async () => {
+  it('shows a manager with a role only at the contest its buttons', async () => {
     server.use(...onlyAtSpring, standingList, ...repoFiles);
     renderApp(CONTEST);
 
@@ -540,6 +538,119 @@ describe("a task's place in the contest, changed from its row", () => {
         { id: 'sort', due: isoOf(localOf('2026-10-15T09:00:00Z')) },
         { id: 'sum' },
       ],
+    });
+  });
+
+  it('saves no time left empty after At a time, and no marks that are no whole number', async () => {
+    server.use(signedIn, standingList, ...repoFiles);
+    const sent = settingsSaved({
+      ...contestValues,
+      tasks: [{ id: 'sort', marks: 2 }, { id: 'sum' }],
+    });
+    const user = userEvent.setup();
+    renderApp(CONTEST);
+    await user.click(
+      await screen.findByRole('button', { name: 'Change A · sort in this contest' }),
+    );
+    const dialog = within(
+      await screen.findByRole('dialog', { name: 'A · sort in this contest' }),
+    );
+    const save = await dialog.findByRole('button', { name: 'Save' });
+    const marks = dialog.getByRole('textbox', {
+      name: 'Submissions each entrant may mark',
+    });
+    fireEvent.change(marks, { target: { value: '3' } });
+
+    for (const [name, field] of [
+      ['Opens', /^Opens at/],
+      ['Due', /^Due at/],
+      ['Closes', /^Closes at/],
+    ] as const) {
+      const radios = within(dialog.getByRole('radiogroup', { name }));
+      await user.click(radios.getByRole('radio', { name: 'At a time' }));
+      const time = dialog.getByLabelText(field);
+      fireEvent.change(time, { target: { value: '' } });
+      expect(time).toBeInvalid();
+      expect(dialog.getByText('Choose a time, or pick another option.')).toBeVisible();
+      expect(save).toBeDisabled();
+      const [other] = radios.getAllByRole('radio');
+      if (other !== undefined) await user.click(other);
+      expect(save).toBeEnabled();
+    }
+
+    fireEvent.change(marks, { target: { value: 'two' } });
+    expect(dialog.getByText('Enter a whole number, such as 2.')).toBeVisible();
+    expect(marks).toBeInvalid();
+    expect(save).toBeDisabled();
+    fireEvent.change(marks, { target: { value: '4' } });
+    await user.click(save);
+
+    expect(await dialog.findByText('Saved.')).toBeVisible();
+    expect(sent[0]?.values['tasks']).toEqual([{ id: 'sort', marks: 4 }, { id: 'sum' }]);
+  });
+
+  it('asks before the dialog closes or the page is left with times not saved', async () => {
+    server.use(signedIn, standingList, ...repoFiles);
+    settingsSaved();
+    const user = userEvent.setup();
+    const { router } = renderApp(CONTEST);
+    await user.click(
+      await screen.findByRole('button', { name: 'Change A · sort in this contest' }),
+    );
+    const named = { name: 'A · sort in this contest' };
+    const dialog = within(await screen.findByRole('dialog', named));
+    const due = within(await dialog.findByRole('radiogroup', { name: 'Due' }));
+    await user.click(due.getByRole('radio', { name: 'At a time' }));
+
+    await expectAskedToLeave(router, 'Your changes to the timeline');
+
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    const asked = within(
+      await screen.findByRole('dialog', { name: 'Close without saving?' }),
+    );
+    await user.click(asked.getByRole('button', { name: 'Stay' }));
+    expect(due.getByRole('radio', { name: 'At a time' })).toBeChecked();
+
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+    await dialog.findByText('Saved.');
+    await user.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', named)).toBeNull());
+    await expectLeavesAtOnce(router);
+  });
+
+  describe('while the live stream is open', () => {
+    beforeEach(fakeLiveStream);
+    afterEach(realLiveStream);
+
+    it('keeps the timeline of the task it was opened for when the tasks are put in another order', async () => {
+      let listed = standings;
+      server.use(
+        signedIn,
+        http.get(`${CONTEST_API}/organise/tasks`, () => HttpResponse.json(listed)),
+        ...repoFiles,
+      );
+      settingsSaved();
+      const user = userEvent.setup();
+      renderApp(CONTEST);
+      await user.click(
+        await screen.findByRole('button', { name: 'Change A · sort in this contest' }),
+      );
+      const dialog = await screen.findByRole('dialog', {
+        name: 'A · sort in this contest',
+      });
+      const due = within(
+        await within(dialog).findByRole('radiogroup', { name: 'Due' }),
+      );
+      await user.click(due.getByRole('radio', { name: 'At a time' }));
+      openStream();
+
+      listed = [...standings]
+        .reverse()
+        .map((standing, at) => ({ ...standing, label: at === 0 ? 'A' : 'B' }));
+      await afterAnswers(comeBackToTab);
+
+      expect(dialog).toHaveAccessibleName('B · sort in this contest');
+      expect(due.getByRole('radio', { name: 'At a time' })).toBeChecked();
     });
   });
 
@@ -586,7 +697,7 @@ describe("a task's place in the contest, changed from its row", () => {
     ).toBeDisabled();
   });
 
-  it('moves nothing when someone else saved first, and reads the list again to move from', async () => {
+  it('moves nothing when someone else changed the tasks first, and reads the list again to move from', async () => {
     let reads = 0;
     server.use(
       signedIn,
@@ -597,7 +708,10 @@ describe("a task's place in the contest, changed from its row", () => {
       ...repoFiles,
     );
     const backend = contestSettings({
-      conflictWith: { ...contestValues, tasks: [{ id: 'sum' }, { id: 'sort' }] },
+      conflictWith: {
+        ...contestValues,
+        tasks: [{ id: 'sort', marks: 2 }, { id: 'sum' }],
+      },
     });
     server.use(...backend.handlers);
     const user = userEvent.setup();
@@ -758,7 +872,7 @@ describe("the contest's sections", () => {
       signedIn,
       standingList,
       http.get(`${CONTEST_API}/gradings/queue`, () =>
-        HttpResponse.json({ queued: 0, dispatched: 0, failed }),
+        HttpResponse.json({ queued: 0, dispatched: 0, failed, total: 6 }),
       ),
     );
     const { unmount } = renderApp(CONTEST);
@@ -792,7 +906,7 @@ describe("the contest's sections", () => {
       standingList,
       ...repoFiles,
       http.get(`${CONTEST_API}/gradings/queue`, () =>
-        HttpResponse.json({ queued: 3, dispatched: 1, failed: 0 }),
+        HttpResponse.json({ queued: 3, dispatched: 1, failed: 0, total: 6 }),
       ),
       http.get(`${CONTEST_API}/announcements`, () =>
         HttpResponse.json([
@@ -814,7 +928,7 @@ describe("the contest's sections", () => {
     await says('Questions', 'Nobody has asked anything yet.');
     await says('Leaderboards', 'No freeze.');
     await says('Contest organisers', '0 organisers');
-    // A contest holds no file but its settings, so it has no Files card (M43).
+    // A contest holds no file but its settings, so it has no Files card.
     expect(screen.queryByRole('region', { name: 'Files' })).toBeNull();
     // No button and no form on the page but the tasks' one button.
     const sections = screen.getByRole('group', { name: "The contest's sections" });
@@ -822,60 +936,121 @@ describe("the contest's sections", () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 
-  it('asks before ending a hold', async () => {
+  it.each([
+    ['before it begins', {}, 'Will freeze on FROM, until a manager ends it.'],
+    [
+      'while it lasts',
+      { from: '2026-01-03T08:00:00Z', active: true },
+      'Frozen since FROM, until a manager ends it.',
+    ],
+    [
+      'before it begins, with an end',
+      { until: '2030-10-01T14:00:00Z' },
+      'Will freeze on FROM, until UNTIL.',
+    ],
+    [
+      'past its end',
+      { from: '2026-01-03T08:00:00Z', until: '2026-01-03T10:00:00Z' },
+      'The freeze ended UNTIL.',
+    ],
+    [
+      'ended early',
+      {
+        from: '2026-01-03T08:00:00Z',
+        ended_at: '2026-01-03T09:00:00Z',
+        ended_by: 7,
+        ended_by_name: 'kenny',
+      },
+      'The freeze ended ENDED, by kenny.',
+    ],
+  ])('says of the freeze %s where it stands', async (_, given, line) => {
+    const state = {
+      from: '2030-10-01T13:00:00Z',
+      until: 'organisers',
+      active: false,
+      ended_at: null,
+      ended_by: null,
+      ended_by_name: null,
+      ...given,
+    };
+    const at = (time: string | null) => formatDateTime(time ?? '');
+    server.use(
+      signedIn,
+      standingList,
+      ...repoFiles,
+      http.get('/api/v1/orgs/:org/contests/:contest/freeze', () =>
+        HttpResponse.json(state),
+      ),
+    );
+    renderApp(CONTEST);
+    const said = line
+      .replace('FROM', () => at(state.from))
+      .replace('UNTIL', () => at(state.until))
+      .replace('ENDED', () => at(state.ended_at));
+    expect(
+      await within(
+        await screen.findByRole('region', { name: 'Leaderboards' }),
+      ).findByText(said),
+    ).toBeVisible();
+  });
+
+  it('asks before ending a freeze', async () => {
     const user = userEvent.setup();
     let ended = false;
     server.use(
       signedIn,
       standingList,
       ...repoFiles,
-      http.get('/api/v1/orgs/:org/contests/:contest/hold', () =>
+      http.get('/api/v1/orgs/:org/contests/:contest/freeze', () =>
         HttpResponse.json(
           ended
             ? {
                 from: '2030-10-01T13:00:00Z',
-                until: 'staff',
-                holding: false,
+                until: 'organisers',
+                active: false,
                 ended_at: '2026-10-25T01:00:00Z',
                 ended_by: 7,
                 ended_by_name: 'kenny',
               }
             : {
                 from: '2030-10-01T13:00:00Z',
-                until: 'staff',
-                holding: true,
+                until: 'organisers',
+                active: true,
                 ended_at: null,
                 ended_by: null,
                 ended_by_name: null,
               },
         ),
       ),
-      http.post('/api/v1/orgs/:org/contests/:contest/hold/end', async ({ request }) => {
-        const body = (await request.json()) as { confirm: boolean };
-        if (!body.confirm) {
-          return problem(409, 'confirmation_required', {
-            detail: 'Every row becomes visible, and this hold cannot be put back.',
+      http.post(
+        '/api/v1/orgs/:org/contests/:contest/freeze/end',
+        async ({ request }) => {
+          const body = (await request.json()) as { confirm: boolean };
+          if (!body.confirm) {
+            return problem(409, 'confirmation_required', {
+              detail: 'Every row becomes visible, and this freeze cannot be put back.',
+            });
+          }
+          ended = true;
+          return HttpResponse.json({
+            from: '2030-10-01T13:00:00Z',
+            until: 'organisers',
+            active: false,
+            ended_at: '2026-10-25T01:00:00Z',
+            ended_by: 7,
+            ended_by_name: 'kenny',
           });
-        }
-        ended = true;
-        return HttpResponse.json({
-          from: '2030-10-01T13:00:00Z',
-          until: 'staff',
-          holding: false,
-          ended_at: '2026-10-25T01:00:00Z',
-          ended_by: 7,
-          ended_by_name: 'kenny',
-        });
-      }),
+        },
+      ),
     );
     renderApp(CONTEST);
-    const boards = await screen.findByRole('region', { name: 'Leaderboards' });
+    const leaderboards = await screen.findByRole('region', { name: 'Leaderboards' });
     await user.click(
-      await within(boards).findByRole('button', { name: 'End the freeze now' }),
+      await within(leaderboards).findByRole('button', { name: 'End the freeze now' }),
     );
     expect(
       await screen.findByText(
-        'Every row becomes visible, and this hold cannot be put back.',
+        'Every row becomes visible, and this freeze cannot be put back.',
       ),
     ).toBeVisible();
     await user.click(
@@ -883,10 +1058,78 @@ describe("the contest's sections", () => {
         name: 'End the freeze now',
       }),
     );
-    expect(await within(boards).findByText(/Ended by kenny/)).toBeVisible();
     expect(
-      within(boards).queryByRole('button', { name: 'End the freeze now' }),
+      await within(leaderboards).findByText(/^The freeze ended .*, by kenny\.$/),
+    ).toBeVisible();
+    expect(
+      within(leaderboards).queryByRole('button', { name: 'End the freeze now' }),
     ).toBeNull();
+  });
+
+  const FREEZE = '/api/v1/orgs/:org/contests/:contest/freeze';
+  const frozen = {
+    from: '2026-01-03T08:00:00Z',
+    until: 'organisers',
+    active: true,
+    ended_at: null,
+    ended_by: null,
+    ended_by_name: null,
+  };
+
+  it('says in the question that a freeze could not be ended', async () => {
+    const user = userEvent.setup();
+    server.use(
+      signedIn,
+      standingList,
+      ...repoFiles,
+      http.get(FREEZE, () => HttpResponse.json(frozen)),
+      http.post(`${FREEZE}/end`, async ({ request }) =>
+        ((await request.json()) as { confirm: boolean }).confirm
+          ? problem(503, 'unavailable')
+          : problem(409, 'confirmation_required', { detail: 'Every row is shown.' }),
+      ),
+    );
+    renderApp(CONTEST);
+    await user.click(await screen.findByRole('button', { name: 'End the freeze now' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'End the freeze now' }),
+    );
+    expect(await within(dialog).findByText('Couldn’t change the freeze')).toBeVisible();
+    expect(screen.getAllByText('Couldn’t change the freeze')).toHaveLength(1);
+  });
+
+  it('gives no button to end a freeze to an organiser who is no manager', async () => {
+    server.use(
+      ...signedInAs('observer'),
+      standingList,
+      ...repoFiles,
+      http.get(FREEZE, () => HttpResponse.json(frozen)),
+    );
+    renderApp(CONTEST);
+    expect(await screen.findByText(/^Frozen since /)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'End the freeze now' })).toBeNull();
+  });
+
+  describe('left open', () => {
+    withFakeTimers();
+
+    it('says that the freeze has begun, and offers to end it, within half a minute', async () => {
+      let state = { ...frozen, from: '2030-10-01T13:00:00Z', active: false };
+      server.use(
+        signedIn,
+        standingList,
+        ...repoFiles,
+        http.get(FREEZE, () => HttpResponse.json(state)),
+      );
+      renderApp(CONTEST);
+      expect(await screen.findByText(/^Will freeze on /)).toBeVisible();
+      state = frozen;
+      await passTime(30_000);
+      expect(
+        await screen.findByRole('button', { name: 'End the freeze now' }),
+      ).toBeVisible();
+    });
   });
 });
 
@@ -912,6 +1155,7 @@ describe('creating a task', () => {
           withdrawn: false,
           submissions: 0,
           take_out: 'remove',
+          marks: null,
           state: {
             head: 'a1',
             latest: null,
@@ -919,6 +1163,7 @@ describe('creating a task', () => {
             errors: [],
             statement_written: false,
             head_statement_written: false,
+            missing: [],
             toolchains: {},
             results: { history: [], released: false },
             may: taskMay('admin'),
@@ -965,6 +1210,34 @@ describe('creating a task', () => {
     expect(sent).toEqual([{ name: 'max', title: 'Maximum' }]);
     expect(form).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New task' })).toHaveFocus();
+  });
+
+  it('reads again what keeps the contest from opening once the task is made', async () => {
+    server.use(signedIn, ...repoFiles);
+    const sent = standingsAndCreate();
+    server.use(
+      http.get(`${CONTEST_API}/settings`, () =>
+        HttpResponse.json(
+          settingsOf(contestValues, 'token-1', undefined, [
+            sent.length === 0
+              ? { text: 'The contest has no tasks yet.', task: null, card: 'tasks' }
+              : { text: 'A · max: it is not published yet.', task: 'max', card: null },
+          ]),
+        ),
+      ),
+    );
+    renderApp(CONTEST);
+    const status = await screen.findByRole('region', { name: 'Status' });
+    expect(
+      await within(status).findByText('The contest has no tasks yet.'),
+    ).toBeVisible();
+
+    await submitTask('max');
+
+    expect(
+      await within(status).findByText('A · max: it is not published yet.'),
+    ).toBeVisible();
+    expect(within(status).queryByText('The contest has no tasks yet.')).toBeNull();
   });
 
   it('names the workflow chosen in the new task’s first save', async () => {
@@ -1362,5 +1635,135 @@ describe('taking a task out of the contest', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Put A · sort back in the contest?' }),
     ).toBeVisible();
+  });
+});
+
+describe('tasks the settings do not list', () => {
+  const NOTE =
+    'Taking each of these out stopped halfway, or its entry was deleted from the contest’s settings.';
+
+  /** The unlisted tasks as the server has them, `lost` until it is removed. */
+  function unlisted(tasks: UnlistedTask[]) {
+    const removed = new Set<unknown>();
+    server.use(
+      http.get(`${CONTEST_API}/organise/tasks/unlisted`, () =>
+        HttpResponse.json(tasks.filter(({ task }) => !removed.has(task.name))),
+      ),
+      http.post(`${CONTEST_API}/tasks/:task/take-out`, async ({ request, params }) => {
+        expect(await request.json()).toEqual({ confirmed: 'remove' });
+        removed.add(params['task']);
+        return HttpResponse.json({ done: 'remove' });
+      }),
+    );
+    return removed;
+  }
+  const card = () => screen.findByRole('region', { name: 'Tasks not in the settings' });
+
+  it('says why one is there and removes it, after asking', async () => {
+    server.use(signedIn, standingList, ...repoFiles);
+    const removed = unlisted([{ task: { name: 'lost' }, submissions: 0 }]);
+    const user = userEvent.setup();
+    renderApp(CONTEST);
+
+    const listed = await card();
+    expect(listed).toHaveTextContent(NOTE);
+    expect(within(listed).getByText('lost')).toBeVisible();
+    await user.click(within(listed).getByRole('button', { name: 'Remove lost' }));
+    const asked = await screen.findByRole('dialog', { name: 'Remove lost?' });
+    expect(asked).toHaveTextContent(
+      'This deletes the task and its files for good. It cannot be undone.',
+    );
+    expect(removed.size).toBe(0);
+    await user.click(within(asked).getByRole('button', { name: 'Remove it' }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('region', { name: 'Tasks not in the settings' }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect([...removed]).toEqual(['lost']);
+  });
+
+  it('says how to list one with submissions again, which cannot be removed', async () => {
+    server.use(signedIn, standingList, ...repoFiles);
+    unlisted([{ task: { name: 'lost' }, submissions: 3 }]);
+    renderApp(CONTEST);
+
+    const listed = await card();
+    expect(listed).toHaveTextContent(
+      'It has 3 submissions, so it cannot be removed. To list it again, add - id: lost under tasks in the stored settings.',
+    );
+    expect(
+      within(listed).getByRole('link', { name: 'the stored settings' }),
+    ).toBeVisible();
+    expect(within(listed).queryByRole('button')).toBeNull();
+  });
+
+  it('is not asked for by an organiser who is not a manager', async () => {
+    const asked: string[] = [];
+    server.use(
+      ...signedInAs('observer'),
+      standingList,
+      ...repoFiles,
+      http.get(`${CONTEST_API}/organise/tasks/unlisted`, ({ request }) => {
+        asked.push(request.url);
+        return problem(403, 'forbidden');
+      }),
+    );
+    await afterAnswers(() => renderApp(CONTEST));
+    expect(await screen.findByRole('link', { name: /sort/ })).toBeVisible();
+    expect(asked).toEqual([]);
+    expect(
+      screen.queryByRole('region', { name: 'Tasks not in the settings' }),
+    ).toBeNull();
+  });
+
+  it('keeps the question open with the server’s words when it refuses', async () => {
+    server.use(signedIn, standingList, ...repoFiles);
+    unlisted([{ task: { name: 'lost' }, submissions: 0 }]);
+    server.use(
+      http.post(`${CONTEST_API}/tasks/lost/take-out`, () =>
+        problem(409, 'take_out_changed', {
+          detail: 'lost has 1 submission now, so it can no longer be removed.',
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(CONTEST);
+
+    await user.click(within(await card()).getByRole('button', { name: 'Remove lost' }));
+    const asked = await screen.findByRole('dialog', { name: 'Remove lost?' });
+    await user.click(within(asked).getByRole('button', { name: 'Remove it' }));
+    expect(await within(asked).findByRole('alert')).toHaveTextContent(
+      'lost has 1 submission now, so it can no longer be removed.',
+    );
+  });
+
+  it('shows one whose removal just stopped halfway, once the dialog is closed', async () => {
+    let left: UnlistedTask[] = [];
+    server.use(
+      signedIn,
+      standingList,
+      ...repoFiles,
+      http.get(`${CONTEST_API}/organise/tasks/unlisted`, () => HttpResponse.json(left)),
+      http.post(`${CONTEST_API}/tasks/sort/take-out`, () => {
+        left = [{ task: { name: 'sort' }, submissions: 0 }];
+        return problem(502, 'forgejo_error');
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(CONTEST);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Change A · sort in this contest' }),
+    );
+    await user.click(
+      await screen.findByRole('button', { name: 'Remove A · sort from the contest' }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Remove it' }));
+    await screen.findByText('Couldn’t do that');
+    await user.keyboard('{Escape}');
+    expect(within(await card()).getByText('sort')).toBeVisible();
   });
 });

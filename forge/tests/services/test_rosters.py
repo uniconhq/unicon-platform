@@ -1,30 +1,19 @@
-"""Who is in an entrant, in a contest whose `entrants` block lets one hold
-more than one person. A member invites people in, by username or address,
-and they join by accepting, qualifying by one of the contest's ways as
-themselves; up to `entrants.most` with the invites waiting counted, and
-only until the roster locks, at the start or at the entrant's first
-submission. A member leaves, or moves by accepting another entrant's invite
-while the one they leave has submitted nothing. The entrant is approved on
-its own once complete and every member came in by a way that approves
-straight away, and a member who comes in by one an organiser approves sends
-it back to pending. Organisers invite people straight into an entrant,
-move, take out and rename members, delete an entrant that never submitted,
-and extend one on the tasks they name, whatever the lock. The entrant is
-the one row: one workspace its members reach as the membership changes, in
-the request that changes it, one count of submissions, one extension, and
-one desk of questions.
+"""Who is in an entrant, in a contest whose `entrants` block lets one hold more than
+one person: invites, joining, leaving and moving until the roster locks, and what
+organisers change whatever the lock.
 """
 
 import asyncio
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import select, update
 
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.adapters.ids import parse_task, parse_workspace
 from forge.db.tables import Entrant, EntrantMember, Upload
 from forge.domain.errors import (
@@ -40,7 +29,7 @@ from forge.domain.errors import (
     InEntrant,
     InvalidExtension,
     InviteLimit,
-    IsStaff,
+    IsOrganiser,
     NoInviteWay,
     NotFound,
     RateLimited,
@@ -48,6 +37,7 @@ from forge.domain.errors import (
     RosterLocked,
     TaskClosed,
     Unavailable,
+    UniconError,
     WrongStatus,
 )
 from forge.domain.ids import ContestId, TaskId
@@ -60,28 +50,31 @@ from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
 from forge.services import (
     account,
-    clarifications,
-    entrant_view,
     entrants,
     identity,
     invites,
     live,
+    questions,
+    release,
     submissions,
-    timelines,
 )
 from forge.services.access import Organiser
+from forge.services.publications import entrant_view, timelines
 from forge.testing import FakeClock
 from tests.services.conftest import (
     SPRING,
     Acme,
     organiser,
     publish,
+    reached,
+    released,
     signed_in,
     upload,
     write_contest,
 )
 
 START = datetime(2026, 9, 26, 13, tzinfo=UTC)
+KEY = "one-press-of-the-button"
 SOON = """name: Spring 2026
 start: 2026-09-26T13:00:00Z
 end: 2026-09-26T18:00:00Z
@@ -148,7 +141,7 @@ async def invites_of(setup: Setup, inviter: Session, username: str) -> invites.I
     return await entrants.invite(setup, inviter, SPRING, username=username)
 
 
-def _repo(fake: FakeForge, entrant: uuid.UUID, task: TaskId | None = None) -> Any:
+def _repo(fake: FakeAdapters, entrant: uuid.UUID, task: TaskId | None = None) -> Any:
     ref = parse_workspace(fake.workspaces.workspace_of(SPRING, EntrantOwner(entrant)))
     name = ref.desk_repo if task is None else ref.submission_repo(parse_task(task).task)
     return fake.state.repos.get((ref.org, name))
@@ -156,7 +149,9 @@ def _repo(fake: FakeForge, entrant: uuid.UUID, task: TaskId | None = None) -> An
 
 async def _submit(setup: Setup, acme: Acme, person: Session, task: TaskId, key: str) -> int:
     made = await upload(setup, acme.fake, person, task, f"print({key!r})\n".encode())
-    submitted = await submissions.submit(setup, person, task, code(made.id), idempotency_key=key)
+    submitted = await submissions.submit(
+        setup, await reached(setup, person, task), code(made.id), idempotency_key=key
+    )
     return submitted.number
 
 
@@ -168,7 +163,7 @@ async def test_an_entrant_submits_as_one_and_every_member_sees_every_submission(
     setup: Setup, acme: Acme, sum_task: TaskId, crowd: dict[str, Session], clock: FakeClock
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     assert (adders.name, adders.status, [m.user_id for m in adders.members]) == (
         "Adders",
         Status.APPROVED,
@@ -186,7 +181,7 @@ async def test_an_entrant_submits_as_one_and_every_member_sees_every_submission(
     assert (first, second) == (1, 2)
     assert _repo(acme.fake, adders.id, sum_task).writers == {8, 20}
     for person in (bob, carol):
-        seen = await submissions.mine(setup, person, sum_task)
+        seen = await submissions.mine(setup, await released(setup, person, sum_task))
         assert [made.number for made in seen] == [2, 1]
 
 
@@ -194,7 +189,7 @@ async def test_the_task_limits_count_once_for_the_whole_entrant(
     setup: Setup, acme: Acme, sum_task: TaskId, crowd: dict[str, Session], clock: FakeClock
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     clock.set(START + timedelta(minutes=30))
     await _submit(setup, acme, bob, sum_task, "key-0001-aaaa")
@@ -209,24 +204,36 @@ async def test_a_member_joining_later_reaches_what_the_entrant_made_at_once(
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, bob, sum_task, b"print(1)\n")
-    await clarifications.ask(setup, bob, SPRING, title="n?", body="How big is n?")
+    await questions.ask(
+        setup,
+        await release.seen(setup, bob, SPRING),
+        title="n?",
+        body="How big is n?",
+        idempotency_key=KEY,
+    )
 
     await _join(setup, bob, carol, "carol")
     await identity.current(carol.id, setup=setup)
 
     assert _repo(acme.fake, adders.id, sum_task).writers == {8, 20}
     assert _repo(acme.fake, adders.id).readers == {8, 20}
-    [question] = await clarifications.mine(setup, carol, SPRING)
+    [question] = await questions.mine(setup, await release.seen(setup, carol, SPRING))
     asker = f"entrant.{adders.id.hex}"
     assert question.asker == asker
-    replied = await clarifications.reply(
-        setup, acme.ada, SPRING, asker, question.number, body="Up to 10^5."
+    replied = await questions.reply(
+        setup, acme.ada, SPRING, asker, question.number, body="Up to 10^5.", idempotency_key=KEY
     )
     assert [m.from_asker for m in replied.messages] == [False]
-    followed = await clarifications.follow_up(setup, carol, SPRING, question.number, body="Thanks")
+    followed = await questions.follow_up(
+        setup,
+        await release.seen(setup, carol, SPRING),
+        question.number,
+        body="Thanks",
+        idempotency_key=KEY,
+    )
     assert [m.from_asker for m in followed.messages] == [False, True]
 
 
@@ -235,7 +242,7 @@ async def test_leaving_takes_the_access_away_and_the_last_one_out_of_an_unsubmit
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, carol, sum_task, b"print(1)\n")
@@ -261,7 +268,7 @@ async def test_an_entrant_holds_no_more_than_the_contest_allows_invites_waiting_
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     asked = await invites_of(setup, bob, "carol")
     assert (asked.grants, asked.entrant is not None) == (Grant.MEMBER, True)
 
@@ -283,7 +290,7 @@ async def test_an_entrant_holds_no_more_than_the_contest_allows_invites_waiting_
     await write_contest(acme.fake, contest(most=2))
     acme.fake.add_user(22, "eve")
     eve = await signed_in(setup, acme.fake, 22)
-    lone = await entrants.register(setup, eve, SPRING, name="Lone")
+    lone = await entrants.register(setup, await release.seen(setup, eve, SPRING), name="Lone")
     await entrants.invite(setup, eve, SPRING, username="dan")
     await entrants.leave(setup, dan, SPRING)
     (late,) = (await entrants.mine(setup, dan, SPRING)).invitations
@@ -294,9 +301,9 @@ async def test_who_may_be_invited_in_and_by_whom(
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
 
-    with pytest.raises(IsStaff):
+    with pytest.raises(IsOrganiser):
         await invites_of(setup, bob, "ada")
     with pytest.raises(InEntrant):
         await invites_of(setup, bob, "bob")
@@ -306,12 +313,12 @@ async def test_who_may_be_invited_in_and_by_whom(
     # The person's own refusals come before the entrant's room.
     with pytest.raises(AlreadyInvited):
         await invites_of(setup, bob, "carol")
-    with pytest.raises(IsStaff):
+    with pytest.raises(IsOrganiser):
         await invites_of(setup, bob, "ada")
     with pytest.raises(EntrantFull):
         await invites_of(setup, bob, "dan")
     with pytest.raises(EntrantNameTaken):
-        await entrants.register(setup, carol, SPRING, name=" adders ")
+        await entrants.register(setup, await release.seen(setup, carol, SPRING), name=" adders ")
     assert dan is not None
 
 
@@ -320,7 +327,7 @@ async def test_everyone_entering_alone_invites_nobody(
 ) -> None:
     await write_contest(acme.fake, contest(most=1))
     bob = crowd["bob"]
-    await entrants.register(setup, bob, SPRING)
+    await entrants.register(setup, await release.seen(setup, bob, SPRING))
 
     with pytest.raises(EntrantsAlone) as refused:
         await invites_of(setup, bob, "carol")
@@ -333,8 +340,8 @@ async def test_a_member_withdraws_the_entrants_invite_and_nobody_else_does(
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
-    await entrants.register(setup, dan, SPRING, name="Takers")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
+    await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
     asked = await invites_of(setup, bob, "carol")
 
     with pytest.raises(NotFound):
@@ -345,15 +352,35 @@ async def test_a_member_withdraws_the_entrants_invite_and_nobody_else_does(
     assert (await entrants.mine(setup, carol, SPRING)).invitations == ()
 
 
+async def test_an_invite_goes_with_the_member_who_sent_it(
+    setup: Setup, acme: Acme, crowd: dict[str, Session], manager: Organiser
+) -> None:
+    await write_contest(acme.fake, contest(most=4))
+    acme.fake.add_user(22, "eve", email="eve@example.test")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
+    await _join(setup, crowd["bob"], crowd["carol"], "carol")
+    carols = await invites_of(setup, crowd["carol"], "dan")
+    bobs = await invites_of(setup, crowd["bob"], "eve")
+
+    left = await entrants.remove_member(setup, manager, SPRING, adders.id, 20)
+
+    assert left is not None and [each.invite for each in left.invites] == [bobs.id]
+    with pytest.raises(WrongStatus):
+        await invites.accept(setup, crowd["dan"], carols.id)
+    assert (await _mine(setup, crowd["dan"])) is None
+
+
 async def test_the_roster_locks_at_the_start_and_then_only_organisers_change_it(
     setup: Setup, acme: Acme, crowd: dict[str, Session], clock: FakeClock, manager: Organiser
 ) -> None:
     await write_contest(acme.fake, contest(most=3))
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     asked = await invites_of(setup, bob, "carol")
     placed = await invites.create(
-        setup, manager, Scope("acme", "spring"), Grant.CONTESTANT, username="dan", entrant=adders.id
+        setup, manager, Scope("acme", "spring"), Grant.ENTRANT, username="dan", entrant=adders.id
     )
     assert placed.entrant is not None and placed.entrant.name == "Adders"
     clock.set(START)
@@ -385,8 +412,8 @@ async def test_the_roster_locks_at_the_entrants_first_submission(
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
-    await entrants.register(setup, dan, SPRING, name="Takers")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
+    await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
     clock.set(START + timedelta(minutes=30))
     await _join(setup, bob, carol, "carol")
 
@@ -406,8 +433,8 @@ async def test_a_member_moves_by_accepting_another_entrants_invite_while_theirs_
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
-    takers = await entrants.register(setup, dan, SPRING, name="Takers")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
+    takers = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, dan, sum_task, b"print(1)\n")
 
@@ -420,7 +447,7 @@ async def test_a_member_moves_by_accepting_another_entrants_invite_while_theirs_
         assert await ctx.db.get(Entrant, takers.id) is None
 
     # carol's entrant has submitted, so she stays in it.
-    lone = await entrants.register(setup, carol, SPRING, name="Lone")
+    lone = await entrants.register(setup, await release.seen(setup, carol, SPRING), name="Lone")
     await _submit(setup, acme, carol, sum_task, "key-0003-cccc")
     await write_contest(acme.fake, contest(most=3, locks="first_submission"))
     asked = await invites_of(setup, bob, "carol")
@@ -436,7 +463,7 @@ async def test_an_entrant_complete_with_every_member_in_by_an_automatic_way_is_a
 ) -> None:
     await write_contest(acme.fake, contest(fewest=2))
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     assert (adders.status, adders.complete) == (Status.PENDING, False)
 
     with pytest.raises(EntrantIncomplete) as refused:
@@ -461,7 +488,7 @@ async def test_someone_joining_by_a_way_an_organiser_approves_sends_the_entrant_
         ),
     )
     eve, dan = await signed_in(setup, acme.fake, 22), crowd["dan"]
-    adders = await entrants.register(setup, eve, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, eve, SPRING), name="Adders")
     assert adders.status is Status.APPROVED
 
     joined = await _join(setup, eve, dan, "dan")
@@ -479,7 +506,7 @@ async def test_a_submit_is_refused_once_a_member_left_the_entrant_short(
 ) -> None:
     await write_contest(acme.fake, contest(fewest=2, locks="first_submission"))
     bob, carol = crowd["bob"], crowd["carol"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     clock.set(START + timedelta(minutes=30))
 
@@ -499,9 +526,9 @@ async def test_organisers_move_take_out_rename_and_delete(
     manager: Organiser,
 ) -> None:
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
-    takers = await entrants.register(setup, dan, SPRING, name="Takers")
+    takers = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
     clock.set(START + timedelta(minutes=30))
     await _submit(setup, acme, carol, sum_task, "key-0001-aaaa")
 
@@ -513,16 +540,15 @@ async def test_organisers_move_take_out_rename_and_delete(
         await entrants.move_member(setup, manager, SPRING, adders.id, 8, takers.id)
     acme.fake.add_user(22, "eve")
     eve = await signed_in(setup, acme.fake, 22)
-    third = await entrants.register(setup, eve, SPRING, name="Third")
+    third = await entrants.register(setup, await release.seen(setup, eve, SPRING), name="Third")
     with pytest.raises(EntrantFull):
         await entrants.move_member(setup, manager, SPRING, third.id, 22, takers.id)
     with pytest.raises(EntrantHasSubmissions):
         await entrants.delete(setup, manager, SPRING, adders.id)
 
-    # The last member out of an entrant that submitted leaves it standing.
-    standing = await entrants.remove_member(setup, manager, SPRING, adders.id, 8)
-    assert standing is not None and standing.members == () and standing.submitted
-    assert _repo(acme.fake, adders.id, sum_task).writers == set()
+    with pytest.raises(EntrantHasSubmissions, match="Remove the entrant instead"):
+        await entrants.remove_member(setup, manager, SPRING, adders.id, 8)
+    assert _repo(acme.fake, adders.id, sum_task).writers == {8}
     await entrants.delete(setup, manager, SPRING, third.id)
     assert await _mine(setup, eve) is None
     names = [
@@ -534,7 +560,9 @@ async def test_organisers_move_take_out_rename_and_delete(
 async def test_an_organiser_takes_the_last_member_out_of_an_entrant_that_never_submitted(
     setup: Setup, acme: Acme, crowd: dict[str, Session], manager: Organiser
 ) -> None:
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
 
     assert await entrants.remove_member(setup, manager, SPRING, adders.id, 8) is None
     assert await entrants.list_entrants(setup, manager, SPRING) == ()
@@ -561,9 +589,9 @@ async def test_an_organiser_extends_an_entrant_on_the_named_tasks_alone(
 ) -> None:
     await write_contest(acme.fake, TIMED)
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
-    takers = await entrants.register(setup, dan, SPRING, name="Takers")
+    takers = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
 
     with pytest.raises(InvalidExtension):
         await entrants.extend(setup, manager, SPRING, adders.id, timedelta(hours=1), tasks=["nope"])
@@ -577,7 +605,7 @@ async def test_an_organiser_extends_an_entrant_on_the_named_tasks_alone(
     assert await _submit(setup, acme, carol, sum_task, "key-0001-aaaa") == 1
     with pytest.raises(TaskClosed) as refused:
         await _submit(setup, acme, dan, sum_task, "key-0002-bbbb")
-    assert refused.value.extra == {"reason": "closed"}
+    assert refused.value.extra["reason"] == "closed"
     with pytest.raises(ConfirmationRequired) as asked:
         await entrants.extend(setup, manager, SPRING, takers.id, timedelta(hours=1))
     assert "third's hidden results were shown" in asked.value.hiding[0]
@@ -609,7 +637,9 @@ async def test_only_an_approved_entrants_extension_holds_the_reveal_back(
         acme.fake, TIMED.replace("{signup: {approval: auto}}", "{signup: {approval: manual}}")
     )
     closes = datetime(2026, 9, 26, 16, tzinfo=UTC)
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
     await entrants.extend(setup, manager, SPRING, adders.id, timedelta(hours=2), tasks=["sum"])
     assert await _reveal(setup) == closes
 
@@ -621,7 +651,7 @@ async def test_a_place_made_with_old_members_is_put_in_step_with_the_entrant(
     setup: Setup, acme: Acme, sum_task: TaskId, crowd: dict[str, Session]
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(adders.id))
 
@@ -638,7 +668,9 @@ async def test_a_place_made_with_old_members_is_put_in_step_with_the_entrant(
 async def test_a_members_stream_hears_of_the_entrants_gradings(
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
     heard = await live.audience(setup, crowd["bob"])
     assert heard.entrants == frozenset({str(adders.id)})
     assert ContestId("acme/spring") in heard.contests
@@ -649,12 +681,12 @@ async def test_someone_who_left_uploads_into_the_place_of_the_entrant_they_are_i
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, bob, sum_task, b"print(1)\n")
     await entrants.leave(setup, bob, SPRING)
-    alone = await entrants.register(setup, bob, SPRING, name="Alone")
+    alone = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Alone")
 
     await upload(setup, acme.fake, bob, sum_task, b"print(2)\n", filename="b.py")
 
@@ -692,7 +724,7 @@ async def test_members_joined_at_one_moment_are_listed_as_they_joined_not_by_the
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     (bobs,) = await _member_rows(setup, 8)
     (carols,) = await _member_rows(setup, 20)
@@ -709,12 +741,12 @@ async def test_someone_who_left_uploads_into_their_new_place_whatever_the_databa
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     clock.set(START + timedelta(minutes=30))
     first = await upload(setup, acme.fake, bob, sum_task, b"print(1)\n")
     await entrants.leave(setup, bob, SPRING)
-    alone = await entrants.register(setup, bob, SPRING, name="Alone")
+    alone = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Alone")
     # The database stamped joining Alone before the upload made in Adders.
     *_, joined = await _member_rows(setup, 8)
     async with setup.unit_of_work() as ctx:
@@ -736,8 +768,12 @@ async def test_entrants_stand_once_the_contest_ends_but_organisers_still_mend_th
     setup: Setup, acme: Acme, crowd: dict[str, Session], clock: FakeClock, manager: Organiser
 ) -> None:
     await write_contest(acme.fake, contest(locks="first_submission"))
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
-    takers = await entrants.register(setup, crowd["dan"], SPRING, name="Takers")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
+    takers = await entrants.register(
+        setup, await release.seen(setup, crowd["dan"], SPRING), name="Takers"
+    )
     clock.set(START + timedelta(hours=6))
 
     with pytest.raises(RosterLocked):
@@ -749,30 +785,30 @@ async def test_entrants_stand_once_the_contest_ends_but_organisers_still_mend_th
 async def test_an_organisers_invite_into_an_entrant_needs_the_invite_way_and_room(
     setup: Setup, acme: Acme, crowd: dict[str, Session], manager: Organiser
 ) -> None:
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
-    scope = Scope("acme", "spring")
-    await invites.create(
-        setup, manager, scope, Grant.CONTESTANT, username="carol", entrant=adders.id
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
     )
+    scope = Scope("acme", "spring")
+    await invites.create(setup, manager, scope, Grant.ENTRANT, username="carol", entrant=adders.id)
 
     with pytest.raises(EntrantFull):
         await invites.create(
-            setup, manager, scope, Grant.CONTESTANT, username="dan", entrant=adders.id
+            setup, manager, scope, Grant.ENTRANT, username="dan", entrant=adders.id
         )
     with pytest.raises(NotFound):
         await invites.create(
-            setup, manager, scope, Grant.CONTESTANT, username="dan", entrant=uuid.uuid4()
+            setup, manager, scope, Grant.ENTRANT, username="dan", entrant=uuid.uuid4()
         )
     await write_contest(acme.fake, contest(ways="[{signup: {}}]"))
     with pytest.raises(NoInviteWay) as refused:
-        await invites.create(setup, manager, scope, Grant.CONTESTANT, username="dan")
+        await invites.create(setup, manager, scope, Grant.ENTRANT, username="dan")
     assert refused.value.code == "no_invite_way"
 
 
 async def test_nobody_outside_the_entrant_acts_for_it(
     setup: Setup, acme: Acme, crowd: dict[str, Session]
 ) -> None:
-    await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders")
     outsider = await signed_in(setup, acme.fake, 7)
 
     with pytest.raises(NotFound):
@@ -795,10 +831,12 @@ async def test_an_organisers_invite_into_an_entrant_is_an_organisers_change_and_
         acme.fake,
         contest(most=3, ways="[{invite: {approval: manual}}, {signup: {approval: auto}}]"),
     )
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
     assert adders.status is Status.APPROVED
     placed = await invites.create(
-        setup, manager, Scope("acme", "spring"), Grant.CONTESTANT, username="dan", entrant=adders.id
+        setup, manager, Scope("acme", "spring"), Grant.ENTRANT, username="dan", entrant=adders.id
     )
     clock.set(START + timedelta(hours=1))
 
@@ -818,15 +856,17 @@ async def test_an_organisers_invite_is_accepted_only_while_the_contest_is_open(
 ) -> None:
     await write_contest(acme.fake, contest(most=3))
     scope = Scope("acme", "spring")
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
     alone = await invites.create(
-        setup, manager, scope, Grant.CONTESTANT, username="dan", lifetime=timedelta(days=30)
+        setup, manager, scope, Grant.ENTRANT, username="dan", lifetime=timedelta(days=30)
     )
     into = await invites.create(
         setup,
         manager,
         scope,
-        Grant.CONTESTANT,
+        Grant.ENTRANT,
         username="carol",
         entrant=adders.id,
         lifetime=timedelta(days=30),
@@ -865,14 +905,18 @@ async def test_no_new_team_registers_once_teams_are_fixed_and_one_alone_still_ma
     assert panel.can_register is False
     assert panel.refused is not None and panel.refused.code == "registration_closed"
     with pytest.raises(RegistrationClosed, match="Teams were fixed when the contest started"):
-        await entrants.register(setup, crowd["bob"], SPRING, name="Late")
+        await entrants.register(setup, await release.seen(setup, crowd["bob"], SPRING), name="Late")
 
     # Teams fix at the first submission: a new one has none, so it is open.
     await write_contest(acme.fake, contest(most=3, fewest=2, locks="first_submission"))
-    late = await entrants.register(setup, crowd["bob"], SPRING, name="Late")
+    late = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Late"
+    )
     assert late.locked is False
     await write_contest(acme.fake, contest(most=3, fewest=1))
-    alone = await entrants.register(setup, crowd["carol"], SPRING, name="Alone")
+    alone = await entrants.register(
+        setup, await release.seen(setup, crowd["carol"], SPRING), name="Alone"
+    )
     assert alone.status is Status.APPROVED
 
 
@@ -886,7 +930,7 @@ async def test_a_submit_reads_its_entrant_again_once_it_holds_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bob = crowd["bob"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await entrants.extend(setup, manager, SPRING, adders.id, timedelta(hours=2))
     clock.set(START + timedelta(hours=5, minutes=30))
     made = await upload(setup, acme.fake, bob, sum_task, b"print(1)\n")
@@ -897,11 +941,14 @@ async def test_a_submit_reads_its_entrant_again_once_it_holds_it(
         await entrants.extend(setup, manager, SPRING, adders.id, timedelta(0))
         return await holding(ctx, entrant)
 
-    monkeypatch.setattr(entrants, "hold_for_reading", taken_away_first)
+    monkeypatch.setattr(entrants.queries, "hold_for_reading", taken_away_first)
 
     with pytest.raises(TaskClosed):
         await submissions.submit(
-            setup, bob, sum_task, code(made.id), idempotency_key="key-0001-race"
+            setup,
+            await reached(setup, bob, sum_task),
+            code(made.id),
+            idempotency_key="key-0001-race",
         )
 
 
@@ -916,7 +963,7 @@ async def test_a_team_sends_ten_invites_a_day_of_its_own_and_never_the_orgs(
     monkeypatch.setattr(invites, "ORG_DAILY_MAX", 3)
     clock.set(START - timedelta(days=3))
     bob = crowd["bob"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     for number in range(10):
         made = await entrants.invite(setup, bob, SPRING, email=f"someone{number}@example.test")
         await entrants.withdraw_invite(setup, bob, SPRING, made.id)
@@ -925,7 +972,7 @@ async def test_a_team_sends_ten_invites_a_day_of_its_own_and_never_the_orgs(
         await entrants.invite(setup, bob, SPRING, email="one-more@example.test")
     assert refused.value.code == "invite_limit"
     # The org's own limit counts only its organisers' invites.
-    await invites.create(setup, manager, Scope("acme", "spring"), Grant.CONTESTANT, username="dan")
+    await invites.create(setup, manager, Scope("acme", "spring"), Grant.ENTRANT, username="dan")
     clock.advance(timedelta(days=1, seconds=1))
     await entrants.invite(setup, bob, SPRING, email="one-more@example.test")
 
@@ -934,7 +981,7 @@ async def test_the_last_one_out_and_an_accept_of_the_entrants_invite_take_turns(
     setup: Setup, acme: Acme, crowd: dict[str, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     asked = await invites_of(setup, bob, "carol")
     closing = entrants.entrant_rows._close
     accepting: list[asyncio.Future[Any]] = []
@@ -969,7 +1016,7 @@ async def test_an_entrant_is_approved_on_its_own_once_the_member_holding_it_back
         ),
     )
     eve, dan, carol = await signed_in(setup, acme.fake, 22), crowd["dan"], crowd["carol"]
-    adders = await entrants.register(setup, eve, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, eve, SPRING), name="Adders")
     await _join(setup, eve, dan, "dan")
     await _join(setup, eve, carol, "carol")
 
@@ -981,7 +1028,7 @@ async def test_an_entrant_is_approved_on_its_own_once_the_member_holding_it_back
     assert removed is not None and removed.status is Status.APPROVED
 
 
-async def test_a_move_the_forge_fails_halfway_leaves_access_as_the_membership_stands(
+async def test_a_move_the_git_host_fails_halfway_leaves_access_as_the_membership_stands(
     setup: Setup,
     acme: Acme,
     sum_task: TaskId,
@@ -991,9 +1038,9 @@ async def test_a_move_the_forge_fails_halfway_leaves_access_as_the_membership_st
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
-    takers = await entrants.register(setup, dan, SPRING, name="Takers")
+    takers = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, carol, sum_task, b"print(1)\n")
     await upload(setup, acme.fake, dan, sum_task, b"print(2)\n")
@@ -1002,7 +1049,7 @@ async def test_a_move_the_forge_fails_halfway_leaves_access_as_the_membership_st
 
     async def down_for_takers(workspace: Any, member_ids: Any) -> None:
         if str(takers.id.hex) in workspace:
-            raise Unavailable("the forge did not answer")
+            raise Unavailable("the git host did not answer")
         await sharing(workspace, member_ids)
 
     monkeypatch.setattr(workspaces, "share_workspace", down_for_takers)
@@ -1021,7 +1068,7 @@ async def test_a_move_the_forge_fails_halfway_leaves_access_as_the_membership_st
 
     async def down_for_adders(workspace: Any, member_ids: Any) -> None:
         if str(adders.id.hex) in workspace:
-            raise Unavailable("the forge did not answer")
+            raise Unavailable("the git host did not answer")
         await closing(workspace, member_ids)
 
     monkeypatch.setattr(workspaces, "close_workspace", down_for_adders)
@@ -1053,7 +1100,7 @@ async def test_a_rejected_entrant_loses_its_access_and_has_it_again_once_reopene
         ),
     )
     eve = await signed_in(setup, acme.fake, 22)
-    adders = await entrants.register(setup, eve, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, eve, SPRING), name="Adders")
     clock.set(START + timedelta(minutes=30))
     await upload(setup, acme.fake, eve, sum_task, b"print(1)\n")
     await _join(setup, eve, crowd["dan"], "dan")
@@ -1066,22 +1113,28 @@ async def test_a_rejected_entrant_loses_its_access_and_has_it_again_once_reopene
     assert _repo(acme.fake, adders.id, sum_task).writers == {21, 22}
 
 
-async def test_an_organiser_moves_people_only_into_an_entrant_that_stands_and_never_staff(
+async def test_an_organiser_moves_people_only_into_an_entrant_that_stands_and_never_an_organiser(
     setup: Setup, acme: Acme, crowd: dict[str, Session], manager: Organiser
 ) -> None:
     await write_contest(
         acme.fake, TIMED.replace("{signup: {approval: auto}}", "{signup: {approval: manual}}")
     )
-    adders = await entrants.register(setup, crowd["bob"], SPRING, name="Adders")
-    lone = await entrants.register(setup, crowd["carol"], SPRING, name="Lone")
-    takers = await entrants.register(setup, crowd["dan"], SPRING, name="Takers")
+    adders = await entrants.register(
+        setup, await release.seen(setup, crowd["bob"], SPRING), name="Adders"
+    )
+    lone = await entrants.register(
+        setup, await release.seen(setup, crowd["carol"], SPRING), name="Lone"
+    )
+    takers = await entrants.register(
+        setup, await release.seen(setup, crowd["dan"], SPRING), name="Takers"
+    )
     await entrants.reject(setup, manager, SPRING, takers.id, "Not this time.")
 
     with pytest.raises(WrongStatus):
         await entrants.move_member(setup, manager, SPRING, adders.id, 8, takers.id)
     await entrants.reject(setup, manager, SPRING, lone.id, "Not this time.")
     await acme.fake.orgs.grant_role(20, Scope("acme", "spring"), Role.OBSERVER)
-    with pytest.raises(IsStaff):
+    with pytest.raises(IsOrganiser):
         await entrants.move_member(setup, manager, SPRING, lone.id, 20, adders.id)
 
 
@@ -1093,7 +1146,7 @@ async def test_deleting_an_entrant_someone_joined_meanwhile_is_asked_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bob, carol = crowd["bob"], crowd["carol"]
-    adders = await entrants.register(setup, bob, SPRING, name="Adders")
+    adders = await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     asked = await invites_of(setup, bob, "carol")
     holding = entrants.guards._hold_people
     joined: list[bool] = []
@@ -1117,10 +1170,10 @@ async def test_a_deleted_account_leaves_every_team_still_open_and_stays_in_one_f
 ) -> None:
     await write_contest(acme.fake, contest(most=3))
     bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
-    await entrants.register(setup, bob, SPRING, name="Adders")
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
     await _join(setup, bob, carol, "carol")
     await entrants.invite(setup, carol, SPRING, email="friend@example.test")
-    takers = await entrants.register(setup, dan, SPRING, name="Takers")
+    takers = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
 
     await account.delete(setup, carol)
 
@@ -1133,18 +1186,130 @@ async def test_a_deleted_account_leaves_every_team_still_open_and_stays_in_one_f
         assert await entrants.member_ids(ctx, takers.id) == [21]
 
 
-async def test_the_panel_says_the_addresses_could_not_be_checked_when_the_forge_did_not_answer(
+async def test_the_panel_says_the_addresses_could_not_be_checked_when_the_git_host_did_not_answer(
     setup: Setup, acme: Acme, crowd: dict[str, Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await write_contest(acme.fake, contest(ways="[{signup: {domains: [u.nus.edu]}}]"))
 
     async def unanswered(user_id: int) -> tuple[str, ...]:
-        raise Unavailable("the forge did not answer")
+        raise Unavailable("the git host did not answer")
 
     monkeypatch.setattr(acme.fake.identity, "verified_emails", unanswered)
 
     panel = await entrants.mine(setup, crowd["bob"], SPRING)
 
     assert panel.can_register is False
-    assert panel.refused is not None and panel.refused.code == "forge_unavailable"
+    assert panel.refused is not None and panel.refused.code == "forgejo_unavailable"
     assert "addresses" in panel.refused.detail and "Try again" in panel.refused.detail
+
+
+async def _refused(call: Awaitable[Any]) -> str | None:
+    """What the action refused with, or none when it went through."""
+    try:
+        await call
+    except UniconError as refused:
+        return refused.detail
+    return None
+
+
+async def _may(setup: Setup, person: Session) -> dict[str, str | None]:
+    told = (await entrants.mine(setup, person, SPRING)).may
+    return {"rename": told.rename, "invite": told.invite, "leave": told.leave, "move": told.move}
+
+
+async def _deletes(setup: Setup, person: Session) -> bool:
+    return (await entrants.mine(setup, person, SPRING)).leaving_deletes
+
+
+async def test_the_panels_flags_are_what_renaming_inviting_and_leaving_refuse_with(
+    setup: Setup, acme: Acme, sum_task: TaskId, crowd: dict[str, Session], clock: FakeClock
+) -> None:
+    bob, carol, dan = crowd["bob"], crowd["carol"], crowd["dan"]
+
+    def refusals(person: Session) -> dict[str, Callable[[], Awaitable[Any]]]:
+        return {
+            "rename": lambda: entrants.rename(setup, person, SPRING, "Subtractors"),
+            "invite": lambda: entrants.invite(setup, person, SPRING, username=dan.username),
+            "leave": lambda: entrants.leave(setup, person, SPRING),
+        }
+
+    async def agree(person: Session, **told: str | None) -> None:
+        assert await _may(setup, person) == {"move": None, **told}
+        told.pop("move", None)
+        for name, call in refusals(person).items():
+            if told[name] is not None:
+                assert await _refused(call()) == told[name], name
+
+    alone = "You have not entered this contest."
+    await agree(bob, rename=alone, invite=alone, leave=alone)
+    assert await _deletes(setup, bob) is False
+
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
+    assert await _may(setup, bob) == dict.fromkeys(("rename", "invite", "leave", "move"))
+    assert await _deletes(setup, bob) is True
+
+    await invites_of(setup, bob, "carol")
+    full = (
+        "A team in this contest can have at most 2 people, counting the invites still "
+        "waiting, and this one is full."
+    )
+    await agree(bob, rename=None, invite=full, leave=None)
+
+    await invites.accept(setup, carol, (await _invited(setup, carol)))
+    assert await _deletes(setup, bob) is False
+
+    clock.set(START)
+    locked = "Who is in this team is fixed now. Only the contest's organisers can change it."
+    stuck = "You are already in another team in this contest, and can no longer leave it."
+    await agree(bob, rename=locked, invite=locked, leave=locked, move=stuck)
+
+
+async def _invited(setup: Setup, person: Session) -> uuid.UUID:
+    [invitation] = (await entrants.mine(setup, person, SPRING)).invitations
+    return invitation.invite
+
+
+async def test_the_panels_flags_for_everyone_entering_alone_and_for_a_rejected_entrant(
+    setup: Setup, acme: Acme, crowd: dict[str, Session], manager: Organiser
+) -> None:
+    await write_contest(acme.fake, contest(most=1, ways="[{signup: {}}]"))
+    bob = crowd["bob"]
+    entrant = await entrants.register(setup, await release.seen(setup, bob, SPRING))
+
+    told = await _may(setup, bob)
+    assert told["rename"] == await _refused(entrants.rename(setup, bob, SPRING, "Adders"))
+    assert told["rename"] == "Everyone enters this contest alone, so there is no team name to give."
+    assert told["invite"] == await _refused(entrants.invite(setup, bob, SPRING, username="dan"))
+    assert told["invite"] == (
+        "Everyone enters this contest alone, so there is no team to invite anyone into."
+    )
+    assert (told["leave"], told["move"]) == (None, None)
+
+    await write_contest(acme.fake, contest(most=2, ways="[{signup: {}}]"))
+    await entrants.reject(setup, manager, SPRING, entrant.id, "Not this year.")
+    told = await _may(setup, bob)
+    assert told["invite"] == await _refused(entrants.invite(setup, bob, SPRING, username="dan"))
+    assert told["invite"] == "This entrant is rejected, so it cannot be joined."
+    assert told["leave"] == await _refused(entrants.leave(setup, bob, SPRING))
+    assert told["leave"] == "This entrant is rejected, so it cannot be left."
+    assert told["move"] == (
+        "You are already in another team in this contest, and can no longer leave it."
+    )
+
+
+async def test_the_move_flag_is_what_accepting_another_teams_invite_refuses_with(
+    setup: Setup, acme: Acme, sum_task: TaskId, crowd: dict[str, Session], clock: FakeClock
+) -> None:
+    await write_contest(acme.fake, contest(most=3, locks="first_submission"))
+    bob, carol = crowd["bob"], crowd["carol"]
+    await entrants.register(setup, await release.seen(setup, bob, SPRING), name="Adders")
+    await entrants.register(setup, await release.seen(setup, carol, SPRING), name="Lone")
+    clock.set(START + timedelta(minutes=30))
+    assert (await _may(setup, carol))["move"] is None
+
+    await _submit(setup, acme, carol, sum_task, "key-0003-cccc")
+    asked = await invites_of(setup, bob, "carol")
+
+    told = (await _may(setup, carol))["move"]
+    assert told == "You are already in another team in this contest, and can no longer leave it."
+    assert await _refused(invites.accept(setup, carol, asked.id)) == told

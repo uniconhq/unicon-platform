@@ -1,9 +1,6 @@
-"""The app factory. Forge is started while the app starts and stopped when it
-stops, and the sweep of the gradings runs while it is up. Building the app reads no setting, so the
-OpenAPI document comes out of an app forge was never started for. The
-document is served at `/openapi.json`, which the frontend generates from;
-the Swagger and ReDoc pages are not, because an API browser is not part of
-what a deployment exposes.
+"""The app factory. Building the app reads no setting, so the OpenAPI
+document comes out of an app forge was never started for. The Swagger and
+ReDoc pages are off: an API browser is not part of what a deployment exposes.
 """
 
 import asyncio
@@ -14,8 +11,11 @@ from importlib.metadata import version
 import forge.api
 from fastapi import FastAPI
 from forge.api.gradings import sweeping
+from forge.api.invites import fail_waiting
+from forge.api.part_uploads import reopen_finishing
+from forge.api.publications import interrupt_preparations
 
-from unicon.api import door, health
+from unicon.api import door, downloads, health
 from unicon.api.errors import register_error_handlers
 from unicon.api.middleware.origin import OriginCheck
 from unicon.api.middleware.request_log import RequestLog
@@ -39,6 +39,7 @@ def create_app() -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(door.router)
+    app.include_router(downloads.router)
     app.include_router(v1_router)
     app.include_router(events.router)
     document = build_document(app)
@@ -47,13 +48,18 @@ def create_app() -> FastAPI:
 
 
 @asynccontextmanager
-async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     forge.api.start(callback_path=CALLBACK_PATH)
-    sweep = asyncio.create_task(sweeping())
     try:
-        yield
+        await interrupt_preparations()
+        await reopen_finishing()
+        await fail_waiting()
+        sweep = asyncio.create_task(sweeping())
+        try:
+            yield
+        finally:
+            sweep.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweep
     finally:
-        sweep.cancel()
-        with suppress(asyncio.CancelledError):
-            await sweep
         await forge.api.stop()

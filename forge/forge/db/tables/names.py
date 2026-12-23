@@ -1,11 +1,8 @@
 """The names people give orgs, contests and tasks, and the key each is filed
-under. One row per thing: `id` is its id, built from keys (an org's key, a
-contest's `<org>/<contest>`, a task's `<org>/<contest>/<task>`), `kind`
-which of the three it is, `parent` the id of what it is in, empty for an
-org, and `name` what people call it, unique among the things of its kind in
-the same parent. The row is written when the thing is asked for, so its
-name is taken from then on, and a route finds the id from the names in its
-address here.
+under. `id` is built from keys (an org's key, a contest's `<org>/<contest>`,
+a task's `<org>/<contest>/<task>`), and `parent` is the id of what it is
+in, empty for an org. The row is written when the thing is asked for, so
+its name is taken from then on.
 """
 
 from sqlalchemy import CheckConstraint, UniqueConstraint

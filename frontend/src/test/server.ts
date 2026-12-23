@@ -4,13 +4,14 @@ import { expect } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import type {
   Announcement,
-  Clarification,
+  Question,
   ContestHome,
   Me,
   SessionInfo,
-} from '@/api/types';
-import type { components } from '@/api/schema';
+  WorkflowForm,
+} from '@/api/schema';
 import {
+  ABILITIES,
   type Held,
   listedContest,
   listedContests,
@@ -19,6 +20,8 @@ import {
   taskDetail,
   taskMay,
 } from './may';
+import { specCatalogue } from './catalogue';
+import { formulaChecks } from './formulas';
 
 /**
  * A fake backend for the tests, so they exercise the real client, the real
@@ -113,9 +116,9 @@ const noRegistration = http.get('/api/v1/auth/register-url', () =>
   HttpResponse.json({ url: null }),
 );
 /** Where the backend says Forgejo is. */
-export const FORGE = 'http://forge.localhost:8080';
-const forgeAddress = http.get('/api/v1/auth/forge-url', () =>
-  HttpResponse.json({ url: FORGE }),
+export const FORGEJO = 'http://forgejo.localhost:8080';
+const forgejoAddress = http.get('/api/v1/auth/forgejo-url', () =>
+  HttpResponse.json({ url: FORGEJO }),
 );
 export const sessionList = http.get('/api/v1/me/sessions', () =>
   HttpResponse.json(sessions),
@@ -132,13 +135,14 @@ const noHolders = [
     () => HttpResponse.json([]),
   ),
   http.get('/api/v1/workflows/:owner/:name/part-uploads', () => HttpResponse.json([])),
+  http.get('/api/v1/roles/abilities', () => HttpResponse.json(ABILITIES)),
   http.get('/api/v1/orgs/:org/roles', () => HttpResponse.json([])),
   http.get('/api/v1/orgs/:org/contests/:contest/roles', () => HttpResponse.json([])),
-  http.get('/api/v1/orgs/:org/contests/:contest/hold', () =>
+  http.get('/api/v1/orgs/:org/contests/:contest/freeze', () =>
     HttpResponse.json({
       from: null,
       until: null,
-      holding: false,
+      active: false,
       ended_at: null,
       ended_by: null,
       ended_by_name: null,
@@ -208,10 +212,14 @@ const nothingPreviewed = http.post(
 );
 
 /** No grading of any task yet, until a test says there is one. */
-const noGradings = http.get(
-  '/api/v1/orgs/:org/contests/:contest/tasks/:task/gradings',
-  () => HttpResponse.json([]),
-);
+const noGradings = [
+  http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/gradings', () =>
+    HttpResponse.json([]),
+  ),
+  http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/gradings/queue', () =>
+    HttpResponse.json({ queued: 0, dispatched: 0, failed: 0, total: 0 }),
+  ),
+];
 
 /**
  * Contests with no gradings, nothing waiting, no regrade and no tasks, until
@@ -223,10 +231,13 @@ const emptyOrganising = [
     HttpResponse.json([]),
   ),
   http.get('/api/v1/orgs/:org/contests/:contest/gradings/queue', () =>
-    HttpResponse.json({ queued: 0, dispatched: 0, failed: 0 }),
+    HttpResponse.json({ queued: 0, dispatched: 0, failed: 0, total: 0 }),
   ),
   /** No task standing in any contest, until a test lists some. */
   http.get('/api/v1/orgs/:org/contests/:contest/organise/tasks', () =>
+    HttpResponse.json([]),
+  ),
+  http.get('/api/v1/orgs/:org/contests/:contest/organise/tasks/unlisted', () =>
     HttpResponse.json([]),
   ),
   /**
@@ -268,6 +279,15 @@ const emptyOrganising = [
         most: 1,
         fewest: 1,
         locks: 'start',
+        may: {
+          rename:
+            'Everyone enters this contest alone, so there is no team name to give.',
+          invite:
+            'Everyone enters this contest alone, so there is no team to invite anyone into.',
+          leave: 'You have not entered this contest.',
+          move: null,
+        },
+        leaving_deletes: false,
       },
       organises: true,
       tasks: [],
@@ -277,9 +297,9 @@ const emptyOrganising = [
   /** No workflow to choose from and no primitive, until a test lists some. */
   http.get('/api/v1/workflows', () => HttpResponse.json([])),
   http.get('/api/v1/primitives', () => HttpResponse.json([])),
+  http.get('/api/v1/blocks', () => HttpResponse.json(specCatalogue())),
   http.get('/api/v1/workflows/:owner/:name/versions/:version/box', () =>
     HttpResponse.json({
-      run: true,
       inputs: [],
       outputs: [],
       newer_version: null,
@@ -289,12 +309,15 @@ const emptyOrganising = [
   http.get('/api/v1/workflows/:owner/:name/versions/:version', () =>
     problem(404, 'not_found'),
   ),
-  /** No file in any contest or task, and no change to one, until a test gives some. */
+  /** No file in any contest or task, no change to one and no packages, until a test gives some. */
   http.get('/api/v1/orgs/:org/contests/:contest/files/:path', () =>
     problem(404, 'not_found'),
   ),
   http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/files/:path', () =>
     problem(404, 'not_found'),
+  ),
+  http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/preparation', () =>
+    HttpResponse.json(null),
   ),
   http.get('/api/v1/orgs/:org/contests/:contest/tasks/:task/tree', () =>
     HttpResponse.json([]),
@@ -313,7 +336,7 @@ const emptyOrganising = [
       text_values: [],
       value_words: {},
       limits: { max: 50, count: 1, per: 30 },
-    } satisfies components['schemas']['WorkflowForm']),
+    } satisfies WorkflowForm),
   ),
 ];
 
@@ -333,7 +356,7 @@ export function announcement(overrides: Partial<Announcement> = {}): Announcemen
 }
 
 /** An open question to the spring contest, nothing said back yet, as its organisers read it. */
-export function question(overrides: Partial<Clarification> = {}): Clarification {
+export function question(overrides: Partial<Question> = {}): Question {
   return {
     contest: { org: 'acme', contest: 'spring', task: null },
     asker: '20',
@@ -367,14 +390,14 @@ const noThreads = [
   http.get('/api/v1/orgs/:org/contests/:contest/questions', () =>
     HttpResponse.json([]),
   ),
-  http.get('/api/v1/orgs/:org/contests/:contest/clarifications', () =>
+  http.get('/api/v1/orgs/:org/contests/:contest/organise/questions', () =>
     HttpResponse.json([]),
   ),
-  http.get('/api/v1/orgs/:org/clarifications', () => HttpResponse.json([])),
+  http.get('/api/v1/orgs/:org/questions', () => HttpResponse.json([])),
 ];
 
 /** A contest with no leaderboards, so no task takes marks, until a test gives some. */
-const noBoards = [
+const noLeaderboards = [
   http.get('/api/v1/public/contests/:org/:contest/leaderboards', () =>
     HttpResponse.json([]),
   ),
@@ -393,17 +416,18 @@ const noBoards = [
 export const server = setupServer(
   signedOut,
   noRegistration,
-  forgeAddress,
+  forgejoAddress,
   serverTime,
   ...noContests,
   ...noHolders,
   ...noInvites,
-  noGradings,
+  ...noGradings,
   nothingPreviewed,
   nothingHidden,
   ...emptyOrganising,
   ...noThreads,
-  ...noBoards,
+  ...noLeaderboards,
+  formulaChecks(),
 );
 
 /**
@@ -413,13 +437,16 @@ export const server = setupServer(
  * the reads that could have changed it are in, never after a guessed wait.
  */
 export async function afterAnswers(step: () => unknown): Promise<void> {
-  let started = 0;
-  let ended = 0;
-  const start = () => {
-    started += 1;
+  let asked = false;
+  const waiting = new Set<string>();
+  const start = ({ request, requestId }: { request: Request; requestId: string }) => {
+    asked = true;
+    waiting.add(requestId);
+    // One the page cancels, as its reader goes, never has its `request:end`.
+    request.signal.addEventListener('abort', () => waiting.delete(requestId));
   };
-  const end = () => {
-    ended += 1;
+  const end = ({ requestId }: { requestId: string }) => {
+    waiting.delete(requestId);
   };
   server.events.on('request:start', start);
   server.events.on('request:end', end);
@@ -429,11 +456,11 @@ export async function afterAnswers(step: () => unknown): Promise<void> {
     // and may lead to more reads, which are waited for in turn.
     do {
       await waitFor(() => {
-        expect(started).toBeGreaterThan(0);
-        expect(ended).toBe(started);
+        expect(asked).toBe(true);
+        expect(waiting.size).toBe(0);
       });
       await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-    } while (ended !== started);
+    } while (waiting.size > 0);
   } finally {
     server.events.removeListener('request:start', start);
     server.events.removeListener('request:end', end);

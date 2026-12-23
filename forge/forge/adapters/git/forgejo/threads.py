@@ -1,6 +1,6 @@
 """The thread area over Forgejo: issues with labels on the contest, task or
 desk repository. An announcement lives where everyone in the contest can read
-it; a clarification lives on the asker's desk, readable by the asker and the
+it; a question lives on the asker's desk, readable by the asker and the
 organisers only. Marking a thread answered is the `answered` label and the
 closed state, and taking the mark off is the label removed and the state
 open, each left alone when it is already so, so a retry changes nothing. The
@@ -59,7 +59,7 @@ class ForgejoThreads:
         )
         if not any(str(found.get("name")) == kind.value for found in issue.get("labels") or []):
             # Forgejo drops the labels of a poster who may only read the
-            # repository, as a contestant on their desk, and of a label id
+            # repository, as an entrant on their desk, and of a label id
             # kept from before the label was made again.
             self._labels.pop((org, kind.value), None)
             label = await self._label(org, kind.value)
@@ -218,11 +218,7 @@ class ForgejoThreads:
 
 def _thread(org: str, repo: str, issue: dict[str, Any], comments: list[dict[str, Any]]) -> Thread:
     labels = {str(label["name"]) for label in issue.get("labels") or []}
-    kind = (
-        ThreadKind.CLARIFICATION
-        if ThreadKind.CLARIFICATION.value in labels
-        else ThreadKind.ANNOUNCEMENT
-    )
+    kind = ThreadKind.QUESTION if ThreadKind.QUESTION.value in labels else ThreadKind.ANNOUNCEMENT
     user = issue.get("user") or {}
     number = int(issue["number"])
     return Thread(

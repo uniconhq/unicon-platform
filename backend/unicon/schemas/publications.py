@@ -1,8 +1,5 @@
 """What the save takes and answers with, and a task's publications, a
-refused one with the checks that refused it. A save comes back as one of
-two outcomes: published, with the new publication, or a draft, with the
-version written and either the errors that kept it from publishing, each
-at its YAML path, or what it held back while the contest runs.
+refused one with the checks that refused it.
 """
 
 import uuid
@@ -15,13 +12,14 @@ from pydantic import BaseModel, BeforeValidator, model_validator
 
 from unicon.schemas.exact import Exact, Values
 from unicon.schemas.files import Encoding, written_content
+from unicon.schemas.formulas import Formula
 from unicon.schemas.submissions import Outcome
 
 
 class DefinitionError(BaseModel):
     """One thing wrong with a definition file: where, as its keys and list
     indices, such as `["tasks", 1, "due"]`, empty for the file as a whole
-    and one file path for a file, and a sentence a form shows there.
+    and one file path for a file.
     """
 
     path: list[str | int]
@@ -29,7 +27,7 @@ class DefinitionError(BaseModel):
 
 
 def _number_of(publication: Any) -> Any:
-    """A publication's number among its task's, from the forge's id for it,
+    """A publication's number among its task's, from Forgejo's id for it,
     which is built from the keys the task is filed under and stays home.
     """
     if isinstance(publication, str) and "#" in publication:
@@ -52,10 +50,8 @@ not checked.
 
 
 class CheckRun(BaseModel):
-    """One run of a check as its save graded it: its `id`, its `key` as
-    the plan gives it, its `state`, null for a run its steps graded, the
-    numbers its steps reported, exactly, and the outcomes, each a word
-    with its colour."""
+    """One run of a check as its save graded it: its `state` is null for a
+    run its steps graded."""
 
     id: str
     key: dict[str, Any]
@@ -67,11 +63,9 @@ class CheckRun(BaseModel):
 class FailedCheck(BaseModel):
     """A check that refused its save, for the task's organisers: its
     `index` in `checks`, from 1; why it failed, a sentence each, at most
-    20; its `runs`; the outcome of each of its steps done once, and of
+    20; and by step (`steps`), the outcome of each step done once, and of
     each step done per run the outcome it gives once for all its runs
-    (`compile_error`, else `finished`), by step (`steps`); the number each
-    value's program reported, exactly, or its text, by value; and the fault
-    of its steps, null when none. Entrants never read a check."""
+    (`compile_error`, else `finished`). Entrants never read a check."""
 
     index: int
     failing: list[str]
@@ -82,15 +76,9 @@ class FailedCheck(BaseModel):
 
 
 class Publication(BaseModel):
-    """One publication: its number among the task's publications, the version
-    it froze, whether it changed how the task grades and what, and when.
-    Which workflow each of its
-    workflow names was at the forge stays out. `check` is where its save's
-    check stands, null once it passed or on a task that is not checked;
-    once it is `refused`, `failed_checks` lists each of the task's checks
-    that did not get what it expects, or `failed_packages` the log of each
-    build of its packages that failed, which names the package; both empty
-    otherwise.
+    """One publication. Which workflow each of its workflow names was at
+    Forgejo stays out. Once `check` is `refused`, `failed_checks` lists each
+    of the task's checks that did not get what it expects, empty otherwise.
     """
 
     number: int
@@ -100,7 +88,6 @@ class Publication(BaseModel):
     at: datetime
     check: Check | None = None
     failed_checks: list[FailedCheck] = []
-    failed_packages: list[str] = []
 
 
 class FileChange(BaseModel):
@@ -137,16 +124,21 @@ class FileChange(BaseModel):
 
 class TaskRequest(BaseModel):
     """The task request at the head, which forge builds the task's
-    Forgejo files and `task.yaml` from, with the token a save carries back
-    and the version it was read at."""
+    Forgejo files and `task.yaml` from."""
 
     request: Values
     token: str
     version: str
+    formulas: dict[str, Formula]
 
     @classmethod
     def of(cls, found: ForgeTaskRequest) -> Self:
-        return cls(request=found.request, token=found.token, version=found.version)
+        return cls(
+            request=found.request,
+            token=found.token,
+            version=found.version,
+            formulas={name: Formula.of(each) for name, each in found.formulas.items()},
+        )
 
 
 class RequestChange(BaseModel):
@@ -157,12 +149,11 @@ class RequestChange(BaseModel):
 
 
 class SaveRequest(BaseModel):
-    """The files a save writes, several at once, and the task `request`
-    when it changes. `keep_as_draft` writes them
-    as a draft that says what it held back and publishes nothing, on any
-    save. Otherwise, while the task's contest runs, `confirm` publishes a
-    save, which every save that would publish something new needs then; an
-    empty save with `confirm` publishes a draft kept earlier. `asked` is the
+    """The files a save writes, and the task `request` when it changes.
+    `keep_as_draft` writes them as a draft and publishes nothing, on any
+    save. Otherwise, while the task's contest runs, every save that would
+    publish something new needs `confirm`; an empty save with `confirm`
+    publishes a draft kept earlier. `asked` is the
     `confirmation_required`'s own: with it, the confirmation stands only
     while the head and the latest publication are the ones asked about.
     """
@@ -196,10 +187,8 @@ class RestoreRequest(BaseModel):
 
 class SaveEffect(BaseModel):
     """What a save does, in the words and parts a running contest's
-    `confirmation_required` asks with: `summary`, "Results change." or
-    "Nobody's result changes.", with `results_change` its flag; and the
-    sentences under "Runs again", "Scores" and "What entrants read", each
-    list holding at least one, a "nothing changes" line when nothing does.
+    `confirmation_required` asks with. Each list holds at least one
+    sentence, a "nothing changes" line when nothing does.
     """
 
     results_change: bool
@@ -210,17 +199,12 @@ class SaveEffect(BaseModel):
 
 
 class Published(BaseModel):
-    """A save that published: the new publication's number among the task's,
-    whether it changed how the task grades, and what, the notes the save
-    makes of the task beside publishing it, how many submissions it
-    `regraded`, queued to be graded again against it, and `rescored`,
-    scored again without grading, and what it did,
-    `effect`, in the words the question before a save in a running contest
-    uses. `check` is `checking` while the new publication is checked before
-    it takes over, as is a save of the same files that checks a refused one
-    again. `regrade` is the regrade the save started, whose summary the
-    task's regrades read, null when it started none now: a task checked
-    first starts its regrade once the check passes.
+    """A save that published: how many submissions it `regraded`, queued to
+    be graded again against it, and `rescored`, scored again without
+    grading. `check` is `checking` while the new publication is checked
+    before it takes over, as is a save of the same files that checks a
+    refused one again. `regrade` is null when it started none now: a task
+    checked first starts its regrade once the check passes.
     """
 
     number: int
@@ -235,9 +219,7 @@ class Published(BaseModel):
 
 
 class Draft(BaseModel):
-    """A save kept as a draft: the version its files were written as, the
-    errors that kept it from publishing, and what it held back.
-    """
+    """A save kept as a draft."""
 
     version: str
     errors: list[DefinitionError]
@@ -251,10 +233,14 @@ class Preparing(BaseModel):
 
 
 class Preparation(BaseModel):
+    """`errors` are the problems behind `reason` that have a place in the
+    task, such as a package that cannot be installed; empty otherwise.
+    """
+
     id: uuid.UUID
-    status: Literal["preparing", "ready", "refused", "replaced"]
+    status: Literal["preparing", "ready", "refused"]
     reason: str | None
-    deadline_at: datetime
+    errors: list[DefinitionError]
     result: Published | None
 
 

@@ -1,28 +1,14 @@
 """The two files an organiser defines a contest and a task with, as models:
-`contest.yaml` (TASK-FORMAT.md section 1.1) and `task.yaml` (section 1.2).
-Both are validated on every save. A key the format does not know is refused,
-so a typo is an error. Every error carries the YAML path it is at.
+`contest.yaml` and `task.yaml`. What each file says of itself is checked
+here; what needs another file is the save's.
 
-What each file says of itself is checked here: a contest's times in order,
-each task entry's timeline in order (C1, the part that needs no task), each
-leaderboard's own rules (C3); a task's runs. What
-needs another file, the workflow a task names, its runs' files, an earlier
-publication or the rows' submissions, is the save's
-(`forge.domain.run_task`, `forge.services.task_save`,
-`forge.services.timelines`).
-
-Some keys are the frame of a scope and belong to its admin (PROPOSAL.md
-section 10): `CONTEST_ADMIN_KEYS`, `TASK_ADMIN_KEYS`, and the statement,
-`ADMIN_ONLY_FILES`. `admin_only_changes` names the ones a save changes, so a
-manager's save that touches one can be refused naming it.
-
-The starter files are what a new contest or task is created with; each is
-valid as written.
+Some keys are the frame of a scope and belong to its admin.
+`admin_only_changes` names the ones a save changes, so a manager's save that
+touches one can be refused naming it.
 """
 
 from forge.domain.definitions.basics import (
     CONTEST_FILE,
-    DOMAIN,
     PUBLIC_FOLDER,
     STARTER_STATEMENT,
     STATEMENT_FILE,
@@ -31,25 +17,9 @@ from forge.domain.definitions.basics import (
     VALUE_NAME,
     Approval,
     ContestVisibility,
-    Count,
-    Domain,
-    Flag,
-    Seconds,
     State,
-    TaskHandle,
-    _domain,
-    _pattern,
-    _task_handle,
-    _yaml_text,
 )
-from forge.domain.definitions.contest import (
-    _TIMES,
-    ContestDefinition,
-    ContestTask,
-    Hold,
-    _hold_end,
-    letters,
-)
+from forge.domain.definitions.contest import ContestDefinition, ContestTask, Freeze, letters
 from forge.domain.definitions.entry_ways import (
     DEFAULT_WAYS,
     Entrants,
@@ -59,31 +29,14 @@ from forge.domain.definitions.entry_ways import (
     SignupWay,
     Way,
 )
-from forge.domain.definitions.leaderboard_settings import (
-    COLUMN_LONGEST,
-    COLUMN_NAME,
-    STAFF_ONLY,
-    ColumnName,
-    Leaderboard,
-    LeaderboardAudience,
-    _column_name,
-    _rows,
-    _shown,
-    _sort_key,
-)
+from forge.domain.definitions.leaderboard_settings import Leaderboard, LeaderboardAudience
 from forge.domain.definitions.parsing import (
-    _ADMIN_ONLY_WORDS,
-    _FORM_WORDS,
-    _KIND_WORDS,
-    _MISSING,
     ADMIN_ONLY_FILES,
     CONTEST_ADMIN_KEYS,
     TASK_ADMIN_KEYS,
-    _compared,
-    _default_problem,
     admin_only_changes,
     admin_only_refusal,
-    details_problems,
+    form_limits,
     form_problems,
     parse_contest,
     parse_task,
@@ -104,12 +57,10 @@ from forge.domain.definitions.task import (
     DEFAULT_SUBMISSIONS,
     ENTRANT,
     FILE_CEILING,
-    MOMENTS,
     SUBMISSION_CEILING,
     Check,
     Form,
     Part,
-    PartForm,
     Rate,
     Scoring,
     Shown,
@@ -117,97 +68,6 @@ from forge.domain.definitions.task import (
     ShowTimes,
     Submissions,
     TaskDefinition,
-    _row_value_problem,
 )
+from forge.domain.definitions.weights import retyped_weights
 from forge.domain.yaml_models import InvalidDefinition
-
-__all__ = [
-    "ADMIN_ONLY_FILES",
-    "AFTER_DEADLINE",
-    "AFTER_RELEASE",
-    "ALWAYS",
-    "COLUMN_LONGEST",
-    "COLUMN_NAME",
-    "CONTEST_ADMIN_KEYS",
-    "CONTEST_FILE",
-    "DEFAULT_MAX_SIZE",
-    "DEFAULT_RATE",
-    "DEFAULT_SUBMISSIONS",
-    "DEFAULT_WAYS",
-    "DOMAIN",
-    "ENTRANT",
-    "FILE_CEILING",
-    "MOMENTS",
-    "PUBLIC_FOLDER",
-    "STAFF_ONLY",
-    "STARTER_STATEMENT",
-    "STATEMENT_FILE",
-    "SUBMISSION_CEILING",
-    "TASK_ADMIN_KEYS",
-    "TASK_FILE",
-    "UNDER",
-    "VALUE_NAME",
-    "_ADMIN_ONLY_WORDS",
-    "_FORM_WORDS",
-    "_KIND_WORDS",
-    "_MISSING",
-    "_TIMES",
-    "Approval",
-    "Check",
-    "ColumnName",
-    "ContestDefinition",
-    "ContestTask",
-    "ContestVisibility",
-    "Count",
-    "Domain",
-    "Entrants",
-    "Flag",
-    "Form",
-    "Hold",
-    "InvalidDefinition",
-    "InviteWay",
-    "Leaderboard",
-    "LeaderboardAudience",
-    "Locks",
-    "Part",
-    "PartForm",
-    "Rate",
-    "Registration",
-    "Scoring",
-    "Seconds",
-    "ShowTimes",
-    "Shown",
-    "ShownRuns",
-    "SignupWay",
-    "State",
-    "Submissions",
-    "TaskDefinition",
-    "TaskHandle",
-    "Way",
-    "_column_name",
-    "_compared",
-    "_default_problem",
-    "_domain",
-    "_hold_end",
-    "_pattern",
-    "_row_value_problem",
-    "_rows",
-    "_shown",
-    "_sort_key",
-    "_task_handle",
-    "_yaml_text",
-    "admin_only_changes",
-    "admin_only_refusal",
-    "details_problems",
-    "form_problems",
-    "letters",
-    "parse_contest",
-    "parse_task",
-    "request_shape_problems",
-    "stamp",
-    "starter_contest",
-    "starter_task",
-    "statement_written",
-    "task_of",
-    "title_of",
-]

@@ -1,28 +1,10 @@
-"""A task's checks (SIMPLER-CORE.md 9.6, phase 5.4): made-up
-submissions graded at the task's save, each with what it must get.
-
-A check's `submit` gives every input the entrant gives, by the same name: a
-file or a folder by its path in the task, an input given in parts as a list
-of one per part in part order, and any other its value. An input the
-entrant may leave to its form's default may be left out, and takes it.
-`expect` is a number or text for each of the scoring's values named. Each
-is checked at the save (`check_checks`): an input the entrant does not
-give, a path the task does not hold, a value of the wrong type, and a
-value that does not exist are refused, each at its path in `task.yaml`, as is a value that
-reads a mark staff enter, directly or through other values, since a
-check's made-up submission never has one.
+"""A task's checks: made-up submissions graded at the task's save, each with
+what it must get.
 
 The save grades a check through copies of the steps graded per submission
-(`copy_of`), given the check's files and values where the entrant's would
-be, in the save's own pipeline (`forge.domain.run_plan`), and the check's
-values are worked out from what its runs got as any submission's are, with
-`seconds_late` and `seconds` 0 (`forge.domain.run_results.check_failing`).
-A check keeps in the save row's result the runs worth reading: none once
-it passed, the first `RUNS_KEPT` of a failed one (`keep_runs`), so the
-result stays within its bound, and the save refuses checks that could
-take more than `CHECKS_ROOM` of it (`check_room`). Nothing an entrant
-reads names a check, and a file only a check names is never shown
-(`check_only`).
+(`copy_of`), in the save's own pipeline. A check keeps few runs in the save
+row's result so the result stays within its bound. Nothing an entrant reads
+names a check, and a file only a check names is never shown (`check_only`).
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -41,7 +23,6 @@ from forge.domain.types import FILES, Type
 from forge.domain.yaml_models import Path, Problem, is_number, joined
 
 MOST_FAILING = 20
-"""The most sentences a check's result keeps of what it did not get."""
 RUNS_KEPT = 20
 """The most runs a failed check keeps in its save row's result; a check
 that passed keeps none."""
@@ -51,9 +32,6 @@ the save's own runs."""
 
 
 class EntrantGiven(Protocol):
-    """What a check needs to know of an entrant input: its type, the
-    workflow's options for an enum, its form and its parts."""
-
     @property
     def type(self) -> Type: ...
 
@@ -69,44 +47,35 @@ class EntrantGiven(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Given:
-    """One entrant input as a check gives it: the task paths of a file or
-    folder input, a folder's ending in `/`, one per part for an input given
-    in `parts`, else its value, or one per part."""
+    """A folder's path ends in `/`."""
 
     paths: tuple[str, ...] = ()
     values: tuple[object, ...] = ()
     parts: bool = False
 
     def written(self) -> object:
-        """As the check's call passes it: a list for an input in parts."""
         found = self.paths or self.values
         return list(found) if self.parts else found[0]
 
 
 @dataclass(frozen=True, slots=True)
 class TaskCheck:
-    """A check as its save checked it: its place in `checks`, from 1, what
-    it gives each entrant input, and the number or text each value named
-    must be."""
+    """`index` is its place in `checks`, from 1."""
 
     index: int
     given: Mapping[str, Given]
     values: Mapping[str, Fraction | str]
 
     def part(self, name: str, number: int | None) -> object:
-        """What the check gives `name`, or its part `number`, from 1: a
-        path for a file or folder, else the value."""
         given = self.given[name]
         at = 0 if number is None else number - 1
         return given.paths[at] if given.paths else given.values[at]
 
     def submit(self) -> dict[str, object]:
-        """What the check gives each entrant input, as its call passes it."""
         return {name: given.written() for name, given in self.given.items()}
 
 
 def copy_of(index: int, step: str) -> str:
-    """The id of check `index`'s copy of the step `step`."""
     return f"c{index}-{step}"
 
 
@@ -118,10 +87,9 @@ def check_checks(
     kinds: Mapping[str, Kind] | None = None,
     words: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[list[Problem], tuple[TaskCheck, ...]]:
-    """Every problem with a task's `checks` against its `entrant` inputs,
-    the task's files `paths` and its scoring's `values`, each tree by its
-    name, what each value gives (`kinds`) and the words of each that gives
-    an outcome (`words`), and each check as read when there is none."""
+    """An input the entrant may leave to its form's default may be left
+    out, and takes it. A value that reads a mark a manager enters is refused,
+    since a check's made-up submission never has one."""
     problems: list[Problem] = []
     found: list[TaskCheck] = []
     marked = using(values, ENTERED) if checks else frozenset()
@@ -163,7 +131,6 @@ def check_checks(
 
 
 def _given(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> Given | str:
-    """What a check gives one entrant input, or why it is refused."""
     raws = raw if wanted.parts is not None else [raw]
     if wanted.parts is not None and (not isinstance(raw, list) or len(raw) != wanted.parts):
         return (
@@ -184,8 +151,6 @@ def _given(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> Given |
 
 
 def _one(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> tuple[object, str | None]:
-    """One part of what a check gives, the path or the value, or why it is
-    refused."""
     kind, form = wanted.type, wanted.form
     if kind is Type.FILE:
         if not isinstance(raw, str) or not raw or raw.endswith("/"):
@@ -229,9 +194,6 @@ def _expected(
     kinds: Mapping[str, Kind],
     words: Mapping[str, Sequence[str]],
 ) -> dict[str, Fraction | str]:
-    """The number or text a check expects, one of its words for a value
-    that gives an outcome, each problem added, `marked` the values reading
-    a mark staff enter."""
     numbers: dict[str, Fraction | str] = {}
     for name, raw in expect.items():
         where: Path = (*at, "expect", name)
@@ -249,7 +211,7 @@ def _expected(
             problems.append(
                 Problem(
                     path=where,
-                    message=f"{name} reads a mark staff enter, directly or through other "
+                    message=f"{name} reads a mark a manager enters, directly or through other "
                     "values, and a check's made-up submission is never marked, so a check "
                     "cannot expect it. Expect a value that reads no mark.",
                 )
@@ -288,16 +250,13 @@ def _expected(
 
 
 def check_paths(checks: Sequence[TaskCheck]) -> frozenset[str]:
-    """Every task path a check gives, a folder ending in `/`."""
     return frozenset(
         path for check in checks for given in check.given.values() for path in given.paths
     )
 
 
 def check_only(definition: TaskDefinition, path: str) -> bool:
-    """Whether only a check of the task names the file at `path`: some
-    check gives a file or folder that holds it, and no setting, test or
-    value's program of the task names it. Such a file is never shown."""
+    """Such a file is never shown."""
     given = [
         part
         for check in definition.checks
@@ -311,8 +270,6 @@ def check_only(definition: TaskDefinition, path: str) -> bool:
 
 
 def _task_named(definition: TaskDefinition) -> list[str]:
-    """Every text the task's settings, runs and programs give, each of
-    which may name a task file."""
     found = [value for value in definition.inputs.values() if isinstance(value, str)]
     for row in definition.runs:
         found += [cell for cell in row.values() if isinstance(cell, str)]
@@ -321,7 +278,6 @@ def _task_named(definition: TaskDefinition) -> list[str]:
 
 
 def _texts(node: object) -> list[str]:
-    """Every text in a value's tree, a program's folder among them."""
     if isinstance(node, str):
         return [node]
     if isinstance(node, Mapping):
@@ -332,33 +288,13 @@ def _texts(node: object) -> list[str]:
 
 
 def check_room(keys: Sequence[Mapping[str, object]], reports: int, steps: int) -> int:
-    """The most bytes one check may keep in its save row's result, for a
-    task whose runs have `keys`, whose plan names `reports` and whose
-    graded steps number `steps`: its runs kept, each at most the widest
-    key with every report and text, then its steps done once and its
-    sentences."""
+    """The most bytes one check may keep in its save row's result: its runs
+    kept, each at most the widest key with every report and text, then its
+    steps done once and its sentences."""
     widest = max((len(exact_json.dumps(dict(key))) for key in keys), default=0)
     entry = 512 + widest + 160 * reports + 256 * steps
     return min(len(keys), RUNS_KEPT) * entry + 2048 + 256 * steps + 320 * MOST_FAILING
 
 
 def keep_runs(entry: dict[str, Any]) -> None:
-    """Leave in a check's `entry` of its save row's result the runs worth
-    reading: none once it passed, else the first `RUNS_KEPT` in the task's
-    order."""
     entry["runs"] = [] if entry["passed"] is True else entry["runs"][:RUNS_KEPT]
-
-
-__all__ = [
-    "CHECKS_ROOM",
-    "MOST_FAILING",
-    "RUNS_KEPT",
-    "Given",
-    "TaskCheck",
-    "check_checks",
-    "check_only",
-    "check_paths",
-    "check_room",
-    "copy_of",
-    "keep_runs",
-]

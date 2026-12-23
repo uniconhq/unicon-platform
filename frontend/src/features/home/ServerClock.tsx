@@ -7,11 +7,9 @@ import { formatDuration, formatTimeOfDay, serverClockOffsetMs } from '@/lib/time
 const SAY_FROM_MS = 2000;
 
 /**
- * Proves the whole chain end to end against the one endpoint that needs no
- * session. The offset itself is measured in the client middleware, where the
- * round trip is known; this only shows the answer, because every deadline is
- * decided by the server's clock and contestant laptops are often minutes out.
- * A device more than a moment out is told by how much.
+ * The offset itself is measured in the client middleware, where the round
+ * trip is known; this only shows the answer, because every deadline is
+ * decided by the server's clock and entrant laptops are often minutes out.
  */
 export function ServerClock() {
   const view = queryView($api.useQuery('get', '/api/v1/time'));

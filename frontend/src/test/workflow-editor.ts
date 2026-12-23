@@ -182,7 +182,6 @@ export function drawer(title: string): HTMLElement {
   return part('aside', title);
 }
 
-/** No drawer is open. */
 export function noDrawer(): boolean {
   return document.querySelector('aside') === null;
 }

@@ -2,12 +2,12 @@ import type { RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useChange } from '@/api/change';
 import { $api } from '@/api/query';
-import type { Entered, Invite } from '@/api/types';
+import type { Entered, Invite } from '@/api/schema';
 
 const MINE = '/api/v1/me/invites';
 const OPEN = '/api/v1/me/invites/open';
 
-const LAPSED = new Set(['invite_expired']);
+const EXPIRED = new Set(['invite_expired']);
 
 export function useMyInvites() {
   return $api.useQuery('get', MINE);
@@ -31,7 +31,7 @@ export function useDecide(
         queryKey: $api.queryOptions('get', MINE).queryKey,
       }),
     rereadDone: false,
-    behind: LAPSED,
+    behind: EXPIRED,
     focus: card,
   });
 
@@ -60,7 +60,7 @@ export function useDecide(
       if (decided.status !== 'accepted') return;
       const { org, contest } = decided.where;
       const stale =
-        decided.grants === 'contestant' || decided.grants === 'member'
+        decided.grants === 'entrant' || decided.grants === 'member'
           ? [
               $api.queryOptions('get', '/api/v1/contests').queryKey,
               ...(contest === null

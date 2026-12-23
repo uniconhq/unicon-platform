@@ -1,10 +1,6 @@
 """What the live tests share: the running Forgejo they are pointed at, the
-platform account's own client, a `ForgejoForge` over it, and the people a
-test makes and removes. `UNICON_LIVE_FORGE_URL` and
-`UNICON_LIVE_FORGE_ADMIN_TOKEN` name the forge, and
-`UNICON_LIVE_FORGE_PUBLIC_URL` how a browser reaches it. `live_setup` is a
-setup over the forge, the fake CI and the test Postgres. Every name a test
-makes carries a random suffix.
+platform account's own client, a `ForgejoGitHost` over it, and the people a
+test makes and removes. Every name a test makes carries a random suffix.
 """
 
 import os
@@ -18,27 +14,27 @@ from typing import Any
 import httpx
 import pytest
 
-from forge.adapters import JoinedForge
+from forge.adapters import JoinedAdapters
 from forge.adapters.ci.fake import FakeCi
 from forge.adapters.fake_world import FakeWorld
-from forge.adapters.git.forgejo import ForgejoConfig, ForgejoForge
+from forge.adapters.git.forgejo import ForgejoGitHost
 from forge.adapters.mail.smtp import NoMail
 from forge.adapters.objects.fake import FakeObjects
 from forge.domain.ci_files.task_file import TaskFacts, build_task
 from forge.domain.identity import AsUser, Credential
 from forge.domain.keys import key_from_name
 from forge.runtime.setup import Setup
-from forge.settings import Settings
-from forge.testing import APP_URL, CALLBACK_PATH, classic_task
+from forge.settings import ForgejoSettings
+from forge.testing import APP_URL, CALLBACK_PATH, classic_task, settings_for_tests
 
-URL = os.environ.get("UNICON_LIVE_FORGE_URL")
-ADMIN_TOKEN = os.environ.get("UNICON_LIVE_FORGE_ADMIN_TOKEN")
-FORGE_PUBLIC_URL = os.environ.get("UNICON_LIVE_FORGE_PUBLIC_URL")
+URL = os.environ.get("UNICON_LIVE_FORGEJO_URL")
+ADMIN_TOKEN = os.environ.get("UNICON_LIVE_FORGEJO_ADMIN_TOKEN")
+FORGEJO_PUBLIC_URL = os.environ.get("UNICON_LIVE_FORGEJO_PUBLIC_URL")
 PASSWORD = "live-password-123"
 
 LIVE = [
     pytest.mark.live,
-    pytest.mark.skipif(not URL or not ADMIN_TOKEN, reason="no live forge configured"),
+    pytest.mark.skipif(not URL or not ADMIN_TOKEN, reason="no live Forgejo configured"),
 ]
 
 
@@ -55,17 +51,19 @@ def admin() -> httpx.Client:
     )
 
 
-def forge_config(admin: httpx.Client) -> ForgejoConfig:
+def live_git_host(admin: httpx.Client) -> ForgejoGitHost:
     assert URL and ADMIN_TOKEN
-    return ForgejoConfig(
-        public_url=FORGE_PUBLIC_URL or URL,
-        internal_url=URL,
-        admin_token=ADMIN_TOKEN,
-        platform_account=platform_account(admin),
-        oauth_client_id="unused",
-        oauth_client_secret="unused",
+    return ForgejoGitHost(
+        ForgejoSettings(
+            internal_url=URL,
+            admin_token=ADMIN_TOKEN,
+            platform_account=platform_account(admin),
+            oauth_client_id="unused",
+            oauth_client_secret="unused",
+            registration_open=True,
+        ),
+        public_url=FORGEJO_PUBLIC_URL or URL,
         sign_in_redirect_uri="http://unused/callback",
-        sign_ups_open=True,
     )
 
 
@@ -75,19 +73,18 @@ def platform_account(admin: httpx.Client) -> str:
 
 @pytest.fixture
 async def live_setup(migrated_database_url: str, admin: httpx.Client) -> AsyncIterator[Setup]:
-    """A setup over the live forge, the fake CI and the test Postgres, with
+    """A setup over the live Forgejo, the fake CI and the test Postgres, with
     the platform reached at the backend's name inside the deployment.
     """
-    settings = Settings.for_tests(
+    settings = settings_for_tests(
         database_url=migrated_database_url,
         public_url=APP_URL,
-        forge_public_url=FORGE_PUBLIC_URL,
-        internal_url="http://backend:8000",
+        forgejo_public_url=FORGEJO_PUBLIC_URL,
     )
     built = Setup.build(
         settings,
         callback_path=CALLBACK_PATH,
-        forge=live_forge(forge_config(admin)),
+        adapters=live_adapters(admin),
         keys=key_from_name,
     )
     try:
@@ -96,18 +93,21 @@ async def live_setup(migrated_database_url: str, admin: httpx.Client) -> AsyncIt
         await built.stop()
 
 
-def live_forge(config: ForgejoConfig) -> JoinedForge:
-    """The live forge joined with the fake CI and the fake object store, as
+def live_adapters(admin: httpx.Client) -> JoinedAdapters:
+    """The live Forgejo joined with the fake CI and the fake object store, as
     the runtime joins its parts, with no mail server."""
     world = FakeWorld()
-    return JoinedForge(
-        git=ForgejoForge(config), ci=FakeCi(world), objects=FakeObjects(world.clock), mail=NoMail()
+    return JoinedAdapters(
+        git=live_git_host(admin),
+        ci=FakeCi(world),
+        objects=FakeObjects(world.clock),
+        mail=NoMail(),
     )
 
 
 @pytest.fixture
-async def forge(admin: httpx.Client) -> AsyncIterator[ForgejoForge]:
-    built = ForgejoForge(forge_config(admin))
+async def git_host(admin: httpx.Client) -> AsyncIterator[ForgejoGitHost]:
+    built = live_git_host(admin)
     try:
         yield built
     finally:
@@ -135,7 +135,7 @@ def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def make_user(admin: httpx.Client, username: str) -> dict[str, Any]:
-    """A person at the forge with the shared test password."""
+    """A person at Forgejo with the shared test password."""
     created = admin.post(
         "/api/v1/admin/users",
         json={

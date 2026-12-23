@@ -1,38 +1,10 @@
-"""Build the image every grading job runs in from the primitive-exec
-checkout beside this one, and write the local image manifest bootstrap
-reads.
+"""Build the image every grading job runs in from the primitive-exec checkout
+beside this one, and on it the image of a Standard grading machine. Push both
+to a registry on localhost to learn their digests, and write images.local.json,
+which bootstrap reads instead of images.json.
 
-Bootstrap copies exec into Forgejo by its digest, and a digest is what a
-registry says an image is, so a development machine needs a registry to get
-a real one. This starts one on this machine, `registry:2` on 127.0.0.1:5000,
-in a container of its own outside the compose stack, with its images in the
-volume `unicon-registry` so they survive a restart. Docker trusts a registry
-on localhost over plain HTTP without being told. Bootstrap copies from it
-as it would from ghcr.io. Nothing is pushed anywhere else.
-
-It builds exec from ../primitive-exec (its Dockerfile at the root), pushes
-it to the registry, reads back the digest the push gave it, and writes
-images.local.json: the same shape as images.json, with exec a
-localhost:5000 reference by digest. images.local.json is git-ignored, and
-bootstrap reads it instead of images.json whenever it is there. Run it from
-the deploy directory:
-
-    uv run scripts/build-images.py
-    uv run bootstrap
-
-The CI builds through a buildx builder of its own, `--builder NAME
---gha-cache`, which reads the image's layers from the GitHub Actions cache
-and writes them back, so a layer whose inputs did not change since an
-earlier run is not built again. The image is loaded into Docker and pushed
-from there, as a laptop's build is, so its digest is read the same way and
-Docker holds the image, which bootstrap then finds without a pull.
-
-The checkout is built as it is on disk, committed or not, so a change in
-exec is one build and one bootstrap away from a grading. An image whose
-build did not change keeps its digest. A new digest is a new copy, which
-bootstrap makes and the backend's jobs then name. That is why the build attaches
-no provenance or SBOM attestation: each carries the time of the build, so
-every build would be a new digest even when nothing changed.
+The build attaches no provenance or SBOM attestation: each carries the time of
+the build, so every build would be a new digest even when nothing changed.
 """
 
 from __future__ import annotations
@@ -48,14 +20,12 @@ from pathlib import Path
 
 import httpx
 
-from bootstrap import images
+from bootstrap import images, runners
 
 REGISTRY = "localhost:5000"
 REGISTRY_ASKED = "127.0.0.1:5000"
-"""Where this script asks whether the registry answers: the address it is
-published on, not `localhost`, which may name ::1 first, where macOS's
-AirPlay Receiver listens on port 5000 and answers 403. The daemon pushes and
-pulls through `REGISTRY` inside its own machine, where no such listener is.
+"""Not `localhost`, which may name ::1 first, where macOS's AirPlay Receiver
+listens on port 5000 and answers 403.
 """
 REGISTRY_CONTAINER = "unicon-registry"
 REGISTRY_IMAGE = "registry:2.8.3"
@@ -72,15 +42,9 @@ class BuildFailed(Exception):
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build the exec image locally and write images.local.json."
+        description="Build the images locally and write images.local.json."
     )
     parser.add_argument("--directory", type=Path, default=Path.cwd())
-    parser.add_argument(
-        "--siblings",
-        type=Path,
-        default=None,
-        help="where the primitive-exec checkout is. Default: beside deploy",
-    )
     parser.add_argument(
         "--builder",
         default=None,
@@ -97,16 +61,27 @@ def main(argv: list[str] | None = None) -> int:
     if options.gha_cache and options.builder is None:
         parser.error("--gha-cache needs --builder: Docker's own cannot write to it")
     directory = options.directory.resolve()
-    siblings = (options.siblings or directory.parent).resolve()
     build = Build(builder=options.builder, gha_cache=options.gha_cache)
 
     try:
         _ensure_registry()
-        checkout = siblings / "primitive-exec"
+        checkout = directory.parent / "primitive-exec"
+        exec_image = build.image(
+            "primitive-exec", context=checkout, dockerfile=checkout / "Dockerfile"
+        )
+        machine = directory / "machine"
         built = {
-            images.EXEC: build.image(
-                "primitive-exec", context=checkout, dockerfile=checkout / "Dockerfile"
-            )
+            images.EXEC: exec_image,
+            # Always Docker's own builder, which finds the image just made.
+            images.STANDARD: Build().image(
+                "standard",
+                context=machine,
+                dockerfile=machine / "standard" / "Dockerfile",
+                arguments={
+                    "EXEC_IMAGE": exec_image,
+                    "RUNNER_IMAGE": runners.SETUP.RUNNER_IMAGE,
+                },
+            ),
         }
     except BuildFailed as failure:
         print(f"build-images failed: {failure}")
@@ -119,12 +94,11 @@ def main(argv: list[str] | None = None) -> int:
     images.load(manifest)
     print(f"\nwrote {manifest}")
     for name, reference in built.items():
-        print(f"  {name:<6} {reference}")
+        print(f"  {name:<8} {reference}")
     return 0
 
 
 def _ensure_registry() -> None:
-    """Start the local registry, or keep the one already running."""
     state = subprocess.run(
         ["docker", "inspect", "--format", "{{.State.Running}}", REGISTRY_CONTAINER],
         capture_output=True,
@@ -161,11 +135,6 @@ def _ensure_registry() -> None:
 
 @dataclass(frozen=True)
 class Build:
-    """How an image is built: by Docker's own builder, or by a buildx builder
-    of `builder`'s name, loading the image into Docker, and with
-    `gha_cache` reading and writing its layers in the GitHub Actions cache.
-    """
-
     builder: str | None = None
     gha_cache: bool = False
 
@@ -175,8 +144,8 @@ class Build:
         *,
         context: Path,
         dockerfile: Path,
+        arguments: dict[str, str] | None = None,
     ) -> str:
-        """Build, push and return the image as a reference by digest."""
         if not dockerfile.is_file():
             raise BuildFailed(
                 f"{dockerfile} is missing; is the checkout beside deploy?"
@@ -192,15 +161,16 @@ class Build:
             str(dockerfile),
             "--tag",
             f"{repository}:{TAG}",
+            *(
+                f"--build-arg={name}={value}"
+                for name, value in (arguments or {}).items()
+            ),
             str(context),
             quiet=True,
         )
         return _push(name, repository)
 
     def command(self, name: str) -> list[str]:
-        """The docker command and the options that choose the builder and
-        the cache, ahead of the ones every build has.
-        """
         if self.builder is None:
             return ["build"]
         command = ["buildx", "build", "--builder", self.builder, "--load"]
@@ -219,9 +189,6 @@ class Build:
 
 
 def _push(name: str, repository: str) -> str:
-    """Push the image built as `repository`'s dev tag and return it as a
-    reference by the digest the registry gave it.
-    """
     pushed = _docker(f"push {name}", "push", f"{repository}:{TAG}", quiet=True)
     digest = _PUSHED_DIGEST.search(pushed)
     if digest is None:
@@ -233,7 +200,6 @@ def _push(name: str, repository: str) -> str:
 
 
 def _docker(description: str, *arguments: str, quiet: bool = False) -> str:
-    """Run one docker command; its output is shown only when it fails."""
     completed = subprocess.run(
         ["docker", *arguments],
         capture_output=True,

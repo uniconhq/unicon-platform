@@ -1,7 +1,5 @@
 """The Unicon contest API as a Python package. It knows what a contest is and
-nothing about HTTP: the domain types, the services, the database tables and
-their migrations, the forge port, which is the interface it calls the
-services outside it through, and the adapters behind that port.
+nothing about HTTP.
 
 Layers, each a package here, and what each may import:
 
@@ -18,9 +16,7 @@ Layers, each a package here, and what each may import:
 `services` or `db`, and the fakes never import `runtime`. import-linter
 contracts in `pyproject.toml` fail the build on a leak.
 
-A hosting process imports `forge.api` and nothing else of the package; that
-folder lists everything it may call. `unicon-forge migrate` migrates the
-database.
+A hosting process imports `forge.api` and nothing else of the package.
 """
 
 __version__ = "0.31.0"

@@ -1,7 +1,6 @@
-"""What a regrade did to one submission, without a database (#448,
-TASK-FORMAT.md section 3.5): a finished result beside an earlier one is
-unchanged, and with nothing to compare it is newly graded; what changed is
-said by its values.
+"""What a regrade did to one submission, without a database: a finished
+result beside an earlier one is unchanged, and with nothing to compare it is
+newly graded.
 """
 
 import uuid
@@ -120,13 +119,13 @@ def test_a_regrade_tells_a_value_giving_an_outcome_columns_word_as_its_outcome()
     )
 
 
-def _board(word: str, colour: str | None = None) -> LeaderboardView:
+def _leaderboard(word: str, colour: str | None = None) -> LeaderboardView:
     owner = EntrantOwner(uuid.UUID(int=1))
     colour = colour or {"accepted": "green", "wrong_answer": "red"}[word]
     cell = LeaderboardCell("verdict", None, outcome={"word": word, "colour": colour})
     return LeaderboardView(
-        "board",
-        "Board",
+        "leaderboard",
+        "Leaderboard",
         cast(LeaderboardAudience, None),
         (Header("verdict"),),
         (),
@@ -135,7 +134,7 @@ def _board(word: str, colour: str | None = None) -> LeaderboardView:
 
 
 def test_a_regrade_turning_one_outcome_word_into_another_shows_both_with_their_colours() -> None:
-    diff = leaderboard_diff(_board("accepted"), _board("wrong_answer"), {})
+    diff = leaderboard_diff(_leaderboard("accepted"), _leaderboard("wrong_answer"), {})
 
     [row] = diff.rows
     [cell] = row.cells
@@ -145,12 +144,16 @@ def test_a_regrade_turning_one_outcome_word_into_another_shows_both_with_their_c
     )
     assert (cell.text_before, cell.text_after) == (None, None)
     assert cell.changed
-    [same] = leaderboard_diff(_board("accepted"), _board("accepted"), {}).rows[0].cells
+    [same] = leaderboard_diff(_leaderboard("accepted"), _leaderboard("accepted"), {}).rows[0].cells
     assert not same.changed
 
 
 def test_a_regrade_that_only_recolours_a_cells_word_lists_no_change_for_it() -> None:
-    [cell] = leaderboard_diff(_board("accepted"), _board("accepted", "blue"), {}).rows[0].cells
+    [cell] = (
+        leaderboard_diff(_leaderboard("accepted"), _leaderboard("accepted", "blue"), {})
+        .rows[0]
+        .cells
+    )
 
     # Each side is still drawn in its own publication's colour.
     assert (cell.outcome_before, cell.outcome_after) == (

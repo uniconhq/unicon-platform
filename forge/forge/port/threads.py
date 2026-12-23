@@ -1,10 +1,7 @@
-"""Announcements and clarifications: threads held at a contest, a task or a
+"""Announcements and questions: threads held at a contest, a task or a
 workspace's desk, labelled by kind. Every change is one call made as the
-identity handed in, so the forge's record says who made it. Marking a thread
-answered and taking the mark off again are each safe to repeat, and there is
-no delete: a thread people have read is closed, never removed. The event the
-forge pushes when a thread changes is read here too, into the platform's
-words, since its shape is the forge's own.
+identity handed in, so the git host's record says who made it. There is no
+delete: a thread people have read is closed, never removed.
 """
 
 from typing import Protocol
@@ -55,7 +52,7 @@ class ThreadPort(Protocol):
     ) -> tuple[Thread, ...]:
         """Every thread of the kind anywhere in the org that the identity may
         read, the open ones alone unless `open_only` is off, oldest first,
-        with its comments unless `comments` is off: one search at the forge,
+        with its comments unless `comments` is off: one search at the git host,
         not a list built place by place. Comments cost a call a thread, so a
         caller that keeps a few of many reads those few again instead.
         """
@@ -90,7 +87,7 @@ class ThreadPort(Protocol):
         ...
 
     def read_event(self, kind: str, body: bytes) -> ThreadChange | None:
-        """What a pushed event of the forge's `kind` says changed among the
+        """What a pushed event of the git host's `kind` says changed among the
         threads, or none for an event about anything else or one that does
         not read. No call is made: the event was checked before it got here.
         """

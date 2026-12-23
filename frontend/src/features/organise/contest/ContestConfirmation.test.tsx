@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import type { WriteFile, WriteSettings } from '@/api/types';
+import type { WriteFile, WriteSettings } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import {
@@ -75,6 +75,20 @@ describe('contest writers answer the save question', () => {
     expect(await screen.findByText('Saved.')).toBeVisible();
   });
 
+  it('holds the settings as they were asked about, and gives the keyboard its place back on Cancel', async () => {
+    asks();
+    renderApp(`${CONTEST}/settings`);
+    const form = await screen.findByRole('form', { name: 'Contest settings' });
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    await userEvent.type(name, ' again{Enter}');
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(name).toBeDisabled();
+
+    await userEvent.click(cancel);
+    expect(name).toBeEnabled();
+    expect(name).toHaveFocus();
+  });
+
   it('confirms the entry form', async () => {
     const sent = asks();
     renderApp(`${CONTEST}/entry`);
@@ -101,6 +115,8 @@ describe('contest writers answer the save question', () => {
     const due = await within(dialog).findByRole('radiogroup', { name: 'Due' });
     await userEvent.click(within(due).getByRole('radio', { name: 'At a time' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await screen.findByRole('button', { name: 'Save the change' });
+    expect(within(due).getByRole('radio', { name: 'At a time' })).toBeDisabled();
     await confirm(sent);
   });
 

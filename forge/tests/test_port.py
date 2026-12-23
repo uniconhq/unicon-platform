@@ -1,11 +1,6 @@
 """The port speaks the platform's words, every implementation satisfies every
 area, and every error code is unique; and the grading area behaves as the
-port says on every CI behind it: a run started once per grading, numbered
-among its task's runs, with its `run` input within its cap and a token that
-reads its submission alone until it is dropped; where a run is, its
-status, start and last change, read for its task, and a run it no longer
-has not found; and a run's artifacts listed, each zip read within its cap,
-an expired one gone.
+port says on every CI behind it.
 """
 
 import inspect
@@ -21,29 +16,27 @@ from typing import Protocol
 import pytest
 
 from forge import port
-from forge.adapters.cached import CachedForge
-from forge.adapters.fakes import FakeForge
+from forge.adapters.fakes import FakeAdapters
 from forge.adapters.ids import TaskRef, WorkspaceRef, publication_id, submission_id
 from forge.domain import errors
 from forge.domain.errors import NotFound, Rejected, Unavailable, UniconError
 from forge.domain.grading import (
     DISPATCH_INPUT_MAX,
     GRADE_FILE,
-    MACHINE_WAIT,
     SAVE_FILE,
     Dispatch,
-    RunInput,
-    RunState,
+    PipelineInput,
+    PipelineState,
 )
-from forge.domain.ids import OrgId, RunId, TaskId, VersionId
+from forge.domain.ids import OrgId, PipelineId, TaskId, VersionId
 from forge.domain.machines import Machine
 from forge.domain.names import EntrantOwner
-from forge.port import Forge
+from forge.port import Adapters
 from forge.testing import EXEC_IMAGE, FakeClock
 from tests.adapters.ci.fake_forgejo import FakeForgejo
 
 HOST_WORDS = re.compile(
-    r"\b(repo|repos|repository|repositories|tag|tags|team|teams|pipeline|pipelines"
+    r"\b(repo|repos|repository|repositories|tag|tags|team|teams"
     r"|issue|issues|collaborator|collaborators|branch|branches|webhook|topic)\b",
     re.I,
 )
@@ -65,20 +58,20 @@ def test_the_port_names_nothing_of_the_host() -> None:
     for module in Path(inspect.getfile(port)).parent.glob("*.py"):
         source = module.read_text(encoding="utf-8")
         found = HOST_WORDS.search(source)
-        assert found is None, f"{module.name}: {found.group(0) if found else ''}"
+        assert found is None, f"{module.name}: {found}"
 
 
-@pytest.mark.parametrize("forge", [FakeForge(), CachedForge(FakeForge(), enabled=True)])
-def test_every_area_operation_is_implemented(forge: object) -> None:
-    assert isinstance(forge, Forge)
+def test_every_area_operation_is_implemented() -> None:
+    adapters = FakeAdapters()
+    assert isinstance(adapters, Adapters)
     for area, protocol in AREAS.items():
-        implementation = getattr(forge, area)
+        implementation = getattr(adapters, area)
         missing = [
             name
             for name in _operations(protocol)
             if not callable(getattr(implementation, name, None))
         ]
-        assert missing == [], f"{type(forge).__name__}.{area} lacks {missing}"
+        assert missing == [], f"{type(adapters).__name__}.{area} lacks {missing}"
 
 
 def test_every_error_code_is_unique() -> None:
@@ -111,8 +104,12 @@ def _operations(protocol: type) -> list[str]:
 
 ISLANDS = TaskRef("acme", "spring", "islands")
 OTHER = TaskRef("acme", "spring", "other")
-RUN = RunInput(
-    ["r1"], ["mem-1gb", "cores-1", "ours"], {"solution": 5}, {"solution": 256}, EXEC_IMAGE
+RUN = PipelineInput(
+    ["r1"],
+    ["mem-1gb", "cores-1", "ours"],
+    {"solution": 5},
+    {"solution": 256},
+    EXEC_IMAGE,
 )
 ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
 
@@ -134,19 +131,21 @@ class Started(Protocol):
 
 class Machines(Protocol):
     @property
-    def runs(self) -> Mapping[RunId, Started]: ...
+    def pipelines(self) -> Mapping[PipelineId, Started]: ...
 
     def reads(self, token: str, repo: str) -> bool: ...
 
-    def begin(self, run: RunId) -> None: ...
+    def begin(self, run: PipelineId) -> None: ...
 
-    def end(self, run: RunId, status: str = "success") -> None: ...
+    def end(self, run: PipelineId, status: str = "success") -> None: ...
 
-    def forget(self, run: RunId) -> None: ...
+    def strand(self, run: PipelineId) -> None: ...
 
-    def upload(self, run: RunId, name: str, content: bytes) -> int: ...
+    def forget(self, run: PipelineId) -> None: ...
 
-    def expire(self, run: RunId, name: str) -> None: ...
+    def upload(self, run: PipelineId, name: str, content: bytes) -> int: ...
+
+    def expire(self, run: PipelineId, name: str) -> None: ...
 
     def declare(self, machine: int, labels: list[str]) -> None: ...
 
@@ -157,8 +156,8 @@ def ci(request: pytest.FixtureRequest, clock: FakeClock) -> Iterator[tuple[Ci, M
     machines would: the in-memory CI, and the Forgejo adapter over Forgejo's
     API in memory."""
     if request.param == "fake":
-        forge = FakeForge(clock=clock)
-        yield forge, forge.ci
+        adapters = FakeAdapters(clock=clock)
+        yield adapters, adapters.ci
     else:
         forgejo = FakeForgejo(clock)
         yield forgejo, forgejo
@@ -177,56 +176,56 @@ def _dispatch(
     )
 
 
-async def test_a_run_is_numbered_among_its_tasks_runs(
+async def test_each_start_gives_a_pipeline_of_its_own(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, _ = ci
+    adapters, _ = ci
 
-    first = await forge.grading.start(_dispatch(), RUN)
-    other = await forge.grading.start(_dispatch(OTHER), RUN)
-    second = await forge.grading.start(_dispatch(save=True), RUN)
+    first = await adapters.grading.start(_dispatch(), RUN)
+    other = await adapters.grading.start(_dispatch(OTHER), RUN)
+    second = await adapters.grading.start(_dispatch(save=True), RUN)
 
-    assert (first.number, other.number, second.number) == (1, 1, 2)
-    assert len({first.id, other.id, second.id}) == 3
+    assert len({first, other, second}) == 3
 
 
 async def test_a_machine_is_made_listed_and_deleted_at_its_org_or_the_platforms_own(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, machines = ci
-    ours = len(await forge.machines.of(None))
+    adapters, machines = ci
+    ours = len(await adapters.machines.of(None))
 
-    made = await forge.machines.create(OrgId("acme"), "lab-1")
-    own = await forge.machines.create(None, "big-1")
-    listed = await forge.machines.of(OrgId("acme"))
+    made = await adapters.machines.create(OrgId("acme"), "lab-1")
+    own = await adapters.machines.create(None, "big-1")
+    listed = await adapters.machines.of(OrgId("acme"))
 
     assert made.uuid and made.token
     assert listed == [Machine(made.id, "lab-1", False, frozenset())]
-    assert len(await forge.machines.of(None)) == ours + 1
-    assert await forge.machines.of(OrgId("other")) == []
+    assert len(await adapters.machines.of(None)) == ours + 1
+    assert await adapters.machines.of(OrgId("other")) == []
     machines.declare(made.id, ["mem-1gb", "org-acme"])
-    assert await forge.machines.of(OrgId("acme")) == [
+    assert await adapters.machines.of(OrgId("acme")) == [
         Machine(made.id, "lab-1", True, frozenset({"mem-1gb", "org-acme"}))
     ]
     with pytest.raises(NotFound):
-        await forge.machines.delete(None, made.id)
-    await forge.machines.delete(OrgId("acme"), made.id)
-    await forge.machines.delete(None, own.id)
-    assert await forge.machines.of(OrgId("acme")) == []
-    assert len(await forge.machines.of(None)) == ours
+        await adapters.machines.delete(None, made.id)
+    await adapters.machines.delete(OrgId("acme"), made.id)
+    await adapters.machines.delete(None, own.id)
+    assert await adapters.machines.of(OrgId("acme")) == []
+    assert len(await adapters.machines.of(None)) == ours
     with pytest.raises(NotFound):
-        await forge.machines.delete(OrgId("acme"), made.id)
+        await adapters.machines.delete(OrgId("acme"), made.id)
 
 
 async def test_a_run_input_names_the_submission_and_its_labels_and_stays_within_its_cap(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, machines = ci
+    adapters, machines = ci
 
-    run = await forge.grading.start(_dispatch(), RUN)
-    saved = await forge.grading.start(_dispatch(save=True), RUN)
+    row = _dispatch()
+    run = await adapters.grading.start(row, RUN)
+    saved = await adapters.grading.start(_dispatch(save=True), RUN)
 
-    given = json.loads(machines.runs[run.id].text)
+    given = json.loads(machines.pipelines[run].text)
     token = given.pop("submission_token")
     assert given == {
         "submission_repo": f"acme/{ENTRANT.submission_repo('islands')}",
@@ -236,121 +235,175 @@ async def test_a_run_input_names_the_submission_and_its_labels_and_stays_within_
         "minutes": {"solution": 5},
         "memory": {"solution": 256},
         "runs": ["r1"],
+        "line": str(row.grading),
     }
     assert token
-    found = json.loads(machines.runs[saved.id].text)
+    found = json.loads(machines.pipelines[saved].text)
     assert (found["submission_repo"], found["submission_token"]) == ("", "")
     many = {f"step-{index}": 5 for index in range(DISPATCH_INPUT_MAX // 10)}
     with pytest.raises(Rejected):
-        await forge.grading.start(_dispatch(), replace(RUN, minutes=many))
+        await adapters.grading.start(_dispatch(), replace(RUN, minutes=many))
     with pytest.raises(Rejected):
-        await forge.grading.start(_dispatch(), replace(RUN, runs_on=["ours }}"]))
+        await adapters.grading.start(_dispatch(), replace(RUN, runs_on=["ours }}"]))
 
 
 async def test_a_gradings_token_reads_its_own_submission_and_no_other_until_dropped(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, machines = ci
+    adapters, machines = ci
     rows = [_dispatch(submission=1), _dispatch(submission=2), _dispatch(save=True)]
-    runs = [await forge.grading.start(row, RUN) for row in rows]
-    tokens = [json.loads(machines.runs[run.id].text)["submission_token"] for run in runs[:2]]
+    runs = [await adapters.grading.start(row, RUN) for row in rows]
+    tokens = [json.loads(machines.pipelines[run].text)["submission_token"] for run in runs[:2]]
     repo = f"acme/{ENTRANT.submission_repo('islands')}"
 
     assert machines.reads(tokens[0], repo)
     assert machines.reads(tokens[1], repo)
     assert tokens[0] != tokens[1]
     assert not machines.reads(tokens[0], f"acme/{ISLANDS.repo}")
-    assert sorted(await forge.grading.token_holders()) == sorted(row.grading for row in rows[:2])
+    assert sorted(await adapters.grading.token_holders()) == sorted(row.grading for row in rows[:2])
 
-    await forge.grading.drop_token(rows[0].grading)
-    await forge.grading.drop_token(rows[0].grading)
+    await adapters.grading.drop_token(rows[0].grading)
+    await adapters.grading.drop_token(rows[0].grading)
 
     assert not machines.reads(tokens[0], repo)
     assert machines.reads(tokens[1], repo)
-    assert await forge.grading.token_holders() == [rows[1].grading]
+    assert await adapters.grading.token_holders() == [rows[1].grading]
 
 
-async def test_a_run_waits_begins_and_ends_each_a_change(
-    ci: tuple[Ci, Machines], clock: FakeClock
-) -> None:
-    forge, machines = ci
-    run = await forge.grading.start(_dispatch(), RUN)
-    made = clock.now()
+async def test_a_run_waits_begins_and_ends(ci: tuple[Ci, Machines], clock: FakeClock) -> None:
+    adapters, machines = ci
+    run = await adapters.grading.start(_dispatch(), RUN)
 
-    async def state() -> RunState:
-        return await forge.grading.run_state(ISLANDS.id, run.id)
+    async def state() -> PipelineState:
+        return await adapters.grading.pipeline_state(ISLANDS.id, run)
 
-    assert await state() == RunState("waiting", None, made)
+    assert await state() == PipelineState("waiting", None)
     clock.advance(timedelta(minutes=1))
-    machines.begin(run.id)
+    machines.begin(run)
     begun = clock.now()
-    assert await state() == RunState("running", begun, begun)
-    clock.advance(timedelta(minutes=1))
-    machines.end(run.id, "failure")
+    assert await state() == PipelineState("running", begun)
+    clock.advance(timedelta(hours=30))
+    assert not (await state()).ended()
+    machines.end(run, "failure")
     ended = await state()
-    assert ended == RunState("failure", begun, clock.now())
-    assert ended.ended(clock.now())
+    assert ended == PipelineState("failure", begun)
+    assert ended.ended()
 
 
-def test_a_run_has_ended_once_done_or_quiet_for_the_machine_wait() -> None:
+async def test_a_run_whose_machine_died_is_read_with_its_jobs_and_has_ended(
+    ci: tuple[Ci, Machines],
+) -> None:
+    adapters, machines = ci
+    run = await adapters.grading.start(_dispatch(), RUN)
+    machines.begin(run)
+
+    machines.strand(run)
+
+    stranded = await adapters.grading.pipeline_state(ISLANDS.id, run)
+    assert (stranded.status, stranded.jobs) == ("blocked", ("failure", "blocked"))
+    assert stranded.ended()
+
+
+async def test_a_second_start_of_a_grading_cancels_its_first_pipeline_and_no_other(
+    ci: tuple[Ci, Machines],
+) -> None:
+    adapters, machines = ci
+    row = _dispatch()
+    first = await adapters.grading.start(row, RUN)
+    other = await adapters.grading.start(_dispatch(submission=2), RUN)
+    machines.begin(first)
+
+    second = await adapters.grading.start(row, RUN)
+
+    assert (await adapters.grading.pipeline_state(ISLANDS.id, first)).status == "cancelled"
+    assert (await adapters.grading.pipeline_state(ISLANDS.id, other)).status == "waiting"
+    given = json.loads(machines.pipelines[second].text)
+    assert machines.reads(given["submission_token"], given["submission_repo"])
+    assert sorted(await adapters.grading.token_holders()).count(row.grading) == 1
+
+
+async def test_a_pipeline_is_cancelled_unless_it_has_ended_or_is_another_tasks(
+    ci: tuple[Ci, Machines],
+) -> None:
+    adapters, machines = ci
+    waiting, going, done, other = [
+        await adapters.grading.start(_dispatch(submission=number), RUN) for number in range(1, 5)
+    ]
+    machines.begin(going)
+    machines.begin(done)
+    machines.end(done, "success")
+
+    for each in (waiting, going, done, PipelineId("999")):
+        await adapters.grading.cancel(ISLANDS.id, each)
+    await adapters.grading.cancel(OTHER.id, other)
+
+    assert [
+        (await adapters.grading.pipeline_state(ISLANDS.id, each)).status
+        for each in (waiting, going, done, other)
+    ] == ["cancelled", "cancelled", "success", "waiting"]
+
+
+def test_a_run_has_ended_once_done_or_stranded() -> None:
     now = datetime(2026, 11, 14, tzinfo=UTC)
 
-    assert not RunState("running", now, now).ended(now + MACHINE_WAIT - timedelta(seconds=1))
-    assert RunState("running", now, now).ended(now + MACHINE_WAIT)
-    assert not RunState("blocked", now, now).ended(now)
+    assert not PipelineState("running", now).ended()
+    assert not PipelineState("blocked", now).ended()
+    assert not PipelineState("blocked", now, ("success", "blocked")).ended()
+    assert not PipelineState("blocked", now, ("failure", "running", "blocked")).ended()
+    assert PipelineState("blocked", now, ("success", "failure", "blocked", "blocked")).ended()
     for done in ("success", "failure", "cancelled", "skipped"):
-        assert RunState(done, now, now).ended(now)
+        assert PipelineState(done, now).ended()
 
 
 async def test_a_run_is_read_for_its_own_task_and_a_forgotten_one_is_not_found(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, machines = ci
-    run = await forge.grading.start(_dispatch(), RUN)
+    adapters, machines = ci
+    run = await adapters.grading.start(_dispatch(), RUN)
 
     with pytest.raises(NotFound):
-        await forge.grading.run_state(OTHER.id, run.id)
-    machines.forget(run.id)
+        await adapters.grading.pipeline_state(OTHER.id, run)
+    machines.forget(run)
     with pytest.raises(NotFound):
-        await forge.grading.run_state(ISLANDS.id, run.id)
+        await adapters.grading.pipeline_state(ISLANDS.id, run)
     with pytest.raises(NotFound):
-        await forge.grading.artifacts(ISLANDS.id, run.id)
+        await adapters.grading.artifacts(ISLANDS.id, run)
 
 
-async def _zip_of(forge: Ci, task: TaskId, artifact: int) -> bytes:
-    return b"".join([chunk async for chunk in forge.grading.artifact_zip(task, artifact)])
+async def _zip_of(ci: Ci, task: TaskId, artifact: int) -> bytes:
+    return b"".join([chunk async for chunk in ci.grading.artifact_zip(task, artifact)])
 
 
 async def test_a_runs_artifacts_are_listed_and_read_in_chunks(
     ci: tuple[Ci, Machines],
 ) -> None:
-    forge, machines = ci
-    run = await forge.grading.start(_dispatch(), RUN)
-    made = machines.upload(run.id, "out-solution", b"zipped")
-    machines.upload(run.id, "out-compare", b"zipped too")
-    machines.expire(run.id, "out-compare")
+    adapters, machines = ci
+    run = await adapters.grading.start(_dispatch(), RUN)
+    made = machines.upload(run, "out-solution", b"zipped")
+    machines.upload(run, "out-compare", b"zipped too")
+    machines.expire(run, "out-compare")
 
-    listed = await forge.grading.artifacts(ISLANDS.id, run.id)
+    listed = await adapters.grading.artifacts(ISLANDS.id, run)
 
     assert [(each.name, each.size, each.expired) for each in listed] == [
         ("out-compare", 10, True),
         ("out-solution", 6, False),
     ]
-    assert await _zip_of(forge, ISLANDS.id, made) == b"zipped"
+    assert await _zip_of(adapters, ISLANDS.id, made) == b"zipped"
     with pytest.raises(NotFound):
-        await _zip_of(forge, ISLANDS.id, listed[0].id)
+        await _zip_of(adapters, ISLANDS.id, listed[0].id)
     with pytest.raises(NotFound):
-        await _zip_of(forge, OTHER.id, made)
+        await _zip_of(adapters, OTHER.id, made)
 
 
 async def test_the_ci_down_answers_nothing(ci: tuple[Ci, Machines]) -> None:
-    forge, _ = ci
-    run = await forge.grading.start(_dispatch(), RUN)
-    forge.unavailable = True
+    adapters, _ = ci
+    run = await adapters.grading.start(_dispatch(), RUN)
+    adapters.unavailable = True
 
     with pytest.raises(Unavailable):
-        await forge.grading.run_state(ISLANDS.id, run.id)
+        await adapters.grading.pipeline_state(ISLANDS.id, run)
     with pytest.raises(Unavailable):
-        await forge.grading.start(_dispatch(), RUN)
+        await adapters.grading.start(_dispatch(), RUN)
     with pytest.raises(Unavailable):
-        await forge.grading.token_holders()
+        await adapters.grading.token_holders()

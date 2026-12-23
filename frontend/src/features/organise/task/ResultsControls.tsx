@@ -2,16 +2,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { $api, queryView } from '@/api/query';
 import { isApiError } from '@/api/problem';
-import type { components } from '@/api/schema';
+import type { Results } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Group } from '@/ui/layout';
 import { formatDateTime } from '@/lib/time';
-import classes from '../organise.module.css';
+import classes from '../shared/organise.module.css';
 
-type Results = components['schemas']['Results'];
 type Path = { org: string; contest: string; task: string };
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
@@ -28,7 +27,6 @@ export function ResultsControls({ path, manager }: { path: Path; manager: boolea
   const view = queryView($api.useQuery('get', TASK, { params: { path } }));
   if (view.state === 'loading' || view.state === 'error') return null;
   const shown = view.data.results;
-  if (shown === undefined) return null;
   const done = () => {
     void queryClient.invalidateQueries({
       queryKey: $api.queryOptions('get', TASK, { params: { path } }).queryKey,
@@ -52,8 +50,7 @@ function History({ history }: { history: Results['history'] }) {
       {history.map((item) => (
         <li key={`${item.action}:${item.at}`}>
           {item.action === 'released' ? 'Released' : 'Taken back'}
-          {item.by_name !== null ? ` by ${item.by_name}` : ''}{' '}
-          {formatDateTime(new Date(item.at))}
+          {item.by_name !== null ? ` by ${item.by_name}` : ''} {formatDateTime(item.at)}
         </li>
       ))}
     </ul>
@@ -71,13 +68,15 @@ function Ask({
 }) {
   const release = $api.useMutation('post', RELEASE);
   const hide = $api.useMutation('post', HIDE);
-  const [asking, setAsking] = useState<string | null>(null);
+  // The question keeps what it asked, whatever someone else does meanwhile.
+  const [asking, setAsking] = useState<{ takeBack: boolean; words: string } | null>(
+    null,
+  );
   const [failed, setFailed] = useState<unknown>(null);
   const pending = release.isPending || hide.isPending;
-  const send = released ? hide : release;
-  const run = (confirm: boolean) => {
+  const run = (takeBack: boolean, confirm: boolean) => {
     setFailed(null);
-    send.mutate(
+    (takeBack ? hide : release).mutate(
       { params: { path }, body: { confirm } },
       {
         onSuccess: () => {
@@ -86,7 +85,7 @@ function Ask({
         },
         onError: (error) => {
           if (!confirm && isApiError(error) && error.code === 'confirmation_required') {
-            setAsking(error.detail ?? 'Confirm this.');
+            setAsking({ takeBack, words: error.detail });
             return;
           }
           setFailed(error);
@@ -94,26 +93,42 @@ function Ask({
       },
     );
   };
+  const action = nameOf(asking?.takeBack ?? released);
   return (
     <>
       <Group gap="xs">
-        <Button variant="secondary" loading={pending} onClick={() => run(false)}>
-          {released ? 'Take back' : 'Release results'}
+        <Button
+          variant="secondary"
+          loading={pending}
+          onClick={() => run(released, false)}
+        >
+          {nameOf(released)}
         </Button>
       </Group>
-      {failed !== null && (
-        <ErrorBlock error={failed} heading="Couldn’t change the release" />
+      {failed !== null && asking === null && (
+        <ErrorBlock error={failed} heading={FAILED} />
       )}
       <ConfirmDialog
         opened={asking !== null}
-        onClose={() => setAsking(null)}
-        title={released ? 'Take back' : 'Release results'}
-        confirm={released ? 'Take back' : 'Release results'}
+        onClose={() => {
+          setAsking(null);
+          setFailed(null);
+        }}
+        title={action}
+        confirm={action}
         loading={pending}
-        onConfirm={() => run(true)}
+        error={failed}
+        refused={FAILED}
+        onConfirm={() => asking !== null && run(asking.takeBack, true)}
       >
-        <BodyText>{asking}</BodyText>
+        <BodyText>{asking?.words}</BodyText>
       </ConfirmDialog>
     </>
   );
+}
+
+const FAILED = 'Couldn’t change the release';
+
+function nameOf(takeBack: boolean): string {
+  return takeBack ? 'Take back' : 'Release results';
 }

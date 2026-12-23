@@ -17,6 +17,12 @@
   }
 }
 
+.offline {
+  padding: 8px 28px;
+  border-bottom: 1px solid var(--unicon-border-strong);
+  background: var(--unicon-body);
+}
+
 .skip {
   position: absolute;
   top: -100px;

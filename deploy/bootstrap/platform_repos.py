@@ -1,12 +1,5 @@
 """The orgs bootstrap makes and the repositories it keeps in them: the
-platform org `unicon` with its package store, and the action copies
-(actions.py).
-
-Every org is public, and the platform org's only owner is the platform
-account, because bootstrap makes it with that account's token. Every call
-goes through the Forgejo API from inside its container, with the admin
-token, the way forgejo.py reaches it. Anything the API answers 404 for is
-absent; any other refusal stops the run.
+platform org `unicon` with its package store, and the action copies.
 """
 
 from __future__ import annotations
@@ -26,16 +19,12 @@ class PlatformRepos:
         self._token = token
 
     def ensure_platform_org(self) -> bool:
-        """Returns True if this run created the platform org.
-
-        Made with the admin token, so its Owners team holds the
-        platform account and nobody else.
-        """
+        """Made with the admin token, so its Owners team holds the platform
+        account and nobody else."""
         return self.ensure_org(PLATFORM_ORG, PLATFORM_ORG_DESCRIPTION)
 
     def ensure_org(self, org: str, description: str) -> bool:
-        """Returns True if this run created the org."""
-        if self._found("GET", f"/orgs/{org}") is not None:
+        if self._found(f"/orgs/{org}") is not None:
             return False
         _ok(
             self._call(
@@ -51,12 +40,11 @@ class PlatformRepos:
         )
         return True
 
-    def ensure_repository(self, org: str, repo: str) -> bool:
-        """Create the repository public, or make it public.
-
-        Writes use the default branch, with no first commit of Forgejo's own.
-        """
-        found = self._found("GET", f"/repos/{org}/{repo}")
+    def ensure_repository(
+        self, org: str, repo: str, *, first_commit: bool = False
+    ) -> bool:
+        """Create the repository public, or make it public."""
+        found = self._found(f"/repos/{org}/{repo}")
         if found is not None:
             if found.get("private"):
                 body = {"private": False}
@@ -71,14 +59,13 @@ class PlatformRepos:
                     "name": repo,
                     "private": False,
                     "default_branch": DEFAULT_BRANCH,
-                    "auto_init": False,
+                    "auto_init": first_commit,
                 },
             )
         )
         return True
 
     def ensure_actions_off(self, org: str, repo: str) -> bool:
-        """Returns True if this run turned Actions off on the repository."""
         found = _ok(self._call("GET", f"/repos/{org}/{repo}"))
         if not found.get("has_actions"):
             return False
@@ -86,15 +73,11 @@ class PlatformRepos:
         return True
 
     def head(self, org: str, repo: str) -> str | None:
-        """The commit at the tip of the default branch, or None for a
-        repository with no commit yet.
-        """
-        branch = self._found("GET", f"/repos/{org}/{repo}/branches/{DEFAULT_BRANCH}")
+        branch = self._found(f"/repos/{org}/{repo}/branches/{DEFAULT_BRANCH}")
         return None if branch is None else str(branch["commit"]["id"])
 
-    def _found(self, method: str, path: str) -> Any | None:
-        """The body of an answer, or None when Forgejo has no such thing."""
-        status, body = self._call(method, path)
+    def _found(self, path: str) -> Any | None:
+        status, body = self._call("GET", path)
         if status == 404:
             return None
         return _ok((status, body))

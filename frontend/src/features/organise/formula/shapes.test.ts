@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { specCatalogue } from '@/test/catalogue';
+import { nth } from '@/test/nth';
 import { columnOf, inputWords, kindWords, shapeOf } from './shapes';
 
 const catalogue = specCatalogue();
@@ -64,7 +65,7 @@ it('places every catalogue block by its available forms and keeps every shape sh
 
 it('uses input kinds for a new block and explains per-run inputs and limits', () => {
   expect(kindWords('results')).toBe("a task's results");
-  const block = catalogue.blocks[0]!;
+  const block = nth(catalogue.blocks, 0);
   expect(columnOf({ ...block, name: 'future', forms: [] })).toBe('maths');
   expect(
     inputWords(

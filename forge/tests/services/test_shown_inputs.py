@@ -1,14 +1,10 @@
-"""The inputs `show` shows, and the staff preview of a draft `show`
-(SIMPLER-CORE.md 9.4): the task's page lists the runs whose inputs are
-shown at a moment that has come, and the shared inputs shown then, each
-file served through the download door by the run's group and place, to a
-visitor of a public contest as to an entrant, and anything not shown now
-not found as one not there; a folder serves only the files it holds;
-the owner of a submission fetches the input of a run it shows; and the
-preview answers what an entrant would read at a moment of
-a made-up graded submission under the draft, with nothing published,
-with the count of runs it hides, to an observer of the task alone.
+"""The inputs `show` shows, and the organisers' preview of a draft `show`: the
+task's page lists the runs whose inputs are shown at a moment that has come,
+each file served through the download door, and anything not shown not found.
 """
+
+import contextlib
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,19 +15,22 @@ from forge.domain.roles import Scope
 from forge.domain.types import Type
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
-from forge.services import contest_home, entrant_view, landing, submissions
+from forge.services import contest_home, landing, release, submissions
+from forge.services.publications import entrant_view
+from forge.services.results import releases
 from forge.testing import FakeClock
-from tests.services.conftest import SPRING, Acme, make_task
+from tests.services.conftest import SPRING, Acme, make_task, released, signed_in
 from tests.services.test_marks import _observer_of
-from tests.services.test_pipelines import (
+from tests.services.test_publication_checks import (
+    AFTER_CLOSE,
     BEFORE_CLOSE,
     _checked,
     _rows,
     _submit,
 )
-from tests.services.test_run_read import R3, _batch, _built, _report, _save, _step
+from tests.services.test_read_artifacts import R3, _batch, _built, _report, _save, _step
 from tests.services.test_run_task_saves import TASKS, _workflow_files
-from tests.test_run_task import ISLANDS_ALWAYS, deployed
+from tests.test_run_task import ISLANDS_AFTER, ISLANDS_ALWAYS, built_in
 
 SHOWN = TASKS["islands"][0].replace(
     ISLANDS_ALWAYS,
@@ -46,6 +45,14 @@ ST2 = TASKS["islands"][0].replace(
 """islands showing, of each submission, the input and verdict of the runs
 of st2_tests, and nothing else as soon as a grading ends."""
 
+BEFORE_START = datetime(2026, 9, 26, 9, 55, tzinfo=UTC)
+BY_MOMENT = TASKS["islands"][0].replace(
+    ISLANDS_AFTER,
+    "    after_deadline:\n      runs: [{of: st1_tests, fields: [input]}]\n"
+    "    after_release:\n      runs: [{of: st2_tests, fields: [input]}]\n",
+)
+"""islands showing the inputs of one group of runs at each moment."""
+
 
 async def test_the_task_page_lists_the_runs_and_settings_shown_now_and_serves_their_files(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
@@ -54,7 +61,7 @@ async def test_the_task_page_lists_the_runs_and_settings_shown_now_and_serves_th
     islands = await _checked(setup, acme, SHOWN)
     session = await _submit(setup, acme, islands)
 
-    page = await contest_home.task(setup, session, islands.task)
+    page = await contest_home.task(setup, await release.seen_task(setup, session, islands.task))
 
     assert page.shown_inputs == {"time_limit": 2}
     assert [(run["group"], run["place"]) for run in page.runs] == [
@@ -96,6 +103,41 @@ async def test_a_visitor_fetches_a_shown_input_and_a_hidden_one_is_as_one_not_th
         with pytest.raises(NotFound) as missing:
             await landing.shown_input(setup, islands.task, name, group, place)
         assert str(missing.value) == str(hidden.value)
+
+
+async def test_an_input_is_fetched_only_once_its_moment_has_come(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(BEFORE_CLOSE)
+    islands = await _checked(setup, acme, BY_MOMENT)
+    acme.fake.add_user(31, "dee")
+    session = await signed_in(setup, acme.fake, 31)
+
+    async def shown() -> list[str]:
+        """The groups whose first run's input is fetched now, the same by
+        one signed in as by a visitor."""
+        mine, visitors = [], []
+        for group in ("sample_tests", "st1_tests", "st2_tests"):
+            asked = islands.task, "input", group, 1
+            with contextlib.suppress(NotFound):
+                await contest_home.shown_input(setup, session, *asked)
+                mine.append(group)
+            with contextlib.suppress(NotFound):
+                await landing.shown_input(setup, *asked)
+                visitors.append(group)
+        assert mine == visitors
+        return mine
+
+    clock.set(BEFORE_START)
+    assert await shown() == []
+    clock.set(BEFORE_CLOSE)
+    assert await shown() == ["sample_tests"]
+    clock.set(AFTER_CLOSE)
+    assert await shown() == ["sample_tests", "st1_tests"]
+    await releases.release(setup, acme.ada, islands.task, confirmed=True)
+    assert await shown() == ["sample_tests", "st1_tests", "st2_tests"]
+    await releases.hide_again(setup, acme.ada, islands.task, confirmed=True)
+    assert await shown() == ["sample_tests", "st1_tests"]
 
 
 async def test_a_listing_of_a_shown_file_opens_no_door(
@@ -146,13 +188,15 @@ async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows(
     await _report(setup, early.id, "grading")
     await setup.settle()
 
-    [mine] = await submissions.mine(setup, session, islands.task)
+    [mine] = await submissions.mine(setup, await released(setup, session, islands.task))
     assert mine.grading is not None
     assert [(run["group"], run["place"], run["outcomes"]) for run in mine.grading.runs] == [
         ("st2_tests", 1, []),
         ("st2_tests", 2, [{"title": "verdict", "word": "accepted", "colour": "green"}]),
     ]
-    found = await submissions.shown_input(setup, session, islands.task, 1, "st2_tests", 1, "input")
+    found = await submissions.shown_input(
+        setup, await released(setup, session, islands.task), 1, "st2_tests", 1, "input"
+    )
     assert found.door is not None
     for group, place, name in (
         ("st2_tests", 1, "answer"),
@@ -160,7 +204,9 @@ async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows(
         ("all", 3, "input"),
     ):
         with pytest.raises(NotFound):
-            await submissions.shown_input(setup, session, islands.task, 1, group, place, name)
+            await submissions.shown_input(
+                setup, await released(setup, session, islands.task), 1, group, place, name
+            )
 
 
 async def test_the_preview_answers_the_entrants_page_of_a_made_up_submission_at_a_moment(
@@ -270,7 +316,7 @@ async def test_the_preview_takes_an_output_given_once_under_its_ports_name(
     clock.set(BEFORE_CLOSE)
     task = await make_task(setup, acme, "guess")
     workflow = await acme.fake.workflows.create_workflow(
-        PLATFORM, "unicon", "game", _workflow_files(deployed("unicon/interactive@v4")[1])
+        PLATFORM, "unicon", "game", _workflow_files(built_in("unicon/interactive@v4")[1])
     )
     await acme.fake.workflows.create_workflow_version(PLATFORM, workflow, "v1")
     await _save(

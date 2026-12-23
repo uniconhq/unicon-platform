@@ -13,6 +13,7 @@ from forge.domain.sessions import Session
 from forge.domain.yaml_models import InvalidDefinition
 from forge.runtime.setup import Setup
 from forge.services import workflows
+from forge.services.workflows.save import EDIT_MESSAGE
 from forge.testing import CLASSIC, CLASSIC_REQUEST
 from tests.services.conftest import Acme, signed_in
 
@@ -90,7 +91,7 @@ async def test_a_version_builds_main_yml_again_before_its_tag(setup: Setup, acme
 
     tagged = acme.fake.state.version_files(repo, "v1")[MAIN_FILE]
     assert tagged != written
-    assert repo.history[-1].message == workflows.EDIT_MESSAGE
+    assert repo.history[-1].message == EDIT_MESSAGE
     assert repo.versions["v1"] == repo.history[-1].version
     assert b"repository: bob/tuned.workflow" in tagged
 

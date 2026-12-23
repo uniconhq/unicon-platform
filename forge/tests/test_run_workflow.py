@@ -1,16 +1,10 @@
-"""The run workflow (SIMPLER-CORE.md 7):
-`unicon/classic@v6` and `unicon/interactive@v4` from deploy's dev seed parse
-and type against the contract 6 primitives beside this repo, a value of a
-manifest is checked against its `program.yaml` and means what that file
-says, the ports only contract 6 has take their own shapes, each refusal of
-the format and the typing names its path, and what a task's save settles
-later is recorded: who controls each program, the values of a manifest the
-task gives, the judge's time limit and every place an input is given.
+"""The run workflow: classic and interactive parse and type against the contract
+6 primitives, each refusal names its path, and what a task's save settles later
+is recorded.
 """
 
 from collections.abc import Mapping
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -50,12 +44,11 @@ from forge.domain.yaml_models import (
     name_rule,
     path_text,
 )
-from forge.testing import CLASSIC, CLASSIC_REQUEST, RUN_WORKFLOWS, check_written
-from tests.conftest import sibling
+from forge.testing import check_written
+from tests.conftest import RUN_WORKFLOWS
 
 CLASSIC_V4 = "unicon/classic@v6"
 INTERACTIVE_V2 = "unicon/interactive@v4"
-# The request file of each workflow deploy's dev seed makes.
 REQUEST = "request.yaml"
 
 
@@ -65,25 +58,15 @@ def primitives() -> dict[str, PrimitiveDeclaration]:
     return {"unicon/exec": exec_declaration()}
 
 
-def folder(ref: str) -> Path:
-    return sibling("deploy", RUN_WORKFLOWS[ref])
-
-
 def document(ref: str) -> dict[str, Any]:
-    return load_mapping("the workflow", (folder(ref) / REQUEST).read_bytes())
-
-
-def test_the_fakes_classic_is_the_dev_seeds() -> None:
-    assert document(CLASSIC_V4) == CLASSIC_REQUEST
-    for name in ("diff/diff.py", "diff/program.yaml"):
-        assert CLASSIC[name] == (folder(CLASSIC_V4) / name).read_bytes()
+    return load_mapping("the workflow", (RUN_WORKFLOWS[ref] / REQUEST).read_bytes())
 
 
 def files(ref: str, extra: Mapping[str, bytes] | None = None) -> WorkflowFiles:
-    """The workflow's files in deploy's checkout, with `extra` added by
-    path, as a version's commit would hold them.
+    """The workflow's files, with `extra` added by path, as a version's
+    commit would hold them.
     """
-    top = folder(ref)
+    top = RUN_WORKFLOWS[ref]
     held = {
         str(path.relative_to(top)): path.read_bytes()
         for path in top.rglob("*")
@@ -106,7 +89,8 @@ def problems(
     given: dict[str, Any],
     ref: str = CLASSIC_V4,
 ) -> list[Problem]:
-    return checked(primitives, given, files(ref)).problems
+    found = checked(primitives, given, files(ref))
+    return [*found.problems, *found.refused]
 
 
 def refused(given: dict[str, Any]) -> list[Problem]:
@@ -387,7 +371,7 @@ def test_an_enum_port_takes_only_its_options(
     assert wired["message"].endswith(", not pascal.")
     assert path_text(typed["path"]) == "steps[1].with.language"
     assert typed["message"].startswith("This takes one of c, cpp, ")
-    assert typed["message"].endswith("ruby.")
+    assert typed["message"].endswith(f"{list(exec_declaration().languages)[-1]}.")
 
 
 @pytest.mark.parametrize(
@@ -1030,8 +1014,7 @@ def test_a_sum_or_a_max_over_the_programs_sizes_the_container(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:
     formed = primitives["unicon/exec"]
-    several = formed.for_step(("programs",), "unicon/exec")
-    assert isinstance(several, PrimitiveDeclaration)
+    several = formed.for_step(("programs",))
     exec_ = formed
     programs: dict[str, dict[str, int | Decimal]] = {
         "entrant": {"cpu_time_limit": 1, "memory_limit": 1024},
@@ -1045,7 +1028,7 @@ def test_a_sum_or_a_max_over_the_programs_sizes_the_container(
         "time_ms": 16000,
         "memory_mb": 2112,
         "pids": 1056,
-        "output_mb": 512,
+        "output_mb": 1536,
         "gpus": 0,
         "gpu_memory_mb": 0,
     }
@@ -1064,8 +1047,7 @@ def test_a_sum_or_a_max_over_the_programs_sizes_the_container(
     assert (asked["gpus"], asked["gpu_memory_mb"]) == (2, 4000)
     assert several.limits is not None
     assert several.item_limits({}) == several.limits.as_mapping()
-    one = exec_.for_step(("program", "language", "cpu_time_limit", "memory_limit"), "unicon/exec")
-    assert isinstance(one, PrimitiveDeclaration)
+    one = exec_.for_step(("program", "language", "cpu_time_limit", "memory_limit"))
     sized = one.item_limits({"cpu_time_limit": 10, "memory_limit": 2048})
     assert (sized["time_ms"], sized["memory_mb"]) == (23000, 2304)
     assert (sized["gpus"], sized["gpu_memory_mb"]) == (0, 0)
@@ -1093,25 +1075,28 @@ def test_a_limit_is_the_largest_of_its_time_sources_whose_input_is_given(
 ) -> None:
     formed = primitives["unicon/exec"]
     one = formed.for_step(
-        ("program", "language", "cpu_time_limit", "wall_time_limit", "memory_limit"), "unicon/exec"
+        ("program", "language", "cpu_time_limit", "wall_time_limit", "memory_limit")
     )
-    several = formed.for_step(("programs",), "unicon/exec")
-    assert isinstance(one, PrimitiveDeclaration) and isinstance(several, PrimitiveDeclaration)
+    several = formed.for_step(("programs",))
 
     def time_ms(values: dict[str, int]) -> object:
         return one.item_limits({**values, "memory_limit": 256})["time_ms"]
 
-    assert time_ms({"cpu_time_limit": 2, "wall_time_limit": 10}) == 13000
+    assert time_ms({"cpu_time_limit": 2, "wall_time_limit": 10}) == 12000
     assert time_ms({"cpu_time_limit": 10, "wall_time_limit": 10}) == 23000
-    assert time_ms({"wall_time_limit": 10}) == 13000
+    assert time_ms({"wall_time_limit": 10}) == 12000
     assert time_ms({}) == 7000
     programs: dict[str, dict[str, int | Decimal]] = {
         "entrant": {"cpu_time_limit": 3, "memory_limit": 256},
         "judge": {"wall_time_limit": 10, "memory_limit": 256},
     }
     sized = several.item_limits({}, programs)
-    assert sized["time_ms"] == 26000
+    assert sized["time_ms"] == 24000
     del programs["judge"]["wall_time_limit"]
+    assert several.item_limits({}, programs)["time_ms"] == 18000
+    # Written out, the wall limit a program has when it is left out reserves the same.
+    assert time_ms({"cpu_time_limit": 3}) == time_ms({"wall_time_limit": 7}) == 9000
+    programs["entrant"] = {"wall_time_limit": 7, "memory_limit": 256}
     assert several.item_limits({}, programs)["time_ms"] == 18000
 
 
@@ -1141,14 +1126,46 @@ def test_a_step_giving_one_forms_inputs_checks_as_that_form(
     assert resolved.limits is not None and resolved.limits.time_ms == 7000
 
 
-def test_a_step_giving_inputs_of_no_one_form_is_refused(
+@pytest.mark.parametrize(
+    ("given", "refused"),
+    [
+        (
+            {
+                "program": ["${{ inputs.code }}"],
+                "language": "python",
+                "memory_limit": 64,
+                "speed": 3,
+            },
+            [(("speed",), "unicon/exec has no input called speed. Remove it.")],
+        ),
+        (
+            {"program": ["${{ inputs.code }}"], "language": "cobol", "cpu_time_limit": 2},
+            [
+                (("memory_limit",), "unicon/exec needs a value for its input memory_limit."),
+                (("language",), "This takes one of"),
+            ],
+        ),
+        (
+            {},
+            [
+                ((name,), f"unicon/exec needs a value for its input {name}.")
+                for name in ("program", "language", "memory_limit")
+            ],
+        ),
+    ],
+)
+def test_a_step_is_refused_at_each_input_it_lacks_or_makes_up(
     primitives: dict[str, PrimitiveDeclaration],
+    given: dict[str, Any],
+    refused: list[tuple[tuple[str, ...], str]],
 ) -> None:
-    words = (
-        "The step's inputs fit no form of unicon/exec. "
-        "Give every required input of one form and no input it lacks: "
-        "one (environment, program, language, memory_limit), programs (programs), "
-        "build (environment, language)."
-    )
-    neither = {"steps": [{"id": "run", "use": "unicon/exec"}]}
-    assert problems(primitives, neither) == [{"path": ("steps", 0, "use"), "message": words}]
+    """The form its inputs are closest to is the one it is checked as, so what
+    else is wrong is told too."""
+    request = {
+        "inputs": {"code": "folder"},
+        "steps": [{"id": "run", "use": "unicon/exec", "with": given}],
+    }
+    found = problems(primitives, request)
+    assert [each["path"] for each in found] == [("steps", 0, "with", *at) for at, _ in refused]
+    for each, (_, words) in zip(found, refused, strict=True):
+        assert each["message"].startswith(words)

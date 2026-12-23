@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { $api, queryView } from '@/api/query';
-import type { Submission } from '@/api/types';
+import type { Submission } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Checkbox } from '@/ui/Checkbox';
 import { PageLink } from '@/ui/PageLink';
@@ -8,9 +8,7 @@ import { lookOf } from '@/ui/statuses';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { formatDateTime } from '@/lib/time';
-import { useLiveConnected, useLiveRefused } from '@/live';
-import { serverNow } from '@/lib/time';
-import { justFinished, newestFirst, pollEvery, resultLine } from './grading';
+import { justFinished, newestFirst, readAgainIn, resultLine } from './grading';
 import { SubmissionStatus } from './SubmissionStatus';
 import { submissionHref } from './submission-param';
 import { useMarks, type MarkState } from './use-marks';
@@ -18,11 +16,9 @@ import tableClasses from '@/ui/table.module.css';
 import classes from './submit.module.css';
 
 /**
- * What a screen reader is told as the list is read again: each submission
- * whose grading has just finished, with its status. The table changes in
- * place, which a screen reader does not say on its own. The last read is
- * kept in state and compared as the component renders, so nothing is said on
- * the first read.
+ * The table changes in place, which a screen reader does not say on its own.
+ * The last read is kept in state and compared as the component renders, so
+ * nothing is said on the first read.
  */
 function useJustFinished(submissions: Submission[] | undefined): string {
   const [previous, setPrevious] = useState(submissions);
@@ -49,13 +45,9 @@ function useJustFinished(submissions: Submission[] | undefined): string {
 }
 
 /**
- * The caller's own submissions of the task, newest first, each with where its
- * grading stands and what it came to (`resultLine`): read again while any
- * is still being graded, soon at first and less often the longer it waits (`pollEvery`),
- * and once a minute while the live stream tells the page, so a queued one
- * moves on to its outcome without a reload. The server answers with the
- * caller's own alone. On a task a marked leaderboard covers, each also has the
- * row's mark on it, a toggle until the row's close.
+ * The server answers with the caller's own alone. On a task a marked
+ * leaderboard covers, each also has the entrant's mark on it, a toggle until the
+ * task closes for them.
  */
 export function SubmissionList({
   org,
@@ -66,19 +58,16 @@ export function SubmissionList({
   org: string;
   contest: string;
   task: string;
-  /** Whether the task page says the reader's row may mark submissions here. */
+  /** Whether the task page says the reader's entrant may mark submissions here. */
   marked: boolean;
 }) {
-  const live = useLiveConnected();
-  const refused = useLiveRefused();
   const view = queryView(
     $api.useQuery(
       'get',
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/submissions',
       { params: { path: { org, contest, task } } },
       {
-        refetchInterval: (query) =>
-          pollEvery(query.state.data, serverNow(), live, refused),
+        refetchInterval: (query) => readAgainIn(query.state.data),
       },
     ),
   );
@@ -99,13 +88,10 @@ export function SubmissionList({
   );
 }
 
-/**
- * How many submissions the row has marked of the most it may, until when,
- * and why a mark was refused. A team's members share the one set.
- */
+/** A team's members share the one set of marks. */
 function MarksSummary({ state }: { state: Extract<MarkState, { kind: 'held' }> }) {
   const { marks, refusal } = state;
-  const until = formatDateTime(new Date(marks.closes_at));
+  const until = formatDateTime(marks.closes_at);
   return (
     <>
       <BodyText tone="secondary">
@@ -122,7 +108,7 @@ function MarksSummary({ state }: { state: Extract<MarkState, { kind: 'held' }> }
   );
 }
 
-/** A submission's mark: a toggle until the row's close, then whether it is marked. */
+/** A submission's mark: a toggle until the task closes for the entrant, then whether it is marked. */
 function MarkCell({
   state,
   number,
@@ -156,40 +142,42 @@ function Listed({
   }
 
   return (
-    <table
-      className={`${tableClasses.table} ${tableClasses.compact}`}
-      aria-label="Your submissions"
-    >
-      <thead>
-        <tr>
-          <th scope="col">Submission</th>
-          <th scope="col">Submitted</th>
-          <th scope="col">Status</th>
-          <th scope="col">Result</th>
-          {marks.kind === 'held' && <th scope="col">Mark</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {newestFirst(submissions).map((submission) => (
-          <tr key={submission.number}>
-            <th scope="row">
-              <PageLink to={submissionHref(submission.number)}>
-                #{submission.number}
-              </PageLink>
-            </th>
-            <td>{formatDateTime(new Date(submission.submitted_at))}</td>
-            <td>
-              <SubmissionStatus grading={submission.grading} />
-            </td>
-            <td>{resultLine(submission.grading)}</td>
-            {marks.kind === 'held' && (
-              <td>
-                <MarkCell state={marks} number={submission.number} />
-              </td>
-            )}
+    <div className={tableClasses.scroll}>
+      <table
+        className={`${tableClasses.table} ${tableClasses.compact}`}
+        aria-label="Your submissions"
+      >
+        <thead>
+          <tr>
+            <th scope="col">Submission</th>
+            <th scope="col">Submitted</th>
+            <th scope="col">Status</th>
+            <th scope="col">Result</th>
+            {marks.kind === 'held' && <th scope="col">Mark</th>}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {newestFirst(submissions).map((submission) => (
+            <tr key={submission.number}>
+              <th scope="row">
+                <PageLink to={submissionHref(submission.number)}>
+                  #{submission.number}
+                </PageLink>
+              </th>
+              <td>{formatDateTime(submission.submitted_at)}</td>
+              <td>
+                <SubmissionStatus grading={submission.grading} />
+              </td>
+              <td>{resultLine(submission.grading)}</td>
+              {marks.kind === 'held' && (
+                <td>
+                  <MarkCell state={marks} number={submission.number} />
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -1,15 +1,13 @@
 import { useParams } from 'react-router';
 import { $api, queryView } from '@/api/query';
-import type { components } from '@/api/schema';
+import type { LeaderboardDiff as Diff, SubmissionChange as Change } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Page, PageHeader } from '@/ui/Page';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { ShownValue } from '@/ui/number/ShownValue';
 import { MISSING } from '@/ui/number/words';
 import { useContestParams } from '@/lib/route-params';
-
-type Diff = components['schemas']['LeaderboardDiff'];
-type Change = components['schemas']['SubmissionChange'];
+import { readWhile } from '@/lib/unfinished';
 
 const READ = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/regrades/{regrade}';
 
@@ -33,27 +31,41 @@ function Regrade({
   regrade: string;
 }) {
   const view = queryView(
-    $api.useQuery('get', READ, { params: { path: { org, contest, task, regrade } } }),
+    $api.useQuery(
+      'get',
+      READ,
+      { params: { path: { org, contest, task, regrade } } },
+      {
+        refetchInterval: ({ state: { data } }) =>
+          readWhile(data !== undefined && data.running > 0),
+      },
+    ),
   );
   return (
     <Loaded view={view}>
       {(data) => {
-        const boards = data.leaderboards;
+        const leaderboards = data.leaderboards;
         return (
           <Page>
             <PageHeader title="Regrade" />
             {data.running > 0 && (
               <BodyText tone="secondary">{`${String(data.running)} still running.`}</BodyText>
             )}
+            {data.failed > 0 && (
+              <BodyText>{`${String(data.failed)} failed on Unicon’s side.`}</BodyText>
+            )}
             {data.unread > 0 && (
               <BodyText tone="secondary">{`${String(data.unread)} cannot be compared.`}</BodyText>
             )}
-            {boards !== null && boards.length === 0 && (
+            {leaderboards !== null && leaderboards.length === 0 && (
               <BodyText tone="secondary">No leaderboard reads this task.</BodyText>
             )}
-            {boards !== null &&
-              boards.map((board) => (
-                <BoardDiff key={board.leaderboard} board={board} />
+            {leaderboards !== null &&
+              leaderboards.map((leaderboard) => (
+                <LeaderboardDiff
+                  key={leaderboard.leaderboard}
+                  leaderboard={leaderboard}
+                />
               ))}
             <Changes changed={data.changed} more={data.more_changed} />
           </Page>
@@ -63,23 +75,23 @@ function Regrade({
   );
 }
 
-function BoardDiff({ board }: { board: Diff }) {
-  if (board.unread) {
-    return <BodyText>{board.title} cannot be compared.</BodyText>;
+function LeaderboardDiff({ leaderboard }: { leaderboard: Diff }) {
+  if (leaderboard.unread) {
+    return <BodyText>{leaderboard.title} cannot be compared.</BodyText>;
   }
   return (
-    <table aria-label={board.title}>
-      <caption>{board.title}</caption>
+    <table aria-label={leaderboard.title}>
+      <caption>{leaderboard.title}</caption>
       <tbody>
-        {board.rows.map((row) => (
-          <tr key={row.row.entrant}>
-            <td>{row.row.name === '' ? MISSING : row.row.name}</td>
+        {leaderboard.rows.map((row) => (
+          <tr key={row.entrant.id}>
+            <td>{row.entrant.name === '' ? MISSING : row.entrant.name}</td>
             <td>
               {moved(row.place_before, row.place_after)}
               {row.regrading.length > 0 ? ' regrading' : ''}
             </td>
             {row.cells.map((cell) => {
-              const decimals = board.headers.find(
+              const decimals = leaderboard.headers.find(
                 (header) => header.name === cell.column,
               )?.decimals;
               return (
@@ -138,14 +150,13 @@ function BeforeAfter({
   );
 }
 
-/** Each submission whose values changed. */
 function Changes({ changed, more }: { changed: Change[]; more: number }) {
   if (changed.length === 0 && more === 0) return null;
   return (
     <ul aria-label="Changed submissions">
       {changed.map((item) => (
-        <li key={item.number}>
-          {`Submission ${String(item.number)}`}
+        <li key={item.grading}>
+          {`Submission ${String(item.number)} by ${item.entrant.name === '' ? MISSING : item.entrant.name}`}
           {item.values.map((value) => (
             <span key={value.name}>
               {` ${value.name} `}

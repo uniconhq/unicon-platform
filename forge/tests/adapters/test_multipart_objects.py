@@ -8,21 +8,22 @@ from urllib.parse import parse_qs, urlsplit
 from botocore.response import StreamingBody
 from botocore.stub import Stubber
 
-from forge.adapters.objects.s3 import S3Objects, StorageConfig
+from forge.adapters.objects.s3 import S3Objects
 from forge.port.objects import Part
+from forge.settings import S3Settings
 
 
 def store() -> S3Objects:
     return S3Objects(
-        StorageConfig(
+        S3Settings(
             endpoint="http://storage.test",
             region="garage",
             access_key="test",
             secret_key="test",
             results_bucket="results",
-            machine_url="http://machine.test",
-            public_url="http://browser.test",
-        )
+        ),
+        public_url="http://browser.test",
+        machine_url="http://machine.test",
     )
 
 
@@ -40,7 +41,7 @@ async def test_the_upload_bucket_paging_etags_and_public_signer() -> None:
                 "NextPartNumberMarker": 1,
                 "Parts": [{"PartNumber": 1, "ETag": '"first"', "Size": 5}],
             },
-            {**params, "UploadId": "upload", "PartNumberMarker": 0},
+            {**params, "UploadId": "upload"},
         )
         stub.add_response(
             "list_parts",

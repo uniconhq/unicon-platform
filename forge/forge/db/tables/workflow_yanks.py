@@ -1,4 +1,4 @@
-"""A workflow version's withdrawal from new use, keyed by its stable forge id."""
+"""A workflow version's withdrawal from new use, keyed by the git host's stable id for it."""
 
 from datetime import datetime
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { renderWithProviders } from '@/test/render';
 import { SessionProvider } from '@/session';
@@ -24,6 +24,19 @@ describe('AppShell', () => {
     expect(screen.queryByRole('navigation', { name: 'Sections' })).toBeNull();
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
     expect(screen.getByText('page content')).toBeInTheDocument();
+  });
+
+  it('says the browser is offline for as long as it is', async () => {
+    renderShell(<p>page content</p>);
+    await screen.findByText('unicon');
+    expect(screen.queryByText(/You are offline/)).toBeNull();
+
+    act(() => void window.dispatchEvent(new Event('offline')));
+    expect(screen.getByText(/You are offline/)).toHaveTextContent(
+      'What you send goes when the connection is back; the deadline still counts.',
+    );
+    act(() => void window.dispatchEvent(new Event('online')));
+    expect(screen.queryByText(/You are offline/)).toBeNull();
   });
 
   it('starts the tab order with a way past the navigation', async () => {

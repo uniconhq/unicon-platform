@@ -1,16 +1,6 @@
 """Every error the package raises to its callers. Each carries a stable `code`
 a client can switch on and a `detail` written for a person; `extra` holds any
 structured members of the refusal.
-
-`PortError` is what the port fails with, in five ways and no others:
-`NotFound`, `Forbidden`, `Conflict`, `Rejected` and `Unavailable`.
-`Misconfigured` is a `Rejected` with its own code, because the platform's own
-registration being refused is not something a user can act on. `NotReady`
-is what a readiness check fails with. Everything else is a `ServiceError`,
-raised by the services.
-
-One raised inside an adapter speaks of hosts, repos and paths, so a person
-is told its code's fixed sentence instead (`said`).
 """
 
 from typing import Any
@@ -25,19 +15,24 @@ class UniconError(Exception):
         self.extra: dict[str, Any] = extra
 
 
+def refuse(refused: UniconError | None) -> None:
+    if refused is not None:
+        raise refused
+
+
+def reason_of(refused: UniconError | None) -> str | None:
+    return refused.detail if refused is not None else None
+
+
 class PortError(UniconError):
     """A failure of the host behind the port."""
 
 
 class NotFound(PortError):
-    """The thing named does not exist."""
-
     code = "not_found"
 
 
 class Forbidden(PortError):
-    """The identity the call was made under may not do this."""
-
     code = "forbidden"
 
 
@@ -60,13 +55,11 @@ class Misconfigured(Rejected):
     client registration or redirect.
     """
 
-    code = "forge_misconfigured"
+    code = "forgejo_misconfigured"
 
 
 class Unavailable(PortError):
-    """The host did not answer, after the retries the implementation makes."""
-
-    code = "forge_unavailable"
+    code = "forgejo_unavailable"
 
 
 class NotReady(UniconError):
@@ -82,8 +75,6 @@ class ServiceError(UniconError):
 
 
 class InvalidName(ServiceError):
-    """A name breaks the character or length rule."""
-
     code = "invalid_name"
 
 
@@ -116,8 +107,6 @@ class SignInInvalid(ServiceError):
 
 
 class SignInDenied(ServiceError):
-    """The user declined on the host's consent page."""
-
     code = "sign_in_denied"
 
 
@@ -129,13 +118,10 @@ class SoleAdmin(ServiceError):
     code = "sole_admin"
 
 
-class ContestantConflict(ServiceError):
-    """The user is a member of an entrant in the contests in `contests`,
-    pending or approved, and nobody is an organiser and a contestant of one
-    contest.
-    """
+class EntrantConflict(ServiceError):
+    """Nobody is an organiser and an entrant of one contest."""
 
-    code = "contestant_conflict"
+    code = "entrant_conflict"
 
 
 class WorkflowOwner(ServiceError):
@@ -148,42 +134,28 @@ class WorkflowOwner(ServiceError):
 
 class InvalidPath(ServiceError):
     """A file path that is not a plain relative path inside a contest or a
-    task: empty, absolute, with an empty, `.` or `..` segment, or with a
-    character a URL or git reads as something else. `path` names it.
+    task, with a character a URL or git reads as something else, or with a
+    name longer than Linux takes.
     """
 
     code = "invalid_path"
 
 
 class ReservedPath(ServiceError):
-    """A save writes a file only forge writes, from the task's request.
-    `paths` lists each path it tried.
-    """
-
     code = "reserved_path"
 
 
 class AdminOnly(ServiceError):
-    """A manager's save changes settings that belong to the scope's admin.
-    `keys` names each one: a top-level key of the settings file, or a whole
-    file such as `statement.md`.
-    """
+    """A manager's save changes settings that belong to the scope's admin."""
 
     code = "admin_only"
 
 
 class ConfirmationRequired(ServiceError):
     """An action that asks first was sent without its confirmation, and
-    nothing changed; the detail is the words to show. A release of a task's
-    results, or a take-back, carries `action`, which one. A save during a
-    running contest would publish. `changes` lists what
-    would change how the task grades, in words a person reads, `regrades`
-    how many submissions the save would grade again once its save is
-    checked, and `results_change`, `summary`, `runs_again`,
-    `scores` and `reading` what it does (`domain.save_effect`), and `asked`
-    the head and latest publication it was worked out from; the same save
-    sent again with the confirmation and `asked` publishes it while neither
-    has moved.
+    nothing changed; the detail is the words to show. For a save, `asked` is
+    a digest of the question; the same save sent again with the confirmation
+    and `asked` publishes it while the question is still the same.
     """
 
     code = "confirmation_required"
@@ -194,46 +166,28 @@ class ConfirmationRequired(ServiceError):
 
 
 class RegistrationRefused(ServiceError):
-    """A registration the contest's rules turn away. Each rule has an error of
-    its own below, and its `code` says which, so a page can say what happened.
-    """
+    """A registration the contest's rules turn away."""
 
 
 class RegistrationClosed(RegistrationRefused):
-    """The contest's registration window is not open."""
-
     code = "registration_closed"
 
 
-class IsStaff(RegistrationRefused):
-    """The user holds a role at the contest, at one of its tasks or at its org,
-    and nobody is an organiser and a contestant of one contest.
-    """
+class IsOrganiser(RegistrationRefused):
+    """Nobody is an organiser and an entrant of one contest."""
 
-    code = "is_staff"
+    code = "is_organiser"
 
 
 class AlreadyRegistered(RegistrationRefused):
-    """The user is in an entrant of the contest already, whatever became of
-    it.
-    """
-
     code = "already_registered"
 
 
 class InviteRequired(RegistrationRefused):
-    """No way of the contest's lets the user in, and the only ones that would
-    are for people an organiser invited.
-    """
-
     code = "invite_required"
 
 
 class WrongInviteCode(RegistrationRefused):
-    """A sign-up of the contest's would let the user in with its code, and the
-    one given, if any, is not it.
-    """
-
     code = "wrong_invite_code"
 
 
@@ -246,41 +200,24 @@ class DomainNotAllowed(RegistrationRefused):
 
 
 class ContestFull(RegistrationRefused):
-    """Every place the contest's capacity allows is taken: as many entrants
-    as it holds are pending or approved.
-    """
+    """As many entrants as the contest holds are pending or approved."""
 
     code = "contest_full"
 
 
 class InvalidMessage(ServiceError):
-    """An announcement's or a clarification's title or text that is empty or
-    too long. `field` names which.
-    """
-
     code = "invalid_message"
 
 
 class WrongStatus(ServiceError):
-    """A decision the thing's status does not allow, such as approving a
-    registration already rejected or cancelling a grading that is done.
-    `current` is the status it has.
-    """
-
     code = "wrong_status"
 
 
 class InvalidReason(ServiceError):
-    """A rejection, or a grading's cancel, without a reason the contestant
-    can read, or with one longer than the limit.
-    """
-
     code = "invalid_reason"
 
 
 class InvalidExtension(ServiceError):
-    """A time extension below nothing or above the most one may be."""
-
     code = "invalid_extension"
 
 
@@ -293,26 +230,41 @@ class InvalidMark(ServiceError):
     code = "invalid_mark"
 
 
+class MarkChanged(ServiceError):
+    """Someone else entered or cleared this mark since the caller read it.
+    `mark` is what it is now, none when cleared."""
+
+    code = "mark_changed"
+
+
+class AnnouncementChanged(ServiceError):
+    """Someone else changed the announcement since the caller read it. `now`
+    is the title and text it has now."""
+
+    code = "announcement_changed"
+
+
+class OrgChanged(ServiceError):
+    """Someone else changed the org's display name or description since the
+    caller read them. `now` is what they are now."""
+
+    code = "org_changed"
+
+
 class SubmitRefused(ServiceError):
     """An upload or a submit the task's rules turn away before anything is
-    written. Each rule has an error of its own below, and its `code` says
-    which, so a page can say what happened and, where one applies, the limit.
+    written.
     """
 
 
 class TaskClosed(SubmitRefused):
-    """The task takes no submissions from this row now: the task's close
-    plus the row's extension on it has passed. `reason` is `closed`.
-    """
+    """The task's close plus the entrant's extension on it, `closed_at`, has
+    passed."""
 
     code = "task_closed"
 
 
 class TaskWithdrawn(SubmitRefused):
-    """The task was withdrawn from its contest, so it takes no submissions;
-    its organisers may put it back.
-    """
-
     code = "task_withdrawn"
 
 
@@ -328,39 +280,35 @@ class TakeOutChanged(ServiceError):
 
 class TakeOutRefused(ServiceError):
     """A task cannot be taken out of its contest by the platform as things
-    stand, for the reason in `detail`: a leaderboard names it, or the
-    contest's settings are written in a way that cannot be edited line by
-    line.
+    stand, for the reason in `detail`: a leaderboard reads it, the contest's
+    settings do not list it, or it holds a submission the platform has no
+    record of.
     """
 
     code = "take_out_refused"
 
 
 class Archived(SubmitRefused):
-    """The contest is archived: its tasks are kept for reading and take no
-    submissions.
-    """
-
     code = "archived"
 
 
 class NotApproved(SubmitRefused):
-    """The person is in no approved entrant of the task's contest."""
-
     code = "not_approved"
 
 
 class SubmissionLimit(SubmitRefused):
-    """The contestant has made every submission the task allows. `limit` is
-    how many that is.
-    """
-
     code = "submission_limit"
 
 
+class SubmissionUnanswered(Unavailable):
+    """Whether the submission was made is not known. The same submit sent
+    again finds it, or makes it."""
+
+    code = "submission_unanswered"
+
+
 class RateLimited(SubmitRefused):
-    """The contestant submitted as often as the task's rate allows within its
-    window. `rate` is the rate, such as `1 per 30s`, and `retry_at` the first
+    """`rate` is the rate, such as `1 per 30s`, and `retry_at` the first
     instant another submission is taken, in ISO 8601.
     """
 
@@ -368,10 +316,8 @@ class RateLimited(SubmitRefused):
 
 
 class TooLarge(SubmitRefused):
-    """A file, or the submission as a whole, is larger than the task allows.
-    `limit` is the most allowed in bytes, `input` the input whose limit it
-    is, or none for the task's limit on a whole submission, and `part` the
-    part of that input, or none when no part was named.
+    """`input` is the input whose limit it is, or none for the task's limit on
+    a whole submission.
     """
 
     code = "too_large"
@@ -380,7 +326,7 @@ class TooLarge(SubmitRefused):
 class UploadNotYours(SubmitRefused):
     """An upload named is not one this person made for this task. One that
     does not exist is answered the same way, so the answer says nothing
-    about anyone else's. `uploads` lists each id refused.
+    about anyone else's.
     """
 
     code = "upload_not_yours"
@@ -388,54 +334,35 @@ class UploadNotYours(SubmitRefused):
 
 class UploadNotReady(SubmitRefused):
     """An upload named is not a complete, checked file that no submission has
-    used yet: its bytes have not all arrived, what arrived is not what was
-    declared, or it was submitted already. `uploads` lists each id refused.
+    used yet.
     """
 
     code = "upload_not_ready"
 
 
 class UploadLimit(SubmitRefused):
-    """The person holds as many uploads for the task as one person may before
-    a submit uses them: `limit` of them, or `bytes` declared by them
-    together. An upload stops counting once a submit uses it, and goes two
-    days after it was asked for.
+    """An upload stops counting once a submit uses it, and goes two days
+    after it was asked for.
     """
 
     code = "upload_limit"
 
 
 class InvalidInputs(SubmitRefused):
-    """What was given does not fit the task's contestant inputs. `errors`
-    lists each problem as `{"input", "message"}`, `input` being the id of
-    the input it is about.
-    """
+    """`errors` lists each problem as `{"input", "message"}`."""
 
     code = "invalid_inputs"
 
 
 class PublicFileTooLarge(ServiceError):
-    """A file a task shows its readers is larger than the platform serves
-    of it to a reader. `limit` is the most served, in bytes.
-    """
-
     code = "public_file_too_large"
 
 
 class InvalidIdempotencyKey(ServiceError):
-    """A submit's idempotency key is missing or not the short random text a
-    browser makes once per submit.
-    """
-
     code = "invalid_idempotency_key"
 
 
 class InvalidInvite(ServiceError):
-    """An invite that cannot be made as asked: naming both a username and an
-    address or neither, an address that is not one, a lifetime out of range,
-    or a grant that does not fit its scope.
-    """
-
     code = "invalid_invite"
 
 
@@ -449,18 +376,13 @@ class AlreadyInvited(ServiceError):
 
 class InviteLimit(ServiceError):
     """An invite made or mailed again too often: an org past its invites for
-    the day, or an invite mailed again within minutes. `retry_at` is when to
-    ask again, in ISO 8601.
+    the day, or an invite mailed again within minutes.
     """
 
     code = "invite_limit"
 
 
 class InviteExpired(ServiceError):
-    """The invite's lifetime is over, so it can be neither accepted nor
-    declined.
-    """
-
     code = "invite_expired"
 
 
@@ -473,16 +395,10 @@ class EntrantsAlone(ServiceError):
 
 
 class InvalidEntrantName(ServiceError):
-    """An entrant's name that is empty, too long, or not printable."""
-
     code = "invalid_entrant_name"
 
 
 class EntrantNameRequired(ServiceError):
-    """The contest's entrants may be more than one person, so a new one needs
-    a name.
-    """
-
     code = "entrant_name_required"
 
 
@@ -494,7 +410,7 @@ class EntrantNameTaken(ServiceError):
 
 class EntrantFull(ServiceError):
     """The entrant's members and the people invited into it already reach
-    what the contest's settings allow. `limit` is that many.
+    what the contest's settings allow.
     """
 
     code = "entrant_full"
@@ -510,18 +426,14 @@ class InEntrant(ServiceError):
 
 
 class RosterLocked(ServiceError):
-    """The entrant's roster has locked, at the contest's start or at the
-    entrant's first submission as the contest says, or the contest has
-    ended: from then on only organisers change who is in it.
-    """
+    """From then on only organisers change who is in it."""
 
     code = "roster_locked"
 
 
 class EntrantIncomplete(ServiceError):
     """The entrant has fewer members than the contest's `entrants.fewest`, so
-    it is neither approved nor takes submissions. `fewest` is how many it
-    needs and `members` how many it has.
+    it is neither approved nor takes submissions.
     """
 
     code = "entrant_incomplete"
@@ -544,10 +456,6 @@ class EntrantHasSubmissions(ServiceError):
 
 
 class EntrantChanged(ServiceError):
-    """The person's entrant changed while what they asked for was being done,
-    so it is asked again.
-    """
-
     code = "entrant_changed"
 
 
@@ -559,16 +467,10 @@ class MarksOff(ServiceError):
 
 
 class MarksFrozen(ServiceError):
-    """The row's close on the task has passed, so its marks are frozen."""
-
     code = "marks_frozen"
 
 
 class MarkLimit(ServiceError):
-    """The row holds as many marks on the task as it may. `limit` is that
-    many.
-    """
-
     code = "mark_limit"
 
 
@@ -591,7 +493,6 @@ def said(error: UniconError) -> str:
 
 
 def _from_adapter(error: BaseException) -> bool:
-    """Whether `error` was raised inside `forge.adapters`."""
     trace = error.__traceback__
     if trace is None:
         return False

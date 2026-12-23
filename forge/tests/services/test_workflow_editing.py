@@ -1,10 +1,5 @@
-"""Editing a workflow after it is made: its draft read with the token a
-save carries, a save as the person with the conflict check, a version made
-only of a draft that checks and never changed after, a definition checked
-on its own, who reads it and who versions it, a read at a version as a
-named user, a copy at a version, the workflows a person may
-read, the newest version a task's notice names, and a version checked
-against the files of its own commit.
+"""Editing a workflow after it is made: its draft, saves and versions, who
+reads it, copies, and the workflows a person may read.
 """
 
 import copy
@@ -24,9 +19,10 @@ from forge.domain.sessions import Session
 from forge.domain.workflow_definition import VALUES_FILE, parse_workflow_ref
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
-from forge.services import primitives, workflows
-from forge.testing import CLASSIC, RUN_WORKFLOWS, request_of, workflow_files
-from tests.conftest import sibling
+from forge.services import workflows
+from forge.services.publications import primitives
+from forge.testing import CLASSIC, request_of, workflow_files
+from tests.conftest import RUN_WORKFLOWS
 from tests.services.conftest import Acme, signed_in
 
 REQUEST = request_of(CLASSIC)
@@ -34,7 +30,6 @@ REQUEST = request_of(CLASSIC)
 
 
 def _changed(change: Any) -> dict[str, Any]:
-    """A copy of `REQUEST` that `change` has changed."""
     request = copy.deepcopy(REQUEST)
     change(request)
     return request
@@ -227,6 +222,25 @@ async def test_a_check_names_what_a_draft_save_refuses(setup: Setup, acme: Acme)
     found = await workflows.check(setup, bob, listed)
 
     assert {"path": ("steps", 0, "with", "entry", 0), "message": REFERENCE_IN_LIST} in found
+
+
+async def test_more_packages_than_a_language_takes_are_refused_by_a_check_and_a_version(
+    setup: Setup, acme: Acme
+) -> None:
+    bob = await _own(setup, acme)
+    draft = await workflows.read_draft(setup, bob, "bob", "tuned")
+    packages = [f"p{number}" for number in range(101)]
+    many = _changed(lambda r: r.update(environment={"python": {"packages": packages}}))
+    refusal = {
+        "path": ("environment", "python", "packages"),
+        "message": "Python takes at most 100 packages. Name fewer.",
+    }
+
+    assert await workflows.check(setup, bob, many) == (refusal,)
+    await workflows.save(setup, bob, "bob", "tuned", many, draft.token)
+    with pytest.raises(InvalidDefinition) as refused:
+        await workflows.create_version(setup, bob, "bob", "tuned", "v1")
+    assert refused.value.errors == [refusal]
 
 
 async def test_a_unit_on_an_input_that_is_no_number_is_refused_by_a_check_and_a_version(
@@ -486,7 +500,7 @@ async def test_the_list_leaves_other_peoples_public_workflows_to_the_marketplace
     listed = await workflows.listing(setup, bob)
 
     assert [(item.owner, item.name) for item in listed] == [("bob", "tuned")]
-    assert await workflows.read_version(setup, bob, "unicon/classic@v6")
+    await workflows.read_version(setup, bob, "unicon/classic@v6")
 
 
 async def test_the_palette_lists_exec_alone_and_a_step_naming_a_version_of_it_is_refused(
@@ -565,8 +579,7 @@ async def test_a_create_of_a_name_left_unmarked_finishes_it(setup: Setup, acme: 
 
 
 def _held(folder: Path) -> dict[str, bytes]:
-    """A workflow's files in deploy's dev seed, its request built
-    into `main.yml`."""
+    """A workflow's files, its request built into `main.yml`."""
     held = {
         str(path.relative_to(folder)): path.read_bytes()
         for path in folder.rglob("*")
@@ -581,7 +594,7 @@ async def test_a_built_in_run_workflow_versions_with_its_own_files(
 ) -> None:
     bob = await _own(setup, acme)
     repo = acme.fake.state.repos[("bob", "tuned.workflow")]
-    held = _held(sibling("deploy", RUN_WORKFLOWS[ref]))
+    held = _held(RUN_WORKFLOWS[ref])
     checked = acme.fake.state.commit(repo, held, "copy", 8)
 
     assert await workflows.create_version(setup, bob, "bob", "tuned", "v1") == "v1"
@@ -598,7 +611,7 @@ async def test_a_built_in_run_workflow_versions_with_its_own_files(
 async def test_a_manifest_over_the_largest_size_is_refused_unread(setup: Setup, acme: Acme) -> None:
     bob = await _own(setup, acme)
     repo = acme.fake.state.repos[("bob", "tuned.workflow")]
-    held = _held(sibling("deploy", RUN_WORKFLOWS["unicon/classic@v6"]))
+    held = _held(RUN_WORKFLOWS["unicon/classic@v6"])
     held["diff/program.yaml"] = b"#" * (MAX_MANIFEST + 1)
     acme.fake.state.commit(repo, held, "copy", 8)
 
@@ -616,7 +629,7 @@ async def test_a_run_workflows_path_its_commit_lacks_is_refused_by_a_version_alo
     setup: Setup, acme: Acme
 ) -> None:
     bob = await _own(setup, acme)
-    held = _held(sibling("deploy", RUN_WORKFLOWS["unicon/classic@v6"]))
+    held = _held(RUN_WORKFLOWS["unicon/classic@v6"])
     repo = acme.fake.state.repos[("bob", "tuned.workflow")]
     acme.fake.state.commit(
         repo,
@@ -647,7 +660,7 @@ async def test_a_manifest_listed_but_not_read_as_a_file_is_refused_at_its_port(
     """As a symbolic link the host listed anyway would be."""
     bob = await _own(setup, acme)
     repo = acme.fake.state.repos[("bob", "tuned.workflow")]
-    held = _held(sibling("deploy", RUN_WORKFLOWS["unicon/classic@v6"]))
+    held = _held(RUN_WORKFLOWS["unicon/classic@v6"])
     acme.fake.state.commit(repo, held, "copy", 8)
 
     read = acme.fake.workflows.read_workflow_at

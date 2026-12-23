@@ -1,0 +1,207 @@
+"""The task as a save would publish it, worked out of what `load` read: every
+refusal, its plan and the files to write.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime
+
+from forge.domain.ci_files.task_file import TaskFacts, build_task
+from forge.domain.content import WrittenEdit, blob_id
+from forge.domain.definitions import STATEMENT_FILE, State, TaskDefinition
+from forge.domain.leaderboard_task_check import Scored, across, leaderboards_of
+from forge.domain.release import reveal_of
+from forge.domain.run_task import ShownUnder, openness, shown_under, unreleased
+from forge.domain.uploads import ATTRIBUTES_FILE, attributes_text, upload_info
+from forge.domain.yaml_models import Path, Problem
+from forge.services.publications import planning
+from forge.services.publications.planning import PlannedTask, SaveRules, TaskFiles
+from forge.services.tasks.save.load import CheckInputs, History, Loaded
+
+RUNS_UNREAD = (
+    "Unicon cannot work out the live publication's runs again, so this save cannot keep what "
+    "entrants give the same. Ask Unicon's operators."
+)
+
+
+def check(inputs: CheckInputs) -> PlannedTask | list[Problem]:
+    """The task planned, or everything a save refuses it for."""
+    history, definition = inputs.history, inputs.sources.definition
+    if definition is None or inputs.sources.workflow is None:
+        return planning.plan(inputs.sources)
+    if refused := _withdrawn(inputs) or _moved(inputs):
+        return refused
+    if history.live is not None and history.planned is None:
+        return [Problem(path=(), message=RUNS_UNREAD)]
+    return planning.plan(
+        inputs.sources,
+        SaveRules(
+            previous=history.planned.task if history.planned is not None else None,
+            submitted=inputs.submitted,
+            problems=(*_unwritten_statement(inputs), *_leaderboard_reads(history, definition)),
+        ),
+    )
+
+
+def files_to_write(loaded: Loaded, planned: PlannedTask | list[Problem]) -> dict[str, WrittenEdit]:
+    """The save's own edits, and each of forge's files that changes. A draft
+    keeps the lock its head was prepared with."""
+    files = loaded.check.sources.files
+    facts = (
+        planned.facts if isinstance(planned, PlannedTask) else TaskFacts(lock=loaded.at_head.lock)
+    )
+    written = dict(files.written)
+    for path, content in build_task(loaded.check.sources.request, facts).items():
+        held = files.head.tokens.get(path)
+        if held != (blob_id(content) if content is not None else None):
+            written[path] = WrittenEdit(content, held)
+    if written and (listing := _upload_listing(TaskFiles(files.head, written, files.read))):
+        written[ATTRIBUTES_FILE] = listing
+    return written
+
+
+def _upload_listing(files: TaskFiles) -> WrittenEdit | None:
+    """Names every upload the task holds after the change, so a job's
+    checkout gets the files themselves and not their pointers. None when the
+    list stays the same and the change writes no upload, since Forgejo stores
+    an upload written while the list names its path as a pointer to its
+    pointer, and the list is taken out and put back around the files only when
+    the change carries it.
+    """
+    uploads = {
+        path
+        for path in files.tokens()
+        if path != ATTRIBUTES_FILE
+        and (content := files.content(path)) is not None
+        and upload_info(content) is not None
+    }
+    listed = attributes_text(uploads) if uploads else None
+    held = files.head.tokens.get(ATTRIBUTES_FILE)
+    same = held == (blob_id(listed) if listed is not None else None)
+    if same and uploads.isdisjoint(files.written):
+        return None
+    return WrittenEdit(listed, held)
+
+
+def _withdrawn(inputs: CheckInputs) -> list[Problem]:
+    """A problem at each workflow version its owner stopped new use of, but
+    one the live publication uses already."""
+    live, planned = inputs.history.live, inputs.history.planned
+    allowed: set[tuple[str, str]] = set()
+    if live is not None and planned is not None:
+        for pin in (planned.plan.workflow, *planned.plan.inner_workflows):
+            name, version = pin.ref.rsplit("@", 1)
+            if name in live.workflows:
+                allowed.add((live.workflows[name], version))
+    problems: list[Problem] = []
+    for ref, key in inputs.sources.uses().items():
+        version = ref.rsplit("@", 1)[1]
+        mark = inputs.yanked.get(key, {}).get(version)
+        if mark is not None and (key, version) not in allowed:
+            problems.append(
+                Problem(
+                    path=("workflow",),
+                    message=(
+                        f"{ref} is not for new tasks. Its owner stopped new use of this "
+                        f"version: {mark.reason}"
+                    ),
+                )
+            )
+    return problems
+
+
+def _moved(inputs: CheckInputs) -> list[Problem]:
+    """A problem at each workflow name the live publication used for another
+    workflow than the one it names now.
+    """
+    live = inputs.history.live
+    then = live.workflows if live is not None else {}
+    now = {ref.rsplit("@", 1)[0]: key for ref, key in inputs.sources.uses().items()}
+    return [
+        Problem(
+            path=("workflow",),
+            message=(
+                f"{name} is now a different workflow from the one this task was published "
+                "with, as happens when its owner is renamed and someone else takes the name. "
+                "Give the workflow you mean under its owner's current name."
+            ),
+        )
+        for name in sorted(then.keys() & now.keys())
+        if then[name] != now[name]
+    ]
+
+
+def _unwritten_statement(inputs: CheckInputs) -> list[Problem]:
+    contest, entry = inputs.history.contest, inputs.history.entry
+    if contest is None or entry is None or contest.state is State.DRAFT or entry.withdrawn:
+        return []
+    if inputs.statement_written or contest.release_of(entry) >= contest.end:
+        return []
+    return [
+        Problem(
+            path=(STATEMENT_FILE,),
+            message=f"{contest.label_of(entry.id)} · {entry.id}: its statement is not written yet.",
+        )
+    ]
+
+
+def _leaderboard_reads(history: History, definition: TaskDefinition) -> list[Problem]:
+    """What the contest's leaderboards ask of the task, against the values
+    the save would give it. A leaderboard whose own check finds anything is
+    the contest's to mend, and asks nothing here.
+    """
+    contest, name = history.contest, history.name
+    if contest is None or name is None or not contest.leaderboards:
+        return []
+    values = definition.scoring.values
+    problems: list[Problem] = []
+    for each in across(contest, leaderboards_of(contest), {name: Scored(values)}):
+        path: Path = (
+            ("scoring", "values", each.value) if each.value in values else ("scoring", "values")
+        )
+        problem = Problem(path=path, message=each.saved)
+        if problem not in problems:
+            problems.append(problem)
+    return problems
+
+
+@dataclass(frozen=True, slots=True)
+class ShownNow:
+    """What entrants are shown under the live publication, saved at `at`.
+    `reads` is the runs each shown value reads, and `rank` how soon each moment
+    shows (`openness`)."""
+
+    at: datetime
+    shown: ShownUnder
+    reads: Mapping[str, frozenset[str]]
+    rank: Mapping[str, int]
+
+
+def shown_now(history: History) -> ShownNow | None:
+    """None while nothing was shown, or while the live publication does not
+    read. What `after_release` lists counts only if the live publication was
+    the task's own during a release.
+    """
+    live, planned = history.live, history.planned
+    if live is None or planned is None or not (history.graded_under or _opened(history)):
+        return None
+    shown = shown_under(planned.definition.scoring, {run.id: run.key for run in planned.task.runs})
+    if not any(end is None or live.at <= end for _, end in history.releases):
+        shown = unreleased(shown)
+    contest, entry = history.contest, history.entry
+    revealed = (
+        contest is not None
+        and entry is not None
+        and reveal_of(contest, entry, history.extensions) <= history.now
+    )
+    rank = openness(released=bool(history.releases), revealed=revealed)
+    return ShownNow(live.at, shown, planned.task.runs_read(), rank)
+
+
+def _opened(history: History) -> bool:
+    """Whether the task's timeline has released it, as the contest's settings
+    read now, so entrants have read its live publication."""
+    contest, entry = history.contest, history.entry
+    if contest is None or entry is None or contest.state is State.DRAFT:
+        return False
+    return max(contest.start, contest.release_of(entry)) <= history.now
