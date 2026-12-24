@@ -6,6 +6,7 @@ import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from datetime import timedelta
 
 import psycopg
@@ -13,6 +14,7 @@ import pytest
 
 from forge.adapters.fakes import FakeAdapters
 from forge.db.tables import Session as SessionRow
+from forge.domain.errors import SessionExpired
 from forge.domain.ids import ContestId, PipelineId
 from forge.domain.live import CHANNEL, Audience, Nudge, NudgeKind, read_payload
 from forge.domain.roles import Role, RoleGrant, Scope, contest_scope, task_scope
@@ -20,7 +22,7 @@ from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.broker import QUEUE_MOST, STREAMS_PER_SESSION, Subscription
 from forge.runtime.setup import Setup
-from forge.services import entrants, events, grading, live, release, sessions, submissions
+from forge.services import contestants, events, grading, live, release, sessions, submissions
 from forge.services.grading.rows import find
 from forge.settings import Settings
 from forge.testing import CALLBACK_PATH, FakeClock
@@ -106,9 +108,9 @@ async def test_each_status_change_of_a_grading_publishes_its_id_once(
         assert {(nudge.kind, nudge.id) for nudge in heard} == {(NudgeKind.GRADING, str(row_id))}
     assert [len(heard) for heard in every] == [2, 1, 1, 1]
     nudge = cancelled[0]
-    assert (nudge.user, nudge.entrant, nudge.scope, nudge.contest) == (
+    assert (nudge.user, nudge.contestant, nudge.scope, nudge.contest) == (
         None,
-        str(entered.entrant),
+        str(entered.contestant),
         task_scope(entered.task),
         None,
     )
@@ -142,7 +144,7 @@ async def test_a_push_nudges_who_may_hear_of_each_kind_of_thread(
 ) -> None:
     hidden = await make_task(setup, acme, "hidden")
 
-    desk = f"spring.{segment(entered.entrant)}.desk"
+    desk = f"spring.{segment(entered.contestant)}.desk"
     await events.publish(setup, "issue_comment", _event(desk, 2))
     await events.publish(setup, "issues", _event("spring.contest"))
     await events.publish(setup, "issues", _event("spring.sum.task"))
@@ -152,9 +154,9 @@ async def test_a_push_nudges_who_may_hear_of_each_kind_of_thread(
     await events.publish(setup, "issues", _event("spring.contest", label="bug"))
 
     asked, contest, released, unreleased = await _heard(listening)
-    assert (asked.kind, asked.entrant, asked.scope, asked.contest) == (
+    assert (asked.kind, asked.contestant, asked.scope, asked.contest) == (
         NudgeKind.QUESTION,
-        str(entered.entrant),
+        str(entered.contestant),
         contest_scope(SPRING),
         None,
     )
@@ -239,14 +241,30 @@ async def test_a_stream_ends_once_its_session_has(
                 await anext(stream)
 
 
-async def test_an_organisers_audience_holds_their_roles_and_an_entrants_their_contests(
+async def test_the_streams_of_an_account_turned_off_at_the_git_host_end_and_none_opens(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    stream = live.stream(entered.session.id, setup=setup, heartbeat=0.05, refresh=0.0)
+    assert await anext(stream) is None
+
+    acme.fake.users[8] = replace(acme.fake.users[8], active=False)
+
+    with pytest.raises(StopAsyncIteration):
+        async with asyncio.timeout(5):
+            while True:
+                await anext(stream)
+    with pytest.raises(SessionExpired):
+        await anext(live.stream(entered.session.id, setup=setup))
+
+
+async def test_an_organisers_audience_holds_their_roles_and_a_contestants_their_contests(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     bob = await live.audience(setup, entered.session)
     ada = await live.audience(setup, await signed_in(setup, acme.fake, 7))
 
     assert (bob.user_id, bob.contests) == (8, frozenset({SPRING}))
-    assert bob.entrants == frozenset({str(entered.entrant)})
+    assert bob.contestants == frozenset({str(entered.contestant)})
     assert ada.contests == frozenset()
     assert RoleGrant(Scope("acme"), Role.ADMIN) in ada.grants
 
@@ -256,7 +274,7 @@ start: 2026-09-26T13:00:00Z
 end: 2026-09-26T15:00:00Z
 state: published
 visibility: everyone
-entrants: {most: 2}
+contestants: {most: 2}
 tasks:
   - {id: sum}
 """
@@ -269,8 +287,12 @@ async def test_someone_let_in_to_a_contest_is_told_to_resync_and_then_hears_of_i
     acme.fake.add_user(50, "carol")
     acme.fake.add_user(51, "dan")
     carol, dan = await signed_in(setup, acme.fake, 50), await signed_in(setup, acme.fake, 51)
-    team = await entrants.register(setup, await release.seen(setup, carol, SPRING), name="Adders")
-    waiting = await entrants.register(setup, await release.seen(setup, dan, SPRING), name="Takers")
+    team = await contestants.register(
+        setup, await release.seen(setup, carol, SPRING), name="Adders"
+    )
+    waiting = await contestants.register(
+        setup, await release.seen(setup, dan, SPRING), name="Takers"
+    )
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     said = Nudge(NudgeKind.ANNOUNCEMENT, "acme/spring#1", contest=SPRING)
 
@@ -290,10 +312,10 @@ async def test_someone_let_in_to_a_contest_is_told_to_resync_and_then_hears_of_i
         finally:
             await stream.aclose()
 
-    await heard_after(carol, lambda: entrants.approve(setup, manager, SPRING, team.id))
+    await heard_after(carol, lambda: contestants.approve(setup, manager, SPRING, team.id))
     # Moved into a team already approved, dan is let in with no approval.
     await heard_after(
-        dan, lambda: entrants.move_member(setup, manager, SPRING, waiting.id, 51, team.id)
+        dan, lambda: contestants.move_member(setup, manager, SPRING, waiting.id, 51, team.id)
     )
 
 

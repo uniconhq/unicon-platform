@@ -16,7 +16,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select, tuple_
+from sqlalchemy import func, select
 
 from forge.db.tables import Upload as UploadRow
 from forge.domain import uploads as rules
@@ -43,8 +43,8 @@ from forge.port.uploads import SubmissionPlace, UploadPlace
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import locks, sessions
-from forge.services.entrants import submitters
-from forge.services.publications import entrant_view
+from forge.services.contestants import submitters
+from forge.services.publications import contestant_view
 from forge.services.release import SeenTask
 
 log = get_logger(__name__)
@@ -109,7 +109,7 @@ async def slot(
     task = seen.task
     person = await submitters.person(ctx, seen)
     _, workspace = submitters.refuse(person, at=arrived)
-    form = await entrant_view.form(ctx, person.published)
+    form = await contestant_view.form(ctx, person.published)
     entry = _file_input(form.fields, input)
     _refuse_file(entry, filename, size, sha256, content_type)
     limit = min(_part_limit(entry, part), FILE_CEILING)
@@ -120,24 +120,17 @@ async def slot(
             input=entry.id,
             part=part,
         )
-    # An object belongs to a repository at the git host, so the place has to be
-    # there before any bytes are sent. A row for this task means an earlier slot
-    # made it, so a submission of twenty files costs one call between them and
-    # not one each. Two first slots at once both make it, which is making it once.
-    opened = not await _asked_before(ctx, person.session.user_id, task, since=person.since)
-    if opened:
-        await submitters.open_place(ctx, person)
     place = SubmissionPlace(workspace, task)
     as_ = AsUser(person.session.user_id, await sessions.credential_for(ctx, person.session.id))
-    # Asked before anything is held, since opening the place takes seconds.
+    # Asked before anything is held, since making the place takes seconds.
     await ctx.let_go()
     try:
+        # The members get their access to a place last, so one that answers
+        # them is ready.
         already = await _holds(ctx, place, as_, sha256, size, task=task)
     except Forbidden, NotFound:
-        if opened:
-            raise
-        # A change to the team or a removal of the task that stopped halfway
-        # took this person's access or the place, and left the row.
+        # It is not made yet, or a change to the team or a removal of the
+        # task that stopped halfway took this person's access or the place.
         await submitters.open_place(ctx, person)
         already = await _holds(ctx, place, as_, sha256, size, task=task)
     await clear_expired(ctx, person.session.user_id, UploadPurpose.SUBMISSION)
@@ -145,7 +138,7 @@ async def slot(
         ctx,
         person.session.user_id,
         task,
-        size,
+        (entry.id, filename, size, sha256),
         rules.open_bytes(
             min(sum(_allowance(field) for field in form.fields if field.files), SUBMISSION_CEILING)
         ),
@@ -160,6 +153,7 @@ async def slot(
         content_type=content_type,
         size=size,
         digest=sha256,
+        asked=arrived,
     )
 
 
@@ -257,7 +251,10 @@ async def door(ctx: Context, session: Session, upload: uuid.UUID, *, length: int
         place = await _place_of(ctx, row, fresh.user_id)
     except NotFound:
         log.info(
-            "uploads.door_refused", why="in no entrant", upload=str(upload), user_id=fresh.user_id
+            "uploads.door_refused",
+            why="in no contestant",
+            upload=str(upload),
+            user_id=fresh.user_id,
         )
         raise Forbidden(DOOR_REFUSED) from None
     as_ = AsUser(fresh.user_id, await sessions.credential_for(ctx, session.id))
@@ -366,6 +363,7 @@ async def _record(
     content_type: str | None,
     size: int,
     digest: str,
+    asked: datetime,
 ) -> Slot:
     """A place that holds the object `already` needs no upload, and the row
     is written checked.
@@ -382,7 +380,7 @@ async def _record(
         size=size,
         digest=digest,
         status=UploadStatus.WAITING,
-        expires_at=ctx.now + rules.LIFETIME,
+        expires_at=asked + rules.LIFETIME,
     )
     if already:
         row.status = UploadStatus.VERIFIED
@@ -407,7 +405,7 @@ async def _record(
 
 async def _place_of(ctx: Context, row: UploadRow, user_id: int) -> UploadPlace:
     """An organiser's file is stored whole before its row is written, so it
-    never waits. `NotFound` for a person in no entrant now.
+    never waits. `NotFound` for a person in no contestant now.
     """
     task = TaskId(row.task_id or "")
     return SubmissionPlace(await submitters.place_of(ctx, task, user_id), task)
@@ -438,73 +436,59 @@ async def clear_expired(ctx: Context, user_id: int, purpose: UploadPurpose) -> N
     await ctx.db.flush()
 
 
-async def _asked_before(
-    ctx: Context,
-    user_id: int,
-    task: TaskId,
-    *,
-    since: tuple[datetime, uuid.UUID] | None = None,
-) -> bool:
-    """Whether the place they now upload into is made already with them on
-    it. Read without a lock: the answer only saves a call to the git host, and a
-    place made twice is made once.
-    """
-    query = select(UploadRow.id).where(
-        UploadRow.owner_user_id == user_id,
-        UploadRow.task_id == task,
-        UploadRow.purpose == UploadPurpose.SUBMISSION,
-    )
-    if since is not None:
-        # A slot is kept at `expires_at` less `LIFETIME`, by the package's
-        # clock, as the joining is, and ids break a tie in the order the
-        # rows were made; never the database's clock, which can step back.
-        joined, member = since
-        query = query.where(
-            tuple_(UploadRow.expires_at, UploadRow.id) > tuple_(joined + rules.LIFETIME, member)
-        )
-    found = await ctx.db.scalar(query.limit(1))
-    return found is not None
-
-
 async def _refuse_open(
     ctx: Context,
     user_id: int,
     task: TaskId,
-    size: int,
+    file: tuple[str | None, str, int, str],
     most_bytes: int,
 ) -> None:
     """Holds the next slot off until this unit of work ends. Only uploads
     to submit are counted: a person who is also an organiser is not refused
-    one because of files they sent into the task.
+    one because of files they sent into the task. The same `file`, its input,
+    name, size and digest, asked for again or submitted since adds nothing.
     """
     await locks.hold(ctx, locks.Lock.UPLOADS, f"{user_id}|{task}|{UploadPurpose.SUBMISSION}")
-    count, summed = (
+    kind = (UploadRow.input_id, UploadRow.filename, UploadRow.size, UploadRow.digest)
+    still_open = UploadRow.status.in_(rules.OPEN)
+    held = (
         await ctx.db.execute(
-            select(
-                func.count().filter(UploadRow.status.in_(rules.OPEN)),
-                func.coalesce(func.sum(UploadRow.size).filter(UploadRow.status.in_(rules.OPEN)), 0),
-            ).where(
+            select(*kind, func.count().filter(still_open), func.bool_and(still_open))
+            .where(
                 UploadRow.owner_user_id == user_id,
                 UploadRow.task_id == task,
                 UploadRow.purpose == UploadPurpose.SUBMISSION,
             )
+            .group_by(*kind)
+            .having(func.bool_or(still_open))
         )
-    ).one()
-    declared = int(summed)
-    if count >= rules.OPEN_MAX or declared + size > most_bytes:
+    ).all()
+    asked = sum(times for *_, times, _ in held)
+    files = {file} | {(*same,) for *same, _, unsubmitted in held if unsubmitted}
+    declared = sum(size for _, _, size, _ in files)
+    full = len(files) > rules.OPEN_MAX or declared > most_bytes
+    if full or asked >= rules.ASKED_MAX:
         log.info(
             "uploads.limit",
             task=task,
-            count=count,
+            count=len(files),
+            asked=asked,
             declared=declared,
-            size=size,
             user_id=user_id,
         )
+    if full:
         raise UploadLimit(
             "You have as many uploads waiting for this task as you can have before submitting "
             f"them: {rules.OPEN_MAX} files, or {size_in_words(most_bytes)} in all. Submit "
             "them, or wait: each is cleared two days after it was made.",
             limit=rules.OPEN_MAX,
+            bytes=most_bytes,
+        )
+    if asked >= rules.ASKED_MAX:
+        raise UploadLimit(
+            f"You have started an upload for this task {rules.ASKED_MAX} times without submitting "
+            "it. Submit the files, or wait: each upload is cleared two days after it was started.",
+            limit=rules.ASKED_MAX,
             bytes=most_bytes,
         )
 

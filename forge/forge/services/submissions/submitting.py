@@ -1,4 +1,4 @@
-"""An entrant's uploads becoming a submission. `submit`
+"""A contestant's uploads becoming a submission. `submit`
 checks everything before anything is written, and stops at the first refusal.
 
 A submit carries an idempotency key the browser made once. The same key sent
@@ -6,12 +6,14 @@ again returns the submission it made and creates nothing, even when that one
 was named at Forgejo and never stored (`recovering`).
 
 What the store or Forgejo says when it fails goes to the log, and the
-entrant is told only, in fixed words, that it did not answer or refused.
+contestant is told only, in fixed words, that it did not answer or refused.
 """
 
+import asyncio
 import uuid
-from collections.abc import Mapping
-from datetime import datetime
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
@@ -28,6 +30,7 @@ from forge.domain.errors import (
     RateLimited,
     SubmissionLimit,
     SubmissionUnanswered,
+    TaskClosed,
     TooLarge,
     Unavailable,
     UploadNotReady,
@@ -36,18 +39,17 @@ from forge.domain.errors import (
 from forge.domain.grading import Place
 from forge.domain.identity import AsUser
 from forge.domain.ids import TaskId, WorkspaceId
-from forge.domain.registration import Status
 from forge.domain.submissions import Field, Note, Submitted, SubmittedInput, UploadedFile
-from forge.domain.uploads import UploadPurpose, UploadStatus, pointer_text
+from forge.domain.uploads import LIFETIME, UploadPurpose, UploadStatus, pointer_text
 from forge.domain.yaml_models import size_in_words
 from forge.log import get_logger
 from forge.port.uploads import SubmissionPlace
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import grading, locks, release, sessions, uploads
-from forge.services.entrants import submitters
-from forge.services.entrants.submitters import Person
-from forge.services.publications import entrant_view
+from forge.services.contestants import submitters
+from forge.services.contestants.submitters import Person
+from forge.services.publications import contestant_view
 from forge.services.release import SeenTask
 from forge.services.submissions.reading import (
     Reading,
@@ -68,9 +70,12 @@ UNANSWERED = (
 
 SUBMITS_AT_ONCE = 12
 """How many submits hold a connection at once in a process, for the half a
-second or more each waits on Forgejo, or for as long as a regrade holds the
-task. The rest wait their turn with none, so a burst at the close leaves the
-other pages connections."""
+second or more each waits on Forgejo. The rest wait their turn with none, so
+a burst at the close leaves the other pages connections."""
+
+HELD_AGAIN = 0.5
+"""How many seconds a submit whose task a save or a regrade holds waits, with
+no turn, before it looks again."""
 
 _turn = Turns(SUBMITS_AT_ONCE)
 
@@ -91,8 +96,8 @@ async def submit(
     arrived: datetime | None = None,
 ) -> Submission:
     """`arrived` is when the host received it (`submitters.arrival`)."""
-    # The task is open by when the submit arrived, which is also its time,
-    # not by when the holds below let it through, seconds later.
+    # The task is open by when the submit arrived (`_settled`), which is also
+    # its time, not by when the holds below let it through, seconds later.
     arrived = submitters.arrival(ctx, arrived)
     if not rules.key_is_valid(idempotency_key):
         raise InvalidIdempotencyKey(
@@ -111,7 +116,7 @@ async def submit(
         try:
             kept = await _kept(ctx, person, user, inputs)
             await ctx.let_go()
-            async with _turn():
+            async with _let_in(ctx, seen.task):
                 made = await _held(ctx, seen, person, user, inputs, kept, idempotency_key, arrived)
         except _PlaceClosed as exc:
             if reopened:
@@ -130,6 +135,21 @@ async def submit(
             return made
 
 
+@asynccontextmanager
+async def _let_in(ctx: Context, task: TaskId) -> AsyncIterator[None]:
+    """A turn with the task held. A save of the task waits for this submit, or
+    this submit reads what the save published, so a grading change's regrade
+    never misses it. While a save holds the task, the turn is another's.
+    """
+    while True:
+        async with _turn():
+            if await locks.hold_task_now(ctx, task):
+                yield
+                return
+            await ctx.db.commit()
+        await asyncio.sleep(HELD_AGAIN)
+
+
 async def _held(
     ctx: Context,
     seen: SeenTask,
@@ -140,13 +160,9 @@ async def _held(
     idempotency_key: str,
     arrived: datetime,
 ) -> Submission | None:
-    """The submission, made or found under the holds; none when the submit
-    starts over."""
+    """The submission, made or found with the task held; none when the
+    submit starts over."""
     task = seen.task
-    # A save of the task waits for this submit, or this submit reads what the
-    # save published, so a grading change's regrade never misses it.
-    # Another task's save never waits.
-    await locks.hold_task(ctx, task, shared=True)
     person = await _as_published(ctx, seen, person)
     workspace = person.workspace
     if workspace is not None:
@@ -163,10 +179,10 @@ async def _held(
             # holds go.
             await ctx.db.commit()
             return None
-    _, workspace = submitters.refuse(person, at=arrived)
+    _, workspace = submitters.refuse(person, at=await _settled(ctx, person, inputs, arrived))
     await _refuse_limits(ctx, person, workspace, arrived)
     chosen = await _chosen(ctx, person, inputs, arrived)
-    form = await entrant_view.form(ctx, person.published)
+    form = await contestant_view.form(ctx, person.published)
     uploaded = {
         row.id: UploadedFile(
             upload=row.id, input=row.input_id or "", filename=row.filename, size=row.size
@@ -177,7 +193,8 @@ async def _held(
     files = {rules.SUBMISSION_FILE: layout.document}
     for path, upload in layout.files.items():
         files[path] = _pointer(chosen[upload], kept)
-    note = Note(idempotency_key, arrived, person.session.user_id, tuple(chosen))
+    counts_at = min(arrived, submitters.close(person))
+    note = Note(idempotency_key, counts_at, person.session.user_id, tuple(chosen))
     highest = await ctx.db.scalar(
         select(func.max(SubmissionRow.number)).where(
             SubmissionRow.workspace_id == workspace, SubmissionRow.task_id == task
@@ -192,6 +209,26 @@ async def _held(
         user_id=person.session.user_id,
     )
     return await submission_of(ctx, Reading.of(person, workspace), row)
+
+
+async def _settled(
+    ctx: Context, person: Person, inputs: Mapping[str, SubmittedInput], arrived: datetime
+) -> datetime:
+    """The moment the task must have been open at: when the submit arrived, or,
+    for one that came within `FILES_ARRIVE` after the close and types nothing,
+    when the last of its files was asked for, which fixed each by its SHA-256.
+    Such a submission's time is the close itself."""
+    named = set(_uploads_of(inputs))
+    if not named or person.settings.entry(person.published.name) is None:
+        return arrived
+    after = arrived - submitters.close(person)
+    if not timedelta(0) <= after <= release_rules.FILES_ARRIVE:
+        return arrived
+    form = await contestant_view.form(ctx, person.published)
+    rows = await uploads.owned(ctx, person.session.user_id, person.task, named)
+    if rules.types_something(form.fields, inputs) or len(rows) < len(named):
+        return arrived
+    return max(row.expires_at for row in rows.values()) - LIFETIME
 
 
 async def _open_first_place(ctx: Context, person: Person, arrived: datetime) -> None:
@@ -210,9 +247,6 @@ async def _open_first_place(ctx: Context, person: Person, arrived: datetime) -> 
     )
     if stored is not None:
         return
-    if person.entrant is None or person.entrant.status != Status.APPROVED:
-        # Refused before anything is asked of Forgejo.
-        submitters.refuse(person, at=arrived)
     await ctx.let_go()
     if not await listed(ctx, person.workspace, person.task):
         submitters.refuse(person, at=arrived)
@@ -240,11 +274,20 @@ async def _refuse_limits(
 ) -> None:
     """By `submissions.max`, which leaves out a submission with no result
     whose latest attempt is cancelled, over the limit or delayed
-    (`grading.place_of`), and by `submissions.rate`, which counts each."""
+    (`grading.place_of`), and by `submissions.rate`, which counts each. After
+    the close one is taken, whichever member sends it: with results shown, a
+    second could be chosen by the first's."""
     caps = person.published.definition.submissions
     earlier = await grading.submissions_of(
         ctx, SubmissionRow.workspace_id == workspace, SubmissionRow.task_id == person.task
     )
+    closed = submitters.close(person)
+    if arrived >= closed and any(each.submitted_at >= closed for each in earlier):
+        raise TaskClosed(
+            f"This task closed for you on {release_rules.in_words(closed)}, and a submission of "
+            "yours came in after that already, so it takes no more from you.",
+            reason=release_rules.Closed.CLOSED.value,
+        )
     if sum(grading.place_of(each) is Place.HOLDS for each in earlier) >= caps.max:
         raise SubmissionLimit(
             f"You have made all {caps.max} submissions this task allows.", limit=caps.max
@@ -286,7 +329,7 @@ async def _chosen(
             "Upload it again.",
             uploads=unready,
         )
-    form = await entrant_view.form(ctx, person.published)
+    form = await contestant_view.form(ctx, person.published)
     declared = {entry.id: entry for entry in form.fields}
     part_of = {
         upload: (name, number)
@@ -331,7 +374,7 @@ def _uploads_of(inputs: Mapping[str, SubmittedInput]) -> list[uuid.UUID]:
 async def _kept(
     ctx: Context, person: Person, as_: AsUser, inputs: Mapping[str, SubmittedInput]
 ) -> frozenset[uuid.UUID]:
-    """The uploads whose objects the entrant's place still holds, asked
+    """The uploads whose objects the contestant's place still holds, asked
     before the holds, so a submission never commits a pointer to bytes that
     are not there. `_PlaceClosed` when Forgejo does not say.
     """
@@ -371,7 +414,7 @@ async def _as_published(ctx: Context, seen: SeenTask, person: Person) -> Person:
     """The person read again when a save published the task after they were
     read; the rest is read again only when the latest publication is another.
     """
-    publications = await entrant_view.live(ctx, person.task)
+    publications = await contestant_view.live(ctx, person.task)
     if publications and publications[-1].id == person.published.publication.id:
         return person
     return await submitters.person(

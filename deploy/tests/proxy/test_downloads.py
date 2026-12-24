@@ -1,7 +1,7 @@
 """Uploads and downloads: the backend decides, and then the bytes go
 straight between the browser and Forgejo, with a credential the backend gives
 and never the browser's own. A download is always a file to save, never a page
-of this site, since entrants wrote it.
+of this site, since contestants wrote it.
 
 How the backend tells the proxy what to read is in `_found` and `_upload_to`
 alone.
@@ -189,6 +189,7 @@ def test_forgejo_gets_the_backends_credential_and_nothing_else_of_the_browsers(
 
     read = got.asked["forgejo"]
     assert (read["path"], read["length"]) == (SUBMITTED, 0)
+    assert float(read["headers"].pop("x-arrived"))
     assert read["headers"].pop("x-real-ip") != "203.0.113.7"
     assert read["headers"].pop("x-forwarded-for") != "203.0.113.7"
     assert read["headers"] == {

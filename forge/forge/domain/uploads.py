@@ -20,8 +20,11 @@ from forge.domain.errors import InvalidInputs
 LIFETIME = timedelta(days=2)
 CONTENT_TYPE_MAX = 255
 OPEN_MAX = 200
-"""The most uploads one person holds for a task before a submit uses them:
-several folder inputs of dozens of files each, sent twice over."""
+"""The most files one person holds for a task before a submit uses them:
+several folder inputs of dozens of files each, sent twice over. The same file
+asked for again is one: a page opened again asks anew for each."""
+ASKED_MAX = 2_000
+"""How often they may ask for those, the same file again included."""
 OPEN_SUBMISSIONS = 2
 """How many whole submissions' worth of bytes one person's open uploads for
 a task may declare together: one submission's files and one more try."""

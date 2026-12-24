@@ -13,7 +13,11 @@ REFRESH_MARGIN = timedelta(minutes=5)
 
 @dataclass(frozen=True, slots=True)
 class Session:
-    """The session as the rest of the platform sees it. It carries no secret."""
+    """The session as the rest of the platform sees it. It carries no secret.
+
+    `username` is the one they signed in with, and `username_now` the one the
+    git host gave as this request began, none when it did not answer.
+    """
 
     id: uuid.UUID
     user_id: int
@@ -21,6 +25,7 @@ class Session:
     created_at: datetime
     expires_at: datetime
     last_seen_at: datetime
+    username_now: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

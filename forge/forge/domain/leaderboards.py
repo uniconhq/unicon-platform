@@ -121,7 +121,9 @@ def _unscored(order: tuple[object, ...]) -> bool:
 def sees(leaderboard: Leaderboard, viewer: Viewer) -> bool:
     who = leaderboard.audience.who
     return (
-        viewer.as_organiser or who == "everyone" or (who == "entrants" and viewer.own is not None)
+        viewer.as_organiser
+        or who == "everyone"
+        or (who == "contestants" and viewer.own is not None)
     )
 
 
@@ -141,15 +143,16 @@ def as_frozen(
     entered: Mapping[str, Collection[str]],
 ) -> tuple[dict[str, list[Submitted]], dict[str, int]]:
     """`marked` and values reading an entered mark are hidden: a pick
-    there may take another submission than the entrant's own row does, and
-    its mark would tell what a cell hidden from the entrant chose."""
+    there may take another submission than the contestant's own row does, and
+    its mark would tell what a cell hidden from the contestant chose."""
     found: dict[str, list[Submitted]] = {}
     frozen: dict[str, int] = {}
     for task, listed in lists.items():
         if since is None:
             found[task] = [each.results for each in listed]
             continue
-        kept = [each.results for each in listed if each.made < since]
+        # One at the freeze's very start is of a task that closed then.
+        kept = [each.results for each in listed if each.made <= since]
         hide = {MARKED, *entered.get(task, ())}
         found[task] = [replace(each, hidden=each.hidden | hide) for each in kept]
         frozen[task] = len(listed) - len(kept)
@@ -190,7 +193,7 @@ def counted_in(
 
 
 def entries_open(number: int, shown: Collection[int]) -> bool:
-    """Whether the marks entered for an entrant's submission count in what
+    """Whether the marks entered for a contestant's submission count in what
     they are served: only once a cell shown to them counted it, before the
     reveal or after it. A submission no shown cell counted never opens,
     since one opening when no cell counted it would leave the one a hidden
@@ -213,8 +216,9 @@ def results_seen(
     every: Collection[str],
     listed: Collection[str],
     compiled_listed: bool,
+    passed: frozenset[str] = frozenset(),
 ) -> Submitted:
-    """A value the task shows its entrant is no longer secret. A value
+    """A value the task shows its contestant is no longer secret. A value
     `listed` now that is not shown waits on runs still running or faulted,
     so it is waiting rather than hidden: none tells which rows still grade.
     Every other value is held back."""
@@ -239,7 +243,7 @@ def results_seen(
         numbers["compiled"] = Fraction(compiled)
     else:
         (waiting if compiled_listed else hidden).add("compiled")
-    return Submitted(number, numbers, frozenset(waiting), frozenset(hidden), texts, colours)
+    return Submitted(number, numbers, frozenset(waiting), frozenset(hidden), texts, colours, passed)
 
 
 def grading_seen(
@@ -279,10 +283,12 @@ def read_leaderboards(
     released: Collection[str],
     headers: Mapping[str, tuple[Header, ...]],
     frozen_from: datetime | None = None,
+    own_only: bool = False,
 ) -> tuple[LeaderboardView, ...]:
     """A leaderboard the viewer does not see is left out. The leaderboards a
     wanted one reads are read first, so what each serves the viewer bounds
-    the columns reading it."""
+    the columns reading it. With `own_only` each gives the viewer's own row
+    alone, at its place among them all."""
     tasks, others = _what_columns_read(checked)
     served: dict[str, frozenset[WorkspaceOwner]] = {}
     found: dict[str, LeaderboardView] = {}
@@ -292,8 +298,8 @@ def read_leaderboards(
             served[key] = frozenset()
             continue
         read = _Read(key, leaderboard, viewer, tasks, others, served, released)
-        found[key] = read.read(rows, headers.get(key, ()), frozen_from)
-        served[key] = frozenset(row.owner for row in found[key].rows)
+        found[key], given = read.read(rows, headers.get(key, ()), frozen_from, own_only)
+        served[key] = frozenset(row.owner for row in given)
     return tuple(found[key] for key in wanted if key in found)
 
 
@@ -336,8 +342,13 @@ class _Read:
         )
 
     def read(
-        self, rows: Sequence[Row], headers: tuple[Header, ...], frozen_from: datetime | None
-    ) -> LeaderboardView:
+        self,
+        rows: Sequence[Row],
+        headers: tuple[Header, ...],
+        frozen_from: datetime | None,
+        own_only: bool,
+    ) -> tuple[LeaderboardView, Sequence[Row]]:
+        """And the rows it serves, `own_only` or not."""
         leaderboard, viewer = self.leaderboard, self.viewer
         own = leaderboard.audience.rows == "own" and not viewer.as_organiser
         candidates = [row for row in rows if not own or row.owner == viewer.own]
@@ -374,8 +385,12 @@ class _Read:
             if current != last:
                 place, last = index, current
             places[row.owner] = None if _unscored(current) else place
-        shown = tuple(self._row(row, places[row.owner] if placed else None) for row in kept)
-        return LeaderboardView(
+        shown = tuple(
+            self._row(row, places[row.owner] if placed else None)
+            for row in kept
+            if not own_only or row.owner == viewer.own
+        )
+        view = LeaderboardView(
             self.key,
             leaderboard.title_or(self.key),
             leaderboard.audience,
@@ -386,6 +401,7 @@ class _Read:
             frozen_from if not viewer.as_organiser else None,
             viewer.as_organiser,
         )
+        return view, kept
 
     def _header(self, header: Header) -> Header:
         """For anyone but organisers, naming no self-reported value of a task not

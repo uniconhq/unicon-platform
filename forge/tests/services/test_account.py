@@ -3,6 +3,8 @@ fresh session both need, and what delete refuses to orphan.
 """
 
 import logging
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -24,7 +26,7 @@ from forge.domain.sessions import Session
 from forge.log import JsonFormatter
 from forge.runtime.context import Context
 from forge.runtime.setup import Setup
-from forge.services import account, sessions
+from forge.services import account, identity, sessions
 from forge.testing import FakeClock
 
 
@@ -46,6 +48,46 @@ async def test_deactivating_signs_out_everywhere_and_turns_the_account_off(
     with pytest.raises(SessionExpired):
         await sessions.authenticate(ctx, session.id)
     assert fake.users[7].active is False
+
+
+async def _turned_off(fake: FakeAdapters) -> None:
+    fake.users[7] = replace(fake.users[7], active=False)
+
+
+async def _deleted(fake: FakeAdapters) -> None:
+    await fake.identity.delete_user(7)
+
+
+@pytest.mark.parametrize("off", [_turned_off, _deleted])
+async def test_an_account_turned_off_at_the_git_host_is_signed_out_everywhere_at_its_next_request(
+    ctx: Context,
+    setup: Setup,
+    fake: FakeAdapters,
+    clock: FakeClock,
+    off: Callable[[FakeAdapters], Awaitable[None]],
+) -> None:
+    here, elsewhere = await _signed_in(ctx, fake), await _signed_in(ctx, fake)
+    clock.advance(timedelta(minutes=57))
+    assert (await identity.current(here.id, setup=setup)).username_now == "ada"
+    refreshes = fake.refreshes
+    clock.advance(timedelta(minutes=57))
+    await off(fake)
+
+    with pytest.raises(SessionExpired, match=r"Your session has ended\. Sign in again\."):
+        await identity.current(here.id, setup=setup)
+
+    assert fake.refreshes == refreshes
+    with pytest.raises(SessionExpired):
+        await sessions.authenticate(ctx, elsewhere.id)
+
+
+async def test_a_git_host_that_does_not_answer_signs_nobody_out(
+    ctx: Context, setup: Setup, fake: FakeAdapters
+) -> None:
+    session = await _signed_in(ctx, fake)
+    fake.unavailable = True
+
+    assert (await identity.current(session.id, setup=setup)).username_now is None
 
 
 async def test_both_actions_need_a_session_under_five_minutes_old(

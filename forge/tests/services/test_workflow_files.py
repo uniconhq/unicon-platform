@@ -3,6 +3,7 @@ import pytest
 from forge.domain.content import Edit, Uploaded
 from forge.domain.errors import Conflict, Forbidden, InvalidInputs, NotFound
 from forge.domain.ids import WorkflowId
+from forge.domain.roles import Role, Scope
 from forge.runtime.setup import Setup
 from forge.services import part_uploads, workflows
 from tests.services.conftest import Acme, opened_as, signed_in, workflow_file
@@ -92,6 +93,20 @@ async def test_file_changes_conflict_atomically_and_need_write_access(
         )
     with pytest.raises(Forbidden):
         await workflows.files(setup, ada, "bob", "tuned", "")
+
+
+async def test_a_former_manager_cannot_go_on_with_an_upload(setup: Setup, acme: Acme) -> None:
+    ada = await signed_in(setup, acme.fake, 7)
+    await workflows.create(setup, ada, "acme", "tuned")
+    await acme.fake.orgs.grant_role(8, Scope("acme"), Role.MANAGER)
+    bob = await signed_in(setup, acme.fake, 8)
+    await workflows.start_part_file(setup, bob, "acme", "tuned", path="x", digest="0" * 64, size=1)
+    await workflows.transfer_place(setup, bob, "acme", "tuned")
+
+    await acme.fake.orgs.revoke_role(8, Scope("acme"), Role.MANAGER)
+
+    with pytest.raises(Forbidden):
+        await workflows.transfer_place(setup, bob, "acme", "tuned")
 
 
 async def test_uploaded_manifests_are_checked_as_bytes(setup: Setup, acme: Acme) -> None:

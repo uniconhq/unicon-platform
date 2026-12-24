@@ -130,7 +130,7 @@ def test_an_address_holds_only_so_many_runner_calls_and_fewer_large_ones(
     assert small.status == (429 if size == 10 else 200)
 
 
-def test_an_entrants_file_may_be_2_gib_and_is_refused_before_it_is_sent(
+def test_a_contestants_file_may_be_2_gib_and_is_refused_before_it_is_sent(
     proxy: Proxy,
 ) -> None:
     path = f"/-/uploads/{SLOT}"
@@ -209,6 +209,29 @@ def test_an_upload_is_passed_on_as_it_comes(
     upload.close()
 
     assert asked[server]["method"] == "PUT"
+
+
+def test_the_backend_is_told_when_the_last_byte_of_a_request_came(
+    proxy: Proxy,
+) -> None:
+    """Whatever the browser says of it."""
+
+    def told(name: str) -> float:
+        backend = proxy.asked_so_far(name)["backend"]
+        return float(backend["headers"]["x-arrived"])
+
+    late, between = uuid.uuid4().hex, uuid.uuid4().hex
+    forged = {"X-Arrived": "1"}
+    path = "/api/v1/orgs/acme/contests/spring/tasks/sum/submissions"
+    submit = proxy.connect("POST", path, headers={"X-Ask": late, **forged}, claims=2)
+    submit.send(b"{")
+    proxy.ask("GET", "/api/v1/me", {"X-Ask": between, **forged})
+    assert proxy.asked_so_far(late) == {}
+    submit.send(b"}")
+    assert submit.getresponse().status == 200
+    submit.close()
+
+    assert 1 < told(between) < told(late)
 
 
 def test_form_posts_are_slowed_after_a_labs_worth(proxy: Proxy) -> None:

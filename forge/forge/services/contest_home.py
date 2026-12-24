@@ -13,14 +13,14 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from forge.db.tables import Entrant
+from forge.db.tables import Contestant
 from forge.domain import release as rules
 from forge.domain import run_showing
 from forge.domain.definitions import ContestDefinition, ContestVisibility, State, Submissions
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.leaderboard_task_check import marks_of
 from forge.domain.leaderboards import LeaderboardView
-from forge.domain.names import EntrantOwner, ScopeNames
+from forge.domain.names import ContestantOwner, ScopeNames
 from forge.domain.registration import Status
 from forge.domain.release import Closed, Extension, close_of, due_of
 from forge.domain.roles import Role, contest_scope, holds, task_scope
@@ -28,10 +28,10 @@ from forge.domain.sessions import Session
 from forge.domain.submissions import Field
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, invites, names, release
-from forge.services.entrants import Mine
-from forge.services.publications import entrant_view, timelines
-from forge.services.publications.entrant_view import PublicFile, PublishedTask, ShownInput
+from forge.services import contestants, invites, names, release
+from forge.services.contestants import Mine
+from forge.services.publications import contestant_view, timelines
+from forge.services.publications.contestant_view import PublicFile, PublishedTask, ShownInput
 from forge.services.release import SeenContest, SeenTask, TaskRelease
 from forge.services.results import leaderboards
 
@@ -65,7 +65,7 @@ class TaskEntry:
 @dataclass(frozen=True, slots=True)
 class ContestHome:
     """`organises` keeps them from entering it; `now` is the server's clock,
-    so a countdown agrees with it. `standing` is the entrant's own row on
+    so a countdown agrees with it. `standing` is the contestant's own row on
     each leaderboard they read, as it shows it to them, so the home shows no
     number a leaderboard holds back.
     """
@@ -110,13 +110,13 @@ class TaskPage:
 @action
 async def contests(ctx: Context, session: Session) -> tuple[ContestSummary, ...]:
     """Organisers find their own contests from their orgs, so this lists
-    what an entrant sees.
+    what a contestant sees.
     """
-    statuses = await entrants.statuses(ctx, session.user_id)
+    statuses = await contestants.statuses(ctx, session.user_id)
     invited = await invites.accepted_places(ctx, session.user_id)
     await ctx.let_go()
     found = []
-    every = await entrant_view.every_contest_kept(ctx)
+    every = await contestant_view.every_contest_kept(ctx)
     where = await names.places_named(ctx, [contest for contest, _ in every])
     for contest, settings in every:
         status = statuses.get(contest)
@@ -146,10 +146,10 @@ async def contests(ctx: Context, session: Session) -> tuple[ContestSummary, ...]
 async def home(ctx: Context, seen: SeenContest) -> ContestHome:
     """No task for someone waiting for approval in a hidden contest."""
     contest, settings, person = seen.contest, seen.settings, seen.person
-    extension = release.entrant_extension(person)
+    extension = release.contestant_extension(person)
     standing: tuple[LeaderboardView, ...] = ()
-    if person.entrant is not None and _approved(person.entrant):
-        owner = EntrantOwner(person.entrant.id)
+    if person.contestant is not None and _approved(person.contestant):
+        owner = ContestantOwner(person.contestant.id)
         standing = await leaderboards.own_rows(ctx, contest, settings, owner)
     await ctx.let_go()
     now = ctx.now
@@ -165,7 +165,7 @@ async def home(ctx: Context, seen: SeenContest) -> ContestHome:
         )
         for task in await release.tasks_shown(ctx, seen)
     )
-    panel = await entrants.panel(ctx, seen.session, contest, settings, person)
+    panel = await contestants.panel(ctx, seen.session, contest, settings, person)
     return ContestHome(
         contest=contest,
         where=await names.scope_names(ctx, contest_scope(contest)),
@@ -185,10 +185,10 @@ async def home(ctx: Context, seen: SeenContest) -> ContestHome:
 @action
 async def task(ctx: Context, seen: SeenTask) -> TaskPage:
     settings, person, found = seen.settings, seen.person, seen.published
-    extension = release.entrant_extension(person)
+    extension = release.contestant_extension(person)
     now = ctx.now
-    form = await entrant_view.form(ctx, found)
-    shown = await entrant_view.task_inputs(
+    form = await contestant_view.form(ctx, found)
+    shown = await contestant_view.task_inputs(
         ctx, found, revealed=await timelines.revealed(ctx, settings, found)
     )
     return TaskPage(
@@ -196,7 +196,7 @@ async def task(ctx: Context, seen: SeenTask) -> TaskPage:
         name=found.name,
         label=found.label or found.name,
         title=found.definition.name,
-        statement=await entrant_view.statement(ctx, found),
+        statement=await contestant_view.statement(ctx, found),
         submissions=found.definition.submissions,
         inputs=form.fields,
         release=_to(person, release.of(settings, found.name, now, extension)),
@@ -204,7 +204,7 @@ async def task(ctx: Context, seen: SeenTask) -> TaskPage:
         closes=_closes(settings, found, extension),
         marks=(
             marks_of(settings, found.entry)
-            if found.entry is not None and _approved(person.entrant)
+            if found.entry is not None and _approved(person.contestant)
             else None
         ),
         runs=shown.runs,
@@ -230,11 +230,11 @@ async def shown_input(
     """
     seen = await release.seen_task(ctx, session, task)
     found = seen.published
-    shown = await entrant_view.task_inputs(
+    shown = await contestant_view.task_inputs(
         ctx, found, revealed=await timelines.revealed(ctx, seen.settings, found)
     )
     named = run_showing.shown_file(shown.inputs, shown.runs, name, group, place)
-    return await entrant_view.shown_input(ctx, found, named, path, listing=listing)
+    return await contestant_view.shown_input(ctx, found, named, path, listing=listing)
 
 
 @action
@@ -244,17 +244,17 @@ async def public_file(ctx: Context, session: Session, task: TaskId, path: str) -
     it is being written. `PublicFileTooLarge` for one larger than a page is
     served.
     """
-    path = entrant_view.public_path(path)
+    path = contestant_view.public_path(path)
     if await _organises(ctx, session, task):
-        return await entrant_view.head_public_file(ctx, task, path)
+        return await contestant_view.head_public_file(ctx, task, path)
     seen = await release.seen_task(ctx, session, task)
-    return await entrant_view.public_file(ctx, seen.published, path)
+    return await contestant_view.public_file(ctx, seen.published, path)
 
 
 async def _organises(ctx: Context, session: Session, task: TaskId) -> bool:
     """A role there lets them read every file of the task."""
     await ctx.let_go()
-    grants = await ctx.adapters.orgs.roles_of_user(session.user_id)
+    grants = await ctx.adapters.orgs.roles_of_user(session.user_id, username=session.username_now)
     return holds(grants, task_scope(task), Role.OBSERVER)
 
 
@@ -272,14 +272,14 @@ def _closes(
     return close_of(settings, found.entry, extension)
 
 
-def _approved(row: Entrant | None) -> bool:
+def _approved(row: Contestant | None) -> bool:
     return row is not None and row.status == Status.APPROVED
 
 
 def _to(person: release.Reader, found: TaskRelease) -> TaskRelease:
-    """`not_approved` where it is open but they are in no approved entrant
+    """`not_approved` where it is open but they are in no approved contestant
     to submit from.
     """
-    if found.open and not _approved(person.entrant):
+    if found.open and not _approved(person.contestant):
         return replace(found, open=False, closed=Closed.NOT_APPROVED)
     return found

@@ -18,7 +18,7 @@ from forge.domain.content import ConflictToken
 from forge.domain.errors import Conflict, Forbidden, NotFound
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import OrgId, ThreadId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.submissions import Note, Submitted
 from forge.domain.threads import ThreadKind
@@ -85,6 +85,13 @@ async def test_a_user_is_found_deactivated_and_reactivated(
         json={"active": True, "login_name": found.username, "source_id": 0},
     )
     assert (await git_host.identity.find_user(found.id)).active is True
+
+    for off in (True, False):  # the tests after this one sign in as this user
+        admin.patch(
+            f"/api/v1/admin/users/{found.username}",
+            json={"prohibit_login": off, "login_name": found.username, "source_id": 0},
+        )
+        assert (await git_host.identity.find_user(found.id)).active is not off
 
 
 async def test_an_org_with_its_roles_and_a_contest_with_its_files(
@@ -203,10 +210,10 @@ async def test_anyones_roles_are_read_as_the_platform_and_a_contest_role_comes_a
         await git_host.orgs.roles_of_user(2_000_000_000)
 
 
-async def test_a_workspace_takes_submissions_as_the_entrant_at_their_own_commit(
+async def test_a_workspace_takes_submissions_as_the_contestant_at_their_own_commit(
     git_host: ForgejoGitHost, org: str, admin: httpx.Client, stamp: str
 ) -> None:
-    account = make_user(admin, f"entrant-{stamp}")
+    account = make_user(admin, f"contestant-{stamp}")
     person = as_person(admin, account)
     member = [int(account["id"])]
     try:
@@ -214,9 +221,9 @@ async def test_a_workspace_takes_submissions_as_the_entrant_at_their_own_commit(
             OrgId(org), "autumn", {"contest.yaml": b"x\n"}
         )
         task = await git_host.content.create_task(contest, "sum", {"task.yaml": b"y\n"})
-        entrant = EntrantOwner(uuid.UUID(int=int(account["id"])))
-        workspace = await git_host.workspaces.open_workspace(contest, entrant, member)
-        assert await git_host.workspaces.open_workspace(contest, entrant, member) == workspace
+        contestant = ContestantOwner(uuid.UUID(int=int(account["id"])))
+        workspace = await git_host.workspaces.open_workspace(contest, contestant, member)
+        assert await git_host.workspaces.open_workspace(contest, contestant, member) == workspace
         for _ in range(2):
             await git_host.workspaces.open_submission_place(workspace, task, member)
 
@@ -252,7 +259,7 @@ async def test_a_workspace_takes_submissions_as_the_entrant_at_their_own_commit(
             await git_host.workspaces.read_submission_file(
                 person, second.id, "main.py", max_size=64
             )
-        owner = EntrantOwner(uuid.UUID(int=int(account["id"]))).segment
+        owner = ContestantOwner(uuid.UUID(int=int(account["id"]))).segment
         repo = f"/api/v1/repos/{org}/autumn.sum.{owner}.sub"
 
         def held(submission: Submitted) -> bytes:
@@ -324,7 +331,7 @@ async def test_a_person_off_their_place_is_refused_its_files_and_told_no_such_pl
             OrgId(org), "summer", {"contest.yaml": b"x\n"}
         )
         task = await git_host.content.create_task(contest, "sum", {"task.yaml": b"y\n"})
-        workspace = git_host.workspaces.workspace_of(contest, EntrantOwner(uuid.uuid4()))
+        workspace = git_host.workspaces.workspace_of(contest, ContestantOwner(uuid.uuid4()))
         place = SubmissionPlace(workspace, task)
 
         async def holds() -> bool:
@@ -355,12 +362,12 @@ async def test_a_person_off_their_place_is_refused_its_files_and_told_no_such_pl
         delete_user(admin, account["login"])
 
 
-async def test_the_same_entrant_id_has_a_workspace_in_each_contest_of_the_org(
+async def test_the_same_contestant_id_has_a_workspace_in_each_contest_of_the_org(
     git_host: ForgejoGitHost, org: str, user: dict[str, Any], person: AsUser
 ) -> None:
     first = await git_host.content.create_contest(OrgId(org), "one", {"contest.yaml": b"x\n"})
     second = await git_host.content.create_contest(OrgId(org), "two", {"contest.yaml": b"x\n"})
-    owner = EntrantOwner(uuid.UUID(int=int(user["id"])))
+    owner = ContestantOwner(uuid.UUID(int=int(user["id"])))
 
     in_first = await git_host.workspaces.open_workspace(first, owner, [int(user["id"])])
     in_second = await git_host.workspaces.open_workspace(second, owner, [int(user["id"])])
@@ -408,7 +415,7 @@ async def test_the_org_search_finds_the_open_questions_and_a_follow_up_reopens_o
     person = as_person(admin, asker)
     contest = await git_host.content.create_contest(OrgId(org), "asking", {"contest.yaml": b"x\n"})
     workspace = await git_host.workspaces.open_workspace(
-        contest, EntrantOwner(uuid.UUID(int=int(asker["id"]))), [int(asker["id"])]
+        contest, ContestantOwner(uuid.UUID(int=int(asker["id"]))), [int(asker["id"])]
     )
     thread = await git_host.threads.post_thread(
         person, workspace, ThreadKind.QUESTION, title="Input size?", body="How big?"
@@ -464,7 +471,7 @@ async def test_a_deleted_user_is_gone_and_their_questions_still_read(
     person = as_person(admin, leaver)
     contest = await git_host.content.create_contest(OrgId(org), "leaving", {"contest.yaml": b"x\n"})
     workspace = await git_host.workspaces.open_workspace(
-        contest, EntrantOwner(uuid.UUID(int=int(leaver["id"]))), [int(leaver["id"])]
+        contest, ContestantOwner(uuid.UUID(int=int(leaver["id"]))), [int(leaver["id"])]
     )
     thread = await git_host.threads.post_thread(
         person, workspace, ThreadKind.QUESTION, title="Before I go", body="?"
@@ -551,7 +558,7 @@ async def test_the_addresses_the_git_host_confirmed_are_read_for_a_person(
     assert confirmed == (person["email"],)
 
 
-async def test_an_entrants_place_sheds_a_former_member_and_sharing_makes_the_members_exact(
+async def test_a_contestants_place_sheds_a_former_member_and_sharing_makes_the_members_exact(
     git_host: ForgejoGitHost, org: str, admin: httpx.Client, stamp: str
 ) -> None:
     first = make_user(admin, f"teamone-{stamp}")
@@ -562,12 +569,12 @@ async def test_an_entrants_place_sheds_a_former_member_and_sharing_makes_the_mem
             OrgId(org), "teams", {"contest.yaml": b"x\n"}
         )
         task = await git_host.content.create_task(contest, "sum", {"task.yaml": b"y\n"})
-        workspace = git_host.workspaces.workspace_of(contest, EntrantOwner(uuid.uuid4()))
+        workspace = git_host.workspaces.workspace_of(contest, ContestantOwner(uuid.uuid4()))
         await git_host.workspaces.open_submission_place(workspace, task, both)
         place = next(
             entry["name"]
             for entry in admin.get(f"/api/v1/orgs/{org}/repos", params={"limit": 50}).json()
-            if entry["name"].startswith("teams.sum.entrant.")
+            if entry["name"].startswith("teams.sum.contestant")
         )
 
         def logins() -> set[str]:

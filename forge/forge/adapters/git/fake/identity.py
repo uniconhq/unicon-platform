@@ -76,7 +76,7 @@ class FakeIdentity:
         user_id = self._state.credentials.get(credential.access)
         if user_id is None:
             raise Forbidden("unknown credential")
-        return self._state.user(user_id)
+        return self._state.signed_in(user_id)
 
     async def find_user(self, user_id: int) -> User:
         self._state.record("find_user", PLATFORM, user_id=user_id)

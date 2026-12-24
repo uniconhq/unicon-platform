@@ -337,6 +337,23 @@ export function SubmitAnswer({
   );
 }
 
+/**
+ * What the upload must finish before. A submission of files and choices alone
+ * is taken a little after the close, so only that it may not count is said.
+ */
+function leaveTimeFor(
+  inputs: InputField[],
+  due: string | null,
+  closes: string | null,
+): string | null {
+  if (!inputs.some(takesFiles) || (due === null && closes === null)) return null;
+  const typed = inputs.some(({ type }) => type === 'text' || type === 'number');
+  if (typed || closes === null || (due !== null && due !== closes)) {
+    return 'It counts as submitted once your files have finished uploading, so leave time for that.';
+  }
+  return 'Leave time for the upload. If it’s still running when the task closes, your submission may not count.';
+}
+
 /** `draft` is owned by the page, which empties it once a submit has gone through. */
 export function SubmitPanel({
   inputs,
@@ -346,7 +363,8 @@ export function SubmitPanel({
   phase,
   sentOf,
   refusal,
-  timed,
+  due,
+  closes,
   off,
 }: {
   inputs: InputField[];
@@ -356,12 +374,13 @@ export function SubmitPanel({
   phase: Phase;
   sentOf: (file: File) => number | null;
   refusal: ApiError | null;
-  /** Whether the task has a due or a close, which the uploads must finish before. */
-  timed: boolean;
+  due: string | null;
+  closes: string | null;
   /** Nothing may be submitted now: what is filled in can be read and copied. */
   off: boolean;
 }) {
   const busy = phase !== 'idle';
+  const leaveTime = leaveTimeFor(inputs, due, closes);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
@@ -389,12 +408,7 @@ export function SubmitPanel({
           sentOf={sentOf}
         />
       ))}
-      {timed && !off && inputs.some(takesFiles) && (
-        <BodyText tone="secondary">
-          It counts as submitted once your files have finished uploading, so leave time
-          for that.
-        </BodyText>
-      )}
+      {leaveTime !== null && !off && <BodyText tone="secondary">{leaveTime}</BodyText>}
       <div>
         <Button type="submit" loading={busy} disabled={off}>
           Submit

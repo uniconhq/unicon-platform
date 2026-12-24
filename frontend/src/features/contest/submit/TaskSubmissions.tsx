@@ -35,7 +35,7 @@ function NotApproved({ org, contest }: { org: string; contest: string }) {
   return (
     <BodyText>
       {home.data === undefined
-        ? 'Only the contest’s approved entrants can submit to this task.'
+        ? 'Only the contest’s approved contestants can submit to this task.'
         : SUBMIT_WORDS[notIn(home.data)]}
     </BodyText>
   );
@@ -120,7 +120,7 @@ function Submissions({
 }
 
 /**
- * The entrant's half of a task page. The panel's contents live here, so a
+ * The contestant's half of a task page. The panel's contents live here, so a
  * submission that goes through empties it and joins the top of the list.
  */
 export function TaskSubmissions({
@@ -210,7 +210,8 @@ export function TaskSubmissions({
               phase={phase}
               sentOf={submitter.sentOf}
               refusal={refusal}
-              timed={page.due !== null || page.closes !== null}
+              due={page.due}
+              closes={page.closes}
             />
           )}
           {phase === 'idle' && (

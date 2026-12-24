@@ -36,7 +36,7 @@ from forge.log import get_logger
 from forge.port.uploads import WorkflowPlace
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import names, part_uploads, sessions, uploads
+from forge.services import names, part_uploads, uploads
 from forge.services.workflows.owners import as_user, not_readable, place_of, writer_at
 
 log = get_logger(__name__)
@@ -56,8 +56,8 @@ async def start_part_file(
 
 @action
 async def transfer_place(ctx: Context, session: Session, owner: str, name: str) -> WorkflowPlace:
-    """Resolve the place an owned transfer is constrained to by its route."""
-    await sessions.authenticate(ctx, session.id)
+    """Where an upload to it goes, for those who may still write it."""
+    await writer_at(ctx, session, owner)
     return WorkflowPlace(await place_of(ctx, owner, name))
 
 

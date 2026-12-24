@@ -1,4 +1,4 @@
-"""A submission: what an entrant gives for each of a task's entrant inputs,
+"""A submission: what a contestant gives for each of a task's contestant inputs,
 checked against those inputs, and the one commit it becomes in their place to
 submit the task.
 
@@ -23,7 +23,7 @@ from pydantic import AwareDatetime, BaseModel, ValidationError
 
 from forge.domain import exact_json
 from forge.domain.contracts import violation
-from forge.domain.definitions import DEFAULT_MAX_SIZE, ENTRANT, Form, Part
+from forge.domain.definitions import CONTESTANT, DEFAULT_MAX_SIZE, Form, Part
 from forge.domain.environment.tools import language_name
 from forge.domain.errors import InvalidInputs
 from forge.domain.ids import SubmissionId, VersionId
@@ -73,19 +73,19 @@ class Field:
 
 
 def run_fields_of(
-    entrant: Mapping[str, Any], inputs: Mapping[str, Any], languages: Collection[str] = ()
+    contestant: Mapping[str, Any], inputs: Mapping[str, Any], languages: Collection[str] = ()
 ) -> tuple[Field, ...]:
-    """A task's entrant inputs, each from its run plan's `entrant` entry
+    """A task's contestant inputs, each from its run plan's `contestant` entry
     and the form details `task.yaml` gives it: in the order `inputs` lists
     them, then the rest by name.
     """
-    order = [name for name in inputs if name in entrant]
-    order += sorted(name for name in entrant if name not in order)
+    order = [name for name in inputs if name in contestant]
+    order += sorted(name for name in contestant if name not in order)
     found = []
     for name in order:
-        declared = entrant[name]
+        declared = contestant[name]
         given = inputs.get(name)
-        details = given.get(ENTRANT) if isinstance(given, dict) else None
+        details = given.get(CONTESTANT) if isinstance(given, dict) else None
         form = Form.model_validate(details) if isinstance(details, dict) else Form()
         max_size = declared.max_size or form.max_size or DEFAULT_MAX_SIZE
         found.append(
@@ -124,7 +124,8 @@ def _field_parts(declared: Any, max_size: int) -> tuple[FieldPart, ...] | None:
 @dataclass(frozen=True, slots=True)
 class Note:
     """What a submission's version says of it beside its files: the submit's
-    idempotency key, when it arrived, who sent it, and the uploads it used.
+    idempotency key, when it counts as arrived, who sent it, and the uploads
+    it used.
     With the files it is everything its row is written from."""
 
     key: str
@@ -188,13 +189,13 @@ def path_problem(entry: Field, name: str) -> str | None:
 
 
 PLAIN_DECIMAL = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
-"""A number as an entrant gives it: plain decimal digits, as the API serves
+"""A number as a contestant gives it: plain decimal digits, as the API serves
 every number, with no exponent, no sign but a leading minus and no space."""
 
 
 @dataclass(frozen=True, slots=True)
 class SubmittedInput:
-    """What an entrant gives for one input. A number is given as the text
+    """What a contestant gives for one input. A number is given as the text
     of its plain decimal digits, so it is checked and written exactly, never
     read into a float on the way.
     """
@@ -202,6 +203,18 @@ class SubmittedInput:
     uploads: tuple[uuid.UUID, ...] = ()
     value: str | bool | None = None
     parts: Mapping[int, SubmittedInput] = field(default_factory=dict)
+
+
+def types_something(declared: Collection[Field], given: Mapping[str, SubmittedInput]) -> bool:
+    """Whether any of it is a text or a number, which only the submit sends;
+    one left empty is not."""
+    chosen = {entry.id for entry in declared if entry.type in (Type.BOOLEAN, Type.ENUM)}
+    return any(
+        each.value not in (None, "")
+        for name, whole in given.items()
+        if name not in chosen
+        for each in (whole, *whole.parts.values())
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,7 +326,7 @@ def _in_part(path: str, input_id: str, number: int) -> str:
 
 def skipped(runs: Sequence[Run], inputs: Mapping[str, Any]) -> frozenset[str]:
     """The runs a submission's `inputs` skips: each running a part
-    of an entrant input that was not given.
+    of a contestant input that was not given.
     """
     return frozenset(
         run.id

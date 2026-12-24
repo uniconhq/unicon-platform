@@ -118,13 +118,15 @@ class ForgejoOrgs:
     async def roles_of(self, as_: AsUser) -> tuple[RoleGrant, ...]:
         return _grants_from(await self._teams.of_caller(as_))
 
-    async def roles_of_user(self, user_id: int) -> tuple[RoleGrant, ...]:
+    async def roles_of_user(
+        self, user_id: int, *, username: str | None = None
+    ) -> tuple[RoleGrant, ...]:
         """Forgejo lists a user's teams across every org only to that user,
         so the platform account asks for the listing on their behalf with
         `sudo`, which an administrator's token may do: one read, whatever
         the number of orgs and scopes.
         """
-        username = await self._users.username_of(user_id)
+        username = username or await self._users.username_of(user_id)
         return _grants_from(await self._teams.of_user(username))
 
     async def holders_of(self, scope: Scope, role: Role) -> tuple[User, ...]:

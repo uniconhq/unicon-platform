@@ -1,12 +1,12 @@
 """Who a session belongs to and which roles they hold; the roles are read
-live and never stored. `current` runs before every route's action and keeps
-the session's credential fresh.
+live and never stored. `current` runs before every route's action, ends the
+session of an account that is off, and keeps the session's credential fresh.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from forge.domain.errors import Forbidden, SessionExpired, Unavailable
+from forge.domain.errors import Forbidden, NotFound, PortError, SessionExpired, Unavailable
 from forge.domain.identity import AsUser, User
 from forge.domain.names import ScopeNames
 from forge.domain.roles import HeldRole
@@ -15,7 +15,7 @@ from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import ActionSetup, Context
 from forge.runtime.held import setup_or_held
-from forge.services import names, sessions, workflows
+from forge.services import names, sessions, users, workflows
 
 log = get_logger(__name__)
 
@@ -72,11 +72,12 @@ async def whoami(ctx: Context, session: Session) -> Me:
 
 async def current(session_id: uuid.UUID, *, setup: ActionSetup | None = None) -> Session:
     """The session behind an id, checked, with its credential refreshed when
-    close to expiry. The host is asked while no transaction is open, so the
-    refresh never waits on the pool while holding a connection from it.
+    close to expiry. The host is asked while no transaction is open, so
+    neither call waits on the pool while holding a connection from it.
     """
     on = setup_or_held(setup)
     session, due = await _checked(on, session_id)
+    session = await _with_account(on, session)
     if due:
         await sessions.keep_fresh(on, session_id)
     return session
@@ -85,3 +86,29 @@ async def current(session_id: uuid.UUID, *, setup: ActionSetup | None = None) ->
 @action
 async def _checked(ctx: Context, session_id: uuid.UUID) -> tuple[Session, bool]:
     return await sessions.check(ctx, session_id)
+
+
+async def _with_account(setup: ActionSetup, session: Session) -> Session:
+    """An account turned off or deleted at the git host itself ends like one
+    its owner deactivates here: every session of theirs with it. The host
+    would go on answering the platform about them, and renewing their
+    credential. A host that does not answer turns nobody away.
+    """
+    try:
+        user = await setup.adapters.identity.find_user(session.user_id)
+    except NotFound:
+        user = None
+    except PortError as exc:
+        log.warning("identity.account_unread", user_id=session.user_id, detail=exc.detail)
+        return session
+    if user is None or not user.active:
+        await _sign_out_everywhere(setup, session.user_id)
+        raise SessionExpired("Your session has ended. Sign in again.")
+    return replace(session, username_now=user.username)
+
+
+@action
+async def _sign_out_everywhere(ctx: Context, user_id: int) -> None:
+    await sessions.revoke_all(ctx, user_id)
+    users.forget(ctx, user_id)
+    log.info("identity.account_off", user_id=user_id)

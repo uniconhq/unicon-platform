@@ -83,11 +83,13 @@ class FakeOrgs:
         user_id = self._state.author(as_)
         return self._grants_of(user_id)
 
-    async def roles_of_user(self, user_id: int) -> tuple[RoleGrant, ...]:
+    async def roles_of_user(
+        self, user_id: int, *, username: str | None = None
+    ) -> tuple[RoleGrant, ...]:
         self._state.record("roles_of_user", PLATFORM, user_id=user_id)
         self._state.check_up()
-        self._state.user(user_id)
-        return self._grants_of(user_id)
+        user = self._state.user_named(username) if username else self._state.user(user_id)
+        return self._grants_of(user.id)
 
     def _grants_of(self, user_id: int | None) -> tuple[RoleGrant, ...]:
         return tuple(

@@ -24,7 +24,7 @@ import {
   entry,
   home,
   registration,
-} from '@/test/entrant';
+} from '@/test/contestant';
 
 /** A file a submission was made with, at the address the backend gives it. */
 const sent = (path: string) => ({
@@ -99,6 +99,9 @@ function open(
 }
 
 const notes = inputField({ id: 'notes', type: 'text', label: 'Notes' });
+
+const LEAVE_TIME =
+  'Leave time for the upload. If it’s still running when the task closes, your submission may not count.';
 
 const python = () => new File(['print(1)\n'], 'main.py', { type: 'text/x-python' });
 
@@ -408,8 +411,86 @@ describe('the submit panel', () => {
     open({}, listing([]));
 
     expect(await screen.findByRole('form', { name: 'Submit' })).toHaveTextContent(
+      LEAVE_TIME,
+    );
+  });
+
+  it.each<[string, Partial<TaskPage>]>([
+    ['takes a typed answer too', { inputs: [...taskPage.inputs, notes] }],
+    ['is due before it closes', { due: '2026-09-12T10:20:00Z' }],
+    ['is due and never closes', { due: '2026-09-12T10:20:00Z', closes: null }],
+  ])('says on a task that %s that the files’ arrival counts', async (_, page) => {
+    open({ page }, listing([]));
+
+    const form = await screen.findByRole('form', { name: 'Submit' });
+    expect(form).toHaveTextContent(
       'It counts as submitted once your files have finished uploading, so leave time for that.',
     );
+    expect(form).not.toHaveTextContent(LEAVE_TIME);
+  });
+
+  it('asks for a place for every file before it sends the first', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    const askedAtSend: number[] = [];
+    const user = userEvent.setup();
+    open(
+      {
+        page: { inputs: [inputField({ id: 'program', type: 'folder', label: 'It' })] },
+      },
+      http.put(`${DOOR_URL}:upload`, () => {
+        askedAtSend.push(store.seen.slots.length);
+        // Falls through to the store's own answer.
+      }),
+      ...store.handlers,
+      ...made.handlers,
+    );
+    await user.upload(await screen.findByLabelText('It: a folder'), [
+      inFolder('mine/a.py', 'a'),
+      inFolder('mine/b.py', 'b'),
+      inFolder('mine/c.py', 'c'),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(askedAtSend).toEqual([3, 3, 3]);
+    // Nothing is asked about a file that was never sent before.
+    expect(store.seen.completed).toHaveLength(3);
+  });
+
+  it('sends the rest to the places they had after one of the files failed', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    let sends = 0;
+    const user = userEvent.setup();
+    open(
+      {
+        page: { inputs: [inputField({ id: 'program', type: 'folder', label: 'It' })] },
+      },
+      http.put(`${DOOR_URL}:upload`, () => {
+        sends += 1;
+        return sends === 1 ? new HttpResponse(null, { status: 403 }) : undefined;
+      }),
+      http.post(`${TASK_API}/uploads/:upload/complete`, ({ params }) =>
+        store.seen.sent.some(({ id }) => id === params['upload'])
+          ? undefined
+          : problem(409, 'upload_not_ready'),
+      ),
+      ...store.handlers,
+      ...made.handlers,
+    );
+    await user.upload(await screen.findByLabelText('It: a folder'), [
+      inFolder('mine/a.py', 'a'),
+      inFolder('mine/b.py', 'b'),
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(made.bodies).toEqual([]);
+
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(store.seen.slots).toHaveLength(2);
+    expect(store.seen.sent).toHaveLength(2);
   });
 
   it('sends each file to its slot, completes it and makes one submission', async () => {
@@ -957,7 +1038,7 @@ describe('the submit panel', () => {
     },
   );
 
-  it('offers no submit on a task that takes nothing from the entrant', async () => {
+  it('offers no submit on a task that takes nothing from the contestant', async () => {
     open({ page: { inputs: [] } }, listing([]));
 
     expect(
@@ -1002,10 +1083,10 @@ describe('the submit panel', () => {
           detail: 'This contest takes only some email addresses, and not yours.',
         },
       }),
-      'Only the contest’s entrants can submit to this task.',
+      'Only the contest’s contestants can submit to this task.',
     ],
   ])(
-    'says what is true for a reader who %s, not an approved entrant',
+    'says what is true for a reader who %s, not an approved contestant',
     async (_, mine, said) => {
       open(
         {
@@ -1288,7 +1369,7 @@ describe('a submission opened from the list', () => {
     expect(within(detail).queryByText(/does not count against/)).toBeNull();
   });
 
-  it('says a submission graded again in an entrant’s words, not as an attempt', async () => {
+  it('says a submission graded again in a contestant’s words, not as an attempt', async () => {
     const again = { ...gradedSamples, attempt: 3 };
     open({ graded: again, at: `${PAGE}?submission=1` });
 
@@ -1575,6 +1656,66 @@ describe('the submit panel with fake timers', () => {
       screen.getByRole('status', { name: 'Why you cannot submit' }),
     ).toHaveTextContent('This task has closed for you');
     expect(screen.queryByRole('form', { name: 'Submit' })).not.toBeInTheDocument();
+  });
+
+  it('sends the second file too when the task closes while the first is being sent', async () => {
+    const store = uploadStore();
+    const made = submissions();
+    let page: TaskPage = {
+      ...taskPage,
+      inputs: [inputField({ id: 'program', type: 'folder', label: 'It' })],
+    };
+    const releases: (() => void)[] = [];
+    const user = fakeTimerUser();
+    open(
+      {},
+      // As the server answers whoever asks for a place once it has closed.
+      http.post(`${TASK_API}/uploads`, () =>
+        page.release.open
+          ? undefined
+          : problem(403, 'task_closed', { closed_at: '2026-09-12T10:30:00+00:00' }),
+      ),
+      http.put(`${DOOR_URL}:upload`, async () => {
+        await new Promise<void>((resolve) => releases.push(resolve));
+        // Falls through to the store's own answer.
+      }),
+      ...store.handlers,
+      ...made.handlers,
+    );
+    server.use(http.get(`${TASK_API}/page`, () => HttpResponse.json(page)));
+    await user.upload(await screen.findByLabelText('It: a folder'), [
+      inFolder('mine/a.py', 'a'),
+      inFolder('mine/b.py', 'b'),
+    ]);
+    await passTime(50_000);
+    await user.click(screen.getByRole('button', { name: 'Submit' }));
+    await waitFor(() => expect(releases).toHaveLength(1));
+    expect(store.seen.slots).toHaveLength(2);
+
+    page = {
+      ...page,
+      release: { released: true, visible: true, open: false, closed: 'closed' },
+    };
+    await passTime(10_000);
+    expect(store.seen.sent).toEqual([]);
+    releases[0]?.();
+    await waitFor(() => expect(releases).toHaveLength(2));
+    releases[1]?.();
+
+    expect(await screen.findByText('Submitted as #1.')).toBeVisible();
+    expect(
+      screen.getByRole('status', { name: 'Why you cannot submit' }),
+    ).toHaveTextContent('This task has closed for you');
+    expect(store.seen.sent).toHaveLength(2);
+    expect(made.bodies).toHaveLength(1);
+    expect(made.bodies[0]?.inputs).toEqual({
+      program: {
+        uploads: [
+          '00000000-0000-4000-8000-000000000001',
+          '00000000-0000-4000-8000-000000000002',
+        ],
+      },
+    });
   });
 
   it('says a submission was not accepted when the task closed before its file had arrived', async () => {

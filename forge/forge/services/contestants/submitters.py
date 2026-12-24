@@ -6,17 +6,16 @@ A withdrawn task is no such task to everything but an upload or a submit,
 which are told it was withdrawn.
 """
 
-import uuid
 from dataclasses import dataclass, replace
 from datetime import datetime
 
-from forge.db.tables import Entrant as EntrantRow
-from forge.domain import entrants as entrant_rules
+from forge.db.tables import Contestant as ContestantRow
+from forge.domain import contestants as contestant_rules
 from forge.domain import release as rules
 from forge.domain.definitions import ContestDefinition
 from forge.domain.errors import (
     Archived,
-    EntrantChanged,
+    ContestantChanged,
     NotApproved,
     NotFound,
     PortError,
@@ -25,7 +24,7 @@ from forge.domain.errors import (
     Unavailable,
 )
 from forge.domain.ids import TaskId, WorkspaceId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.registration import Status
 from forge.domain.release import Closed, Extension
 from forge.domain.roles import contest_id_of, task_scope
@@ -33,31 +32,31 @@ from forge.domain.sessions import Session
 from forge.log import get_logger
 from forge.runtime.context import Context
 from forge.services import member_lookup
-from forge.services.entrants import places, queries
-from forge.services.publications import entrant_view, timelines
-from forge.services.publications.entrant_view import PublishedTask
+from forge.services.contestants import places, queries
+from forge.services.publications import contestant_view, timelines
+from forge.services.publications.contestant_view import PublishedTask
 from forge.services.release import SeenTask
 from forge.services.turns import Turns
 
 log = get_logger(__name__)
 
-NOT_APPROVED = "Only approved entrants of this contest can submit to its tasks."
+NOT_APPROVED = "Only approved contestants of this contest can submit to its tasks."
 
 
 @dataclass(frozen=True, slots=True)
 class Person:
-    """A signed-in person at a released task. The workspace's parts are made
-    when they are first needed; `joined` is by the package's clock.
+    """A signed-in person at a released task. `workspace` is none outside an
+    approved contestant, so somebody removed no longer reads what they handed
+    in. Its parts are made when they are first needed.
     """
 
     session: Session
     task: TaskId
     settings: ContestDefinition
     published: PublishedTask
-    entrant: EntrantRow | None
+    contestant: ContestantRow | None
     workspace: WorkspaceId | None
     members: tuple[int, ...] = ()
-    since: tuple[datetime, uuid.UUID] | None = None
 
 
 async def person(ctx: Context, seen: SeenTask) -> Person:
@@ -65,15 +64,15 @@ async def person(ctx: Context, seen: SeenTask) -> Person:
     standing = await queries.standing(ctx, contest, session.user_id)
     if standing is None:
         return Person(session, task, seen.settings, seen.published, None, None)
+    approved = standing.contestant.status == Status.APPROVED
     return Person(
         session,
         task,
         seen.settings,
         seen.published,
-        standing.entrant,
-        ctx.adapters.workspaces.workspace_of(contest, standing.owner),
+        standing.contestant,
+        ctx.adapters.workspaces.workspace_of(contest, standing.owner) if approved else None,
         standing.members,
-        standing.since,
     )
 
 
@@ -85,14 +84,14 @@ def arrival(ctx: Context, arrived: datetime | None) -> datetime:
     return ctx.now if arrived is None else min(arrived, ctx.now)
 
 
-def refuse(person: Person, *, at: datetime) -> tuple[EntrantRow, WorkspaceId]:
+def refuse(person: Person, *, at: datetime) -> tuple[ContestantRow, WorkspaceId]:
     """Each rule's own refusal, stopping at the first, or the approved
-    entrant and its workspace.
+    contestant and its workspace.
     """
     openness = rules.openness(person.settings, person.published.name, at, extension(person))
     match openness.reason:
         case Closed.NOT_RELEASED:
-            raise NotFound(entrant_view.NO_SUCH_TASK)
+            raise NotFound(contestant_view.NO_SUCH_TASK)
         case Closed.WITHDRAWN:
             raise TaskWithdrawn(
                 "This task was withdrawn from the contest, so it takes no submissions.",
@@ -101,9 +100,7 @@ def refuse(person: Person, *, at: datetime) -> tuple[EntrantRow, WorkspaceId]:
         case Closed.ARCHIVED:
             raise Archived("This contest is archived, so it takes no more submissions.")
         case Closed.CLOSED:
-            entry = person.settings.entry(person.published.name)
-            assert entry is not None, "a task the contest does not list is not released"
-            closed = rules.close_of(person.settings, entry, extension(person))
+            closed = close(person)
             raise TaskClosed(
                 f"This task closed for you on {rules.in_words(closed)}, so it takes no more "
                 "submissions from you.",
@@ -112,35 +109,41 @@ def refuse(person: Person, *, at: datetime) -> tuple[EntrantRow, WorkspaceId]:
             )
         case Closed.NOT_APPROVED | None:
             pass
-    row = person.entrant
+    row = person.contestant
     if row is None or row.status != Status.APPROVED:
         raise NotApproved(NOT_APPROVED)
-    entrant_rules.refuse_incomplete(person.settings, len(person.members))
+    contestant_rules.refuse_incomplete(person.settings, len(person.members))
     assert person.workspace is not None
     return row, person.workspace
 
 
+def close(person: Person) -> datetime:
+    entry = person.settings.entry(person.published.name)
+    assert entry is not None, "a task the contest does not list is not released"
+    return rules.close_of(person.settings, entry, extension(person))
+
+
 def extension(person: Person) -> Extension:
-    if person.entrant is None:
+    if person.contestant is None:
         return Extension()
-    return timelines.of_entrant(person.entrant)
+    return timelines.of_contestant(person.contestant)
 
 
 async def hold_standing(ctx: Context, person: Person) -> Person:
-    """Hold the person's entrant until the unit of work ends, so no change
-    of who is in it or of its extension passes this submit. The entrant is
+    """Hold the person's contestant until the unit of work ends, so no change
+    of who is in it or of its extension passes this submit. The contestant is
     read again under the hold, so a change that committed after the first
     read is seen.
     """
-    if person.entrant is None:
+    if person.contestant is None:
         return person
-    row = await queries.hold_for_reading(ctx, person.entrant.id)
+    row = await queries.hold_for_reading(ctx, person.contestant.id)
     contest = contest_id_of(task_scope(person.task))
     member = await queries.membership(ctx, contest, person.session.user_id)
-    if row is None or member is None or member.entrant_id != row.id:
-        raise EntrantChanged("Your team changed while you were submitting. Submit again.")
+    if row is None or member is None or member.contestant_id != row.id:
+        raise ContestantChanged("Your team changed while you were submitting. Submit again.")
     members = tuple(await member_lookup.member_ids(ctx, row.id))
-    return replace(person, entrant=row, members=members)
+    return replace(person, contestant=row, members=members)
 
 
 PLACES_AT_ONCE = 4
@@ -148,13 +151,13 @@ _room = Turns(PLACES_AT_ONCE)
 
 
 async def open_place(ctx: Context, person: Person) -> None:
-    """Make the entrant's place to submit the task, and make sure it is
+    """Make the contestant's place to submit the task, and make sure it is
     still approved once it is made.
 
     The place is made first, holding nothing: making it takes Forgejo
     seconds in a rush, and a row held that long keeps a connection from
     everyone else, so a burst of first uploads once ran the pool dry. A
-    removal can land while it is made, so the entrant's row is then held and
+    removal can land while it is made, so the contestant's row is then held and
     read again, and one removed has the access just given taken away again.
 
     At most `PLACES_AT_ONCE` are made at a time in a process. Making one is
@@ -164,7 +167,7 @@ async def open_place(ctx: Context, person: Person) -> None:
     the proxy gives up is made all the same.
     """
     user_id = person.session.user_id
-    row = person.entrant
+    row = person.contestant
     if row is None or row.status != Status.APPROVED:
         raise NotApproved(NOT_APPROVED)
     try:
@@ -185,9 +188,9 @@ async def open_place(ctx: Context, person: Person) -> None:
 
 
 async def place_of(ctx: Context, task: TaskId, user_id: int) -> WorkspaceId:
-    """No call to Forgejo is made. `NotFound` for someone in no entrant."""
+    """No call to Forgejo is made. `NotFound` for someone in no contestant."""
     contest = contest_id_of(task_scope(task))
     found = await queries.membership(ctx, contest, user_id)
     if found is None:
-        raise NotFound(entrant_view.NO_SUCH_TASK)
-    return ctx.adapters.workspaces.workspace_of(contest, EntrantOwner(found.entrant_id))
+        raise NotFound(contestant_view.NO_SUCH_TASK)
+    return ctx.adapters.workspaces.workspace_of(contest, ContestantOwner(found.contestant_id))

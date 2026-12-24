@@ -1,4 +1,4 @@
-"""An entrant's uploads become a submission: what a submit writes, what it
+"""A contestant's uploads become a submission: what a submit writes, what it
 refuses, retries with the same key, and who reads submissions back.
 """
 
@@ -39,7 +39,8 @@ from forge.domain.errors import (
 from forge.domain.grading import START_WAIT, GradingStatus
 from forge.domain.identity import PLATFORM, User
 from forge.domain.ids import ContestId, TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
+from forge.domain.release import FILES_ARRIVE
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.submission_state import SubmissionState
@@ -48,7 +49,7 @@ from forge.domain.uploads import pointer_text
 from forge.domain.yaml_models import load_mapping
 from forge.port.uploads import SubmissionPlace
 from forge.runtime.setup import Setup
-from forge.services import entrants, grading, identity, locks, release, submissions, uploads
+from forge.services import contestants, grading, identity, locks, release, submissions, uploads
 from forge.services.access import Organiser
 from forge.services.submissions import submitting
 from forge.services.tasks import save as task_save
@@ -130,7 +131,7 @@ async def _request(setup: Setup, task: TaskId) -> dict[str, Any]:
 
 
 async def _snapshot(acme: Acme, entered: Entered, number: int) -> dict[str, bytes]:
-    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     return dict(repo.snapshots[repo.versions[f"submission/{number}"]])
 
 
@@ -138,7 +139,7 @@ def _pointer(content: bytes) -> bytes:
     return pointer_text(hashlib.sha256(content).hexdigest(), len(content))
 
 
-async def test_a_submit_commits_as_the_entrant_names_it_and_queues_one_grading(
+async def test_a_submit_commits_as_the_contestant_names_it_and_queues_one_grading(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
@@ -157,7 +158,7 @@ async def test_a_submit_commits_as_the_entrant_names_it_and_queues_one_grading(
     )
     assert submission.grading is not None
     assert (submission.grading.attempt, submission.grading.status) == (1, SubmissionState.QUEUED)
-    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     head = repo.history[-1]
     assert head.author_id == 8
     assert repo.versions == {"submission/1": head.version}
@@ -185,8 +186,8 @@ async def test_a_submit_commits_as_the_entrant_names_it_and_queues_one_grading(
     [publication] = await acme.fake.workspaces.list_publications(entered.task)
     assert (row.task_id, row.submission.workspace_id, row.submission_id) == (
         entered.task,
-        f"acme/spring/@{segment(entered.entrant)}",
-        f"acme/spring/@{segment(entered.entrant)}/sum#1",
+        f"acme/spring/@{segment(entered.contestant)}",
+        f"acme/spring/@{segment(entered.contestant)}/sum#1",
     )
     assert (row.submission.number, row.submission.version, row.publication_id) == (
         1,
@@ -205,7 +206,7 @@ async def test_a_submit_commits_as_the_entrant_names_it_and_queues_one_grading(
         used = (await ctx.db.execute(select(UploadRow))).scalar_one()
     assert (used.status, used.submission_id) == (
         "consumed",
-        f"acme/spring/@{segment(entered.entrant)}/sum#1",
+        f"acme/spring/@{segment(entered.contestant)}/sum#1",
     )
 
 
@@ -215,7 +216,7 @@ async def test_the_place_to_submit_is_made_once_at_the_first_slot(
     # An object belongs to a repository, so the place is made before any
     # bytes are sent rather than at the submit; the files of one submission
     # cost one call between them, not one each.
-    assert ("acme", f"spring.sum.{segment(entered.entrant)}.sub") not in acme.fake.state.repos
+    assert ("acme", f"spring.sum.{segment(entered.contestant)}.sub") not in acme.fake.state.repos
 
     await _submit(setup, acme, entered)
     clock.advance(timedelta(seconds=31))
@@ -225,7 +226,7 @@ async def test_the_place_to_submit_is_made_once_at_the_first_slot(
     # nothing after it asks again.
     (opened,) = acme.fake.calls_to("open_submission_place")
     assert opened.arguments["member_ids"] == [8]
-    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     assert sorted(repo.versions) == ["submission/1", "submission/2"]
 
 
@@ -259,9 +260,9 @@ async def test_a_number_another_took_first_is_retried_and_the_row_points_at_the_
 
     assert submission.number == 2
     [row] = await _gradings(setup)
-    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     assert (row.submission_id, row.submission.version) == (
-        f"acme/spring/@{segment(entered.entrant)}/sum#2",
+        f"acme/spring/@{segment(entered.contestant)}/sum#2",
         repo.versions["submission/2"],
     )
 
@@ -290,7 +291,11 @@ async def test_the_same_key_twice_returns_the_first_submission_and_makes_nothing
     assert len(acme.fake.calls_to("record_submission")) == 1
     assert len(await _gradings(setup)) == 1
     assert (
-        len(acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")].versions)
+        len(
+            acme.fake.state.repos[
+                ("acme", f"spring.sum.{segment(entered.contestant)}.sub")
+            ].versions
+        )
         == 1
     )
 
@@ -321,7 +326,7 @@ async def test_a_retry_after_the_answer_was_lost_finds_the_submission_and_adds_i
     await setup.settle()
     [row] = await _gradings(setup)
     assert (row.submission_id, row.submission.idempotency_key, row.status) == (
-        f"acme/spring/@{segment(entered.entrant)}/sum#1",
+        f"acme/spring/@{segment(entered.contestant)}/sum#1",
         KEY,
         "dispatched",
     )
@@ -386,7 +391,7 @@ async def test_a_submit_that_stops_anywhere_is_made_once_when_sent_again(
         )
         assert again.number == 1
     assert len(await _gradings(setup)) == 1
-    place = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    place = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     assert list(place.versions) == ["submission/1"]
 
 
@@ -432,7 +437,7 @@ async def test_a_recovered_submission_consumes_the_uploads_its_own_submit_named(
 
     assert again.number == 1
     assert await _statuses(setup) == {
-        str(used.id): ("consumed", f"acme/spring/@{segment(entered.entrant)}/sum#1"),
+        str(used.id): ("consumed", f"acme/spring/@{segment(entered.contestant)}/sum#1"),
         str(other.id): ("verified", None),
     }
 
@@ -498,7 +503,7 @@ async def test_of_two_uploads_of_one_file_a_recovered_submission_consumes_the_on
     )
 
     assert await _statuses(setup) == {
-        str(first.id): ("consumed", f"acme/spring/@{segment(entered.entrant)}/sum#1"),
+        str(first.id): ("consumed", f"acme/spring/@{segment(entered.contestant)}/sum#1"),
         str(second.id): ("verified", None),
     }
     clock.advance(timedelta(seconds=31))
@@ -533,7 +538,7 @@ async def test_a_later_submit_cannot_name_an_upload_an_unrecorded_submission_use
     assert (recovered.submission.number, recovered.submission.idempotency_key) == (1, KEY)
     assert recovered.status == GradingStatus.QUEUED  # The sweep starts it.
     assert await _statuses(setup) == {
-        str(used.id): ("consumed", f"acme/spring/@{segment(entered.entrant)}/sum#1")
+        str(used.id): ("consumed", f"acme/spring/@{segment(entered.contestant)}/sum#1")
     }
 
 
@@ -563,7 +568,7 @@ async def test_a_submission_is_recovered_by_a_submit_refused_since_the_task_clos
     used = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     later = await upload(setup, acme.fake, entered.session, entered.task, b"x\n", filename="b.py")
     await _lost(setup, acme, entered, used.id)
-    clock.set(END + timedelta(minutes=1))
+    clock.set(END + FILES_ARRIVE + timedelta(minutes=1))
     await identity.current(entered.session.id, setup=setup)
 
     with pytest.raises(TaskClosed):
@@ -579,7 +584,7 @@ async def test_a_submission_is_recovered_by_a_submit_refused_since_the_task_clos
 
 
 async def _typed_only(setup: Setup, acme: Acme, entered: Entered) -> None:
-    """The task's entrant left only their language to give."""
+    """The task's contestant left only their language to give."""
     request = await _request(setup, entered.task)
     request["inputs"]["code"] = "fixed/"
     await _save(
@@ -706,7 +711,7 @@ async def test_a_submit_is_judged_by_when_it_arrived_not_by_when_a_save_let_it_t
     assert row.submission.submitted_at == arrived
 
 
-async def test_an_archived_contest_lets_its_approved_entrants_read_their_submissions_alone(
+async def test_an_archived_contest_lets_its_approved_contestants_read_their_submissions_alone(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
@@ -729,7 +734,7 @@ async def test_an_archived_contest_lets_its_approved_entrants_read_their_submiss
 
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
     await write_contest(acme.fake, RUNNING.format(visibility="hidden"))
-    await entrants.remove(setup, manager, SPRING, entered.entrant)
+    await contestants.remove(setup, manager, SPRING, entered.contestant)
     await write_contest(
         acme.fake, RUNNING.format(visibility="hidden").replace("published", "archived")
     )
@@ -737,6 +742,25 @@ async def test_an_archived_contest_lets_its_approved_entrants_read_their_submiss
         await submissions.mine(setup, await released(setup, entered.session, entered.task))
     with pytest.raises(NotFound):
         await submissions.one(setup, await released(setup, entered.session, entered.task), 1)
+
+
+async def test_a_removed_contestant_no_longer_reads_its_submissions(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    seen = await reached(setup, entered.session, entered.task)
+    await submissions.submit(setup, seen, code(made.id), idempotency_key=KEY)
+    manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
+
+    await contestants.remove(setup, manager, SPRING, entered.contestant)
+
+    assert await submissions.mine(setup, seen) == ()
+    with pytest.raises(NotFound):
+        await submissions.one(setup, seen, 1)
+    with pytest.raises(NotFound):
+        await submissions.files(setup, seen, 1)
+    with pytest.raises(NotApproved):
+        await submissions.submit(setup, seen, code(made.id), idempotency_key=KEY)
 
 
 async def _removal_that_stops_once_access_is_taken(
@@ -752,7 +776,7 @@ async def _removal_that_stops_once_access_is_taken(
     with monkeypatch.context() as patched:
         patched.setattr(acme.fake.workspaces, "close_workspace", stops)
         with pytest.raises(asyncio.CancelledError):
-            await entrants.remove(setup, manager, SPRING, entered.entrant)
+            await contestants.remove(setup, manager, SPRING, entered.contestant)
 
 
 async def test_a_member_whose_access_a_change_that_stopped_halfway_took_gets_it_back_by_uploading(
@@ -837,13 +861,13 @@ async def test_a_place_forgejo_keeps_refusing_is_opened_again_only_once(
     assert len(acme.fake.calls_to("open_submission_place")) == 1
 
 
-async def test_a_submit_by_a_removed_entrant_says_so_and_opens_no_place(
+async def test_a_submit_by_a_removed_contestant_says_so_and_opens_no_place(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     seen = await reached(setup, entered.session, entered.task)
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.remove(setup, manager, SPRING, entered.entrant)
+    await contestants.remove(setup, manager, SPRING, entered.contestant)
     acme.fake.reset_calls()
 
     with pytest.raises(NotApproved):
@@ -894,8 +918,8 @@ async def test_a_closed_or_archived_task_is_refused_first(
     # has revealed, no extension is.
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.extend(
-        setup, manager, SPRING, entered.entrant, timedelta(hours=1), tasks=["sum"]
+    await contestants.extend(
+        setup, manager, SPRING, entered.contestant, timedelta(hours=1), tasks=["sum"]
     )
     clock.advance(timedelta(hours=3, minutes=30))
     await identity.current(entered.session.id, setup=setup)
@@ -977,7 +1001,7 @@ async def test_a_submit_never_arrives_after_forge_reads_it(
 async def test_someone_not_approved_is_refused(setup: Setup, acme: Acme, entered: Entered) -> None:
     acme.fake.add_user(30, "cyd")
     cyd = await signed_in(setup, acme.fake, 30)
-    await entrants.register(setup, await release.seen(setup, cyd, SPRING))
+    await contestants.register(setup, await release.seen(setup, cyd, SPRING))
     with pytest.raises(NotApproved):
         await submissions.submit(
             setup, await reached(setup, cyd, entered.task), code(), idempotency_key=KEY
@@ -1108,14 +1132,14 @@ async def test_a_submission_whose_only_attempt_is_cancelled_frees_its_place_reas
     assert len(acme.fake.calls_to("record_submission")) == 2
 
 
-async def test_uploads_must_be_the_entrants_own_and_ready(
+async def test_uploads_must_be_the_contestants_own_and_ready(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     acme.fake.add_user(30, "cyd")
     cyd = await signed_in(setup, acme.fake, 30)
-    theirs_entrant = await entrants.register(setup, await release.seen(setup, cyd, SPRING))
+    theirs_contestant = await contestants.register(setup, await release.seen(setup, cyd, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, theirs_entrant.id)
+    await contestants.approve(setup, manager, SPRING, theirs_contestant.id)
     theirs = await upload(setup, acme.fake, cyd, entered.task, SOURCE)
 
     with pytest.raises(UploadNotYours) as foreign:
@@ -1149,7 +1173,7 @@ async def test_a_file_over_the_size_its_input_takes_now_is_refused_naming_the_in
 ) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, b"x" * 1000)
     request = await _request(setup, entered.task)
-    request["inputs"]["code"]["entrant"]["max_size"] = "512B"
+    request["inputs"]["code"]["contestant"]["max_size"] = "512B"
     await _save(setup, acme, entered.task, {"task.yaml": request_text(request)})
 
     with pytest.raises(TooLarge) as refused:
@@ -1200,7 +1224,7 @@ async def test_a_folder_input_takes_a_tree_of_files_within_its_size_together(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     request = await _request(setup, entered.task)
-    request["inputs"]["code"]["entrant"] = {"label": "Your sources", "max_size": "1KB"}
+    request["inputs"]["code"]["contestant"] = {"label": "Your sources", "max_size": "1KB"}
     await _save(setup, acme, entered.task, {"task.yaml": request_text(request)})
     session, task = entered.session, entered.task
     main = await upload(setup, acme.fake, session, task, b"import lib.add\n", filename="main.py")
@@ -1272,7 +1296,7 @@ async def test_an_upload_the_git_host_no_longer_holds_is_refused_before_the_comm
     # it asks the git host once more at the last moment.
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     workspace = acme.fake.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(entered.entrant)
+        ContestId("acme/spring"), ContestantOwner(entered.contestant)
     )
     place = SubmissionPlace(workspace, entered.task)
     acme.fake.uploads.forget(place, hashlib.sha256(SOURCE).hexdigest(), len(SOURCE))
@@ -1314,7 +1338,7 @@ async def test_a_failing_git_host_or_store_is_told_in_fixed_words_and_nothing_is
 
     async def refused(*args: Any, **kwargs: Any) -> Any:
         raise Rejected(
-            f"/api/v1/repos/acme/spring.sum.{segment(entered.entrant)}.sub/contents answered 422"
+            f"/api/v1/repos/acme/spring.sum.{segment(entered.contestant)}.sub/contents answered 422"
         )
 
     async def down(*args: Any, **kwargs: Any) -> Any:
@@ -1354,7 +1378,7 @@ async def test_a_failing_git_host_or_store_is_told_in_fixed_words_and_nothing_is
     assert len(await _gradings(setup)) == 1
 
 
-async def test_an_entrant_reads_their_own_submissions_and_their_files(
+async def test_a_contestant_reads_their_own_submissions_and_their_files(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
@@ -1400,7 +1424,7 @@ async def test_an_entrant_reads_their_own_submissions_and_their_files(
         )
 
 
-async def test_organisers_list_and_download_an_entrants_submitted_files(
+async def test_organisers_list_and_download_a_contestants_submitted_files(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await _submit(setup, acme, entered)
@@ -1408,7 +1432,7 @@ async def test_organisers_list_and_download_an_entrants_submitted_files(
     acme.fake.add_user(41, "eve")
     await acme.fake.orgs.grant_role(41, task, Role.OBSERVER)
     eve = await organiser(setup, acme.fake, 41, task)
-    owner = EntrantOwner(entered.entrant)
+    owner = ContestantOwner(entered.contestant)
     path = "files/code/main.py"
 
     listed = await submissions.organised_files(setup, eve, entered.task, owner, 1)
@@ -1442,10 +1466,12 @@ async def test_organisers_list_and_download_an_entrants_submitted_files(
         with pytest.raises(error):
             await submissions.organised_download(setup, who, entered.task, owner, 1, path)
     with pytest.raises(NotFound):
-        await submissions.organised_files(setup, eve, entered.task, EntrantOwner(uuid.uuid4()), 1)
+        await submissions.organised_files(
+            setup, eve, entered.task, ContestantOwner(uuid.uuid4()), 1
+        )
     with pytest.raises(NotFound):
         await submissions.organised_download(
-            setup, eve, entered.task, EntrantOwner(uuid.uuid4()), 1, path
+            setup, eve, entered.task, ContestantOwner(uuid.uuid4()), 1, path
         )
 
 
@@ -1455,7 +1481,7 @@ async def test_a_place_to_submit_a_try_left_half_made_is_finished_by_the_next_su
     acme.fake.state.create_repo(
         PLATFORM,
         "acme",
-        f"spring.sum.{segment(entered.entrant)}.sub",
+        f"spring.sum.{segment(entered.contestant)}.sub",
         {},
         scope=Scope("acme", "spring"),
     )
@@ -1463,5 +1489,5 @@ async def test_a_place_to_submit_a_try_left_half_made_is_finished_by_the_next_su
     submission = await _submit(setup, acme, entered)
 
     assert submission.number == 1
-    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.entrant)}.sub")]
+    repo = acme.fake.state.repos[("acme", f"spring.sum.{segment(entered.contestant)}.sub")]
     assert repo.writers == {8}

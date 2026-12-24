@@ -75,11 +75,14 @@ class OrgPort(Protocol):
         """
         ...
 
-    async def roles_of_user(self, user_id: int) -> tuple[RoleGrant, ...]:
+    async def roles_of_user(
+        self, user_id: int, *, username: str | None = None
+    ) -> tuple[RoleGrant, ...]:
         """Every role a user holds directly, at every scope, read as the
         platform account in one call, for the rules that ask about someone
-        other than the person signed in. `NotFound` when there is no such
-        user.
+        other than the person signed in. `username` is theirs as this request
+        read it, which saves asking for it again; an older one may be someone
+        else's by now. `NotFound` when there is no such user.
         """
         ...
 

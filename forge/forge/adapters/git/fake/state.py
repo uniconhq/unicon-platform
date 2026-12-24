@@ -257,8 +257,16 @@ class State:
         if isinstance(as_, AsUser):
             if self.credentials.get(as_.credential.access) != as_.user_id:
                 raise Forbidden("the credential does not belong to this user")
-            return as_.user_id
+            return self.signed_in(as_.user_id).id
         return None
+
+    def signed_in(self, user_id: int) -> User:
+        """The user a live credential is of. One of an account turned off is
+        kept, and refused."""
+        user = self.user(user_id)
+        if not user.active:
+            raise Forbidden("the account is not active")
+        return user
 
     def require_read(self, as_: Identity, repo: Repo) -> None:
         """A repository the user has no access to is told as one that is not

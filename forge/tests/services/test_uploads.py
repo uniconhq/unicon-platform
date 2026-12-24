@@ -30,15 +30,15 @@ from forge.domain.errors import (
 )
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.submissions import SubmittedInput
 from forge.domain.uploads import UploadStatus
 from forge.domain.yaml_models import load_mapping
 from forge.port.uploads import SubmissionPlace
 from forge.runtime.setup import Setup
-from forge.services import entrants, submissions, uploads
-from forge.services.entrants import submitters
+from forge.services import contestants, submissions, uploads
+from forge.services.contestants import submitters
 from forge.services.tasks import save as task_save
 from forge.services.tasks.withdrawing import TakeOut, take_out
 from forge.testing import FakeClock, head_request, request_text, save_task
@@ -69,7 +69,7 @@ async def _rows(setup: Setup) -> list[UploadRow]:
 
 def _place(acme: Acme, entered: Entered) -> SubmissionPlace:
     workspace = acme.fake.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(entered.entrant)
+        ContestId("acme/spring"), ContestantOwner(entered.contestant)
     )
     return SubmissionPlace(workspace, entered.task)
 
@@ -256,7 +256,7 @@ async def test_a_file_input_checks_the_size_its_task_gives_it(
 ) -> None:
     head = await acme.fake.content.list_files(PLATFORM, entered.task)
     request = load_mapping("task.yaml", await head_request(setup, entered.task))
-    request["inputs"]["code"]["entrant"]["max_size"] = "1KB"
+    request["inputs"]["code"]["contestant"]["max_size"] = "1KB"
     saved = await save_task(
         setup,
         acme.ada,
@@ -290,7 +290,7 @@ async def test_a_file_input_checks_the_size_its_task_gives_it(
     assert fits.url is not None
 
 
-async def test_a_slot_needs_a_file_input_a_plain_name_a_digest_and_an_entrant_now(
+async def test_a_slot_needs_a_file_input_a_plain_name_a_digest_and_a_contestant_now(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     session, task = entered.session, entered.task
@@ -427,6 +427,71 @@ async def test_a_person_holds_a_bounded_number_of_uploads_until_a_submit_uses_th
         sha256=_digest(b"c"),
     )
     assert freed.id is not None
+
+
+async def _asked(setup: Setup, entered: Entered, *files: tuple[str, int]) -> list[uploads.Slot]:
+    """A place for each file, as a page asks before it sends the first."""
+    return [
+        await uploads.slot(
+            setup,
+            await reached(setup, entered.session, entered.task),
+            input="code",
+            filename=name,
+            size=size,
+            sha256=_digest(name.encode()),
+        )
+        for name, size in files
+    ]
+
+
+async def test_a_page_opened_again_asks_for_the_same_files_without_using_up_the_uploads(
+    setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "OPEN_MAX", 3)
+    files = [("a.py", INPUT_LIMIT - 2), ("b.py", 1), ("c.py", 1)]
+
+    first, *_ = [await _asked(setup, entered, *files) for _ in range(4)]
+
+    # Each keeps its own row and time: the last file asked for at an input is
+    # what a submit just after the close goes by.
+    assert len({row.id for row in await _rows(setup)}) == 12
+    assert first[0].id in {row.id for row in await _rows(setup)}
+    with pytest.raises(UploadLimit):
+        await _asked(setup, entered, ("d.py", 1))
+
+
+async def test_a_file_submitted_no_longer_counts_however_often_it_was_asked_for(
+    setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "OPEN_MAX", 1)
+    await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    with pytest.raises(UploadLimit):
+        await _asked(setup, entered, ("b.py", 1))
+
+    await submissions.submit(
+        setup,
+        await reached(setup, entered.session, entered.task),
+        {
+            "code": SubmittedInput(uploads=(made.id,)),
+            "language": SubmittedInput(value="python"),
+        },
+        idempotency_key="key-frees-both",
+    )
+
+    await _asked(setup, entered, ("b.py", 1))
+
+
+async def test_a_place_is_asked_for_only_so_often_the_same_file_again_included(
+    setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(rules, "ASKED_MAX", 3)
+    await _asked(setup, entered, *[("a.py", 1)] * 3)
+
+    with pytest.raises(UploadLimit, match="3 times") as refused:
+        await _asked(setup, entered, ("a.py", 1))
+    assert refused.value.extra["limit"] == 3
+    assert len(await _rows(setup)) == 3
 
 
 async def test_a_person_declares_at_most_two_submissions_worth_of_open_uploads(
@@ -573,7 +638,7 @@ async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_expired_ones(
         idempotency_key="key-for-sweep",
     )
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.extend(setup, manager, SPRING, entered.entrant, timedelta(days=3))
+    await contestants.extend(setup, manager, SPRING, entered.contestant, timedelta(days=3))
 
     clock.advance(timedelta(days=1))
     await upload(setup, acme.fake, session, task, b"print(3)\n", filename="c.py")
@@ -587,7 +652,7 @@ async def test_a_submit_keeps_the_row_and_a_slot_clears_its_owners_expired_ones(
     assert set(rows) >= {used.id, fresh.id}
     assert (rows[used.id].status, rows[used.id].submission_id) == (
         "consumed",
-        f"acme/spring/@{segment(entered.entrant)}/sum#1",
+        f"acme/spring/@{segment(entered.contestant)}/sum#1",
     )
     # The bytes of a submitted file belong to the commit, so the platform
     # asks the git host for nothing to be removed; the git host collects what no
@@ -647,7 +712,7 @@ async def test_the_door_refuses_an_upload_whose_lifetime_is_over(
         sha256=_digest(SOURCE),
     )
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.extend(setup, manager, SPRING, entered.entrant, timedelta(days=5))
+    await contestants.extend(setup, manager, SPRING, entered.contestant, timedelta(days=5))
 
     clock.advance(timedelta(days=2, seconds=1))
 
@@ -740,7 +805,7 @@ async def test_a_removal_while_the_place_is_made_takes_the_access_back(
 
     async def made_then_removed(*args: Any, **kwargs: Any) -> None:
         await real(*args, **kwargs)
-        await entrants.remove(setup, manager, SPRING, entered.entrant)
+        await contestants.remove(setup, manager, SPRING, entered.contestant)
 
     monkeypatch.setattr(acme.fake.workspaces, "open_submission_place", made_then_removed)
 

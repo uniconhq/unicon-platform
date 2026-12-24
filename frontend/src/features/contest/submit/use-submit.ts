@@ -5,7 +5,14 @@ import { type ApiError, toApiError } from '@/api/problem';
 import { arrival, hashOf, mustBeVerified, sendAndComplete } from '@/api/upload/door';
 import { wasCut } from '@/api/upload/transfer';
 import type { InputField, Submission, Upload } from '@/api/schema';
-import { checkDraft, pathOf, submittedInputs, uploadsOf, type Draft } from './draft';
+import {
+  checkDraft,
+  pathOf,
+  submittedInputs,
+  uploadsOf,
+  type Draft,
+  type UploadFile,
+} from './draft';
 
 /** Hashing is its own phase: a large file takes seconds, and the panel says so. */
 export type Phase = 'idle' | 'hashing' | 'uploading' | 'resending' | 'submitting';
@@ -77,14 +84,9 @@ export function useSubmit({
   const progress = (file: File, share: number) =>
     setSent((current) => new Map(current).set(file, Math.round(share * 100)));
 
-  const newSlot = async (
-    input: InputField,
-    file: File,
-    part: number | null,
-  ): Promise<Slot> => {
+  const newSlot = async ({ input, file, part }: UploadFile): Promise<Slot> => {
     setPhase('hashing');
     const sha256 = await hashOf(file, (share) => progress(file, share));
-    setPhase('uploading');
     progress(file, 0);
     const made = await requestSlot.mutateAsync({
       params: { path },
@@ -125,19 +127,17 @@ export function useSubmit({
     }
   };
 
+  /** `kept` where an earlier submit asked for the slot, and may have filled it. */
   const upload = async (
-    input: InputField,
-    file: File,
-    part: number | null,
+    { input, file }: UploadFile,
+    { slot, kept }: { slot: Slot; kept: boolean },
   ): Promise<string> => {
-    const kept = pending.current.get(input.id)?.get(file);
-    const slot = kept ?? (await newSlot(input, file, part));
     setPhase('uploading');
     let status: Upload['status'];
     try {
-      status = await sendUntilThere(slot, file, kept !== undefined);
+      status = await sendUntilThere(slot, file, kept);
     } catch (error) {
-      if (kept !== undefined && toApiError(error).code !== 'not_ready') {
+      if (kept && toApiError(error).code !== 'not_ready') {
         pending.current.get(input.id)?.delete(file);
       }
       throw error;
@@ -146,6 +146,26 @@ export function useSubmit({
     mustBeVerified(status);
     progress(file, 1);
     return slot.id;
+  };
+
+  /**
+   * Every file has its slot before the first is sent: the server takes files
+   * a little after the close only if they were asked for before it. False once
+   * the page was left, with nothing more sent.
+   */
+  const uploadAll = async (files: UploadFile[]): Promise<boolean> => {
+    const asked: { each: UploadFile; slot: Slot; kept: boolean }[] = [];
+    for (const each of files) {
+      const kept = pending.current.get(each.input.id)?.get(each.file);
+      const slot = kept ?? (await newSlot(each));
+      if (left.current) return false;
+      asked.push({ each, slot, kept: kept !== undefined });
+    }
+    for (const { each, ...to } of asked) {
+      put(uploaded.current, each.input.id, each.file, await upload(each, to));
+      if (left.current) return false;
+    }
+    return true;
   };
 
   const forgetUploads = (refused: ApiError) => {
@@ -183,11 +203,10 @@ export function useSubmit({
           ]),
         ),
       );
-      for (const { input, file, part } of files) {
-        if (uploadOf(input.id, file) !== undefined) continue;
-        put(uploaded.current, input.id, file, await upload(input, file, part));
-        if (left.current) return null;
-      }
+      const unsent = files.filter(
+        ({ input, file }) => uploadOf(input.id, file) === undefined,
+      );
+      if (!(await uploadAll(unsent))) return null;
 
       setPhase('submitting');
       const submission = await create.mutateAsync({

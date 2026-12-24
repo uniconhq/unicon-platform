@@ -118,10 +118,10 @@ class SoleAdmin(ServiceError):
     code = "sole_admin"
 
 
-class EntrantConflict(ServiceError):
-    """Nobody is an organiser and an entrant of one contest."""
+class ContestantConflict(ServiceError):
+    """Nobody is an organiser and a contestant of one contest."""
 
-    code = "entrant_conflict"
+    code = "contestant_conflict"
 
 
 class WorkflowOwner(ServiceError):
@@ -174,7 +174,7 @@ class RegistrationClosed(RegistrationRefused):
 
 
 class IsOrganiser(RegistrationRefused):
-    """Nobody is an organiser and an entrant of one contest."""
+    """Nobody is an organiser and a contestant of one contest."""
 
     code = "is_organiser"
 
@@ -200,7 +200,7 @@ class DomainNotAllowed(RegistrationRefused):
 
 
 class ContestFull(RegistrationRefused):
-    """As many entrants as the contest holds are pending or approved."""
+    """As many contestants as the contest holds are pending or approved."""
 
     code = "contest_full"
 
@@ -258,8 +258,8 @@ class SubmitRefused(ServiceError):
 
 
 class TaskClosed(SubmitRefused):
-    """The task's close plus the entrant's extension on it, `closed_at`, has
-    passed."""
+    """The task's close plus the contestant's extension on it, `closed_at`, has
+    passed. Without `closed_at`, the one submission taken after it was made."""
 
     code = "task_closed"
 
@@ -386,43 +386,43 @@ class InviteExpired(ServiceError):
     code = "invite_expired"
 
 
-class EntrantsAlone(ServiceError):
-    """The contest's entrants are one person each (`entrants.most` is 1), so
-    an entrant has no name and nobody invites anyone into one.
+class ContestantsAlone(ServiceError):
+    """The contest's contestants are one person each (`contestants.most` is 1),
+    so a contestant has no name and nobody invites anyone into one.
     """
 
-    code = "entrants_alone"
+    code = "contestants_alone"
 
 
-class InvalidEntrantName(ServiceError):
-    code = "invalid_entrant_name"
+class InvalidContestantName(ServiceError):
+    code = "invalid_contestant_name"
 
 
-class EntrantNameRequired(ServiceError):
-    code = "entrant_name_required"
+class ContestantNameRequired(ServiceError):
+    code = "contestant_name_required"
 
 
-class EntrantNameTaken(ServiceError):
-    """Another entrant of the contest has that name, ignoring case."""
+class ContestantNameTaken(ServiceError):
+    """Another contestant of the contest has that name, ignoring case."""
 
-    code = "entrant_name_taken"
+    code = "contestant_name_taken"
 
 
-class EntrantFull(ServiceError):
-    """The entrant's members and the people invited into it already reach
+class ContestantFull(ServiceError):
+    """The contestant's members and the people invited into it already reach
     what the contest's settings allow.
     """
 
-    code = "entrant_full"
+    code = "contestant_full"
 
 
-class InEntrant(ServiceError):
-    """The person is in an entrant of the contest already and cannot leave it
+class InContestant(ServiceError):
+    """The person is in a contestant of the contest already and cannot leave it
     for another: its roster has locked, it has submitted, or it was turned
-    away; or they are a member of the entrant named already.
+    away; or they are a member of the contestant named already.
     """
 
-    code = "in_entrant"
+    code = "in_contestant"
 
 
 class RosterLocked(ServiceError):
@@ -431,12 +431,12 @@ class RosterLocked(ServiceError):
     code = "roster_locked"
 
 
-class EntrantIncomplete(ServiceError):
-    """The entrant has fewer members than the contest's `entrants.fewest`, so
-    it is neither approved nor takes submissions.
+class ContestantIncomplete(ServiceError):
+    """The contestant has fewer members than the contest's `contestants.fewest`,
+    so it is neither approved nor takes submissions.
     """
 
-    code = "entrant_incomplete"
+    code = "contestant_incomplete"
 
 
 class NoInviteWay(ServiceError):
@@ -447,20 +447,20 @@ class NoInviteWay(ServiceError):
     code = "no_invite_way"
 
 
-class EntrantHasSubmissions(ServiceError):
-    """An entrant that has submitted is kept with its results, so it is not
+class ContestantHasSubmissions(ServiceError):
+    """A contestant that has submitted is kept with its results, so it is not
     deleted, and the last member of one does not move out of it.
     """
 
-    code = "entrant_has_submissions"
+    code = "contestant_has_submissions"
 
 
-class EntrantChanged(ServiceError):
-    code = "entrant_changed"
+class ContestantChanged(ServiceError):
+    code = "contestant_changed"
 
 
 class MarksOff(ServiceError):
-    """No leaderboard reads which of the task's submissions an entrant marks, so it
+    """No leaderboard reads which of the task's submissions a contestant marks, so it
     takes no marks."""
 
     code = "marks_off"

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from forge.domain.ci_files.task_file import TaskFacts, build_task
-from forge.domain.content import WrittenEdit, blob_id
+from forge.domain.content import ConflictToken, WrittenEdit, blob_id
 from forge.domain.definitions import STATEMENT_FILE, State, TaskDefinition
 from forge.domain.leaderboard_task_check import Scored, across, leaderboards_of
 from forge.domain.release import reveal_of
@@ -20,7 +20,7 @@ from forge.services.tasks.save.load import CheckInputs, History, Loaded
 
 RUNS_UNREAD = (
     "Unicon cannot work out the live publication's runs again, so this save cannot keep what "
-    "entrants give the same. Ask Unicon's operators."
+    "contestants give the same. Ask Unicon's operators."
 )
 
 
@@ -44,29 +44,39 @@ def check(inputs: CheckInputs) -> PlannedTask | list[Problem]:
 
 
 def files_to_write(loaded: Loaded, planned: PlannedTask | list[Problem]) -> dict[str, WrittenEdit]:
-    """The save's own edits, and each of forge's files that changes. A draft
-    keeps the lock its head was prepared with."""
+    """The save's own edits and each of forge's files, but those that change
+    nothing. A draft keeps the lock its head was prepared with."""
     files = loaded.check.sources.files
     facts = (
         planned.facts if isinstance(planned, PlannedTask) else TaskFacts(lock=loaded.at_head.lock)
     )
-    written = dict(files.written)
+    written = {
+        path: edit
+        for path, edit in files.written.items()
+        if edit.content is None
+        or not files.head.tokens.get(path) == edit.token == _token(edit.content)
+    }
     for path, content in build_task(loaded.check.sources.request, facts).items():
         held = files.head.tokens.get(path)
-        if held != (blob_id(content) if content is not None else None):
+        if held != _token(content):
             written[path] = WrittenEdit(content, held)
-    if written and (listing := _upload_listing(TaskFiles(files.head, written, files.read))):
+    if written and (listing := _upload_listing(files, written)):
         written[ATTRIBUTES_FILE] = listing
     return written
 
 
-def _upload_listing(files: TaskFiles) -> WrittenEdit | None:
-    """Names every upload the task holds after the change, so a job's
-    checkout gets the files themselves and not their pointers. None when the
-    list stays the same and the change writes no upload, since Forgejo stores
-    an upload written while the list names its path as a pointer to its
-    pointer, and the list is taken out and put back around the files only when
-    the change carries it.
+def _token(content: bytes | None) -> ConflictToken | None:
+    """The token of a file that holds `content`, or of none."""
+    return ConflictToken(blob_id(content)) if content is not None else None
+
+
+def _upload_listing(files: TaskFiles, written: Mapping[str, WrittenEdit]) -> WrittenEdit | None:
+    """Names every upload the task holds after the change, one sent unchanged
+    and so not in `written` too, so a job's checkout gets the files themselves
+    and not their pointers. None when the list stays the same and the change
+    writes no upload, since Forgejo stores an upload written while the list
+    names its path as a pointer to its pointer, and the list is taken out and
+    put back around the files only when the change carries it.
     """
     uploads = {
         path
@@ -77,8 +87,8 @@ def _upload_listing(files: TaskFiles) -> WrittenEdit | None:
     }
     listed = attributes_text(uploads) if uploads else None
     held = files.head.tokens.get(ATTRIBUTES_FILE)
-    same = held == (blob_id(listed) if listed is not None else None)
-    if same and uploads.isdisjoint(files.written):
+    same = held == _token(listed)
+    if same and uploads.isdisjoint(written):
         return None
     return WrittenEdit(listed, held)
 
@@ -167,7 +177,7 @@ def _leaderboard_reads(history: History, definition: TaskDefinition) -> list[Pro
 
 @dataclass(frozen=True, slots=True)
 class ShownNow:
-    """What entrants are shown under the live publication, saved at `at`.
+    """What contestants are shown under the live publication, saved at `at`.
     `reads` is the runs each shown value reads, and `rank` how soon each moment
     shows (`openness`)."""
 
@@ -200,7 +210,7 @@ def shown_now(history: History) -> ShownNow | None:
 
 def _opened(history: History) -> bool:
     """Whether the task's timeline has released it, as the contest's settings
-    read now, so entrants have read its live publication."""
+    read now, so contestants have read its live publication."""
     contest, entry = history.contest, history.entry
     if contest is None or entry is None or contest.state is State.DRAFT:
         return False

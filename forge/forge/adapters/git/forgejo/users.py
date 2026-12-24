@@ -127,11 +127,13 @@ class Users:
 
 
 def user_from(person: dict[str, Any]) -> User:
+    """An administrator turns an account off at Forgejo in either of two ways:
+    not active, or its sign-in disabled."""
     return User(
         id=int(person["id"]),
         username=str(person["login"]),
         name=str(person["full_name"]) if person.get("full_name") else None,
         email=str(person["email"]) if person.get("email") else None,
         avatar_url=str(person["avatar_url"]) if person.get("avatar_url") else None,
-        active=bool(person.get("active", True)),
+        active=bool(person.get("active", True)) and not person.get("prohibit_login"),
     )

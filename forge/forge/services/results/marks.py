@@ -1,6 +1,6 @@
-"""The submissions an entrant marks, which a leaderboard reads as each
-submission's `marked`. Marks change until the entrant's close on the task, their
-extension included, and are frozen after it. Marking grades nothing.
+"""The submissions a contestant marks, which a leaderboard reads as each
+submission's `marked`. Marks change until the contestant's close on the task,
+their extension included, and are frozen after it. Marking grades nothing.
 """
 
 from collections.abc import Collection
@@ -15,7 +15,6 @@ from forge.domain.definitions import ContestDefinition
 from forge.domain.errors import MarkLimit, MarksFrozen, MarksOff, NotApproved
 from forge.domain.ids import TaskId, WorkspaceId
 from forge.domain.leaderboard_task_check import marks_of
-from forge.domain.registration import Status
 from forge.domain.release import close_of
 from forge.domain.roles import contest_id_of, task_scope
 from forge.domain.sessions import Session
@@ -23,14 +22,15 @@ from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import grading, locks, release
-from forge.services.entrants import submitters
-from forge.services.entrants.submitters import Person
+from forge.services.contestants import submitters
+from forge.services.contestants.submitters import Person
 from forge.services.release import SeenTask
 
 log = get_logger(__name__)
 
 NOT_MARKED = (
-    "This task does not take marks: no leaderboard reads which of its submissions an entrant marks."
+    "This task does not take marks: no leaderboard reads which of its submissions a contestant "
+    "marks."
 )
 
 
@@ -103,7 +103,7 @@ async def numbers_of(ctx: Context, workspace: WorkspaceId, task: TaskId) -> set[
 
 
 async def marked_at(ctx: Context, tasks: Collection[TaskId]) -> frozenset[str]:
-    """The id of every submission to `tasks` its entrant marked."""
+    """The id of every submission to `tasks` its contestant marked."""
     return frozenset(
         await ctx.db.scalars(
             select(Mark.submission_id)
@@ -114,7 +114,7 @@ async def marked_at(ctx: Context, tasks: Collection[TaskId]) -> frozenset[str]:
 
 
 async def most_held(ctx: Context, task: TaskId) -> tuple[int, int]:
-    """And how many entrants hold that many; `(0, 0)` when none holds any."""
+    """And how many contestants hold that many; `(0, 0)` when none holds any."""
     counts = (
         await ctx.db.execute(
             select(func.count())
@@ -131,9 +131,8 @@ async def most_held(ctx: Context, task: TaskId) -> tuple[int, int]:
 
 
 def _place(person: Person) -> tuple[WorkspaceId, int, datetime]:
-    row = person.entrant
-    if row is None or row.status != Status.APPROVED or person.workspace is None:
-        raise NotApproved("Only approved entrants can mark submissions.")
+    if person.workspace is None:
+        raise NotApproved("Only approved contestants can mark submissions.")
     settings: ContestDefinition = person.settings
     entry = settings.entry(person.published.name)
     most = marks_of(settings, entry) if entry is not None else None
@@ -145,7 +144,7 @@ def _place(person: Person) -> tuple[WorkspaceId, int, datetime]:
 
 async def _under_rules(ctx: Context, session: Session, task: TaskId) -> Person:
     """The contest's rules are held before the task's `marks` and the
-    entrant's close are read, so a save lowering a task's marks counts every
+    contestant's close are read, so a save lowering a task's marks counts every
     mark already made.
     """
     await locks.hold_rules(ctx, contest_id_of(task_scope(task)), shared=True)
@@ -155,8 +154,8 @@ async def _under_rules(ctx: Context, session: Session, task: TaskId) -> Person:
 async def _change(
     ctx: Context, person: Person, workspace: WorkspaceId, closes_at: datetime
 ) -> None:
-    """Marks of one entrant on one task change one after another, under a lock
-    held until the unit of work ends, so an entrant never holds more than they may.
+    """Marks of one contestant on one task change one after another, under a lock
+    held until the unit of work ends, so a contestant never holds more than they may.
     """
     if ctx.now >= closes_at:
         raise MarksFrozen("This task has closed for you, so your marks can no longer change.")
