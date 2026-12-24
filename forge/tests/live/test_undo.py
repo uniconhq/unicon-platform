@@ -11,7 +11,7 @@ import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.domain.definitions import starter_contest
 from forge.domain.errors import Rejected
 from forge.domain.identity import PLATFORM

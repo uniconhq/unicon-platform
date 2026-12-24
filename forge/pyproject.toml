@@ -149,7 +149,7 @@ allow_indirect_imports = true
 name = "the git host's, the CI's, the store's and mail's adapters never import each other"
 type = "independence"
 modules = [
-    "forge.adapters.git",
+    "forge.adapters.git_host",
     "forge.adapters.ci",
     "forge.adapters.objects",
     "forge.adapters.mail",
@@ -166,7 +166,7 @@ source_modules = [
     "forge.adapters.ids",
 ]
 forbidden_modules = [
-    "forge.adapters.git",
+    "forge.adapters.git_host",
     "forge.adapters.ci",
     "forge.adapters.objects",
     "forge.adapters.mail",
@@ -177,7 +177,7 @@ forbidden_modules = [
 name = "the adapters never import services or db"
 type = "forbidden"
 source_modules = [
-    "forge.adapters.git",
+    "forge.adapters.git_host",
     "forge.adapters.ci",
     "forge.adapters.objects",
     "forge.adapters.mail",
@@ -189,7 +189,7 @@ forbidden_modules = ["forge.services", "forge.db"]
 name = "the in-memory adapters never import services, db or runtime"
 type = "forbidden"
 source_modules = [
-    "forge.adapters.git.fake",
+    "forge.adapters.git_host.fake",
     "forge.adapters.ci.fake",
     "forge.adapters.objects.fake",
     "forge.adapters.mail.fake",

@@ -14,7 +14,7 @@ from sqlalchemy import event, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from forge.adapters.git.fake.state import token_of
+from forge.adapters.git_host.fake.state import token_of
 from forge.db.tables import EnvironmentPreparation, Grading, WorkflowYank
 from forge.domain import exact_json
 from forge.domain.ci_files.task_file import GRADE_PATH, SAVE_PATH

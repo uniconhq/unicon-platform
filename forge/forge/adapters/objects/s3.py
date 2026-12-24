@@ -1,7 +1,7 @@
 """The grading results store over S3, as Garage serves it beside Forgejo.
 
 Everything a person uploads goes into the git host's own large-file store
-through the upload door (`adapters.git.forgejo.uploads`) and never passes
+through the upload door (`adapters.git_host.forgejo.uploads`) and never passes
 through here.
 
 Forge writes a step's files itself. A grading machine is handed presigned

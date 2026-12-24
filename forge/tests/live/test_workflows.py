@@ -13,7 +13,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.domain.errors import Conflict, Forbidden, NotFound
 from forge.domain.identity import AsUser
 from forge.domain.ids import OrgId

@@ -5,7 +5,7 @@ as `ci`, and the git host's as `state`.
 
 from forge.adapters.ci.fake import FakeCi
 from forge.adapters.fake_world import FakeWorld
-from forge.adapters.git.fake import FakeGitHost
+from forge.adapters.git_host.fake import FakeGitHost
 from forge.adapters.mail.fake import FakeMail
 from forge.adapters.objects.fake import FakeObjects
 from forge.adapters.registries.fake import FakePackages

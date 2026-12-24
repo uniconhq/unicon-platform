@@ -91,7 +91,7 @@ otherwise at `main`.
 - The app under `unicon/` never imports `forge.testing`.
 - The app has no tables, migrations or settings of its own. Those live in
   forge.
-- Error codes map to HTTP statuses in `unicon/api/errors.py` only.
+- Error codes map to HTTP statuses in `unicon/http/errors.py` only.
 - The request log records method, path, status and duration. Never the
   query string, cookies or body.
 

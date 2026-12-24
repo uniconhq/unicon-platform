@@ -11,7 +11,7 @@ import pytest
 
 from forge.adapters import http
 from forge.adapters.forgejo_http import ForgejoAuth
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.settings import ForgejoSettings
 
 CONFIG = ForgejoSettings(

@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.domain.content import ConflictToken
 from forge.domain.errors import Conflict, Forbidden, NotFound
 from forge.domain.identity import PLATFORM, AsUser

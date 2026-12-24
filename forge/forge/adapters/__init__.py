@@ -9,7 +9,7 @@ from pathlib import Path
 from forge.adapters.ci.fake import FakeCi
 from forge.adapters.ci.forgejo import ForgejoCi
 from forge.adapters.fakes import FakeAdapters
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.adapters.mail.smtp import NoMail, SmtpMail
 from forge.adapters.objects.s3 import S3Objects
 from forge.adapters.registries import EnvironmentResolver

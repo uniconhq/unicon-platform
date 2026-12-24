@@ -17,7 +17,7 @@ import pytest
 from forge.adapters import JoinedAdapters
 from forge.adapters.ci.fake import FakeCi
 from forge.adapters.fake_world import FakeWorld
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.adapters.mail.smtp import NoMail
 from forge.adapters.objects.fake import FakeObjects
 from forge.domain.ci_files.task_file import TaskFacts, build_task

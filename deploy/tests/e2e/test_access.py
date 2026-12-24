@@ -32,7 +32,7 @@ NOWHERE = "nowhere"
 SERVED = """
 import json
 from fastapi.routing import APIRoute, iter_route_contexts
-from unicon.main import create_app
+from unicon.http.main import create_app
 print(json.dumps({
     context.original_route.operation_id or context.original_route.name:
         [sorted(context.original_route.methods), context.path]

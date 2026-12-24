@@ -16,9 +16,9 @@ import forge.api
 from forge.api import account, log, machines, orgs, status
 from forge.api.errors import UniconError
 
-from unicon.api.v1.auth import CALLBACK_PATH
-from unicon.main import create_app
-from unicon.schemas.orgs import DESCRIPTION_MAX
+from unicon.http.main import create_app
+from unicon.http.schemas.orgs import DESCRIPTION_MAX
+from unicon.http.v1.auth import CALLBACK_PATH
 
 REFUSED = 1
 SHUTDOWN_SECONDS = 5

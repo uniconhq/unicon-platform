@@ -5,7 +5,7 @@ four services outside the platform, each filled by an adapter of its own,
 grouped by what the service is:
 
 ```
-git/       the git host: forgejo/, and fake/ for tests
+git_host/  the git host: forgejo/, and fake/ for tests
 ci/        the CI: forgejo/, and fake.py for tests
 objects/   the store run logs are kept in: s3.py, fake.py
 mail/      the mail server invite mail goes through: smtp.py, fake.py

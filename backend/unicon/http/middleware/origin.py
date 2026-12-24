@@ -1,0 +1,78 @@
+"""Every state-changing request must say it came from the platform's own
+origin, in `Origin` or, failing that, in `Referer`. The check runs whether
+or not the request carries a session, so a cookie the parser cannot read
+cannot hide one from it, and a route that changes state without a session
+is covered the day it exists. The origin is asked of forge on the first
+checked request, so an app forge was never started for can still be built.
+
+The events hook's door (`EVENTS_PATH`) is let through: Forgejo calls it
+with no origin to claim, and a signature over the request admits it.
+"""
+
+from urllib.parse import urlsplit
+
+from forge.api import public_url
+from forge.api.errors import UniconError
+from forge.api.events import EVENTS_PATH
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from unicon.http.errors import problem_for
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+class OriginMismatch(UniconError):
+    code = "origin_mismatch"
+
+
+class OriginCheck:
+    """Pure ASGI, so streaming responses and background work pass through it
+    untouched.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+        self._expected: str | None = None
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if _is_checked(scope) and _claimed_origin(_headers(scope)) != self._origin():
+            error = OriginMismatch(
+                "This request did not come from Unicon's own pages, so it was refused. Reload "
+                "the page and try again."
+            )
+            await problem_for(error)(scope, receive, send)
+            return
+        await self._app(scope, receive, send)
+
+    def _origin(self) -> str:
+        if self._expected is None:
+            self._expected = _origin_of(public_url())
+        return self._expected
+
+
+def _is_checked(scope: Scope) -> bool:
+    return (
+        scope["type"] == "http"
+        and scope["method"] in UNSAFE_METHODS
+        and scope["path"] != EVENTS_PATH
+    )
+
+
+def _headers(scope: Scope) -> dict[str, str]:
+    return {
+        name.decode("latin-1").lower(): value.decode("latin-1")
+        for name, value in scope.get("headers", [])
+    }
+
+
+def _claimed_origin(headers: dict[str, str]) -> str | None:
+    origin = headers.get("origin")
+    if origin:
+        return origin
+    referer = headers.get("referer")
+    return _origin_of(referer) if referer else None
+
+
+def _origin_of(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"

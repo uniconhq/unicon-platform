@@ -11,7 +11,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.adapters.git_host.forgejo import ForgejoGitHost
 from forge.domain.content import EntryKind, TreeEntry
 from forge.domain.definitions import starter_contest
 from forge.domain.errors import Conflict, NotFound, Rejected

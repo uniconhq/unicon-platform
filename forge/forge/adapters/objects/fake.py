@@ -5,7 +5,7 @@ out, which allows only the method and the one object it was signed for,
 until it expires.
 
 Everything a person uploads goes into the git host's own large-file store
-(`adapters.git.fake.uploads`); a test puts what a machine should find
+(`adapters.git_host.fake.uploads`); a test puts what a machine should find
 there in `lfs`, by SHA-256.
 """
 
