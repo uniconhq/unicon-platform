@@ -1,98 +1,77 @@
-# Unicon backend
+# The backend
 
-Unicon runs programming contests. This repo is its HTTP layer: a thin
-FastAPI app over the `forge` package, which holds every rule, the Postgres
-tables and the adapters. Both run as one process.
+One Python package, `unicon`, with one command, `unicon`. It keeps what it
+knows in Postgres, and everything a person writes or hands in in Forgejo.
 
-It ships two things: the `backend` image and [`openapi.json`](openapi.json),
-which the frontend generates its API types from.
+Which folder may import which is written in
+[`unicon/__init__.py`](unicon/__init__.py), and `lint-imports` holds the code
+to it. What Forgejo, the file storage and mail must each be able to do is in
+[`unicon/adapters/README.md`](unicon/adapters/README.md).
 
-The other repos are `forge`, `frontend`, `runner`, `primitive-exec` and
-`deploy` (the compose stack, proxy, bootstrap and dev seed).
+## Check it
 
-## Run it locally
-
-You need [uv](https://docs.astral.sh/uv/) and a Postgres. Run everything
-from the repo root.
-
-```sh
-uv sync
-cp .env.example .env          # then fill in the empty values
-set -a; . ./.env; set +a
-uv run unicon migrate   # forge's command; this repo has no migrations
-uv run unicon api             # http://localhost:8000
-```
-
-[`.env.example`](.env.example) points at the `deploy` dev stack's services.
-Every `UNICON_*` setting is read by forge, not by this repo.
-`UNICON_GIT_HOST=fake` runs against forge's in-memory fake instead of a git host.
-
-`unicon create-org` and `unicon create-account` are operator commands. Run
-`uv run unicon --help` to see them.
-
-## Test it
-
-CI runs these in order:
+Run everything from this folder. Clone
+[primitive-exec](https://github.com/uniconhq/primitive-exec) beside this
+repo first: the tests read its list of languages.
 
 ```sh
-uv sync --frozen
 uv run ruff format --check .
 uv run ruff check .
 uv run lint-imports
 uv run mypy
+uv run pytest -n 4
+```
+
+Half of the tests need a Postgres they may make databases on, and are skipped
+without one:
+
+```sh
+docker run -d --rm --name unicon-test-db -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:16-alpine
 UNICON_TEST_DATABASE_URL=postgresql+psycopg://postgres:test@localhost:5432/postgres uv run pytest -n 4
 ```
 
-`tests/unit` needs no database. `tests/integration` runs the app over a real
-Postgres and forge's in-memory fake. It creates and drops its own database
-on the server `UNICON_TEST_DATABASE_URL` names, and is skipped when that is
-not set. Both read exec's declaration from a `primitive-exec` checkout beside
-this one, unless `UNICON_EXEC_DECLARATION` names another.
+`tests/live` needs a real Forgejo and file storage. CI runs it on the site it
+starts (`.github/workflows/stack.yaml`, which shows the settings it takes).
 
-After any change to a route or schema, regenerate `openapi.json` and commit
-it. CI fails if it is stale:
+After a change to what a route takes or answers, write its description again,
+and the frontend's types from it. CI fails when either is old:
 
 ```sh
 uv run unicon openapi
-git diff --exit-code openapi.json
+(cd ../frontend && pnpm gen:api)
 ```
 
-## Developing against an unreleased forge
+## Run it on its own
 
-During development `[tool.uv.sources]` in `pyproject.toml` points at the
-sibling checkout `../forge`. The image then needs that checkout passed in:
+A development site runs it for you in Docker. To run your own code beside it, on
+the same database and Forgejo, first start that site as the
+[first README](../README.md) says. Then:
 
 ```sh
-docker build --build-context forge=../forge .
+cp .env.example .env          # where the site's services are, with nothing to fill in
+set -a                        # give the next lines' settings to the commands after them
+eval "$(grep ^UNICON_ ../deploy/.env.dev.generated)"    # the site's secrets
+. ./.env
+set +a
+uv run unicon migrate         # makes or updates the tables
+uv run unicon api             # http://localhost:8000
 ```
 
-CI checks forge and `primitive-exec` out beside this repo, as a laptop has them:
-on a pull request each at its branch of the same name when there is one,
-otherwise at `main`.
+Sign in at http://localhost:8080 first: `:8000` takes the same cookie. To see
+your code in the browser, start the frontend with
+`VITE_API_PROXY=http://localhost:8000 pnpm dev`.
 
-## Release
+`uv run unicon --help` lists the other commands, such as `create-org`.
 
-1. Once forge is released, pin it in `pyproject.toml`: set
-   `unicon==<version>` in `dependencies`, and point
-   `[tool.uv.sources]` at the wheel:
-   `https://github.com/uniconhq/forge/releases/download/v<version>/unicon_forge-<version>-py3-none-any.whl`.
-   Then run `uv lock`.
-2. Bump `version` in `pyproject.toml`.
-3. Run `uv run unicon openapi`. The document's version is the package's.
-4. Merge to `main`. CI builds and pushes `ghcr.io/uniconhq/backend:main` and
-   `ghcr.io/uniconhq/backend:sha-<short commit>`.
-5. Tag `v<version>` on `main`. No workflow runs on the tag.
+## Do not break
 
-## Don't break
-
-- The backend and its tests import forge only through `unicon.api` (and the
-  tests also `unicon.testing`). `lint-imports` enforces this. If something is
-  missing, add it to `unicon.api` in forge.
-- The app under `unicon/` never imports `unicon.testing`.
-- The app has no tables, migrations or settings of its own. Those live in
-  forge.
-- Error codes map to HTTP statuses in `unicon/http/errors.py` only.
-- The request log records method, path, status and duration. Never the
-  query string, cookies or body.
-
-MIT licence. See [`LICENSE`](LICENSE).
+- A route calls a service. It never reaches the database or an adapter.
+- An error becomes an HTTP status in `unicon/http/errors.py` and nowhere else.
+- The request log holds the method, path, status and time. Never the query
+  string, a cookie or a body.
+- Log through `unicon.log.get_logger`, with an event name and fields. Never
+  print, but in a command.
+- `unicon/domain/schemas/` holds the files' contracts. What they say of
+  `outputs.json` is primitive-exec's to change first; a test compares the two.
+- There is no list of languages here. It is read at start from primitive-exec's
+  `primitive.yaml`, at `UNICON_EXEC_DECLARATION`.

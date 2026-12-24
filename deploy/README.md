@@ -1,125 +1,48 @@
 # deploy
 
-The Unicon stack as compose files, the scripts that set it up, and the
-grading machines.
+What runs a Unicon site: the services as Docker Compose files, the command that
+sets them up, and the grading machines. All commands here are run from this
+folder. To try Unicon on your own computer, start at the
+[first README](../README.md).
 
-`unicon` holds the rules and the database, `backend` is a thin API over it,
-and `frontend` is the web app. `primitive-exec` makes the one image every
-grading job runs in, and `machine/standard` adds a runner to it to make a
-Standard grading machine's image. This repo runs them with Forgejo and its
-Actions runners, Garage and Postgres behind one nginx proxy (`proxy/`).
-`bootstrap/` makes the secrets, starts the services and seeds Forgejo; it is
-safe to rerun.
+| | |
+| --- | --- |
+| `compose.yaml` | a real site |
+| `compose.dev.yaml` | a site on your own computer, where anyone can sign up |
+| `compose.services*.yaml` | the services themselves, which those two include |
+| `bootstrap/` | makes the secrets, starts the services and fills Forgejo; safe to run again |
+| `proxy/`, `forgejo/`, `garage/`, `postgres/` | the settings of each service |
+| `machine/` | what sets a grading machine up |
+| `scripts/` | check, back up and restore a site |
+| `images.json` | which primitive-exec every job runs in, and the image of a Standard grading machine |
 
 A site has two settings files, and Compose reads both. `.env` is yours: the few
 settings you choose, which [.env.example](.env.example) lists and explains.
 `.env.generated` is bootstrap's: every secret and all else it makes, never
 edited by hand. After a change to `.env`, run bootstrap again.
 
-`images.json` pins both images by digest; neither is released yet, so it
-pins none, and bootstrap, which needs them, runs only from a local build.
-Bootstrap copies exec into Forgejo's own container registry, keeping its
-digest, and every grading job pulls it from there, so a grading machine
-needs nothing past Forgejo.
+A site on your own computer shares only `.env` and the port with a real one, so
+stop one before you start the other. It is the Compose project `unicon-dev`, and
+bootstrap keeps its secrets in `.env.dev.generated`.
 
-## Local development
+Bootstrap copies primitive-exec (exec for short) into Forgejo's own container
+registry, and every grading job takes it from there, so a grading machine needs
+nothing past Forgejo. `images.json` names exec's image and the Standard
+machine's by digest, a fingerprint of what is in them. Neither is released yet,
+so it names none, and you build both before the first bootstrap:
+`uv run ../scripts/build-images.py` builds them from the `primitive-exec` repo
+beside this one and writes `images.local.json`, which bootstrap prefers. Run it
+and bootstrap again to move a site to a changed exec; a Standard machine then
+shows as out of date.
 
-You need Docker with Compose 2.35 or later, [uv](https://docs.astral.sh/uv/), and
-`unicon`, `backend`, `frontend` and `primitive-exec` checked out beside this
-one.
-
-```sh
-COMPOSE="docker compose -f compose.dev.yaml"
-uv run scripts/build-images.py
-uv run bootstrap --dev
-$COMPOSE --profile app up -d --build
-```
-
-`--dev` and `compose.dev.yaml` are the development version, in which anyone can
-sign up. Without them you get a real site. The two share only `.env` and the
-port, so stop one before you start the other: the development version is the
-Compose project `unicon-dev`, and its generated settings are in
-`.env.dev.generated`.
-
-`build-images.py` builds exec from `../primitive-exec`, and the Standard
-machine's image on it, into `images.local.json`, which bootstrap prefers over
-`images.json`. Run it and bootstrap again to move the stack to a changed exec;
-a Standard machine then shows as out of date. The `app` profile includes a
-runner that grades on your laptop's Docker.
-
-The app is at http://localhost:8080, Forgejo at http://forgejo.localhost:8080,
-and dev mail at http://localhost:8025.
-
-To wipe the stack and seed it with people, orgs and contests
-([sample_site/](tests/sample_site/__init__.py)):
-
-```sh
-uv run playwright install chromium   # once
-uv run scripts/reset-dev.py          # --build also rebuilds backend and frontend
-```
-
-It makes each person a password and keeps it in `.env.dev.generated`, as
-`DEV_<NAME>_PASSWORD`.
-
-Checks and tests:
-
-```sh
-uv run ruff check . && uv run ruff format --check .
-uv run mypy
-uv run pytest
-uv run yamllint .
-UNICON_E2E_URL=http://localhost:8080 uv run pytest tests/e2e   # app profile up
-UNICON_E2E_URL=http://localhost:8080 UNICON_E2E_STANDARD=1 uv run pytest tests/e2e   # graded on a Standard machine
-```
-
-[examples/](tests/examples/__init__.py) holds contests of every kind and cases that
-try one thing each, with the scores each must give. `tests/e2e` plays a small
-set of them. To play them all, or some, on a running site:
-
-```sh
-uv run scripts/play-examples.py                        # all: hours, less with more machines
-uv run scripts/play-examples.py --small
-uv run scripts/play-examples.py bayside-beginner-112 languages "limits: One group more"
-```
-
-Two of `tests/e2e` are worth a run of their own after a change to who may do
-what, or to what two people can do at once:
-
-```sh
-export UNICON_E2E_URL=http://localhost:8080
-uv run pytest tests/e2e/test_access.py                      # every route, as every kind of person
-UNICON_E2E_RACES=20 uv run pytest tests/e2e/test_races.py   # each race 20 times, 3 unless set
-```
-
-Three scripts try what a contest day can bring. They fill the site they run on,
-so give them one made for it. Each keeps its people and what it found in the
-folder named first, ends with 1 when something is wrong, and explains itself
-with `--help`:
-
-```sh
-uv run scripts/load-site.py /tmp/load rush --people 500 --machines 2   # is it fast enough? a whole contest
-uv run scripts/load-site.py /tmp/load uploads                          # or: grading, sign-ins, leaderboard
-uv run scripts/break-site.py /tmp/break                                # is anything lost when a part of it stops?
-uv run scripts/break-site.py /tmp/break forgejo network --times 10
-uv run scripts/keep-site.py /tmp/keep fill                             # does a backup hold all of it? on Linux
-```
-
-`load-site.py` plays no more than 60 people until `UNICON_TRUSTED_FRONT` names
-the address they all come from here, and says how to find it.
-
-`tests/deploy/proxy` runs the proxy's nginx in Docker, and is skipped where Docker does
-not answer. [CI](.github/workflows/ci.yaml) runs these, then boots and tests the
-whole stack from the sibling repos, with exec at the release `images.json` names
-once it names one, and runs Unicon's live tests against it.
+`uv run ../scripts/check-lfs.py` tries whether a 500 MB file reaches the file
+storage of a development site.
 
 ## Production
 
-The images are not released yet and `images.json` pins none, so step 3
-cannot finish from a fresh clone. Until they are, use `main` in place of a
-release and build them first with
-`uv run scripts/build-images.py`, from `primitive-exec` checked out beside
-this repo. The Standard image is then only on this computer, so a machine
-elsewhere has to be Strict.
+Until there is a release, use `main` in its place and build the two images
+yourself (above) before step 3. The Standard image is then only on this
+computer, so a machine elsewhere has to be Strict.
 
 You need Docker with Compose 2.35 or later, and [uv](https://docs.astral.sh/uv/).
 
@@ -132,9 +55,9 @@ whether it is served over https (below), since that changes both addresses:
 | `UNICON_PUBLIC_URL` | `https://unicon.example.org` | `http://unicon.example.org:8080` |
 | `FORGEJO_PUBLIC_URL` | `https://forgejo.example.org` | `http://forgejo.example.org:8080` |
 
-1. Get the newest [release](https://github.com/uniconhq/deploy/tags), here
-   `vX.Y.Z`: `git clone --branch vX.Y.Z https://github.com/uniconhq/deploy.git`,
-   and `cd deploy`.
+1. Get the newest [release](https://github.com/uniconhq/unicon-platform/tags), here
+   `vX.Y.Z`: `git clone --branch vX.Y.Z https://github.com/uniconhq/unicon-platform.git`,
+   and `cd unicon-platform/deploy`.
 2. `cp .env.example .env`, and set the two addresses in it.
 3. `uv run bootstrap`
 4. `docker compose --profile app up -d`
@@ -286,16 +209,21 @@ how to update and remove it.
 
 ## Releases
 
-deploy is released last, after its siblings. To cut `X.Y.Z`: on a
-`chore/cut-X.Y.Z` branch, name the released backend and frontend images in
-`compose.services.yaml`, by their `sha-<short commit>` tags, and exec's in
-`images.json`. Push the branch, run the `standard` workflow on it, and name
-the image it prints as `standard` in `images.json`: that is the Standard
-grading machine's, for x86_64 and arm64, on the exec beside it. CI refuses the
-two out of step. A change under `machine/` needs a new one too. No sibling is
-released yet, so until then `compose.services.yaml` names `main`, and a pull can
-change the software. Then set `version` in `pyproject.toml`, run `uv lock`, commit
-`chore: cut X.Y.Z`, merge, and tag `vX.Y.Z` on `main`.
+The whole repo has one version. To cut `X.Y.Z`, on a `chore/cut-X.Y.Z` branch:
+
+1. In `compose.services.yaml`, name the backend and frontend images by their
+   `sha-<short commit>` tags, and in `images.json` exec's. CI made the first two
+   when the change they hold was merged. Until the first release
+   `compose.services.yaml` names `main`, and a pull can change the software.
+2. Push the branch, run the `standard` workflow on it, and name the image it
+   prints as `standard` in `images.json`. It is the Standard grading machine's,
+   on the exec beside it: CI refuses the two out of step. A change under
+   `machine/` needs a new one too.
+3. Set `version` in `pyproject.toml`, `backend/pyproject.toml` and
+   `frontend/package.json`. Run `uv lock` in the top folder and in `backend/`,
+   then `uv run unicon openapi` in `backend/` and `pnpm gen:api` in `frontend/`.
+4. Commit `chore: cut X.Y.Z`, merge, and tag `vX.Y.Z` on `main`. The tag starts
+   no workflow.
 
 ## Do not break
 

@@ -1,14 +1,16 @@
 # The adapters behind the port
 
 The port in `unicon/port/` is written in the platform's words. Behind it sit
-four services outside the platform, each filled by an adapter of its own,
+the services outside the platform, each filled by an adapter of its own,
 grouped by what the service is:
 
 ```
-git_host/  the git host: forgejo/, and fake/ for tests
-ci/        the CI: forgejo/, and fake.py for tests
-objects/   the store run logs are kept in: s3.py, fake.py
-mail/      the mail server invite mail goes through: smtp.py, fake.py
+git_host/    the git host: forgejo/, and fake/ for tests
+ci/          the CI: forgejo/, and fake.py for tests
+objects/     the store run logs are kept in: s3.py, fake.py
+mail/        the mail server invite mail goes through: smtp.py, fake.py
+registries/  where a task's packages come from: pypi.py, conda.py, npm.py,
+             maven.py, fake.py
 ```
 
 `build` in `__init__.py` picks one of each from the settings, `UNICON_GIT_HOST`
@@ -25,7 +27,7 @@ shared modules import no group; the import-linter contracts in
 `pyproject.toml` fail the build otherwise.
 
 The lists below are also what fix the database boundary: anything not on
-them is platform state, held in the package's own tables, and stays there
+them is platform state, held in the backend's own tables, and stays there
 when a service changes.
 
 ## What a git host must provide
