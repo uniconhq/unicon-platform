@@ -44,7 +44,7 @@ def check(inputs: CheckInputs) -> PlannedTask | list[Problem]:
 
 
 def files_to_write(loaded: Loaded, planned: PlannedTask | list[Problem]) -> dict[str, WrittenEdit]:
-    """The save's own edits and each of forge's files, but those that change
+    """The save's own edits and each of Unicon's files, but those that change
     nothing. A draft keeps the lock its head was prepared with."""
     files = loaded.check.sources.files
     facts = (

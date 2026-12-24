@@ -265,7 +265,7 @@ export function treeEntry(
     start: null,
     token: null,
     version: null,
-    forge: false,
+    unicon: false,
     href: null,
     ...overrides,
   };
@@ -296,7 +296,7 @@ const listed = (path: string, size: number) =>
 /** Folder by folder, as `GET <place>/tree?path=` answers. */
 const taskTree: Record<string, TreeEntry[]> = {
   '': [
-    { ...listed('task.yaml', 120), forge: true },
+    { ...listed('task.yaml', 120), unicon: true },
     treeEntry({ path: 'data', kind: 'directory' }),
     listed('statement.md', 40),
   ],

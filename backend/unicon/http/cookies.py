@@ -1,5 +1,5 @@
 """The two cookies as HTTP: their names, their flags and the `Set-Cookie`
-header. What goes into them, and the key that signs it, are forge's. They
+header. What goes into them, and the key that signs it, are Unicon's. They
 are first-party because the app and the API share one origin.
 """
 

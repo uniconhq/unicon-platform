@@ -234,7 +234,7 @@ def measured() -> tuple[setup.Spec, int]:
 
 
 def labels(spec: setup.Spec, owner: str, *, current: bool) -> list[str]:
-    """Those of forge's table (backend/unicon/domain/machines.py). A machine whose exec
+    """Those of Unicon's table (backend/unicon/domain/machines.py). A machine whose exec
     is not the one that grades has none a job asks for."""
     *asked_for, shown = setup.label_names(spec, owner)
     return (

@@ -1,4 +1,4 @@
-"""What a contestant is answered with is what forge gives and nothing more,
+"""What a contestant is answered with is what Unicon gives and nothing more,
 its numbers as exact decimal strings.
 """
 

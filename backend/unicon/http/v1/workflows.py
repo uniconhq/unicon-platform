@@ -1,5 +1,5 @@
 """Workflows for anyone signed in, and exec, the one primitive. Every route
-needs a session and no role: every workflow is public, and forge decides who
+needs a session and no role: every workflow is public, and Unicon decides who
 may change one. A draft saves with its problems, but for a name `main.yml`
 can't hold; a version of one is refused `invalid_definition`.
 """

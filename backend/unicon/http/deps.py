@@ -31,7 +31,7 @@ class UserChanged(UniconError):
 async def arrived(request: Request) -> datetime:
     """When the proxy had the request, so neither its wait for this process
     under a crowd nor the check of its session makes it late. Never later
-    than forge's clock, which alone decides for a request that came by no
+    than Unicon's clock, which alone decides for a request that came by no
     proxy.
     """
     now = unicon.api.now()

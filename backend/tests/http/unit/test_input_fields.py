@@ -31,10 +31,10 @@ def _field(**given: Any) -> InputField:
 
 
 @pytest.mark.parametrize("default", [Decimal("2.5"), 3])
-def test_a_number_inputs_default_from_forges_own_field_is_served_as_its_digits(
+def test_a_number_inputs_default_from_unicons_own_field_is_served_as_its_digits(
     default: Decimal | int,
 ) -> None:
-    """A route answers forge's `Field`, which FastAPI reads by its attributes."""
+    """A route answers Unicon's `Field`, which FastAPI reads by its attributes."""
     given = Field(id="ratio", type=Type.NUMBER, label="ratio", default=default)
 
     field = TypeAdapter(InputField).validate_python(given, from_attributes=True)

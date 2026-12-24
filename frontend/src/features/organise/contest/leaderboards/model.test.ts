@@ -269,7 +269,7 @@ describe('leaderboards written into the values', () => {
 });
 
 /**
- * forge's Kaggle contest (its `tests/services/test_examples.py`): the
+ * Unicon's Kaggle contest (its `tests/services/test_examples.py`): the
  * task house-prices and its public and private leaderboards.
  */
 const KAGGLE: Values = {

@@ -1,6 +1,6 @@
 """A primitive's declaration, its `primitive.yaml`: the command the step runs
 and its forms, each with its limits and its input and output ports. exec is the
-one primitive, and forge reads its declaration from the image that grades.
+one primitive, and Unicon reads its declaration from the image that grades.
 """
 
 import itertools
@@ -61,7 +61,7 @@ EXEC_IMPLICIT = frozenset({"environment"})
 MANIFEST = "manifest"
 LIMIT_NAMES = ("time_ms", "memory_mb", "pids", "output_mb", "gpus", "gpu_memory_mb")
 OUTCOME_PORT = "outcome"
-"""Forge reads it: `finished` goes on, `compile_error` did not compile, and
+"""Unicon reads it: `finished` goes on, `compile_error` did not compile, and
 any other word did not finish."""
 OUTCOME_WORD = re.compile(r"[a-z][a-z_]*")
 BATCH_SCALED = ("time_ms",)
@@ -142,7 +142,7 @@ class Port(Model):
     """One input or output. `at_least` and `at_most` are both inclusive.
     `once` on an output says a batch step gives it the same for every item,
     and on the `outcome` port lists the outcomes it gives that way.
-    `reserved` marks a declaration's `outcome` port, which forge alone reads
+    `reserved` marks a declaration's `outcome` port, which Unicon alone reads
     and no workflow wires.
     """
 
@@ -675,7 +675,7 @@ def parse_primitive(text: bytes | str) -> PrimitiveDeclaration:
 @cache
 def exec_declaration() -> PrimitiveDeclaration:
     """exec's own `primitive.yaml`, at the path `UNICON_EXEC_DECLARATION`
-    gives. Raises `ValueError`, one sentence, when forge cannot read it."""
+    gives. Raises `ValueError`, one sentence, when Unicon cannot read it."""
     path = os.environ.get(EXEC_DECLARATION) or "not set"
     try:
         read = parse_primitive(pathlib.Path(path).read_bytes())
@@ -688,7 +688,7 @@ def exec_declaration() -> PrimitiveDeclaration:
         # Another contract version breaks other rules too, and is what is wrong.
         first = min(error.errors, key=lambda each: each["path"] != ("schema_version",))
         why = f"{path_text(first['path']) or 'its text'}: {first['message']}"
-    raise ValueError(f"{EXEC_DECLARATION} ({path}) names no exec this forge can grade with: {why}")
+    raise ValueError(f"{EXEC_DECLARATION} ({path}) names no exec Unicon can grade with: {why}")
 
 
 def code_of(given: Mapping[str, Any]) -> Any:

@@ -73,8 +73,8 @@ Values = Annotated[
     AfterValidator(_decimals),
     PlainSerializer(_numbers, return_type=dict[str, Any], when_used="json"),
 ]
-"""A mapping forge reads or writes as a file, such as a request: a number
-that is not whole goes in as a decimal, as forge reads a file, and out as a
+"""A mapping Unicon reads or writes as a file, such as a request: a number
+that is not whole goes in as a decimal, as Unicon reads a file, and out as a
 JSON number, so it reads back as it was saved."""
 
 Tree = Annotated[

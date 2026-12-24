@@ -106,7 +106,7 @@ async def test_a_preparation_the_last_process_left_is_interrupted_as_the_app_sta
     await held_setup.settle()
 
 
-async def test_forge_is_stopped_when_the_last_processs_preparations_cannot_be_interrupted(
+async def test_unicon_is_stopped_when_the_last_processs_preparations_cannot_be_interrupted(
     app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stopped = []

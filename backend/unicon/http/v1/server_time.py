@@ -1,4 +1,4 @@
-"""Server time, by the clock forge enforces deadlines with. The UI trusts no
+"""Server time, by the clock Unicon enforces deadlines with. The UI trusts no
 other clock for deadlines.
 """
 

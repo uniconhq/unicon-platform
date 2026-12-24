@@ -115,7 +115,7 @@ async def git_host(admin: httpx.Client) -> AsyncIterator[ForgejoGitHost]:
 
 
 def starter_files(title: str) -> dict[str, bytes]:
-    """A starter task's files, forge's built from its request as a draft."""
+    """A starter task's files, Unicon's built from its request as a draft."""
     request, files = classic_task(title)
     built = build_task(request, TaskFacts())
     return {**files, **{path: content for path, content in built.items() if content is not None}}

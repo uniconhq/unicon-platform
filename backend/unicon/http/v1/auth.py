@@ -53,7 +53,7 @@ async def complete_login(
     state: str = Query(default=""),
     error: str | None = Query(default=None),
 ) -> RedirectResponse:
-    """The attempt's `next` was made safe by forge when the sign-in started,
+    """The attempt's `next` was made safe by Unicon when the sign-in started,
     and the attempt comes back signed, so it is used as it is.
     """
     attempt = cookies.read_sign_in(request)

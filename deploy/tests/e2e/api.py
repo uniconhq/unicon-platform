@@ -20,7 +20,7 @@ API = f"{APP}/api/v1"
 ORIGIN = {"Origin": APP}
 WHEN = "%Y-%m-%dT%H:%M:%SZ"
 REQUEST_FILE = "request.yaml"
-"""A workflow version's or a task's request, which forge builds its files from."""
+"""A workflow version's or a task's request, which Unicon builds its files from."""
 DEMOS = Path(__file__).resolve().parents[2] / "devseed/workflows/judgekit"
 """The dev seed's workflows to build on, which a test publishes in its own org."""
 SUM = """\

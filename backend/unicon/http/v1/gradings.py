@@ -501,7 +501,7 @@ def _summary(row: regrades.Summary) -> dict[str, Any]:
 
 async def _of_this_task(organiser: Organiser, grading: uuid.UUID) -> uuid.UUID:
     """`not_found` for one of another task, the same as for none at all.
-    Forge checks the role again at the grading's own task.
+    Unicon checks the role again at the grading's own task.
     """
     if await gradings.task_of(grading) != tasks.task_id_of(organiser.scope):
         raise NotFound(NO_SUCH_GRADING)

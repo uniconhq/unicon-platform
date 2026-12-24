@@ -100,7 +100,7 @@ class FileContent(BaseModel):
 
 class TreeEntry(BaseModel):
     """One entry of a folder, with `href` as `FileContent` says; null for a
-    folder. `forge` marks a file or folder forge writes itself, which is
+    folder. `unicon` marks a file or folder Unicon writes itself, which is
     read but never changed or removed.
     """
 
@@ -111,7 +111,7 @@ class TreeEntry(BaseModel):
     version: str | None
     token: str | None
     start: str | None
-    forge: bool
+    unicon: bool
     href: str | None
 
     @classmethod
@@ -124,7 +124,7 @@ class TreeEntry(BaseModel):
             version=entry.version,
             token=entry.token,
             start=entry.start,
-            forge=entry.forge,
+            unicon=entry.unicon,
             href=href if entry.kind is EntryKind.FILE else None,
         )
 

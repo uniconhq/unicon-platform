@@ -3,7 +3,7 @@
 from pydantic import BaseModel, Field
 
 NAME_BOUND = 120
-"""Twice forge's limit on a machine's name, which forge checks after
+"""Twice Unicon's limit on a machine's name, which Unicon checks after
 trimming, so a long one is refused before it is read."""
 
 

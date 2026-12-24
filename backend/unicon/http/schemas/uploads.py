@@ -28,7 +28,7 @@ class UploadRequest(BaseModel):
 
 
 UploadSlot = Slot
-"""A slot, forge's own record."""
+"""A slot, Unicon's own record."""
 
 
 class Upload(BaseModel):

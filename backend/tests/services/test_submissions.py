@@ -944,7 +944,7 @@ async def test_a_closed_or_archived_task_is_refused_first(
     assert ended.value.extra["reason"] == "closed"
 
 
-async def test_a_submit_and_a_slot_are_open_by_when_they_arrived_not_when_forge_reads_them(
+async def test_a_submit_and_a_slot_are_open_by_when_they_arrived_not_when_unicon_reads_them(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     # The task closes at the contest's end, 15:00. Both arrive a second
@@ -982,7 +982,7 @@ async def test_a_submit_and_a_slot_are_open_by_when_they_arrived_not_when_forge_
         )
 
 
-async def test_a_submit_never_arrives_after_forge_reads_it(
+async def test_a_submit_never_arrives_after_unicon_reads_it(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)

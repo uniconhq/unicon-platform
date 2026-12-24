@@ -3,7 +3,7 @@ it runs in order, and the outputs it gives. What needs the primitives its
 steps use is the run workflow's check (`unicon.domain.run_workflow`).
 
 `links` join exec steps that run together, each `a -> b` or `a <-> b`: a
-writes `/pipes/to_b` and b reads `/pipes/from_a`. Forge runs a linked group
+writes `/pipes/to_b` and b reads `/pipes/from_a`. Unicon runs a linked group
 as one step of exec's programs form, which no workflow writes itself.
 """
 
@@ -39,15 +39,15 @@ from unicon.domain.yaml_models import (
 VALUES_FILE = "values.yaml"
 
 
-def forge_writes(path: str) -> bool:
-    """Whether forge writes the workflow's file or folder at `path`. No
+def unicon_writes(path: str) -> bool:
+    """Whether Unicon writes the workflow's file or folder at `path`. No
     person changes one, and no step reads one."""
     return path == VALUES_FILE or in_ci_folder(path)
 
 
 def _workflow_path_problem(path: str) -> str | None:
     problem = path_problem(path, folder=None, of="workflow")
-    if problem is None and forge_writes(path):
+    if problem is None and unicon_writes(path):
         return f"Unicon writes {path} itself, so no step can read it."
     return problem
 
@@ -64,9 +64,9 @@ REPORT_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
 `exec` takes it on either form: one rule for both."""
 RESERVED_NAMES = ("outcome",)
 """What a workflow names no input or output with: how a step ended."""
-FORGE_INPUTS = ("workflow_sha", "prefix", "run", "results")
-"""The inputs forge passes or dispatches itself. A workflow input of one of
-these names would be given forge's value, or overridden by a dispatch input
+UNICON_INPUTS = ("workflow_sha", "prefix", "run", "results")
+"""The inputs Unicon passes or dispatches itself. A workflow input of one of
+these names would be given Unicon's value, or overridden by a dispatch input
 of the same name (Forgejo issue #12997)."""
 TASK_FOLDERS = ("public",)
 """A task's folders with a meaning of their own. An input's files are kept in
@@ -83,7 +83,7 @@ WRITTEN_LINK = re.compile(r"(\S+) (->|<->) (\S+)")
 WALL_CLOCK = "wall_clock"
 """What `stopped_by` says of the wall clock, so no program's name."""
 LINKED_ONLY = ("programs", "links")
-"""What an exec step's `with` never holds: forge builds a linked group's."""
+"""What an exec step's `with` never holds: Unicon builds a linked group's."""
 
 _REF_EXAMPLE = "such as unicon/classic@v6"
 
@@ -103,7 +103,7 @@ class WorkflowRef:
 
 
 EXEC = WorkflowRef("unicon", "exec", "")
-"""The one primitive. Its version is the one forge ships with, so no step
+"""The one primitive. Its version is the one Unicon ships with, so no step
 names one."""
 
 
@@ -413,7 +413,7 @@ class RunWorkflow(Model):
                 )
             elif key in RESERVED_NAMES:
                 problems.add(("inputs", key), reserved_message(key))
-            elif key in FORGE_INPUTS:
+            elif key in UNICON_INPUTS:
                 problems.add(
                     ("inputs", key),
                     f"{key} is a name Unicon passes to every workflow itself. Name the input "

@@ -160,7 +160,7 @@ describe('the workflow files', () => {
     );
   });
 
-  it('says why a save of a file forge writes is refused', async () => {
+  it('says why a save of a file Unicon writes is refused', async () => {
     const said =
       'Unicon writes values.yaml from the workflow’s steps, so it can’t be edited.';
     const { user } = openEditor({
@@ -194,7 +194,7 @@ describe('the workflow files', () => {
     expect(refused).toHaveTextContent(said);
   });
 
-  it('lists the files forge writes to read only, and checks no step against them', async () => {
+  it('lists the files Unicon writes to read only, and checks no step against them', async () => {
     const checked: string[][] = [];
     const { user } = openEditor({
       handlers: [
@@ -205,13 +205,13 @@ describe('the workflow files', () => {
         }),
         http.get(`${WORKFLOW_API}/tree`, () =>
           HttpResponse.json([
-            treeEntry({ path: '.forgejo', kind: 'directory', forge: true }),
+            treeEntry({ path: '.forgejo', kind: 'directory', unicon: true }),
             treeEntry({
               path: 'values.yaml',
               token: 'values-token',
               size: 3,
               version: 'old',
-              forge: true,
+              unicon: true,
             }),
             treeEntry({
               path: 'score.py',

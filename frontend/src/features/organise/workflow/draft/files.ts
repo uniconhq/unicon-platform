@@ -25,8 +25,8 @@ export function useSavedPaths(place: WorkflowPlace) {
           staleTime: Infinity,
         });
         for (const entry of entries) {
-          // No step reads a file forge writes.
-          if (entry.forge) continue;
+          // No step reads a file Unicon writes.
+          if (entry.unicon) continue;
           if (entry.kind === 'directory') folders.push(entry.path);
           else paths.push(entry.path);
         }

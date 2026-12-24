@@ -172,7 +172,7 @@ async def test_reserved_file_paths_are_refused(setup: Setup, acme: Acme, path: s
         )
 
 
-async def test_the_files_forge_writes_are_listed_marked(setup: Setup, acme: Acme) -> None:
+async def test_the_files_unicon_writes_are_listed_marked(setup: Setup, acme: Acme) -> None:
     bob = await _own(setup, acme)
     draft = await workflows.read_draft(setup, bob, "bob", "tuned")
     assert draft is not None
@@ -189,7 +189,7 @@ async def test_the_files_forge_writes_are_listed_marked(setup: Setup, acme: Acme
     top = await workflows.files(setup, bob, "bob", "tuned", "")
     inner = await workflows.files(setup, bob, "bob", "tuned", "scorer")
 
-    assert {entry.path for entry in (*top, *inner) if entry.forge} == {".forgejo", "values.yaml"}
+    assert {entry.path for entry in (*top, *inner) if entry.unicon} == {".forgejo", "values.yaml"}
     assert [entry.path for entry in inner] == ["scorer/values.yaml"]
 
 

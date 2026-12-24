@@ -54,7 +54,7 @@ export function stepInputs(catalogue: Catalogue, step: Step): StepInput[] | null
   );
 }
 
-/** A primitive's reserved output is forge's alone, so it is not among them. */
+/** A primitive's reserved output is Unicon's alone, so it is not among them. */
 export function stepOutputs(catalogue: Catalogue, step: Step): StepOutput[] {
   const primitive = declared(catalogue.primitives, step);
   if (primitive !== null)

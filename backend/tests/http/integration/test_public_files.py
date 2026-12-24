@@ -161,7 +161,7 @@ async def test_a_path_outside_public_or_not_there_is_not_found_and_says_nothing_
     body = found.json()
     assert body["code"] == "not_found"
     assert body["detail"] == "There is no such file."
-    assert "acme" not in found.text and "forge" not in found.text.lower()
+    assert "acme" not in found.text and "forgejo" not in found.text.lower()
 
 
 async def test_a_file_under_public_is_served_with_the_statement_whatever_show_lists(

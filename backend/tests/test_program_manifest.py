@@ -1,5 +1,5 @@
 """A program's manifest, its `program.yaml`: what parses, what is refused, and the
-file forge hands a primitive checked against the primitive's own `read_manifest`
+file Unicon hands a primitive checked against the primitive's own `read_manifest`
 in exec's checkout beside this repo's.
 """
 
@@ -38,7 +38,7 @@ values:
 
 @pytest.fixture(scope="module", params=["one", "programs"])
 def checker(request: pytest.FixtureRequest) -> tuple[ModuleType, frozenset[str]]:
-    """exec's one form and its programs form, with the names forge reads
+    """exec's one form and its programs form, with the names Unicon reads
     from exec's declaration for each.
     """
     own = {"one": exec_own_names(), "programs": programs_own_names()}[request.param]
@@ -253,7 +253,7 @@ def test_the_name_rules_are_the_primitives_own(checker: tuple[ModuleType, frozen
         "values:\n  big: {at_least: -12345678901234567890123, at_most: 1e300}\n",
     ],
 )
-def test_the_primitive_reads_the_yaml_as_forge_parsed_it(
+def test_the_primitive_reads_the_yaml_as_unicon_parsed_it(
     checker: tuple[ModuleType, frozenset[str]], text: str, tmp_path: Path
 ) -> None:
     module, own = checker
@@ -280,10 +280,10 @@ def test_the_primitive_reads_the_yaml_as_forge_parsed_it(
         {"score": {"type": "number", "at_least": -(10**400)}},
     ],
 )
-def test_what_forge_refuses_the_primitive_refuses_too(
+def test_what_unicon_refuses_the_primitive_refuses_too(
     checker: tuple[ModuleType, frozenset[str]], values: dict[str, Any], tmp_path: Path
 ) -> None:
-    """Forge refuses at the save what the primitive would refuse at the
+    """Unicon refuses at the save what the primitive would refuse at the
     run, so no manifest it hands over is one the primitive refuses.
     """
     module, own = checker

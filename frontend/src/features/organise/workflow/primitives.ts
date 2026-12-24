@@ -61,7 +61,7 @@ export function declared(
   };
 }
 
-/** Whether `output` of `step` is its primitive's reserved one, which forge alone reads. */
+/** Whether `output` of `step` is its primitive's reserved one, which Unicon alone reads. */
 export function isReserved(
   primitives: ReadonlyMap<string, Primitive>,
   step: StepGiven | undefined,

@@ -5415,7 +5415,7 @@
         "type": "object"
       },
       "PrimitivePort": {
-        "description": "One port: on a `number` output the bounds every value lies within,\nboth inclusive; on a file or folder input whether it takes several\nvalues, a list wired one item at a time (`many`). An outcome output\ncarries `outcomes`: each word it may give, in the declaration's order,\nwith the colour it is shown in; none on every other port. `reserved`\nmarks the declaration's own `outcome` port, which forge alone reads and\nno workflow wires. An output's `accepts` is none.",
+        "description": "One port: on a `number` output the bounds every value lies within,\nboth inclusive; on a file or folder input whether it takes several\nvalues, a list wired one item at a time (`many`). An outcome output\ncarries `outcomes`: each word it may give, in the declaration's order,\nwith the colour it is shown in; none on every other port. `reserved`\nmarks the declaration's own `outcome` port, which Unicon alone reads and\nno workflow wires. An output's `accepts` is none.",
         "properties": {
           "accepts": {
             "anyOf": [
@@ -7254,7 +7254,7 @@
         "type": "object"
       },
       "SaveDraft": {
-        "description": "A draft to write over the one read with `token`, or to create when\nthe token is none: the whole request, which forge builds `main.yml` and\n`values.yaml` from. `changes` writes its own files in the same commit.\nWhatever it holds saves, problems and all, but for a name `main.yml`\ncan't hold.",
+        "description": "A draft to write over the one read with `token`, or to create when\nthe token is none: the whole request, which Unicon builds `main.yml` and\n`values.yaml` from. `changes` writes its own files in the same commit.\nWhatever it holds saves, problems and all, but for a name `main.yml`\ncan't hold.",
         "properties": {
           "changes": {
             "items": {
@@ -8665,7 +8665,7 @@
         "type": "object"
       },
       "TaskRequest": {
-        "description": "The task request at the head, which forge builds the task's\nForgejo files and `task.yaml` from.",
+        "description": "The task request at the head, which Unicon builds the task's\nForgejo files and `task.yaml` from.",
         "properties": {
           "formulas": {
             "additionalProperties": {
@@ -9025,12 +9025,8 @@
         "type": "object"
       },
       "TreeEntry": {
-        "description": "One entry of a folder, with `href` as `FileContent` says; null for a\nfolder. `forge` marks a file or folder forge writes itself, which is\nread but never changed or removed.",
+        "description": "One entry of a folder, with `href` as `FileContent` says; null for a\nfolder. `unicon` marks a file or folder Unicon writes itself, which is\nread but never changed or removed.",
         "properties": {
-          "forge": {
-            "title": "Forge",
-            "type": "boolean"
-          },
           "href": {
             "anyOf": [
               {
@@ -9082,6 +9078,10 @@
             ],
             "title": "Token"
           },
+          "unicon": {
+            "title": "Unicon",
+            "type": "boolean"
+          },
           "upload": {
             "anyOf": [
               {
@@ -9112,7 +9112,7 @@
           "version",
           "token",
           "start",
-          "forge",
+          "unicon",
           "href"
         ],
         "title": "TreeEntry",
@@ -9915,7 +9915,7 @@
   "paths": {
     "/api/v1/auth/callback": {
       "get": {
-        "description": "The attempt's `next` was made safe by forge when the sign-in started,\nand the attempt comes back signed, so it is used as it is.",
+        "description": "The attempt's `next` was made safe by Unicon when the sign-in started,\nand the attempt comes back signed, so it is used as it is.",
         "operationId": "completeLogin",
         "parameters": [
           {
@@ -10177,7 +10177,7 @@
     },
     "/api/v1/events/forgejo": {
       "post": {
-        "description": "The signature is the hex HMAC-SHA256 of the raw body under the event\nsecret, in the first of forge's signature headers the request carries,\n`X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is\nin `X-Forgejo-Event` or `X-Gitea-Event`.",
+        "description": "The signature is the hex HMAC-SHA256 of the raw body under the event\nsecret, in the first of Unicon's signature headers the request carries,\n`X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is\nin `X-Forgejo-Event` or `X-Gitea-Event`.",
         "operationId": "receiveForgejoEvent",
         "responses": {
           "204": {

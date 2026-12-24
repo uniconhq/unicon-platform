@@ -403,7 +403,7 @@ async def test_a_task_whose_live_runs_cannot_be_worked_out_again_is_refused(
     await _published(setup, acme, sum_task, "islands")
 
     async def unread(*_: object) -> None:
-        raise ValueError("a later forge reads it more strictly")
+        raise ValueError("a later Unicon reads it more strictly")
 
     monkeypatch.setattr(planning, "published_at", unread)
     result = await _save(setup, acme, sum_task, {"statement.md": b"Count the islands.\n"})

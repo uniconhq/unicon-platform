@@ -431,7 +431,7 @@ describe("the contest's tasks", () => {
       signedIn,
       ...repoFiles,
       taskList,
-      // As the backend answers forge's `InvalidDefinition` naming contest.yaml.
+      // As the backend answers Unicon's `InvalidDefinition` naming contest.yaml.
       http.get(`${CONTEST_API}/organise/tasks`, () =>
         problem(422, 'invalid_definition', {
           title: 'Unprocessable Content',

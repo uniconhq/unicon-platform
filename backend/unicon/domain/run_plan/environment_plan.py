@@ -133,7 +133,7 @@ def _given(
 
 
 def cuda_of(plan: RunPlan) -> int | None:
-    """The CUDA major a fresh solve of `plan`'s packages declares: forge's
+    """The CUDA major a fresh solve of `plan`'s packages declares: Unicon's
     `CUDA` when a step uses a GPU, else none, as declaring one turns many
     packages into CUDA builds."""
     return CUDA if plan.uses_gpu() else None

@@ -16,7 +16,7 @@ from unicon.http.schemas.exact import Exact, exactly
 
 NUMBER_MAX = 2**31 - 1
 """The largest number a submission can have, the most the database's
-integer holds, so a larger one is refused before forge is asked."""
+integer holds, so a larger one is refused before Unicon is asked."""
 Moment = Literal["always", "after_deadline", "after_release"]
 """The moments of a task's `show`: as soon as a grading ends, once the task
 has closed for everyone, and while its results are released. Each shows its

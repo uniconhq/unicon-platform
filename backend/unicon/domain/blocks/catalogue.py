@@ -1,6 +1,6 @@
 """Every block a task's value or a leaderboard's column may use, with its
 inputs and the kind each takes. It is the one allowlist: the editor offers
-these and nothing else, and forge runs these and nothing else. A block a
+these and nothing else, and Unicon runs these and nothing else. A block a
 published version is saved with is not dropped while that version still
 scores.
 

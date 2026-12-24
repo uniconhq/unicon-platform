@@ -414,7 +414,7 @@ async def test_of_two_creates_filling_one_empty_repository_exactly_one_makes_it(
     )
 
     # The host refuses the later of two first commits at once, as a rejected
-    # push, which forge reads as Conflict.
+    # push, which Unicon reads as Conflict.
     refused = [result for result in results if isinstance(result, BaseException)]
     assert len(refused) == 1 and isinstance(refused[0], Conflict), results
     winner = DEFINITION if not isinstance(results[0], BaseException) else other

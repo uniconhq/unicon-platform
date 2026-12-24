@@ -2,14 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/uniconhq/unicon-platform/main/backend/unicon/domain/schemas/primitive.schema.json",
   "title": "Unicon primitive contract",
-  "description": "What a grading step's primitive writes, and how it declares itself. A step is one job in the primitive's image: its checkouts and downloads put the input files under in/, then the primitive's command, named in its declaration, runs on that folder, given it as its one argument, and lays out its inputs from the job's environment. It writes outputs.json and the output files under out/ there, and the job uploads them. It never sees the git host or the plan. The same file describes primitive.yaml, the declaration forge reads: a document is exactly one of outputs.json or a declaration.",
+  "description": "What a grading step's primitive writes, and how it declares itself. A step is one job in the primitive's image: its checkouts and downloads put the input files under in/, then the primitive's command, named in its declaration, runs on that folder, given it as its one argument, and lays out its inputs from the job's environment. It writes outputs.json and the output files under out/ there, and the job uploads them. It never sees the git host or the plan. The same file describes primitive.yaml, the declaration Unicon reads: a document is exactly one of outputs.json or a declaration.",
   "oneOf": [
     { "$ref": "#/$defs/outputs_file" },
     { "$ref": "#/$defs/declaration" }
   ],
   "$defs": {
     "outputs_file": {
-      "description": "outputs.json, written by the primitive before it exits. Forge checks it against this contract and against the outputs the plan declares for the step before any later step sees it. outputs for a single run, batch for a batch, one entry per item in the same order; or error alone when the primitive could not work at all. Numbers are read as the decimals they are written as.",
+      "description": "outputs.json, written by the primitive before it exits. Unicon checks it against this contract and against the outputs the plan declares for the step before any later step sees it. outputs for a single run, batch for a batch, one entry per item in the same order; or error alone when the primitive could not work at all. Numbers are read as the decimals they are written as.",
       "type": "object",
       "required": ["schema_version"],
       "additionalProperties": false,
@@ -37,7 +37,7 @@
           }
         },
         "error": {
-          "description": "Set when the primitive could not do its work at all, in one sentence for organisers. Forge takes it as a system_error. A failed compile or anything a program does is an outcome, never an error.",
+          "description": "Set when the primitive could not do its work at all, in one sentence for organisers. Unicon takes it as a system_error. A failed compile or anything a program does is an outcome, never an error.",
           "type": "string",
           "minLength": 1
         }
@@ -49,7 +49,7 @@
       ]
     },
     "declaration": {
-      "description": "primitive.yaml, what forge reads for a primitive, from the image deploy runs. It names neither the primitive nor its image, which deploy picks.",
+      "description": "primitive.yaml, what Unicon reads for a primitive, from the image deploy runs. It names neither the primitive nor its image, which deploy picks.",
       "type": "object",
       "required": ["schema_version", "command", "forms"],
       "additionalProperties": false,
@@ -120,7 +120,7 @@
           }
         },
         "outputs_from": {
-          "description": "manifest: the primitive's outputs are those listed here and also the values of the program.yaml given on its manifest input, a file input it must declare. It reads them from what the program it runs writes in its outbox, and forge checks a step's wiring against both. programs: the outputs listed here and also, for each program its programs input gives, <name>.<output> for each output the programs port declares and <name>.<value> for each value of the program.yaml given on that program's manifest input, a file input the programs port must declare; a value is given when the program wrote it and it holds.",
+          "description": "manifest: the primitive's outputs are those listed here and also the values of the program.yaml given on its manifest input, a file input it must declare. It reads them from what the program it runs writes in its outbox, and Unicon checks a step's wiring against both. programs: the outputs listed here and also, for each program its programs input gives, <name>.<output> for each output the programs port declares and <name>.<value> for each value of the program.yaml given on that program's manifest input, a file input the programs port must declare; a value is given when the program wrote it and it holds.",
           "enum": ["manifest", "programs"]
         },
         "inputs": {
@@ -130,7 +130,7 @@
           "additionalProperties": { "$ref": "#/$defs/input_port" }
         },
         "outputs": {
-          "description": "What the primitive gives back, by name. outcome, of type outcome, is how an item ended, which forge reads: finished when its program finished cleanly, or with outputs_from programs when every program was started and measured, unfinished when it did not, compile_error when its source did not compile. Every primitive declares it.",
+          "description": "What the primitive gives back, by name. outcome, of type outcome, is how an item ended, which Unicon reads: finished when its program finished cleanly, or with outputs_from programs when every program was started and measured, unfinished when it did not, compile_error when its source did not compile. Every primitive declares it.",
           "type": "object",
           "required": ["outcome"],
           "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" },
@@ -441,7 +441,7 @@
       "not": { "type": "string", "pattern": "\\n$" }
     },
     "outcome_word": {
-      "description": "A word an outcome is, which its port lists; a manifest program writing a word its value does not list gives a values_error. Forge reads finished, unfinished and compile_error of a step's outcome alone.",
+      "description": "A word an outcome is, which its port lists; a manifest program writing a word its value does not list gives a values_error. Unicon reads finished, unfinished and compile_error of a step's outcome alone.",
       "type": "string",
       "pattern": "^[a-z][a-z_]*$"
     },

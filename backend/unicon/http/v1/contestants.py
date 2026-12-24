@@ -1,6 +1,6 @@
 """Contestants: the one kind of entry a contest has, one or more people who
 enter together. The caller's own contestant needs a session and no role, since
-forge checks they are in it; the organisers' routes work whatever the roster's
+Unicon checks they are in it; the organisers' routes work whatever the roster's
 lock. Joining a contestant is accepting an invite (`/me/invites`).
 """
 

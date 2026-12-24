@@ -85,7 +85,7 @@ async def test_a_tasks_uploads_are_listed_so_a_jobs_checkout_gets_their_bytes(
 
     assert await _listing(acme, entered.task) == attributes_text([PATH, other])
     listed = {entry.path: entry for entry in await files.tree(setup, acme.ada, entered.task)}
-    assert listed[ATTRIBUTES_FILE].forge
+    assert listed[ATTRIBUTES_FILE].unicon
 
     await files.write(setup, acme.ada, entered.task, "notes.md", b"n\n", None, confirm=True)
 

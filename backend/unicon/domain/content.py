@@ -54,7 +54,7 @@ def check_path(path: str) -> str:
 
 
 CI_FOLDERS = frozenset({".forgejo", ".gitea", ".github"})
-"""The folders Forgejo reads workflows from, which forge alone writes."""
+"""The folders Forgejo reads workflows from, which Unicon alone writes."""
 
 
 def in_ci_folder(path: str) -> bool:
@@ -176,7 +176,7 @@ class TreeEntry:
     """One entry of a folder. `version` is the commit a file was listed
     at, which holds it as listed whatever the head has moved to since.
     `start` is none for an upload, whose commit holds only the pointer.
-    `forge` marks a file or folder forge writes itself, which a person reads
+    `unicon` marks a file or folder Unicon writes itself, which a person reads
     but never changes.
     """
 
@@ -187,7 +187,7 @@ class TreeEntry:
     version: VersionId | None = None
     token: str | None = None
     start: str | None = None
-    forge: bool = False
+    unicon: bool = False
 
 
 UNTOKENED_REMOVAL = (

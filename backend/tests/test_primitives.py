@@ -1,4 +1,4 @@
-"""A primitive's declaration, `primitive.yaml`: exec's own parses, one forge
+"""A primitive's declaration, `primitive.yaml`: exec's own parses, one Unicon
 cannot read stops the start, and what breaks the format's rules is refused.
 """
 
@@ -115,7 +115,7 @@ def test_execs_own_declaration_keeps_the_contract() -> None:
         (TOP + "languages: {go: {name: Go, memory_mb: 1, packages: goproxy}}\n", "languages.go."),
     ],
 )
-def test_forge_does_not_start_on_an_exec_it_cannot_read(
+def test_unicon_does_not_start_on_an_exec_it_cannot_read(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -134,7 +134,7 @@ def test_forge_does_not_start_on_an_exec_it_cannot_read(
         load_settings()
 
     [_, said] = capsys.readouterr().err.splitlines()
-    assert f"{EXEC_DECLARATION} ({named}) names no exec this forge can grade with: {why}" in said
+    assert f"{EXEC_DECLARATION} ({named}) names no exec Unicon can grade with: {why}" in said
 
 
 def rules(schema: Any) -> Any:
@@ -144,7 +144,7 @@ def rules(schema: Any) -> Any:
     return [rules(each) for each in schema] if isinstance(schema, list) else schema
 
 
-def test_forge_reads_an_outputs_file_by_the_rules_exec_writes_it_by() -> None:
+def test_unicon_reads_an_outputs_file_by_the_rules_exec_writes_it_by() -> None:
     written = rules(json.loads((EXEC_REPO / "contract" / "outputs.schema.json").read_text()))
     ours = rules(json.loads(schema_text("primitive"))["$defs"])
 

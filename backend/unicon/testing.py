@@ -11,7 +11,7 @@ every org, contest and task a test names under its name, so the ids a test
 writes down read as the names it made things with, `acme/spring/sum`; a
 deployment files them under random keys. A dependant that calls actions with
 neither, as the backend does, asks for `held_setup`, which makes `setup` the
-one forge holds for the test and lets go of it afterwards.
+one Unicon holds for the test and lets go of it afterwards.
 
 A dependant imports `unicon.api` and this module and nothing else of the
 package, so this module also re-exports what a dependant's test needs to
@@ -100,7 +100,7 @@ os.environ.setdefault(
     EXEC_DECLARATION, str(Path.cwd().parents[1] / "primitive-exec" / DECLARATION_FILE)
 )
 # exec's own file, from its checkout beside this repo, so no copy of it can
-# fall behind. Tests run from forge/ or backend/.
+# fall behind. Tests run from backend/.
 
 _FORMATTER = JsonFormatter()
 

@@ -1,4 +1,4 @@
-"""A task's files read back through forge's reader: the request they were
+"""A task's files read back through Unicon's reader: the request they were
 built from, at any version of the task."""
 
 from collections.abc import Mapping
@@ -7,8 +7,8 @@ from datetime import timedelta
 from typing import Any
 
 from unicon.domain.ci_files.task_file import (
-    FORGE_PATHS,
     GRADE_PATH,
+    UNICON_PATHS,
     Pinned,
     ReadTask,
     pinned_use,
@@ -36,9 +36,9 @@ KEPT = timedelta(hours=1)
 
 
 def request_token(head: FileSet) -> ConflictToken:
-    """One for forge's files together, so a save over another's change to
+    """One for Unicon's files together, so a save over another's change to
     any of them is a conflict."""
-    return joint_token({path: head.tokens.get(path, "") for path in FORGE_PATHS})
+    return joint_token({path: head.tokens.get(path, "") for path in UNICON_PATHS})
 
 
 async def _pinned(ctx: Context, grade: bytes | None) -> Pinned | None:

@@ -88,7 +88,7 @@ async def test_create_account_prints_the_first_password_once_and_the_account_sig
     assert (me.json()["user"]["username"], me.json()["roles"]) == ("carol", [])
 
 
-async def test_create_org_refuses_a_description_over_255_characters_before_forge(
+async def test_create_org_refuses_a_description_over_255_characters_before_unicon(
     unicon: Command, fake: FakeAdapters, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = await unicon(["create-org", "acme", "--admin", "ada", "--description", "x" * 256])
@@ -112,7 +112,7 @@ async def test_add_machine_prints_the_line_and_the_token_of_a_machine_of_ours(
     assert token.startswith("Token, which it asks for: ") and once == "It is shown only this once."
 
 
-async def test_add_machine_refuses_a_name_forge_refuses(
+async def test_add_machine_refuses_a_name_unicon_refuses(
     unicon: Command, capsys: pytest.CaptureFixture[str]
 ) -> None:
     code = await unicon(["add-machine", " "])

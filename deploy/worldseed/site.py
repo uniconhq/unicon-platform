@@ -163,7 +163,7 @@ def held(caller: api.Caller, place: str, folder: str = "") -> dict[str, str]:
     at = f"{place}/tree" + (f"?path={folder}" if folder else "")
     found: dict[str, str] = {}
     for entry in caller.get(at):
-        if entry["forge"]:
+        if entry["unicon"]:
             continue
         if entry["kind"] == "directory":
             found |= held(caller, place, entry["path"])

@@ -30,7 +30,7 @@ router = APIRouter(tags=["events"])
 )
 async def receive_forgejo_event(request: Request) -> Response:
     """The signature is the hex HMAC-SHA256 of the raw body under the event
-    secret, in the first of forge's signature headers the request carries,
+    secret, in the first of Unicon's signature headers the request carries,
     `X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is
     in `X-Forgejo-Event` or `X-Gitea-Event`.
     """

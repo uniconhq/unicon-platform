@@ -362,7 +362,7 @@ async def test_a_lock_is_kept_only_by_a_task_that_uses_a_gpu_as_it_did(
     registry: dict[str, bytes],
     tmp_path: Path,
 ) -> None:
-    """A GPU task's lock records its CUDA, and keeps it while forge's moves;
+    """A GPU task's lock records its CUDA, and keeps it while Unicon's moves;
     a lock solved without one is solved again once the task uses a GPU."""
     source = Registry()
     resolver = EnvironmentResolver(tmp_path, registry=source)

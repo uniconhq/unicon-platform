@@ -1,5 +1,5 @@
 """One Server-Sent Events stream per open tab of a signed-in session,
-carrying the nudges forge says the session may hear. A page that hears one
+carrying the nudges Unicon says the session may hear. A page that hears one
 asks for the thing again through the ordinary routes, so a stream left open
 in a tab is never a second way to read anything.
 
@@ -24,7 +24,7 @@ router = APIRouter(tags=["live"])
 
 
 async def subscribed(session: CurrentSession) -> AsyncIterator[AsyncIterator[live.Nudge | None]]:
-    """The session's stream once forge has checked the session and
+    """The session's stream once Unicon has checked the session and
     subscribed. It is waited for here, before the answer starts, so a refusal
     is an ordinary error answer and never a 200 that ends at once.
     """

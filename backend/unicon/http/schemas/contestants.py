@@ -10,8 +10,8 @@ from unicon.api.contestants import EntryMay, Locks, Status, WayKind
 from unicon.http.schemas.account import Account, Person
 
 SECONDS_BOUND = 10**9
-"""Far past the year forge allows either way, and far inside what a time
-span holds, so forge judges the value and a huge one is not a fault."""
+"""Far past the year Unicon allows either way, and far inside what a time
+span holds, so Unicon judges the value and a huge one is not a fault."""
 
 
 def _whole_seconds(span: timedelta) -> int:
@@ -22,13 +22,13 @@ Seconds = Annotated[timedelta, PlainSerializer(_whole_seconds, return_type=int)]
 """A span of time, sent as a whole number of seconds."""
 
 TASKS_BOUND = 1000
-"""Far more tasks than a contest lists, so forge judges the names and a long
+"""Far more tasks than a contest lists, so Unicon judges the names and a long
 list is refused before it is read."""
 NAME_BOUND = 120
-"""Twice forge's limit on a contestant's name, which forge checks after
+"""Twice Unicon's limit on a contestant's name, which Unicon checks after
 trimming, so a long one is refused before it is read."""
 TEXT_BOUND = 400
-"""Far more than a username, an address or a code holds; forge judges each."""
+"""Far more than a username, an address or a code holds; Unicon judges each."""
 
 
 class RegisterRequest(BaseModel):

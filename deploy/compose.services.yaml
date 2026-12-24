@@ -46,7 +46,7 @@ x-backend-env: &backend-env
   # first upload, so a contest's start finds them made. Off, nobody who never
   # submits costs a repository.
   UNICON_MAKE_REPOS_AHEAD: ${UNICON_MAKE_REPOS_AHEAD:-true}
-  # results holds the files forge reads out of a grading's runs, which a
+  # results holds the files Unicon reads out of a grading's runs, which a
   # scoring run fetches through a presigned link; uploads holds an organiser's
   # resumable upload until it goes into Forgejo's large-file store.
   UNICON_S3_ENDPOINT: http://garage:3900

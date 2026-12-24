@@ -3,7 +3,7 @@
 The Unicon stack as compose files, the scripts that set it up, and the
 grading machines.
 
-`forge` holds the rules and the database, `backend` is a thin API over it,
+`unicon` holds the rules and the database, `backend` is a thin API over it,
 and `frontend` is the web app. `primitive-exec` makes the one image every
 grading job runs in, and `machine/standard` adds a runner to it to make a
 Standard grading machine's image. This repo runs them with Forgejo and its
@@ -25,7 +25,7 @@ needs nothing past Forgejo.
 ## Local development
 
 You need Docker with Compose 2.35 or later, [uv](https://docs.astral.sh/uv/), and
-`forge`, `backend`, `frontend` and `primitive-exec` checked out beside this
+`unicon`, `backend`, `frontend` and `primitive-exec` checked out beside this
 one.
 
 ```sh
@@ -110,7 +110,7 @@ the address they all come from here, and says how to find it.
 `tests/proxy` runs the proxy's nginx in Docker, and is skipped where Docker does
 not answer. [CI](.github/workflows/ci.yaml) runs these, then boots and tests the
 whole stack from the sibling repos, with exec at the release `images.json` names
-once it names one, and runs forge's live tests against it.
+once it names one, and runs Unicon's live tests against it.
 
 ## Production
 

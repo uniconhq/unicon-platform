@@ -7,7 +7,7 @@ server answers.
 It talks only to the backend, through relative `/api/v1/...` calls. Its API
 types are generated from the backend's `openapi.json`. It ships as a static
 site in an nginx image. The proxy in `deploy` puts it and the backend on one
-origin. Rules live in `forge`, which the backend wraps.
+origin. Rules live in `unicon`, which the backend wraps.
 
 ## Layout
 

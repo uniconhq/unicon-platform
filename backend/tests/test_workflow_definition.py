@@ -158,7 +158,7 @@ def test_a_reference_a_workflow_does_not_make_is_refused(text: str) -> None:
 
 
 @pytest.mark.parametrize("name", ["run", "results", "workflow_sha"])
-def test_an_input_named_like_one_forge_passes_is_refused(name: str) -> None:
+def test_an_input_named_like_one_unicon_passes_is_refused(name: str) -> None:
     given = classic()
     given["inputs"][name] = {"type": "text"}
     assert refused(given) == [
@@ -189,7 +189,7 @@ def test_text_holding_a_reference_or_dollar_braces_is_refused() -> None:
 @pytest.mark.parametrize(
     "path", ["values.yaml", ".forgejo/", ".forgejo/workflows/main.yml", ".github/a.yml"]
 )
-def test_a_reference_to_a_file_forge_writes_is_refused(path: str) -> None:
+def test_a_reference_to_a_file_unicon_writes_is_refused(path: str) -> None:
     with pytest.raises(BadReference, match="Unicon writes"):
         whole_reference(f"${{{{ workflow.{path} }}}}")
     with pytest.raises(BadReference, match="Unicon writes"):

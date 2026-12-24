@@ -2,7 +2,7 @@
 largest of a number over a programs port, and that port's inputs and outputs.
 """
 
-from unicon.api.workflows import Primitive as ForgePrimitive
+from unicon.api.workflows import Primitive as DomainPrimitive
 from unicon.api.workflows import PrimitiveDeclaration
 from unicon.http.schemas.workflows import Primitive
 
@@ -52,7 +52,7 @@ DECLARATION = {
 
 
 def test_a_programs_port_and_its_limits_are_listed_whole() -> None:
-    found = ForgePrimitive("unicon/exec", "exec", PrimitiveDeclaration.model_validate(DECLARATION))
+    found = DomainPrimitive("unicon/exec", "exec", PrimitiveDeclaration.model_validate(DECLARATION))
 
     listed = Primitive.of(found).model_dump(mode="json")["forms"]["programs"]
 

@@ -144,7 +144,7 @@ def test_an_anchor_or_an_alias_is_refused_at_its_line() -> None:
         in (contest.value.errors[0]["message"])
     )
     assert load_yaml("a: 'x & y * z'\nb: x&y\n") == {"a": "x & y * z", "b": "x&y"}
-    # What forge writes gives a part given twice out in full each time.
+    # What Unicon writes gives a part given twice out in full each time.
     shared = {"block": "entered", "at_least": 0, "at_most": 10}
     values = {"review": shared, "bonus": shared}
     assert load_yaml(dump_yaml({"values": values})) == {"values": values}

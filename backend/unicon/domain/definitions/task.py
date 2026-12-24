@@ -32,7 +32,7 @@ class Submissions(Model):
 
 DEFAULT_MAX_SIZE = parse_size("10MB")
 FILE_CEILING = parse_size("2GB")
-"""Forge's ceiling on a contestant input's `max_size`, whatever a task asks.
+"""Unicon's ceiling on a contestant input's `max_size`, whatever a task asks.
 nginx's upload door, at 2g, matches it, so a task allowing more would only
 promise what the door then refuses."""
 SUBMISSION_CEILING = parse_size("2GB")

@@ -123,7 +123,7 @@ async def test_an_observer_reads_the_file_the_tree_and_the_history_as_themself(
     changes = await files.history(setup, bob, sum_task, "statement.md")
 
     assert found.content.startswith(b"name: Sum of Two\n")
-    assert [(entry.path, entry.forge) for entry in listed] == [
+    assert [(entry.path, entry.unicon) for entry in listed] == [
         (".forgejo", True),
         ("1.ans", False),
         ("1.in", False),

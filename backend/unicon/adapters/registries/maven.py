@@ -126,7 +126,7 @@ class MavenResolver:
         too_large = f"The Maven packages come to more than {size_in_words(cap)}."
         _, said = await watched(process, cache, cap, too_large)
         if process.returncode:
-            # Coursier's words name forge's own folders, so only the log
+            # Coursier's words name Unicon's own folders, so only the log
             # holds them; the author is told which packages Central lacks.
             words = said.decode(errors="replace")
             log.warning("coursier.failed", said=words[-4000:])

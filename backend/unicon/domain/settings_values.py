@@ -1,7 +1,7 @@
 """A contest's settings as a page reads and sends them: plain JSON values.
 
 Each mapping a form edits as a list is a list of named entries, so two
-entries with one name reach forge and are refused at that name.
+entries with one name reach Unicon and are refused at that name.
 """
 
 import copy

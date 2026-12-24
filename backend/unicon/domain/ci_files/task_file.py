@@ -44,13 +44,13 @@ from unicon.domain.yaml_models import dump_yaml, load_yaml
 GRADE_PATH = ".forgejo/workflows/grade.yml"
 SAVE_PATH = ".forgejo/workflows/save.yml"
 SCORE_PATH = ".forgejo/workflows/score.yml"
-FORGE_PATHS = (TASK_FILE, LOCK_FILE, GRADE_PATH, SAVE_PATH, SCORE_PATH)
+UNICON_PATHS = (TASK_FILE, LOCK_FILE, GRADE_PATH, SAVE_PATH, SCORE_PATH)
 
 
-def forge_writes(path: str) -> bool:
-    """Whether forge writes the task's file or folder at `path`. No person
+def unicon_writes(path: str) -> bool:
+    """Whether Unicon writes the task's file or folder at `path`. No person
     changes one."""
-    return path == ATTRIBUTES_FILE or path in FORGE_PATHS or in_ci_folder(path)
+    return path == ATTRIBUTES_FILE or path in UNICON_PATHS or in_ci_folder(path)
 
 
 FETCH = "fetch"
@@ -134,7 +134,7 @@ def _dispatch(*names: str) -> dict[str, Any]:
 
 CONCURRENCY = {"group": "${{ fromJSON(inputs.run).line }}", "cancel-in-progress": True}
 """A second start of a grading cancels the pipeline of its first, queued or
-running. Forgejo ignores a called workflow's, so it sits in each file forge
+running. Forgejo ignores a called workflow's, so it sits in each file Unicon
 dispatches."""
 
 
@@ -201,7 +201,7 @@ def _score(facts: TaskFacts) -> bytes | None:
 
 
 def build_task(request: Mapping[str, Any], facts: TaskFacts) -> dict[str, bytes | None]:
-    """Every file of the task forge writes, none for one the task has not,
+    """Every file of the task Unicon writes, none for one the task has not,
     so a save removes it. A half-done request builds too.
     """
     return {
@@ -234,7 +234,7 @@ def _grade_call(grade: bytes) -> dict[str, Any]:
     document = load_yaml(grade)
     call = document.get("jobs", {}).get("grade") if isinstance(document, dict) else None
     if not isinstance(call, dict):
-        raise ValueError("grade.yml is not of forge's shape")
+        raise ValueError("grade.yml is not of Unicon's shape")
     return call
 
 
@@ -254,7 +254,7 @@ def _as_requested(value: Written, kind: Any) -> Any:
         case Plain(given):
             return typed_value(given, kind)
         case _:
-            raise ValueError("grade.yml is not of forge's shape")
+            raise ValueError("grade.yml is not of Unicon's shape")
 
 
 def _joined(task: Mapping[str, Any], grade: bytes, pinned: Pinned) -> dict[str, Any]:
@@ -295,12 +295,12 @@ def read_task(
     pinned: Pinned | None = None,
 ) -> ReadTask:
     """An empty request for no `task.yaml`. `ValueError` for files not of
-    forge's shape."""
+    Unicon's shape."""
     if task is None:
         return ReadTask({})
     document = load_yaml(task)
     if not isinstance(document, dict):
-        raise ValueError("task.yaml is not of forge's shape")
+        raise ValueError("task.yaml is not of Unicon's shape")
     request = _joined(document, grade, pinned) if grade is not None and pinned else document
     return ReadTask(request, _lock_of(lock) if lock is not None else None)
 

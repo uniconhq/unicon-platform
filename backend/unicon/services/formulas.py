@@ -199,7 +199,7 @@ class StoredFormula:
 
 
 def stored_formulas(request: Mapping[str, object]) -> dict[str, StoredFormula]:
-    """Lines are printed from the stored tree, so a page shows forge's own line."""
+    """Lines are printed from the stored tree, so a page shows Unicon's own line."""
     scoring = request.get("scoring")
     values = scoring.get("values") if isinstance(scoring, Mapping) else None
     if not isinstance(values, Mapping) or not values:

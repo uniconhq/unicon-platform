@@ -506,7 +506,7 @@ async def test_the_list_leaves_other_peoples_public_workflows_to_the_marketplace
 async def test_the_palette_lists_exec_alone_and_a_step_naming_a_version_of_it_is_refused(
     setup: Setup, acme: Acme
 ) -> None:
-    """exec has no version: the palette lists it as forge ships it, and a
+    """exec has no version: the palette lists it as Unicon ships it, and a
     `use:` naming a version of it names no primitive or workflow."""
     bob = await signed_in(setup, acme.fake, 8)
 

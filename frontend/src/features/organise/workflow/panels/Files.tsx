@@ -97,7 +97,7 @@ function stepsReading(workflow: Workflow, path: string): string[] {
 
 /**
  * The drawer of every file of the workflow, opened from the bar. Replace and
- * Remove are not offered for a file forge writes. Removing a file a step reads
+ * Remove are not offered for a file Unicon writes. Removing a file a step reads
  * asks first, naming the steps, as they would read nothing.
  */
 export function WorkflowFiles({
@@ -175,7 +175,7 @@ export function WorkflowFiles({
           setSelected(entry);
         }}
       />
-      {selected !== null && !selected.forge && (
+      {selected !== null && !selected.unicon && (
         <div className={shared.stack}>
           <FileDrop
             label={`Replace ${selected.path}`}

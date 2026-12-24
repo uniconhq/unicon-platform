@@ -1,5 +1,5 @@
 """The dev seed's `classic` and `interactive`, published and graded on the
-running compose stack: forge takes each as it stands, and its script reads
+running compose stack: Unicon takes each as it stands, and its script reads
 what exec gives it and writes a verdict exec takes.
 """
 

@@ -155,7 +155,7 @@ class MachineError(Exception):
     """A setting or a step that leaves the machine unfit to grade."""
 
 
-# The labels: the same table as forge's (backend/unicon/domain/machines.py), which
+# The labels: the same table as Unicon's (backend/unicon/domain/machines.py), which
 # bootstrap's dev runner takes from here too (bootstrap/runners.py).
 
 

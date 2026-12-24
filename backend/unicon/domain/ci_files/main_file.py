@@ -38,8 +38,8 @@ from unicon.domain.run_plan.records import EXEC_USE
 from unicon.domain.run_plan.values import FromStep, LockedSet, WorkflowFile
 from unicon.domain.types import FILES, Type, declared
 from unicon.domain.workflow_definition import (
-    FORGE_INPUTS,
     REPORT_NAME,
+    UNICON_INPUTS,
     VALUES_FILE,
     BadReference,
     Reference,
@@ -61,7 +61,7 @@ CALL_INPUTS: dict[str, dict[str, Any]] = {
     "run": {"type": "string", "required": True},
 }
 ENVIRONMENT = "environment"
-"""The port forge gives a program's set of the task's lock, never the author."""
+"""The port Unicon gives a program's set of the task's lock, never the author."""
 _INPUT = {"type": "string", "default": "null"}
 _STEP_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 _OUTPUT = re.compile(r"(?:needs|jobs)\.([A-Za-z_][A-Za-z0-9_-]*)\.outputs\.(\S+)")
@@ -122,13 +122,13 @@ def _reference(value: object) -> Reference | None:
 
 def identifier_problems(request: Mapping[str, Any]) -> list[Problem]:
     """What `main.yml` can't hold even in a draft: a name not of its
-    pattern, an input named as one of forge's own, any `${{` but a whole
+    pattern, an input named as one of Unicon's own, any `${{` but a whole
     reference, a reference inside a list but as an item of a port that
     takes several, and a value over `VALUE_MAX`."""
     problems = typed_code(request, references=True)
     inputs = request.get("inputs")
     for name in inputs if isinstance(inputs, dict) else {}:
-        if not (isinstance(name, str) and REPORT_NAME.fullmatch(name)) or name in FORGE_INPUTS:
+        if not (isinstance(name, str) and REPORT_NAME.fullmatch(name)) or name in UNICON_INPUTS:
             problems.append(
                 Problem(
                     path=("inputs", name),
@@ -602,7 +602,7 @@ def called(main: bytes) -> list[str]:
         jobs = _mapping(main)["jobs"]
         return [job["name"] for job in jobs.values() if "uses" in job]
     except (KeyError, TypeError, AttributeError) as error:
-        raise ValueError(f"the workflow's files are not of forge's shape: {error}") from None
+        raise ValueError(f"the workflow's files are not of Unicon's shape: {error}") from None
 
 
 def read_request(
@@ -610,7 +610,7 @@ def read_request(
 ) -> dict[str, Any]:
     """`inputs` is each called workflow's input types by its `use:`, so a
     value typed into a call reads back as its type. `ValueError` for files
-    not of forge's shape."""
+    not of Unicon's shape."""
     try:
         document = _mapping(main)
         kept = _mapping(values)
@@ -648,7 +648,7 @@ def read_request(
                 for name, words in kept["outputs"].items()
             }
     except (KeyError, TypeError, AttributeError, IndexError) as error:
-        raise ValueError(f"the workflow's files are not of forge's shape: {error}") from None
+        raise ValueError(f"the workflow's files are not of Unicon's shape: {error}") from None
     return request
 
 

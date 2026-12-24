@@ -441,7 +441,7 @@ async def test_an_action_handed_neither_uses_the_setup_the_process_holds(
     assert sign_in.sign_up_url() == f"{FORGEJO_URL}/user/sign_up"
 
 
-async def test_before_start_an_action_names_forge_start() -> None:
+async def test_before_start_an_action_names_unicon_start() -> None:
     with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
         await sessions.revoke_all(7)
     with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):

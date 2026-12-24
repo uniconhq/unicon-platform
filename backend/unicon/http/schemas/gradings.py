@@ -1,5 +1,5 @@
 """What the grading routes take and answer with. Who submitted and a
-contest's queue depth go out as forge's own `Submitter` and
+contest's queue depth go out as Unicon's own `Submitter` and
 `QueueDepth`.
 """
 

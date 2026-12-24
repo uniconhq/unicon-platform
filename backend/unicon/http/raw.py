@@ -1,4 +1,4 @@
-"""A request's body handed to forge as it arrived, for the events hook.
+"""A request's body handed to Unicon as it arrived, for the events hook.
 A signature admits it, so the body is read raw, and only up to a
 bound, since nothing checks who sent it until it is read.
 """

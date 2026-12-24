@@ -47,9 +47,9 @@ async def test_an_owner_uploads_saves_replaces_removes_and_versions_files(
     tree = await client.get(f"{base}/tree", params={"path": "scorer"})
     assert tree.status_code == 200
     [file] = tree.json()
-    assert (file["path"], file["forge"]) == ("scorer/main.py", False)
+    assert (file["path"], file["unicon"]) == ("scorer/main.py", False)
     top = (await client.get(f"{base}/tree")).json()
-    assert {entry["path"] for entry in top if entry["forge"]} == {".forgejo", "values.yaml"}
+    assert {entry["path"] for entry in top if entry["unicon"]} == {".forgejo", "values.yaml"}
     frozen = await client.post(
         f"{base}/versions",
         json={"version": "v1", "token": saved.json()["token"], "revision": revision},

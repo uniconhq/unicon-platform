@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, model_validator
 
-from unicon.api.publications import TaskRequest as ForgeTaskRequest
+from unicon.api.publications import TaskRequest as DomainTaskRequest
 from unicon.api.types import RunState, Uploaded
 from unicon.http.schemas.exact import Exact, Values
 from unicon.http.schemas.files import Encoding, written_content
@@ -137,7 +137,7 @@ class FileChange(BaseModel):
 
 
 class TaskRequest(BaseModel):
-    """The task request at the head, which forge builds the task's
+    """The task request at the head, which Unicon builds the task's
     Forgejo files and `task.yaml` from."""
 
     request: Values
@@ -146,7 +146,7 @@ class TaskRequest(BaseModel):
     formulas: dict[str, Formula]
 
     @classmethod
-    def of(cls, found: ForgeTaskRequest) -> Self:
+    def of(cls, found: DomainTaskRequest) -> Self:
         return cls(
             request=found.request,
             token=found.token,

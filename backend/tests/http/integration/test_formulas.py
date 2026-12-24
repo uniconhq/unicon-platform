@@ -1,5 +1,5 @@
 """A formula's line checked as it is written, for a task's value or a
-leaderboard's column, and a stored formula read back with forge's text.
+leaderboard's column, and a stored formula read back with Unicon's text.
 """
 
 from typing import Any
@@ -156,7 +156,7 @@ async def test_checking_a_line_needs_a_session(
     assert refused.status_code == 401
 
 
-async def test_a_tasks_stored_values_read_back_with_forges_text(
+async def test_a_tasks_stored_values_read_back_with_unicons_text(
     client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     read_back = await read(client, f"{TASK}/request")
@@ -168,7 +168,7 @@ async def test_a_tasks_stored_values_read_back_with_forges_text(
     assert formulas["score"]["text"]
 
 
-async def test_a_contests_columns_read_back_with_forges_text(
+async def test_a_contests_columns_read_back_with_unicons_text(
     client: httpx.AsyncClient, sum_task: FakeAdapters
 ) -> None:
     read_back = await read(client, f"{CONTEST}/settings")

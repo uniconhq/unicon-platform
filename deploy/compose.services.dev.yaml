@@ -21,7 +21,7 @@ services:
       - "127.0.0.1:55432:5432"
 
   garage:
-    # For scripts/check-lfs.py and forge's live tests. The admin API on 3903
+    # For scripts/check-lfs.py and Unicon's live tests. The admin API on 3903
     # is full control over the store, so in the production shape it stays
     # inside the network.
     ports:
@@ -29,7 +29,7 @@ services:
       - "127.0.0.1:3903:3903"
 
   forgejo:
-    # For scripts/check-lfs.py and forge's live tests, which drive the API
+    # For scripts/check-lfs.py and Unicon's live tests, which drive the API
     # from this machine.
     ports:
       - "127.0.0.1:3300:3000"

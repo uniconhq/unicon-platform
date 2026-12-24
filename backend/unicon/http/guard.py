@@ -2,7 +2,7 @@
 of scope beside it. An organiser's route asks for a role with `require`,
 `listing` or `anywhere`, and a contestant's for the contest or the task to be
 one the caller sees. The action a route calls takes what its guard read, so a
-request reads it once; forge checks an organiser's role again from it.
+request reads it once; Unicon checks an organiser's role again from it.
 
 For an organiser route a part of the path that is not there is `forbidden`
 like a scope the caller may not reach, so the routes tell nobody else what

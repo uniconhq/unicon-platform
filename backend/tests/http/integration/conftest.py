@@ -1,7 +1,7 @@
 """The app over a real Postgres and the in-memory git host, the way
-`UNICON_GIT_HOST=fake` runs it. The test holds forge's setup through
+`UNICON_GIT_HOST=fake` runs it. The test holds Unicon's setup through
 `held_setup`, so the app is served without its lifespan, which would start
-forge a second time.
+Unicon a second time.
 """
 
 import asyncio
@@ -225,7 +225,7 @@ async def swept(client: httpx.AsyncClient, clock: FakeClock, later: timedelta) -
 
 @pytest.fixture
 def unicon(held_setup: Setup, monkeypatch: pytest.MonkeyPatch) -> Command:
-    """`unicon` as the operator runs it, over the test's forge. Starting
+    """`unicon` as the operator runs it, over the test's Unicon. Starting
     finds the test's setup already held, stopping stops that setup on the
     command's own loop, and logging is left to pytest. The command runs its
     own event loop, so it runs on a thread of its own beside the test's.

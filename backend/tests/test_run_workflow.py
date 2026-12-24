@@ -124,7 +124,7 @@ def test_references_read_a_workflows_files_and_a_programs_outputs() -> None:
     )
     with pytest.raises(BadReference):
         parse_reference("steps.game.contestant.time_ms")
-    # Only forge's flat workflow names a linked step's program in its group.
+    # Only Unicon's flat workflow names a linked step's program in its group.
     contestant = parse_reference("steps.game.contestant.time_ms", flat=True)
     assert contestant == Reference("steps", "game", "time_ms", "contestant")
     assert contestant.port == "contestant.time_ms"

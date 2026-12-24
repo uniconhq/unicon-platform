@@ -1,5 +1,5 @@
 """What a step's input is given: the JSON a job's file holds for each kind,
-and that it reads back as it was written, by forge and by exec."""
+and that it reads back as it was written, by Unicon and by exec."""
 
 from typing import Any
 
@@ -47,7 +47,7 @@ def test_each_kind_reads_back_as_it_was_written(value: Written | PerRun, text: s
 
 
 @pytest.mark.parametrize(("value", "text"), WRITTEN)
-def test_exec_reads_each_kind_as_forge_wrote_it(value: Written | PerRun, text: str) -> None:
+def test_exec_reads_each_kind_as_unicon_wrote_it(value: Written | PerRun, text: str) -> None:
     assert exec_module("values").read(text, "data") == _as_exec_holds(value)
 
 
@@ -79,5 +79,5 @@ def test_a_plain_value_is_written_as_text(value: object, text: str) -> None:
 
 
 @pytest.mark.parametrize("text", ["null", '["a -> b"]', '{"task": 5}', '{"seed": "x"}'])
-def test_what_forge_does_not_write_reads_as_it_is(text: str) -> None:
+def test_what_unicon_does_not_write_reads_as_it_is(text: str) -> None:
     assert isinstance(read(text), Plain)

@@ -9,7 +9,7 @@ written back as a new change, so the history stays whole.
 
 from dataclasses import dataclass, replace
 
-from unicon.domain.ci_files.task_file import forge_writes
+from unicon.domain.ci_files.task_file import unicon_writes
 from unicon.domain.content import (
     SMALL_FILE,
     Change,
@@ -123,10 +123,10 @@ async def tree(
         and entry.size <= SMALL_FILE
     }
     blobs = await ctx.adapters.content.read_blobs(organiser.identity, place, small) if small else {}
-    ours = forge_writes if scope_of_place(place).kind is ScopeKind.TASK else in_ci_folder
+    ours = unicon_writes if scope_of_place(place).kind is ScopeKind.TASK else in_ci_folder
     found: list[TreeEntry] = []
     for listed in entries:
-        entry = replace(listed, forge=ours(listed.path))
+        entry = replace(listed, unicon=ours(listed.path))
         content = blobs.get(ConflictToken(entry.token)) if entry.token is not None else None
         if content is None:
             found.append(await _with_upload(ctx, organiser, place, entry))

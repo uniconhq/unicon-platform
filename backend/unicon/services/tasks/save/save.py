@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 
-from unicon.domain.ci_files.task_file import forge_writes
+from unicon.domain.ci_files.task_file import unicon_writes
 from unicon.domain.content import (
     UNTOKENED_FILE,
     UNTOKENED_REMOVAL,
@@ -58,7 +58,7 @@ async def save(
     message: str | None = None,
 ) -> Published | Draft | Preparing:
     """Save the task's files and its `request` when it changes, and publish
-    the result when it is valid; forge's files built from the request are
+    the result when it is valid; Unicon's files built from the request are
     written in the same change, a draft's too. Needs the manager role at the
     task. `asked` is the question's own `asked`: a confirmation of another
     question, or of one asked over another head, is asked again, so nobody
@@ -198,7 +198,7 @@ async def restore(
     changed = {
         path: old.tokens.get(path)
         for path in sorted(old.tokens.keys() | head.tokens.keys())
-        if not forge_writes(path) and old.tokens.get(path) != head.tokens.get(path)
+        if not unicon_writes(path) and old.tokens.get(path) != head.tokens.get(path)
     }
     changes: dict[str, Edit] = {}
     for path, token in changed.items():
@@ -235,7 +235,7 @@ def _draft(organiser: Organiser, task: TaskId, draft: Draft) -> Draft:
 def _refuse_edits(changes: Mapping[str, Edit]) -> None:
     for path in changes:
         check_written_path(path)
-    reserved = sorted(path for path in changes if forge_writes(path))
+    reserved = sorted(path for path in changes if unicon_writes(path))
     if reserved:
         raise ReservedPath(
             f"Unicon writes {', '.join(reserved)} itself, not from the files a save sends.",

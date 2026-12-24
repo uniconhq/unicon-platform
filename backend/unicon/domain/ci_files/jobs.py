@@ -1,7 +1,7 @@
-"""The jobs every Forgejo file forge builds is made of. A step job fetches
+"""The jobs every Forgejo file Unicon builds is made of. A step job fetches
 only what its step reads, then runs exec, checks it left no link, and uploads.
 
-Every value in a job is forge's: labels, step paths, repo names, shas and
+Every value in a job is Unicon's: labels, step paths, repo names, shas and
 checked names, never text a person typed outside a value's own field.
 """
 

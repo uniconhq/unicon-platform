@@ -36,7 +36,7 @@ def holding() -> bool:
 def hold(setup: HeldSetup) -> None:
     global _held
     if _held is not None:
-        raise RuntimeError("forge already holds a setup; call unicon.api.stop first")
+        raise RuntimeError("Unicon already holds a setup; call unicon.api.stop first")
     _held = setup
 
 

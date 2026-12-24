@@ -1,6 +1,6 @@
 """A state-changing request from another origin is refused, the same request
 from the app succeeds, the probes answer on a running stack, and the clock is
-forge's.
+Unicon's.
 """
 
 from datetime import datetime
@@ -74,7 +74,9 @@ async def test_a_database_that_does_not_answer_is_not_ready_without_saying_why(
     assert answer.json() == {"status": "not_ready"}
 
 
-async def test_the_server_time_is_forges_clock(client: httpx.AsyncClient, clock: FakeClock) -> None:
+async def test_the_server_time_is_unicons_clock(
+    client: httpx.AsyncClient, clock: FakeClock
+) -> None:
     answer = await client.get("/api/v1/time")
 
     assert datetime.fromisoformat(answer.json()["now"]) == clock.now()

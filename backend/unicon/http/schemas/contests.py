@@ -1,5 +1,5 @@
 """What the contest and task routes take and answer with. A task's timeline
-goes out as forge's own `Timeline` says it, its numbers exactly.
+goes out as Unicon's own `Timeline` says it, its numbers exactly.
 """
 
 from datetime import datetime

@@ -11,7 +11,7 @@ from unicon.testing import FakeAdapters, Settings
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    """Forge's test settings with org creation closed."""
+    """Unicon's test settings with org creation closed."""
     return settings.model_copy(update={"org_creation_open": False})
 
 

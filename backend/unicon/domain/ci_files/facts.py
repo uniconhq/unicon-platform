@@ -1,7 +1,7 @@
 """The facts of a task's files, worked out from its plan with the
 planner's rules: the value of each workflow input in each call, the
 task's own jobs and the locked environment. No plan is
-stored: forge plans a publication again from its files when it reads it."""
+stored: Unicon plans a publication again from its files when it reads it."""
 
 import math
 from collections.abc import Mapping

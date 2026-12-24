@@ -447,7 +447,7 @@ async def test_the_primitives_are_listed_with_their_ports(
     assert (run["name"], run["title"]) == ("exec", "Run programs")
     assert "inputs" not in run and "outputs" not in run
     assert sorted(run["forms"]) == ["build", "one", "programs"]
-    # Forge gives each program its packages, on either form.
+    # Unicon gives each program its packages, on either form.
     assert all("environment" not in form["inputs"] for form in run["forms"].values())
     programs = run["forms"]["programs"]["inputs"]["programs"]["inputs"]
     assert "environment" not in programs and "language" in programs

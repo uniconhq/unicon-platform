@@ -1,4 +1,4 @@
-"""The files forge builds from a request, each fixture's files as written down beside
+"""The files Unicon builds from a request, each fixture's files as written down beside
 this test, and no job holding a token but the job token and its grading's own.
 
 Set `UNICON_WRITE_GOLDEN=1` to write the fixtures afresh, then read them.
@@ -261,7 +261,7 @@ def test_an_lfs_file_of_the_longest_name_is_pulled(tmp_path: Path) -> None:
     assert {each.name for each in repo.iterdir()} == {".git", longest, "plain"}
 
 
-def test_forge_writes_the_jobs_exec_is_tested_on() -> None:
+def test_unicon_writes_the_jobs_exec_is_tested_on() -> None:
     """Each of exec's `contract/jobs/` holds the steps and the call's inputs
     that reach exec, as the golden of its name has them."""
     found = sorted((EXEC_REPO / "contract" / "jobs").glob("*/*.yml"))
@@ -637,7 +637,7 @@ def test_a_typed_value_reaches_main_yml_only_as_one_json_text_in_its_port() -> N
         pytest.param(
             {"outputs": {"out": "${{ steps.a'.out }}"}}, ("outputs", "out"), id="output-reference"
         ),
-        pytest.param({"inputs": {"run": "text"}}, ("inputs", "run"), id="forge-input"),
+        pytest.param({"inputs": {"run": "text"}}, ("inputs", "run"), id="unicon-input"),
         pytest.param({"inputs": {"Code": "text"}}, ("inputs", "Code"), id="input"),
         pytest.param(
             {"steps": [{"with": {"a": "${{ inputs.B }}"}}]},
@@ -823,7 +823,7 @@ def test_exec_finds_a_folder_at_a_folder_input_given_a_file(
     items = exec_module("prepare").prepare(
         tmp_path,
         {name: text.replace("${{ inputs.output }}", write(given)) for name, text in env.items()}
-        | {"RUNS": '["r1", "r2"]', "GITHUB_SERVER_URL": "http://forge.test"},
+        | {"RUNS": '["r1", "r2"]', "GITHUB_SERVER_URL": "http://forgejo.test"},
     )
 
     found = [item.programs[0].data["output"] for item in items]

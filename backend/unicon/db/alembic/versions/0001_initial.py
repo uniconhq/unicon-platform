@@ -1,4 +1,4 @@
-"""Every table forge owns, from an empty database. Until launch a schema
+"""Every table Unicon owns, from an empty database. Until launch a schema
 change edits this file in place and every stack starts again from nothing,
 so it has no way down.
 

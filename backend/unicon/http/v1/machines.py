@@ -1,4 +1,4 @@
-"""An org's grading machines, for its admin. Forge reads and changes them
+"""An org's grading machines, for its admin. Unicon reads and changes them
 at the CI and keeps none of its own.
 """
 

@@ -1,6 +1,6 @@
 """Grading machines as their labels say what they are.
 
-Forge reads the labels back from Forgejo's runner lists and keeps no machine
+Unicon reads the labels back from Forgejo's runner lists and keeps no machine
 of its own. `FAMILIES` is the same table as deploy's setup script's: one label
 for every whole amount from 1 to what the machine has, so each says "at least".
 """

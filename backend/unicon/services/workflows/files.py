@@ -31,7 +31,7 @@ from unicon.domain.uploads import (
     refuse_pointer,
     upload_info,
 )
-from unicon.domain.workflow_definition import forge_writes, parse_workflow_ref
+from unicon.domain.workflow_definition import parse_workflow_ref, unicon_writes
 from unicon.log import get_logger
 from unicon.port.uploads import WorkflowPlace
 from unicon.runtime.actions import action
@@ -145,7 +145,7 @@ async def _listing(
         if "/" in rest:
             directory = folder + rest.split("/", 1)[0]
             entries[directory] = TreeEntry(
-                directory, EntryKind.DIRECTORY, forge=forge_writes(directory)
+                directory, EntryKind.DIRECTORY, unicon=unicon_writes(directory)
             )
         else:
             info = None
@@ -159,14 +159,14 @@ async def _listing(
                 token=str(token),
                 upload=info,
                 version=at,
-                forge=forge_writes(held),
+                unicon=unicon_writes(held),
             )
     return tuple(entries.values())
 
 
 def _file_path(path: str) -> None:
     check_written_path(path)
-    if forge_writes(path):
+    if unicon_writes(path):
         kept = f"Unicon writes {path} from the workflow's steps, so it can't be edited."
         raise InvalidInputs(kept, errors=[{"input": path, "message": kept}])
     for part in path.split("/"):

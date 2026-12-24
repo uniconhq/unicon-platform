@@ -18,7 +18,7 @@ from typing import Any
 from bootstrap.forgejo import Forgejo, ForgejoError
 
 HOOKS_PATH = "/admin/hooks"
-# The path must match forge's EVENTS_PATH; the e2e test of the hook checks it.
+# The path must match Unicon's EVENTS_PATH; the e2e test of the hook checks it.
 EVENTS_URL = "http://backend:8000/api/v1/events/forgejo"
 EVENTS = [
     "issues",

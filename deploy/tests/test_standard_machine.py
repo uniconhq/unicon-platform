@@ -26,7 +26,7 @@ CONTAINER_FLAGS = (
     "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
     "--security-opt systempaths=unconfined"
 )
-"""As in forge (backend/unicon/domain/machines.py)."""
+"""As in Unicon (backend/unicon/domain/machines.py)."""
 HELD = "sha256:" + "a" * 64
 LINE = ["--server", "http://forgejo.test", "--uuid", "one", "--owner", "org-acme"]
 
@@ -352,7 +352,7 @@ def test_a_machine_offers_itself_only_while_it_holds_the_exec_that_grades(
     assert config["runner"]["envs"]["UNICON_EXEC_IMAGE"] == image
 
 
-def test_the_readme_shows_the_line_forge_gives() -> None:
+def test_the_readme_shows_the_line_unicon_gives() -> None:
     assert f"docker run -it {CONTAINER_FLAGS} <image> --server" in (
         MACHINE / "README.md"
     ).read_text(encoding="utf-8")

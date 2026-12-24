@@ -1,6 +1,6 @@
 """The development stack's one exec runner, registered at Forgejo as an
 instance runner on every run, with labels written the way a grading machine's
-setup writes them, for a machine with no GPU. forge holds the same label table
+setup writes them, for a machine with no GPU. Unicon holds the same label table
 (`backend/unicon/domain/machines.py`).
 """
 

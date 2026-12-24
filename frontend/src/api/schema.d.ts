@@ -9,7 +9,7 @@ export interface paths {
         };
         /**
          * Land back from Forgejo
-         * @description The attempt's `next` was made safe by forge when the sign-in started,
+         * @description The attempt's `next` was made safe by Unicon when the sign-in started,
          *     and the attempt comes back signed, so it is used as it is.
          */
         get: operations["completeLogin"];
@@ -149,7 +149,7 @@ export interface paths {
         /**
          * An event Forgejo pushes
          * @description The signature is the hex HMAC-SHA256 of the raw body under the event
-         *     secret, in the first of forge's signature headers the request carries,
+         *     secret, in the first of Unicon's signature headers the request carries,
          *     `X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is
          *     in `X-Forgejo-Event` or `X-Gitea-Event`.
          */
@@ -5555,7 +5555,7 @@ export interface components {
          *     values, a list wired one item at a time (`many`). An outcome output
          *     carries `outcomes`: each word it may give, in the declaration's order,
          *     with the colour it is shown in; none on every other port. `reserved`
-         *     marks the declaration's own `outcome` port, which forge alone reads and
+         *     marks the declaration's own `outcome` port, which Unicon alone reads and
          *     no workflow wires. An output's `accepts` is none.
          */
         PrimitivePort: {
@@ -6381,7 +6381,7 @@ export interface components {
         /**
          * SaveDraft
          * @description A draft to write over the one read with `token`, or to create when
-         *     the token is none: the whole request, which forge builds `main.yml` and
+         *     the token is none: the whole request, which Unicon builds `main.yml` and
          *     `values.yaml` from. `changes` writes its own files in the same commit.
          *     Whatever it holds saves, problems and all, but for a name `main.yml`
          *     can't hold.
@@ -7046,7 +7046,7 @@ export interface components {
         };
         /**
          * TaskRequest
-         * @description The task request at the head, which forge builds the task's
+         * @description The task request at the head, which Unicon builds the task's
          *     Forgejo files and `task.yaml` from.
          */
         TaskRequest: {
@@ -7225,12 +7225,10 @@ export interface components {
         /**
          * TreeEntry
          * @description One entry of a folder, with `href` as `FileContent` says; null for a
-         *     folder. `forge` marks a file or folder forge writes itself, which is
+         *     folder. `unicon` marks a file or folder Unicon writes itself, which is
          *     read but never changed or removed.
          */
         TreeEntry: {
-            /** Forge */
-            forge: boolean;
             /** Href */
             href: string | null;
             kind: components["schemas"]["EntryKind"];
@@ -7242,6 +7240,8 @@ export interface components {
             start: string | null;
             /** Token */
             token: string | null;
+            /** Unicon */
+            unicon: boolean;
             upload: components["schemas"]["UploadInfo"] | null;
             /** Version */
             version: string | null;

@@ -44,7 +44,7 @@ async def test_a_name_taken_is_a_conflict(client: httpx.AsyncClient, fake: FakeA
     assert again.json()["code"] == "conflict"
 
 
-async def test_a_name_forge_refuses_is_invalid(
+async def test_a_name_unicon_refuses_is_invalid(
     client: httpx.AsyncClient, fake: FakeAdapters
 ) -> None:
     await sign_in(client, fake)

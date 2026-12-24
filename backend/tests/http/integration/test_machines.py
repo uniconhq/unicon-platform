@@ -1,6 +1,6 @@
 """An org's admin adds a machine under a name and gets its command and
 token, lists the org's machines, and removes one, through the routes; a
-name forge refuses comes back with forge's reason."""
+name Unicon refuses comes back with Unicon's reason."""
 
 import httpx
 

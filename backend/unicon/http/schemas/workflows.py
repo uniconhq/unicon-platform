@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field, model_validator
 from unicon.api.blocks import Better
 from unicon.api.publications import DeclaredInput
 from unicon.api.types import Colour
-from unicon.api.workflows import Box as ForgeBox
-from unicon.api.workflows import BoxInput as ForgeBoxInput
-from unicon.api.workflows import BoxOutput as ForgeBoxOutput
+from unicon.api.workflows import Box as DomainBox
+from unicon.api.workflows import BoxInput as DomainBoxInput
+from unicon.api.workflows import BoxOutput as DomainBoxOutput
 from unicon.api.workflows import (
     Draft,
     FromInput,
@@ -25,7 +25,7 @@ from unicon.api.workflows import (
     WorkflowSummary,
     accepted_types,
 )
-from unicon.api.workflows import Primitive as ForgePrimitive
+from unicon.api.workflows import Primitive as DomainPrimitive
 from unicon.http.schemas.exact import Exact, Values
 from unicon.http.schemas.publications import FileChange
 
@@ -116,7 +116,7 @@ class WorkflowDraft(BaseModel):
 
 class SaveDraft(BaseModel):
     """A draft to write over the one read with `token`, or to create when
-    the token is none: the whole request, which forge builds `main.yml` and
+    the token is none: the whole request, which Unicon builds `main.yml` and
     `values.yaml` from. `changes` writes its own files in the same commit.
     Whatever it holds saves, problems and all, but for a name `main.yml`
     can't hold.
@@ -225,7 +225,7 @@ class BoxInput(BaseModel):
     accepts: list[str]
 
     @classmethod
-    def of(cls, found: ForgeBoxInput) -> Self:
+    def of(cls, found: DomainBoxInput) -> Self:
         return cls(
             name=found.name,
             type=found.type,
@@ -259,7 +259,7 @@ class BoxOutput(BaseModel):
     outcomes: dict[str, Colour] | None = None
 
     @classmethod
-    def of(cls, found: ForgeBoxOutput) -> Self:
+    def of(cls, found: DomainBoxOutput) -> Self:
         return cls(
             name=found.name,
             type=found.type,
@@ -285,7 +285,7 @@ class WorkflowBox(BaseModel):
     description: str | None
 
     @classmethod
-    def of(cls, found: ForgeBox) -> Self:
+    def of(cls, found: DomainBox) -> Self:
         return cls(
             inputs=[BoxInput.of(item) for item in found.inputs],
             outputs=[BoxOutput.of(item) for item in found.outputs],
@@ -300,7 +300,7 @@ class PrimitivePort(BaseModel):
     values, a list wired one item at a time (`many`). An outcome output
     carries `outcomes`: each word it may give, in the declaration's order,
     with the colour it is shown in; none on every other port. `reserved`
-    marks the declaration's own `outcome` port, which forge alone reads and
+    marks the declaration's own `outcome` port, which Unicon alone reads and
     no workflow wires. An output's `accepts` is none.
     """
 
@@ -352,7 +352,7 @@ def _ports(ports: None, *, inbound: bool, automatic: frozenset[str] = frozenset(
 def _ports(
     ports: dict[str, Port] | None, *, inbound: bool, automatic: frozenset[str] = frozenset()
 ) -> dict[str, PrimitivePort] | None:
-    """The ports a step wires, leaving out those forge gives (`automatic`),
+    """The ports a step wires, leaving out those Unicon gives (`automatic`),
     a program's own among them."""
     if ports is None:
         return None
@@ -430,7 +430,7 @@ class Primitive(BaseModel):
     forms: dict[str, PrimitiveForm]
 
     @classmethod
-    def of(cls, found: ForgePrimitive) -> Self:
+    def of(cls, found: DomainPrimitive) -> Self:
         declared = found.declaration
         return cls(
             ref=found.ref,

@@ -1,5 +1,5 @@
 """The app factory. Building the app reads no setting, so the OpenAPI
-document comes out of an app forge was never started for. The Swagger and
+document comes out of an app Unicon was never started for. The Swagger and
 ReDoc pages are off: an API browser is not part of what a deployment exposes.
 """
 

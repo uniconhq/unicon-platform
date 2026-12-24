@@ -152,7 +152,7 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     repo = f"/api/v1/repos/{org}/spring.sum.task"
     tags = {tag["name"]: tag for tag in admin.get(f"{repo}/tags").json()}
     assert set(tags) == {"published/1"}
-    # The save commits the organiser's files and forge's built from them,
+    # The save commits the organiser's files and Unicon's built from them,
     # the preparation the lock and the save's file built again with it, each
     # as the organiser, and the publication tags the latter.
     built = [".forgejo/workflows/grade.yml", ".forgejo/workflows/save.yml"]

@@ -199,7 +199,7 @@ class NpmResolver:
 
     async def _lock(self, work: Path, cap: int) -> None:
         # npm reads only the configuration written here, and the environment
-        # gives it nothing of forge's own: no registry, credentials,
+        # gives it nothing of Unicon's own: no registry, credentials,
         # proxy or secret. It runs no script and reaches only the registry,
         # so a dependency from git, another address, a file or a folder fails.
         home = work / "home"

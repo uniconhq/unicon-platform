@@ -4,7 +4,7 @@ Everything a person uploads goes into the git host's own large-file store
 through the upload door (`adapters.git_host.forgejo.uploads`) and never passes
 through here.
 
-Forge writes a step's files itself. A grading machine is handed presigned
+Unicon writes a step's files itself. A grading machine is handed presigned
 GET links signed for the address machines reach the platform at, under
 which the proxy passes `/unicon-results/` to the store with the Host
 header unchanged, so the signature the store checks is the one made here.

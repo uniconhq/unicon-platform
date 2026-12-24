@@ -1,4 +1,4 @@
-"""Version 1 of the API. Its fields take forge's names, so a renamed
+"""Version 1 of the API. Its fields take Unicon's names, so a renamed
 field renames the answer's field too: the frontend builds against a pinned
 copy of `openapi.json` and moves with it in the same change.
 """

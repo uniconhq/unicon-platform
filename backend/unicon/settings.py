@@ -109,7 +109,7 @@ class Settings(_NoBlanks):
     upload to the task, and a contestant that never submits costs the git host no
     repository. `retry_failed` is on but in tests, where a retry starting in
     the background would race what a test checks. `artifact_max_bytes` is the
-    most one step's artifact may be, zipped or unpacked, since forge holds it
+    most one step's artifact may be, zipped or unpacked, since Unicon holds it
     on its own disk while it reads it. `exec_image` is exec's image by
     digest, which every job of a run names: deploy's copy in Forgejo's own
     registry, on Forgejo's hostname. `UNICON_EXEC_DECLARATION` names that
@@ -173,7 +173,7 @@ class Settings(_NoBlanks):
         return self
 
     @model_validator(mode="after")
-    def _exec_is_one_forge_reads(self) -> Self:
+    def _exec_is_one_unicon_reads(self) -> Self:
         exec_declaration()
         return self
 

@@ -1,6 +1,6 @@
 """Each of the package's typed errors comes out with its own status and code.
 That an unauthenticated answer clears the cookie is in the integration tests,
-since the cookie's flags are forge's.
+since the cookie's flags are Unicon's.
 """
 
 import json
@@ -15,7 +15,7 @@ from unicon.http.errors import STATUS, status_of
 from unicon.http.main import create_app
 from unicon.http.raw import PayloadTooLarge
 
-FORGE_DETAIL = "/api/v1/repos/acme/spring.contest/contents/x answered 500"
+UNICON_DETAIL = "/api/v1/repos/acme/spring.contest/contents/x answered 500"
 RETRY_AT = "2026-09-26T12:00:30+00:00"
 UPLOAD = "0192f4a4-7b7e-7000-8000-000000000001"
 
@@ -183,7 +183,7 @@ async def test_a_forgejo_that_is_down_is_answered_without_its_detail() -> None:
 
     @app.get("/down")
     async def down() -> None:
-        raise errors.Unavailable(FORGE_DETAIL)
+        raise errors.Unavailable(UNICON_DETAIL)
 
     @app.get("/wrong")
     async def wrong() -> None:

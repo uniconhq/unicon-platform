@@ -91,7 +91,7 @@ class PipelineState:
 
 
 DISPATCH_INPUT_MAX = 64 * 1024
-"""The most bytes forge sends as one dispatch input."""
+"""The most bytes Unicon sends as one dispatch input."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -302,7 +302,7 @@ describe('a workflow one may only read', () => {
     start: null,
     token: null,
     version: null,
-    forge: false,
+    unicon: false,
     href:
       kind === 'file'
         ? `/-/downloads/workflows/unicon/classic/versions/v1/${path.split('/').map(encodeURIComponent).join('/')}`
@@ -353,7 +353,7 @@ describe('a workflow one may only read', () => {
       check(),
       frozen({
         '': [
-          { ...entry('values.yaml', 'file', 900), forge: true },
+          { ...entry('values.yaml', 'file', 900), unicon: true },
           entry('score.py', 'file', 30),
         ],
       }),

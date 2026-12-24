@@ -490,7 +490,7 @@ async def test_another_contestants_submission_is_no_such_submission(
     assert taken.json()["uploads"] == [carols["id"]]
 
 
-async def test_a_number_that_cannot_be_a_submission_is_refused_before_forge(
+async def test_a_number_that_cannot_be_a_submission_is_refused_before_unicon(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     for number in ("0", str(2**31), "one"):

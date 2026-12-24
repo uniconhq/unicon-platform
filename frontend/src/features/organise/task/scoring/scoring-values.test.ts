@@ -18,7 +18,7 @@ import { renamedInShow } from './show';
 const catalogue = specCatalogue();
 
 /**
- * An `exec` value and forge's two shapes of weights (its
+ * An `exec` value and Unicon's two shapes of weights (its
  * domain/blocks/check.py `_weights`): a repeated input's values as they
  * were given, a path and a number.
  */

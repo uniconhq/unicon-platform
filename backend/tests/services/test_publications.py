@@ -216,7 +216,7 @@ MEAN_FILES = {
 }
 
 
-async def test_a_save_writes_forges_files_and_the_people_saved_in_its_own_one_change(
+async def test_a_save_writes_unicons_files_and_the_people_saved_in_its_own_one_change(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await _published(setup, acme, sum_task)
@@ -286,7 +286,7 @@ async def test_a_number_spelled_another_way_reads_back_as_no_change_of_grading(
     assert not again.grading_changed and again.changes == ()
 
 
-async def test_a_draft_builds_forges_files_as_far_as_its_request_goes(
+async def test_a_draft_builds_unicons_files_as_far_as_its_request_goes(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     asked = await _with(setup, b"workflow: unicon/classic@v6", b"workflow: unicon/classic@v9")
