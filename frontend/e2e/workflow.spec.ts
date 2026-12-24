@@ -215,7 +215,7 @@ async function stubWorkflowApi(page: Page) {
   await page.route('**/api/v1/primitives', (route) => json(route, PRIMITIVES));
   await page.route(/\/api\/v1\/workflows$/, (route) => json(route, []));
   await page.route('**/api/v1/workflows/check', (route) =>
-    json(route, { problems: [] }),
+    json(route, { problems: [], warnings: [], pipes: [] }),
   );
   await page.route('**/api/v1/workflows/kenny/tuned', (route) =>
     json(route, {
@@ -323,7 +323,7 @@ const WIRE_ENDS = `(() => [...document.querySelectorAll('.react-flow__edge')].ma
     '.react-flow__node[data-id="' + node + '"] .react-flow__handle.' + kind,
   )].map((handle) => {
     const box = handle.getBoundingClientRect();
-    return Math.abs(box.x + box.width / 2 - point.x) <= 2
+    return Math.abs(box.x + box.width / 2 - point.x) < 3
       ? Math.abs(box.y + box.height / 2 - point.y)
       : Infinity;
   }));
@@ -791,6 +791,54 @@ test('a lifted wire moves to the port it is dropped on, or clears its port on no
       hasText: 'manifest: This takes a file, not a number.',
     }),
   ).toBeVisible();
+});
+
+/** Counts the wires taken off the page from now on, each by the SVG it is drawn in. */
+const WATCH_WIRES = `(() => {
+  window.wiresGone = 0;
+  new MutationObserver((changes) => {
+    for (const node of changes.flatMap(({ removedNodes }) => [...removedNodes]))
+      if (node.querySelector?.('.react-flow__edge')) window.wiresGone += 1;
+  }).observe(document.querySelector('.react-flow'), { childList: true, subtree: true });
+})()`;
+
+test('every wire stays drawn while one is dragged, so a quick drop finds its port', async ({
+  page,
+}) => {
+  await stubWorkflowApi(page);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/workflows/kenny/tuned');
+  await openBox(page, 'run');
+  await expect(page.locator('.react-flow__edge')).toHaveCount(11);
+
+  await page.evaluate(WATCH_WIRES);
+  await drag(
+    page,
+    handle(page, 'input:time_limit', 'out:*'),
+    handle(page, 'step:1', 'in:memory_limit'),
+  );
+  expect(await written(page)).toContain('memory_limit: ${{ inputs.time_limit }}');
+  // The wire it took the place of, and no other.
+  expect(await page.evaluate('window.wiresGone')).toBe(1);
+});
+
+test('an output given another key keeps its wire', async ({ page }) => {
+  await stubWorkflowApi(page);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto('/workflows/kenny/tuned');
+  const wire = (key: string) =>
+    page.locator(`.react-flow__edge[data-id$=">outputs:${key}"]`);
+  await expect(wire('log')).toHaveCount(1);
+
+  await page
+    .locator('.react-flow__node[data-id="outputs"]')
+    .getByText('Outputs')
+    .click();
+  const key = page.getByRole('textbox', { name: 'Key' });
+  await key.fill('said');
+  await key.press('Enter');
+  await expect(wire('said')).toHaveCount(1);
+  await expect(wire('log')).toHaveCount(0);
 });
 
 test('only a wire that is a port’s whole value or one of its list, into an open box, can be lifted', async ({

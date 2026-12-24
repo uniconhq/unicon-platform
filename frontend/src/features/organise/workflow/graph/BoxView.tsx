@@ -3,6 +3,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { BOX } from '../../flow/box';
 import flow from '../../flow/box.module.css';
 import { Ears, Pin } from '../../flow/Canvas';
+import { usePinsMeasured } from '../../flow/use-pins-measured';
 import type { Warning } from '../draft/pins';
 import { useActions } from './actions';
 import { LINK_IN, LINK_OUT } from './ends';
@@ -129,6 +130,7 @@ function dropWord(drop: BoxData['drop']) {
 
 export const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
   const { step, colour, rows } = data;
+  usePinsMeasured(data.key, data.open ? rows : data.pins);
   return (
     <>
       {data.stacked && <Ears colour={colour} />}

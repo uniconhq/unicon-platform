@@ -180,7 +180,7 @@ inputs:
   time_limit: {type: number}
   judge_time_limit: {type: number}
 steps:
-  - id: entrant
+  - id: contestant
     use: unicon/exec
     with:
       program: ["${{ inputs.code }}"]
@@ -195,7 +195,7 @@ steps:
       manifest: ${{ inputs.manifest }}
       cpu_time_limit: ${{ inputs.judge_time_limit }}
       memory_limit: 256
-links: [entrant <-> judge]
+links: [contestant <-> judge]
 """
 
 LEAF = """\
@@ -358,6 +358,39 @@ steps:
     expanded = await _expanded(setup, bob, outer)
     assert expanded.flat is not None and expanded.problems == []
     assert "entry" not in expanded.flat.workflow.steps[0].with_
+
+
+async def test_a_box_given_the_answer_is_warned_of_at_its_step_and_still_made(
+    setup: Setup, acme: Acme
+) -> None:
+    bob = await _own(setup, acme)
+    leaking = _held(CLASSIC)["request.yaml"].decode()
+    given = "        input: ${{ inputs.input }}\n"
+    leaking = leaking.replace(given, f"{given}        answer: ${{{{ inputs.answer }}}}\n")
+    held = {
+        path: content
+        for path, content in _held(CLASSIC).items()
+        if path.startswith("diff/") and "__pycache__" not in path
+    }
+    await _version(setup, acme, bob, "leaking", leaking, held)
+    names = ("code", "language", "input", "answer", "time_limit", "memory_limit")
+    inputs = leaking[: leaking.index("steps:")]
+    wired = "".join(f"      {name}: ${{{{ inputs.{name} }}}}\n" for name in names)
+    outer = (
+        f"{inputs}steps:\n  - id: grade\n    use: bob/leaking@v1\n    with:\n{wired}"
+        "outputs:\n  score: ${{ steps.grade.score }}\n"
+    )
+
+    assert await workflows.check(setup, bob, _request(outer)) == ()
+    [warned] = await workflows.warnings(setup, bob, _request(outer))
+
+    assert (warned["path"], warned["step"]) == (("steps", 0), "grade/solution")
+    assert warned["message"].startswith(
+        "In `grade/solution`: grade/solution is given answer, so a contestant's program can copy"
+    )
+    await _version(setup, acme, bob, "outer", outer)
+    broken = outer.replace("grade.score", "grade.nothing")
+    assert await workflows.warnings(setup, bob, _request(broken)) == ()
 
 
 async def test_a_loop_of_two_is_refused_at_the_outer_box_naming_the_path(
@@ -582,11 +615,11 @@ steps:
     expanded = await _expanded(setup, bob, outer)
     assert expanded.flat is not None and expanded.problems == []
     [game] = expanded.flat.workflow.steps
-    assert game.id == "play/entrant+judge"
-    assert expanded.flat.linked == {"play/entrant+judge": ("play/entrant", "play/judge")}
-    assert set(game.with_["programs"]) == {"entrant", "judge"}
-    assert game.with_["links"] == ["entrant -> judge", "judge -> entrant"]
-    assert game.with_["programs"]["entrant"]["program"] == ["${{ inputs.code }}"]
+    assert game.id == "play/contestant+judge"
+    assert expanded.flat.linked == {"play/contestant+judge": ("play/contestant", "play/judge")}
+    assert set(game.with_["programs"]) == {"contestant", "judge"}
+    assert game.with_["links"] == ["contestant -> judge", "judge -> contestant"]
+    assert game.with_["programs"]["contestant"]["program"] == ["${{ inputs.code }}"]
 
 
 async def test_the_cap_counts_every_use_of_the_expansion(setup: Setup, acme: Acme) -> None:
@@ -735,7 +768,7 @@ AROUND = """\
 inputs:
   code: {type: folder}
 steps:
-  - id: entrant
+  - id: contestant
     use: unicon/exec
     with:
       program: ["${{ inputs.code }}"]
@@ -744,14 +777,14 @@ steps:
   - id: helper
     use: bob/pair@v1
     with:
-      sub: ${{ steps.entrant.output }}
+      sub: ${{ steps.contestant.output }}
   - id: judge
     use: unicon/exec
     with:
       program: ["${{ inputs.code }}"]
       language: python
       memory_limit: 64
-links: [entrant <-> judge]
+links: [contestant <-> judge]
 """
 
 
@@ -761,7 +794,7 @@ async def test_a_box_reading_linked_steps_runs_after_them(setup: Setup, acme: Ac
     expanded = await _expanded(setup, bob, AROUND)
     assert expanded.flat is not None and expanded.problems == []
     assert [step.id for step in expanded.flat.workflow.steps] == [
-        "entrant+judge",
+        "contestant+judge",
         "helper/x",
         "helper/y",
     ]
@@ -777,8 +810,8 @@ async def test_a_box_linked_steps_wait_for_that_reads_them_is_refused(
     assert await workflows.check(setup, bob, _request(outer)) == (
         {
             "path": ("steps", 1, "with", "sub"),
-            "message": "helper reads entrant, which runs together with judge, and they wait for "
-            "helper or a step written after it, so no order runs them. Read entrant after them, "
+            "message": "helper reads contestant, which runs together with judge, and they wait for "
+            "helper or a step written after it, so no order runs them. Read contestant after them, "
             "or through the pipe.",
             "step": "helper",
         },

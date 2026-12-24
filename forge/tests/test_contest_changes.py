@@ -64,6 +64,37 @@ def test_adding_and_removing_leaderboards_and_tasks_are_named() -> None:
     assert contest_changes(extra, plain) == ("The task product is removed from the contest.",)
 
 
+OWN = "    release_at: 2026-09-26T11:00:00Z\n    closes: 2026-09-26T15:00:00Z\n"
+
+
+def test_moving_the_start_says_times_are_counted_again() -> None:
+    earlier = BASE.replace("start: 2026-09-26T10", "start: 2026-09-26T09")
+    said = (
+        "The contest's start moves from 26 September 2026 at 10:00 UTC to 26 September 2026 at "
+        "09:00 UTC, so the time of every submission is counted again."
+    )
+    assert contest_changes(parse_contest(BASE + OWN), parse_contest(earlier + OWN)) == (said,)
+    followed = contest_changes(parse_contest(BASE), parse_contest(earlier))
+    assert followed[0] == said and "sum's release moves" in followed[1]
+
+
+def test_moving_the_end_names_the_tasks_that_keep_their_own_close() -> None:
+    later = BASE.replace("end: 2026-09-26T15", "end: 2026-09-26T16")
+    moves = (
+        "The contest's end moves from 26 September 2026 at 15:00 UTC to 26 September 2026 at "
+        "16:00 UTC"
+    )
+    own = OWN + "  - id: product\n" + OWN + "  - id: gone\n    withdrawn: true\n" + OWN
+    assert contest_changes(parse_contest(BASE + OWN), parse_contest(later + OWN)) == (
+        f"{moves}, but sum keeps its own close.",
+    )
+    assert contest_changes(parse_contest(BASE + own), parse_contest(later + own)) == (
+        f"{moves}, but product and sum keep their own close.",
+    )
+    followed = contest_changes(parse_contest(BASE), parse_contest(later))
+    assert followed[0] == f"{moves}." and "sum's close moves" in followed[1]
+
+
 def test_changing_a_freeze_names_both_sides() -> None:
     plain = parse_contest(BASE)
     frozen = parse_contest(BASE + "freeze: {from: 2026-09-26T14:00:00Z, until: organisers}\n")

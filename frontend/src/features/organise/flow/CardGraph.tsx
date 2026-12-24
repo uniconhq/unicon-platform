@@ -25,6 +25,7 @@ import {
   type Shape,
 } from './graph';
 import classes from './card-graph.module.css';
+import { usePinsMeasured } from './use-pins-measured';
 
 type BoxData = {
   box: GraphBox;
@@ -70,23 +71,21 @@ export function CardGraph({
   const open = new Set(
     layout.boxes.filter(({ box }) => box.open === true).map(({ box }) => box.id),
   );
-  // Kept where equal to the last draw, so React Flow measures again only what changed.
-  const nodes = useKept(
-    layout.boxes.map(({ box, x, y, width, height, colour }): BoxNode => ({
-      id: box.id,
-      type: 'box',
-      position: { x, y },
-      width,
-      height,
-      data: {
-        box,
-        colour,
-        compact: shape.compact === true,
-        selected: box.id === selected,
-        clickable: onSelect !== undefined && !open.has(box.id),
-      },
-    })),
-  );
+  const nodes = layout.boxes.map(({ box, x, y, width, height, colour }): BoxNode => ({
+    id: box.id,
+    type: 'box',
+    position: { x, y },
+    width,
+    height,
+    data: {
+      box,
+      colour,
+      compact: shape.compact === true,
+      selected: box.id === selected,
+      clickable: onSelect !== undefined && !open.has(box.id),
+    },
+  }));
+  // Kept as the canvas keeps the boxes.
   const edges = useKept(
     layout.wires.map(({ wire, points, colour }): WireEdge => ({
       id: JSON.stringify([wire.from, wire.fromPort, wire.to, wire.toPort]),
@@ -164,6 +163,7 @@ const BoxView = memo(function BoxView({ data }: NodeProps<BoxNode>) {
   const { box, colour, compact, selected, clickable } = data;
   const choose = useContext(ChooseContext);
   const open = box.open === true;
+  usePinsMeasured(box.id, box);
   return (
     <>
       {box.stacked && <Ears colour={colour} />}

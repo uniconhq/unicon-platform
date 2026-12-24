@@ -20,7 +20,11 @@ export function checkQuery(request: Values, paths?: readonly string[]) {
         body: { request, ...(paths === undefined ? {} : { paths: [...paths] }) },
         signal,
       });
-      return { problems: data?.problems ?? [], pipes: data?.pipes ?? [] };
+      return {
+        problems: data?.problems ?? [],
+        warnings: data?.warnings ?? [],
+        pipes: data?.pipes ?? [],
+      };
     },
     staleTime: Infinity,
     retry: false,
@@ -52,6 +56,7 @@ export function useCheck(
     failure: failure && (failure.detail ?? failure.message),
     problems,
     placed: useMemo(() => placed(problems, workflow), [problems, workflow]),
+    warned: placed(check.data?.warnings ?? [], workflow),
     pins: useMemo(() => pinned(problems, workflow), [problems, workflow]),
     // A link's pipes are matched by its place, so an old answer could name the old way round.
     pipes: checking ? [] : (check.data?.pipes ?? []),

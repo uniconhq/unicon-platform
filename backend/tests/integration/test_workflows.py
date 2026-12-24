@@ -2,6 +2,7 @@
 they hold the manager role or above, then editing, versioning and sharing it.
 """
 
+from copy import deepcopy
 from typing import Any
 
 import httpx
@@ -219,14 +220,36 @@ async def test_a_check_takes_the_request_and_answers_each_problem_at_its_path(
     assert neither.status_code == 422
 
 
+async def test_a_check_warns_of_an_answer_given_to_the_contestants_program(
+    client: httpx.AsyncClient, acme: FakeAdapters
+) -> None:
+    await sign_in_as(client, acme, 8)
+    leaking = deepcopy(CLASSIC_REQUEST)
+    leaking["steps"][0]["with"]["data"]["answer"] = "${{ inputs.answer }}"
+
+    checked = await client.post(
+        "/api/v1/workflows/check", json={"request": leaking}, headers=ORIGIN
+    )
+
+    assert checked.json()["problems"] == []
+    assert checked.json()["warnings"] == [
+        {
+            "path": ["steps", 0, "with", "data"],
+            "message": "solution is given answer, so a contestant's program can copy it. "
+            "Remove it, unless contestants may know it.",
+            "step": "solution",
+        }
+    ]
+
+
 async def test_a_check_answers_with_the_pipes_the_links_make(
     client: httpx.AsyncClient, acme: FakeAdapters
 ) -> None:
     await sign_in_as(client, acme, 8)
     exec_ = {"use": "unicon/exec", "with": {}}
     linked = {
-        "steps": [{"id": "entrant", **exec_}, {"id": "judge", **exec_}],
-        "links": ["entrant <-> judge", "not a link"],
+        "steps": [{"id": "contestant", **exec_}, {"id": "judge", **exec_}],
+        "links": ["contestant <-> judge", "not a link"],
     }
 
     checked = await client.post("/api/v1/workflows/check", json={"request": linked}, headers=ORIGIN)
@@ -234,16 +257,16 @@ async def test_a_check_answers_with_the_pipes_the_links_make(
     assert checked.json()["pipes"] == [
         {
             "link": 0,
-            "writer": "entrant",
+            "writer": "contestant",
             "reader": "judge",
             "written": "/pipes/to_judge",
-            "read": "/pipes/from_entrant",
+            "read": "/pipes/from_contestant",
         },
         {
             "link": 0,
             "writer": "judge",
-            "reader": "entrant",
-            "written": "/pipes/to_entrant",
+            "reader": "contestant",
+            "written": "/pipes/to_contestant",
             "read": "/pipes/from_judge",
         },
     ]
@@ -347,7 +370,7 @@ async def test_check_answers_every_problem_at_its_path_and_writes_nothing(
     )
     bad = await client.post("/api/v1/workflows/check", json={"request": unknown}, headers=ORIGIN)
 
-    assert good.json() == {"problems": [], "pipes": []}
+    assert good.json() == {"problems": [], "warnings": [], "pipes": []}
     assert bad.status_code == 200, bad.text
     assert [problem["path"] for problem in bad.json()["problems"]] == [
         ["steps", 0, "use"],
@@ -429,7 +452,7 @@ async def test_the_primitives_are_listed_with_their_ports(
     programs = run["forms"]["programs"]["inputs"]["programs"]["inputs"]
     assert "environment" not in programs and "language" in programs
     build = run["forms"]["build"]
-    assert build["inputs"]["program"] == {
+    assert build["inputs"]["source"] == {
         "type": "folder",
         "options": None,
         "optional": False,
@@ -840,7 +863,7 @@ async def test_check_uses_the_saved_and_staged_path_list(
     )
     assert missing.status_code == 200, missing.text
     assert any("diff/" in problem["message"] for problem in missing.json()["problems"])
-    assert staged.json() == {"problems": [], "pipes": []}
+    assert staged.json() == {"problems": [], "warnings": [], "pipes": []}
 
 
 @pytest.mark.parametrize("paths", [["x" * 1025], ["x"] * 10_001])

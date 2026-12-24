@@ -57,6 +57,11 @@ globalThis.ResizeObserver = class {
   disconnect() {}
 };
 
+// React Flow reads its zoom from one, and its graphs are never scaled.
+window.DOMMatrixReadOnly = class {
+  m22 = 1;
+} as unknown as typeof DOMMatrixReadOnly;
+
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' });
 });

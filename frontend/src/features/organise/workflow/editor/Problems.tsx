@@ -38,10 +38,10 @@ export function ProblemList({
  * passing. A draft saves with problems all the same.
  */
 export function Problems({
-  check: { status, checking, failure, placed },
+  check: { status, checking, failure, placed, warned },
   onOpen,
 }: {
-  check: Pick<Check, 'status' | 'checking' | 'failure' | 'placed'>;
+  check: Pick<Check, 'status' | 'checking' | 'failure' | 'placed' | 'warned'>;
   onOpen: (placed: Placed) => void;
 }) {
   if (status === 'pending') return null;
@@ -59,6 +59,17 @@ export function Problems({
           The check did not run, so this page cannot say whether the draft can be
           published as a version: {failure}
         </BodyText>
+        {waiting}
+      </section>
+    );
+  if (placed.length === 0 && warned.length > 0)
+    return (
+      <section className={classes.banner} aria-label="Problems" data-tone="warn">
+        <BodyText size="sm">
+          This draft can be published as a version. First check{' '}
+          {warned.length === 1 ? 'this' : 'these'}:
+        </BodyText>
+        <ProblemList placed={warned} onOpen={onOpen} />
         {waiting}
       </section>
     );

@@ -37,7 +37,7 @@ from forge.domain.ids import (
     VersionId,
     WorkflowId,
 )
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.run_plan import PipelineKind, RunPlan
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.step_artifact import Fault, finished
@@ -132,10 +132,10 @@ async def _save(setup: Setup, acme: Acme, task: TaskId, contents: Mapping[str, b
 
 
 async def _submitted(acme: Acme, islands: Islands, *, code: bytes = CODE) -> tuple[str, Submitted]:
-    """A submission of islands by a new entrant, version 6: `code` as its
+    """A submission of islands by a new contestant, version 6: `code` as its
     one file of `code`, in python."""
     workspaces = acme.fake.workspaces
-    workspace = await workspaces.open_workspace(SPRING, EntrantOwner(uuid.uuid4()), [8])
+    workspace = await workspaces.open_workspace(SPRING, ContestantOwner(uuid.uuid4()), [8])
     await workspaces.open_submission_place(workspace, islands.task, [8])
     given = {
         "schema_version": 6,
@@ -530,7 +530,7 @@ async def _to_run(setup: Setup, row: uuid.UUID, pipeline: PipelineKind) -> list[
 EVERY = [R1, R2, R3, R4]
 """Every run of islands, in the order its grading runs them."""
 NOT_COMPILED = dict.fromkeys(EVERY, "compile_error")
-"""What the solution's batch gives when the entrant's code does not compile:
+"""What the solution's batch gives when the contestant's code does not compile:
 every item the same compile error."""
 
 
@@ -718,7 +718,7 @@ async def test_a_step_sent_as_skipped_is_not_lost_and_gives_no_run_it_reaches(
     assert await _report(setup, row, "grading", skipped=["compare"]) is GradingStatus.SYSTEM_ERROR
 
     graded = await _row(setup, row)
-    assert graded.error == f"The step compare gave nothing for the run {R1}."
+    assert graded.error == "The step compare gave nothing for Run 1 · 1.in · 1.ans."
 
 
 async def test_a_score_rows_results_link_reads_its_gradings_runs_file_while_its_run_may_wait(

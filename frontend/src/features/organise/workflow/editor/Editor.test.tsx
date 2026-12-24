@@ -135,9 +135,9 @@ describe('the workflow editor', () => {
       within(details as HTMLElement).getByLabelText('Outcomes it reports'),
     ).toHaveTextContent('finishedunfinishedcompile_error');
     // What the step gets, in seconds and whole units, the limits the task raises
-    // said so, and the entrant's program inside it.
+    // said so, and the contestant's program inside it.
     expect(details).toHaveTextContent(
-      'What this step gets each time it runs: up to 5 seconds, 1136 MB of memory, 160 processes, 64 MB of output; its time grows with the time_limit input and what its wall_time_limit is given and its memory with the memory_limit input. The entrant’s program runs inside it, within the time_limit input, what its wall_time_limit is given and the memory_limit input.',
+      'What this step gets each time it runs: up to 5 seconds, 1136 MB of memory, 160 processes, 64 MB of output; its time grows with the time_limit input and what its wall_time_limit is given and its memory with the memory_limit input. The contestant’s program runs inside it, within the time_limit input, what its wall_time_limit is given and the memory_limit input.',
     );
     expect(details).not.toHaveTextContent(/GPU|ms of/);
     expect(
@@ -511,6 +511,21 @@ describe('the workflow editor', () => {
     expect(drawer('Step check')).toHaveTextContent(
       'There is no step called runner before this one.',
     );
+  });
+
+  it('warns of a likely mistake in a draft that can be published, and opens its step', async () => {
+    const message = "check is given answer, so a contestant's program can copy it.";
+    const { user } = openEditor({
+      warnings: [{ path: ['steps', 1, 'with', 'data'], message, step: null }],
+    });
+
+    await stepBox('check');
+    const banner = await screen.findByLabelText('Problems', { selector: 'section' });
+    expect(banner).toHaveTextContent(
+      `This draft can be published as a version. First check this:Step check, data: ${message}`,
+    );
+    await user.click(within(banner).getByRole('button', { name: 'Step check, data' }));
+    expect(drawer('Step check')).toBeInTheDocument();
   });
 
   it('adds a step from the tray and opens its drawer', async () => {

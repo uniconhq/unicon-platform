@@ -202,10 +202,12 @@ class Pipe(BaseModel):
 
 class Checked(BaseModel):
     """Every problem a version would be refused for, none when it would be
-    made, and the pipes the request's links make.
+    made, what such a version most likely does by mistake, and the pipes the
+    request's links make.
     """
 
     problems: list[DefinitionProblem]
+    warnings: list[DefinitionProblem]
     pipes: list[Pipe]
 
 

@@ -183,10 +183,10 @@ export function Graph({
   useReveal(frame, layout, selected, picks, cover);
   const more = useMoreSideways(frame);
 
-  // Worked out on every draw, and kept where equal to the last, so React Flow
-  // and the boxes see a change only in the boxes and wires it touches.
+  // Worked out on every draw, and kept where equal to the last, here or by the
+  // canvas, so React Flow and the boxes see a change only in what it touches.
   const seen = { drawing, selected, ...editing };
-  const nodes = useKept<BoxNode | SlotNode>([
+  const nodes: (BoxNode | SlotNode)[] = [
     ...layout.boxes.map((box): BoxNode => ({
       id: box.key,
       type: 'box',
@@ -210,7 +210,7 @@ export function Graph({
       selectable: false,
       connectable: false,
     })),
-  ]);
+  ];
   const edges = useKept<WireEdge | LinkEdge>([
     ...linksOf(drawing, selected),
     ...wiresOf(drawing, selected, !readOnly),

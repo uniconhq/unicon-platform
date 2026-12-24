@@ -1,6 +1,7 @@
 from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
+from forge.domain.port_values import scalar_to_text
 from forge.domain.primitives import Port, PrimitiveDeclaration
 from forge.domain.run_plan.records import _READS, ONCE, PAGE_KB, StepClass
 from forge.domain.run_plan.values import TaskFile, WorkflowFile
@@ -42,22 +43,24 @@ def _references_in(values: Iterable[object]) -> list[Reference]:
 
 def step_class(
     given: Mapping[str, Any],
-    entrant: Collection[str],
+    contestant: Collection[str],
     repeated: Collection[str],
     classes: Mapping[str, StepClass],
 ) -> tuple[StepClass, list[str]]:
     """The class of a step given `given`, and the steps it reads directly,
-    in the order it names them: whether it reads one of the `entrant`'s
+    in the order it names them: whether it reads one of the `contestant`'s
     inputs and one of the inputs `repeated` whose value differs per run, the
-    entrant's given in parts among them, directly or through a step it
+    contestant's given in parts among them, directly or through a step it
     reads, of `classes` the steps before it, as the planner classes each.
     """
     found = _references_in(given.values())
     read = list(dict.fromkeys(each.name for each in found if each.kind == "steps"))
     inputs = {each.name for each in found if each.kind == "inputs"}
-    reads_entrant = bool(inputs & set(entrant)) or any(_READS[classes[s]][0] for s in read)
+    reads_contestant = bool(inputs & set(contestant)) or any(_READS[classes[s]][0] for s in read)
     reads_repeated = bool(inputs & set(repeated)) or any(_READS[classes[s]][1] for s in read)
-    kind = next(name for name, flags in _READS.items() if flags == (reads_entrant, reads_repeated))
+    kind = next(
+        name for name, flags in _READS.items() if flags == (reads_contestant, reads_repeated)
+    )
     return kind, read
 
 
@@ -76,6 +79,20 @@ def _pages(size: int) -> int:
 
 def _number(value: object) -> bool:
     return is_number(value) and not isinstance(value, bool)
+
+
+def run_name(place: int, key: Mapping[str, object]) -> str:
+    """A run as the pages name it, by its row, from 1, and its key as a plan
+    holds it: "Run 2 · 1.in · seed 3"."""
+    return " · ".join([f"Run {place}", *(_given(name, value) for name, value in key.items())])
+
+
+def _given(name: str, value: object) -> str:
+    if isinstance(value, dict):
+        return f"Part {value['part']}"
+    if isinstance(value, str):
+        return value[value.rstrip("/").rfind("/") + 1 :]
+    return f"{name} {scalar_to_text(value)}"
 
 
 def _words(file: TaskFile | WorkflowFile) -> str:

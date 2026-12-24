@@ -19,16 +19,18 @@ from forge.domain.primitives import (
     LIMIT_NAMES,
     PROGRAM,
     PROGRAMS,
+    SOURCE,
     FromInput,
     Given,
     Port,
     PrimitiveDeclaration,
+    code_of,
     exec_room_mb,
 )
 from forge.domain.run_plan.environment_plan import save_build
 from forge.domain.run_plan.models import (
     Beside,
-    EntrantEntry,
+    ContestantEntry,
     FileFact,
     Item,
     PartDetails,
@@ -44,6 +46,7 @@ from forge.domain.run_plan.plan_helpers import (
     _pages,
     _references_in,
     _words,
+    run_name,
     step_class,
 )
 from forge.domain.run_plan.records import (
@@ -60,7 +63,7 @@ from forge.domain.run_plan.records import (
     StepClass,
 )
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     FromStep,
     Inputs,
     Links,
@@ -77,6 +80,7 @@ from forge.domain.run_plan.values import (
 from forge.domain.run_task import (
     SHOWN_WORDS,
     RunTask,
+    key_json,
     listed,
     once_problems,
     picks,
@@ -100,12 +104,12 @@ class _Bound:
 
 
 type Hidden = TaskFile | WorkflowFile
-"""A file entrants are not shown."""
+"""A file contestants are not shown."""
 _GRADED: dict[StepClass, StepClass] = {
     "save_once": "grading_once",
     "save_per_run": "grading_per_run",
 }
-"""A workflow step that reads nothing of the entrant's still runs in each
+"""A workflow step that reads nothing of the contestant's still runs in each
 grading. Only the planner's own steps run at the save: its builds and each
 check's copies."""
 
@@ -135,21 +139,21 @@ class _Planner:
         self.checked = checked
         self.task = task
         self.task_files = task_files
-        self.entrant = frozenset(task.entrant)
+        self.contestant = frozenset(task.contestant)
         self.repeated = frozenset(task.runs[0].key) if task.runs else frozenset()
-        """The inputs whose value differs per run, the entrant's given in
+        """The inputs whose value differs per run, the contestant's given in
         parts among them."""
         self.classes: dict[str, StepClass] = {}
         self.reading: dict[str, StepClass] = {}
         """What each workflow step reads, as `step_class` classes it. A step
-        reading nothing of the entrant's is classed as if done at the save,
+        reading nothing of the contestant's is classed as if done at the save,
         though it runs in each grading (`_GRADED`)."""
         self.reads: dict[str, list[str]] = {}
         self.raising: dict[str, list[str]] = {}
         self.bound: dict[tuple[str, str | None], _Bound] = {}
         self.once_ms: dict[str, int] = {}
         self.compiling: set[str] = set()
-        """The steps that compile the entrant's code, whose compile error
+        """The steps that compile the contestant's code, whose compile error
         `compiled` reads."""
         self.program_steps: dict[str, RunStep] = {}
 
@@ -157,14 +161,14 @@ class _Planner:
 
     def bind(self, step_id: str, given: Mapping[str, Any]) -> None:
         resolved = self.checked.steps[step_id]
-        reading, read = step_class(given, self.entrant, self.repeated, self.reading)
+        reading, read = step_class(given, self.contestant, self.repeated, self.reading)
         self.reading[step_id] = reading
         kind = _GRADED.get(reading, reading)
         self.classes[step_id] = kind
         self.reads[step_id] = read
         self.raising[step_id] = self._raising(resolved, given)
-        runs_entrant = any(
-            program.controlled_by & self.entrant
+        runs_contestant = any(
+            program.controlled_by & self.contestant
             for program in (resolved.program, *resolved.programs.values())
         )
         declaration = resolved.declaration
@@ -175,7 +179,7 @@ class _Planner:
             hidden = list(dict.fromkeys(carried))
             tainted: Tainted | None = (
                 Beside(hidden[0])
-                if runs_entrant and hidden
+                if runs_contestant and hidden
                 else next((Reads(each) for each in read if self._of(each, run).tainted), None)
             )
             bound = _Bound(values, hidden, tainted)
@@ -183,12 +187,12 @@ class _Planner:
             bound.memory_by = {
                 name: {
                     option: self._item_limits(resolved, values, {name: option})["memory_mb"]
-                    for option in self.task.entrant[name].offered
+                    for option in self.task.contestant[name].offered
                 }
                 for name in self._choosing(resolved, values)
             }
             self.bound[(step_id, run.id if run is not None else None)] = bound
-        if self._entrant_source(given):
+        if self._contestant_source(given):
             self.compiling.add(step_id)
 
     def _of(self, step_id: str, run: Any) -> _Bound:
@@ -248,9 +252,9 @@ class _Planner:
             assert found.port is not None
             return FromStep(found.name, found.port), self._of(found.name, run).hidden
         name = found.name
-        if name in self.entrant:
+        if name in self.contestant:
             part = run.key.get(name) if run is not None else None
-            return FromEntrant(name, part.number if isinstance(part, Part) else None), []
+            return FromContestant(name, part.number if isinstance(part, Part) else None), []
         given = self._given(name, run)
         if given is None:
             return None, []
@@ -272,7 +276,7 @@ class _Planner:
         return None
 
     def _hidden(self, path: str, name: str, run: Any) -> bool:
-        """Whether entrants are not shown a task file during the contest: one
+        """Whether contestants are not shown a task file during the contest: one
         under `public/` is served with the statement, and one the input
         `name` gives in `run` is shown when `show` shows that input then, as
         a setting or as a field of a run entry holding `run`.
@@ -303,7 +307,7 @@ class _Planner:
                 else:
                     raws = []
                 for each in _references_in(raws):
-                    if each.kind == "inputs" and each.name not in self.entrant:
+                    if each.kind == "inputs" and each.name not in self.contestant:
                         found.append(each.name)
         return list(dict.fromkeys(found))
 
@@ -314,7 +318,7 @@ class _Planner:
         return _outcome_words(outputs)
 
     def _choosing(self, resolved: ResolvedStep, inputs: Inputs) -> list[str]:
-        """The entrant's enum inputs a limit of this run follows, through a
+        """The contestant's enum inputs a limit of this run follows, through a
         source's `values`, such as the language its compile needs memory
         for."""
         programs = _programs(inputs).values()
@@ -327,7 +331,7 @@ class _Planner:
                     raws = [inputs.get(source.input)]
                 else:
                     raws = [each.get(source.program_input) for each in programs]
-                found += [raw.name for raw in raws if isinstance(raw, FromEntrant)]
+                found += [raw.name for raw in raws if isinstance(raw, FromContestant)]
         return list(dict.fromkeys(found))
 
     def _limit_value(self, port: Port, value: Value, chosen: Mapping[str, str]) -> Given | None:
@@ -339,8 +343,8 @@ class _Planner:
                 return frozenset({given})
             case FromStep(step, output) if enum:
                 return frozenset((self._words_of(step) or {})[output])
-            case FromEntrant(name) if enum:
-                offered = self.task.entrant[name].offered
+            case FromContestant(name) if enum:
+                offered = self.task.contestant[name].offered
                 return frozenset({chosen[name]} if name in chosen else offered)
             case Plain(given) if _number(given):
                 number: Given = given
@@ -353,23 +357,24 @@ class _Planner:
         inputs: Inputs,
         chosen: Mapping[str, str],
     ) -> tuple[dict[str, Given], dict[str, dict[str, Given]]]:
-        numbers = {
-            name: found
-            for name, value in inputs.items()
-            if name in declaration.inputs
-            and (found := self._limit_value(declaration.inputs[name], value, chosen)) is not None
-        }
+        def numbers(ports: Mapping[str, Port], given: Inputs) -> dict[str, Given]:
+            defaults = {
+                name: Plain(port.default)
+                for name, port in ports.items()
+                if port.default is not None
+            }
+            return {
+                name: found
+                for name, value in {**defaults, **given}.items()
+                if name in ports
+                and (found := self._limit_value(ports[name], value, chosen)) is not None
+            }
+
         given = _programs(inputs)
         inner = declaration.inputs[PROGRAMS].inputs or {} if given else {}
-        programs = {
-            name: {
-                key: found
-                for key, value in values.items()
-                if (found := self._limit_value(inner[key], value, chosen)) is not None
-            }
-            for name, values in given.items()
+        return numbers(declaration.inputs, inputs), {
+            name: numbers(inner, values) for name, values in given.items()
         }
-        return numbers, programs
 
     def _item_limits(
         self, resolved: ResolvedStep, inputs: Inputs, chosen: Mapping[str, str]
@@ -398,19 +403,19 @@ class _Planner:
         """The most any part of the input may hold, which is what an old
         reader of `max_size` still sees.
         """
-        entrant = self.task.entrant[name]
-        if entrant.type not in FILES:
+        contestant = self.task.contestant[name]
+        if contestant.type not in FILES:
             return 0
-        if entrant.part_details:
-            return max(size for _, size in entrant.part_details)
-        return entrant.form.max_size or DEFAULT_MAX_SIZE
+        if contestant.part_details:
+            return max(size for _, size in contestant.part_details)
+        return contestant.form.max_size or DEFAULT_MAX_SIZE
 
     def _part_details(self, name: str) -> tuple[PartDetails, ...] | None:
-        entrant = self.task.entrant[name]
-        if not entrant.part_details:
+        contestant = self.task.contestant[name]
+        if not contestant.part_details:
             return None
         return tuple(
-            PartDetails(title=title, max_size=size) for title, size in entrant.part_details
+            PartDetails(title=title, max_size=size) for title, size in contestant.part_details
         )
 
     # The steps the planner adds
@@ -455,18 +460,18 @@ class _Planner:
                     self._build(build, exec_, inputs, None)
         return problems
 
-    def _entrant_source(self, given: Mapping[str, Any]) -> bool:
-        """Whether a `program` the step gives reads an entrant input,
+    def _contestant_source(self, given: Mapping[str, Any]) -> bool:
+        """Whether a program the step gives reads a contestant input,
         directly or through an earlier step.
         """
         programs = given.get(PROGRAMS)
         held = programs.values() if isinstance(programs, dict) else ()
         sources = [
-            given.get(PROGRAM),
-            *(each.get(PROGRAM) for each in held if isinstance(each, dict)),
+            code_of(given),
+            *(code_of(each) for each in held if isinstance(each, dict)),
         ]
         return any(
-            (each.kind == "inputs" and each.name in self.entrant)
+            (each.kind == "inputs" and each.name in self.contestant)
             or (each.kind == "steps" and _READS[self.reading[each.name]][0])
             for each in _references_in(sources)
         )
@@ -505,14 +510,16 @@ class _Planner:
         found = _references_in([given.get(key) for key in BUILT])
         return PROGRAM in given and all(
             each.kind == "workflow"
-            or (each.kind == "inputs" and each.name not in self.entrant | self.repeated)
+            or (each.kind == "inputs" and each.name not in self.contestant | self.repeated)
             for each in found
         )
 
     def _build(
         self, step: str, exec_: PrimitiveDeclaration, inputs: Inputs, value: str | None
     ) -> None:
+        """`step`, which compiles the `program` of `inputs` and runs nothing."""
         named = {"value": {"name": value}} if value is not None else {}
+        inputs = {SOURCE if name == PROGRAM else name: each for name, each in inputs.items()}
         stepped, self.program_steps[step] = save_build(exec_, inputs, **named)
         assert stepped.limits is not None
         numbers, _ = self._limit_values(stepped, inputs, {})
@@ -666,7 +673,7 @@ class _Planner:
                     else item.limits["memory_mb"]
                     for item in items
                 )
-                for option in self.task.entrant[name].offered
+                for option in self.task.contestant[name].offered
             }
             for name in names
         }
@@ -754,7 +761,7 @@ class _Planner:
                 continue
             chain, beside = self._chain(tainted, None)
             why = "every run reads " + ", which reads ".join(f"`{step}`" for step in chain)
-            why += f", which runs the entrant's code beside {_words(beside)}"
+            why += f", which runs the contestant's code beside {_words(beside)}"
             why += _UNSHOWN.format(entry=entry)
             problems.append(
                 Problem(
@@ -767,15 +774,15 @@ class _Planner:
 
     def notes(self) -> list[str]:
         """For each value or group shown during the contest reading runs
-        whose own steps are tainted, that the entrant's code can signal a
+        whose own steps are tainted, that the contestant's code can signal a
         little about the hidden input through it.
         """
         found: list[str] = []
         for _, _, entry, runs in self._shown():
             example = next(
                 (
-                    (run.id, step.id)
-                    for run in self.task.runs
+                    (place, run, step.id)
+                    for place, run in enumerate(self.task.runs, start=1)
                     if run.id in runs
                     for step in self.workflow.steps
                     if self.classes[step.id] == "grading_per_run"
@@ -785,13 +792,13 @@ class _Planner:
             )
             if example is None:
                 continue
-            run_id, step_id = example
-            chain, beside = self._chain(step_id, run_id)
+            place, run, step_id = example
+            chain, beside = self._chain(step_id, run.id)
             found.append(
-                f"{entry} reads runs whose own steps run the entrant's code beside what entrants "
-                f"are not shown during the contest, such as `{chain[-1]}` beside "
-                f"{_words(beside)} in the run {run_id}, so the entrant's code can signal a "
-                f"little about it through what {entry} shows."
+                f"{entry} reads runs whose own steps run the contestant's code beside what "
+                f"contestants are not shown during the contest, such as `{chain[-1]}` beside "
+                f"{_words(beside)} in {run_name(place, key_json(run.key))}, so the "
+                f"contestant's code can signal a little about it through what {entry} shows."
             )
         return found
 
@@ -885,16 +892,16 @@ class _Planner:
                 steps[step.id] = RunStep.model_validate({**common, "items": items})
         return {**steps, **self.program_steps}
 
-    def entrant_entries(self) -> dict[str, EntrantEntry]:
+    def contestant_entries(self) -> dict[str, ContestantEntry]:
         return {
-            name: EntrantEntry(
+            name: ContestantEntry(
                 type=each.type,
                 options=each.options,
                 parts=each.parts,
                 max_size=self._largest(name) or None,
                 part_details=self._part_details(name),
             )
-            for name, each in sorted(self.task.entrant.items())
+            for name, each in sorted(self.task.contestant.items())
         }
 
     def reports(self) -> dict[str, ReportEntry]:

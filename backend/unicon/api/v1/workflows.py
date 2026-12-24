@@ -74,15 +74,18 @@ async def list_workflows(session: CurrentSession) -> list[WorkflowItem]:
 
 @router.post("/workflows/check", operation_id="checkWorkflow", summary="Check a request on its own")
 async def check_workflow(session: CurrentSession, body: CheckDefinition) -> Checked:
-    """Every problem a version of the request would be refused for, and the
-    pipes its links make. Nothing is written. Given `owner` and `name`, a
-    draft that would hold that workflow is refused.
+    """Every problem a version of the request would be refused for, or what
+    it most likely does by mistake when there is none, and the pipes its
+    links make. Nothing is written. Given `owner` and `name`, a draft that
+    would hold that workflow is refused.
     """
-    found = await workflows.check(
-        session, body.request, owner=body.owner, name=body.name, paths=body.paths
-    )
+    found, warned = [
+        await ask(session, body.request, owner=body.owner, name=body.name, paths=body.paths)
+        for ask in (workflows.check, workflows.warnings)
+    ]
     return Checked(
         problems=[DefinitionProblem(**problem) for problem in found],
+        warnings=[DefinitionProblem(**problem) for problem in warned],
         pipes=[
             Pipe.model_validate(pipe, from_attributes=True)
             for pipe in workflows.pipes(body.request)

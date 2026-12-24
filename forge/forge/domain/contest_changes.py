@@ -4,6 +4,7 @@ from datetime import datetime
 
 from forge.domain.definitions import ContestDefinition, Freeze
 from forge.domain.release import in_words
+from forge.domain.yaml_models import joined
 
 
 def _time(value: datetime | None) -> str:
@@ -22,6 +23,26 @@ def contest_changes(before: ContestDefinition, after: ContestDefinition) -> tupl
     changes: list[str] = []
     old_tasks = {entry.id: entry for entry in before.tasks}
     new_tasks = {entry.id: entry for entry in after.tasks}
+    if before.start != after.start:
+        changes.append(
+            f"The contest's start moves from {in_words(before.start)} to {in_words(after.start)}, "
+            "so the time of every submission is counted again."
+        )
+    if before.end != after.end:
+        kept = sorted(
+            name
+            for name, new in new_tasks.items()
+            if (old := old_tasks.get(name)) is not None
+            and not new.withdrawn
+            and before.closes_of(old) == after.closes_of(new)
+        )
+        own = ""
+        if kept:
+            keep = "keep their" if len(kept) > 1 else "keeps its"
+            own = f", but {joined(kept)} {keep} own close"
+        changes.append(
+            f"The contest's end moves from {in_words(before.end)} to {in_words(after.end)}{own}."
+        )
     for name in sorted(old_tasks.keys() | new_tasks.keys()):
         old, new = old_tasks.get(name), new_tasks.get(name)
         if old is None or new is None:

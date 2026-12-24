@@ -1,18 +1,26 @@
-import { memo, type ReactNode, type Ref } from 'react';
+import { memo, useState, type ReactNode, type Ref } from 'react';
 import {
   BaseEdge,
   Handle,
   Position,
   ReactFlow,
+  applyNodeChanges,
   type Edge,
   type EdgeProps,
   type Node,
   type ReactFlowProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useKept } from '@/lib/use-kept';
 import { BOX_PROPERTIES } from './box';
 import flow from './box.module.css';
 import { wirePath, type Point } from './graph';
+
+/** `nodes`, each with the size it was last measured at, as `sized` holds it. */
+function withSizes<N extends Node>(nodes: N[], sized: N[]): N[] {
+  const sizes = new Map(sized.map((node) => [node.id, node.measured]));
+  return nodes.map((node) => ({ ...node, measured: sizes.get(node.id) }));
+}
 
 /**
  * A graph at its actual size, never scaled, sliding sideways inside its
@@ -20,6 +28,9 @@ import { wirePath, type Point } from './graph';
  * that took it would trap the page under it. React Flow only draws and drags
  * here: where everything stands is worked out before, so its viewport is
  * fixed, with no zoom and no pan of its own, and no node can be dragged.
+ * It is given back the sizes it measures: a node that changes without one
+ * loses its pins and their wires until it is measured again, and a wire
+ * dropped meanwhile lands on nothing.
  */
 export function Canvas<N extends Node, E extends Edge>({
   width,
@@ -27,6 +38,7 @@ export function Canvas<N extends Node, E extends Edge>({
   pad,
   className,
   frame,
+  nodes,
   ...drawn
 }: {
   width: number;
@@ -36,7 +48,14 @@ export function Canvas<N extends Node, E extends Edge>({
   /** Of what holds the graph, inside the frame. */
   className?: string;
   frame?: Ref<HTMLDivElement>;
-} & Omit<ReactFlowProps<N, E>, 'width' | 'height' | 'className'>) {
+  nodes: N[];
+} & Omit<
+  ReactFlowProps<N, E>,
+  'width' | 'height' | 'className' | 'nodes' | 'onNodesChange'
+>) {
+  const [sized, setSized] = useState<N[]>([]);
+  // Kept where equal to the last draw, so React Flow draws again only what changed.
+  const kept = useKept(withSizes(nodes, sized));
   return (
     <div className={flow.frame} ref={frame} style={BOX_PROPERTIES}>
       <div
@@ -60,6 +79,10 @@ export function Canvas<N extends Node, E extends Edge>({
           autoPanOnConnect={false}
           autoPanOnNodeFocus={false}
           proOptions={PRO_OPTIONS}
+          nodes={kept}
+          onNodesChange={(changes) =>
+            setSized((last) => applyNodeChanges(changes, withSizes(nodes, last)))
+          }
           {...drawn}
         />
       </div>

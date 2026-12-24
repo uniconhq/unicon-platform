@@ -7,8 +7,10 @@ import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { HubCard } from '@/ui/HubCard';
 import { Chip } from '@/ui/Chip';
+import { LogText } from '@/ui/LogText';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { StatusBadge } from '@/ui/StatusBadge';
+import { keyLine, runTitle } from '@/ui/scored/scored-text';
 import { Group } from '@/ui/layout';
 import { taskSectionPath } from '@/lib/sections';
 import { formatExact } from '@/lib/exact';
@@ -26,6 +28,13 @@ import { Checklist, StatusBox, Summary, type Check } from '../shared/Status';
 import classes from './task.module.css';
 
 const TASK = '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}';
+
+/** A check's run by its row and what it is given: "Run 2 · 1.in · 1.ans". */
+function runName(run: CheckRun, at: number): string {
+  const given = keyLine(run.key);
+  const title = runTitle({ place: at + 1 });
+  return given === '' ? title : `${title} · ${given}`;
+}
 
 /** A failed check's run: its numbers, and its outcomes as badges. */
 function CheckRunParts({ run }: { run: CheckRun }) {
@@ -121,8 +130,8 @@ function NextStep({
       <>
         <BodyText>
           The last save has problems, so it was kept as a draft
-          {state.latest === null ? '' : ' and entrants are graded as before'}. Fix each
-          where it says, then save:
+          {state.latest === null ? '' : ' and contestants are graded as before'}. Fix
+          each where it says, then save:
         </BodyText>
         <DefinitionErrors
           errors={state.errors}
@@ -152,7 +161,7 @@ function NextStep({
         <BodyText>
           {state.latest === null
             ? 'The task is saved and has no problems, but it is not published yet.'
-            : 'The last save was kept as a draft, so entrants are graded as before.'}
+            : 'The last save was kept as a draft, so contestants are graded as before.'}
         </BodyText>
         {manager && (
           <Button
@@ -230,9 +239,9 @@ export function TaskStanding({
                         {check.failing.map((sentence) => (
                           <li key={sentence}>{sentence}</li>
                         ))}
-                        {check.runs.map((run) => (
+                        {check.runs.map((run, at) => (
                           <li key={run.id}>
-                            {run.id}: <CheckRunParts run={run} />
+                            {runName(run, at)}: <CheckRunParts run={run} />
                             {run.state !== null && (
                               <>
                                 {' '}
@@ -242,6 +251,18 @@ export function TaskStanding({
                           </li>
                         ))}
                       </ul>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {(task.latest?.failed_programs ?? []).length > 0 && (
+                <ul aria-label="Programs that do not compile">
+                  {(task.latest?.failed_programs ?? []).map(({ name, files, log }) => (
+                    <li key={name}>
+                      {name} does not compile ({files.join(', ')})
+                      {log !== '' && (
+                        <LogText title={`Compiler log of ${name}`} text={log} />
+                      )}
                     </li>
                   ))}
                 </ul>
