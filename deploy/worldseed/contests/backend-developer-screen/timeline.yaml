@@ -1,0 +1,22 @@
+org: northpier-hiring
+speed: 3
+contestants: [Amara, Bruno, Celine, Daichi, Edda, Farid]
+events:
+  - {at: "-0:10:00", manager: extend, who: Daichi, tasks: [shelf-labels, bracket-repair], by: "0:30:00"}
+  - {at: "0:20:00", who: Amara, submit: shelf-labels, program: letters.rs}
+  - {at: "0:26:00", who: Bruno, submit: shelf-labels, program: two_letters.py}
+  - {at: "0:35:00", who: Celine, submit: shelf-labels, program: letters.rb}
+  - {at: "0:50:00", who: Amara, submit: bracket-repair, program: only_counts.js}
+  - {at: "1:02:00", who: Farid, submit: shelf-labels, program: letters.rs}
+  - {at: "1:10:00", who: Celine, submit: bracket-repair, program: one_pass.js}
+  - {at: "1:25:00", who: Bruno, submit: bracket-repair, program: one_pass.js}
+  - {at: "1:40:00", who: Farid, submit: bracket-repair, program: only_counts.js}
+  - {at: "1:55:00", who: Celine, submit: bracket-repair, program: only_counts.js}
+  - {at: "2:10:00", who: Daichi, submit: shelf-labels, program: letters.rb}
+  - {at: "2:12:00", who: Bruno, submit: shelf-labels, program: letters.rb}
+  - {at: "2:20:00", who: Daichi, submit: bracket-repair, program: only_counts.js}
+  # Sent the same file as another candidate, down to the comments.
+  - {at: "2:45:00", manager: enter, who: Farid, task: shelf-labels, number: 1, value: replaced, mark: 0}
+looks:
+  - {look: Before the review, at: "2:40:00", leaderboard: candidates, as: organisers}
+  - {look: Final, at: "2:55:00", leaderboard: candidates, as: organisers}

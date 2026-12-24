@@ -1,0 +1,22 @@
+description: >-
+  Measures a file the contestant worked out on their own computer, such as a tour
+  or a table of predictions, with optilab/score@v1.
+inputs:
+  submitted: {type: file, title: Your file}
+  input: {type: file, title: Instance}
+  answer: {type: file, title: Answer file}
+  checker: {type: folder, title: Checker}
+
+steps:
+  - id: score
+    use: optilab/score@v1
+    with:
+      checker: ${{ inputs.checker }}
+      input: ${{ inputs.input }}
+      output: ${{ inputs.submitted }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.score.verdict }}", title: Allowed}
+  value: {from: "${{ steps.score.value }}", title: Value}
+  cost: {from: "${{ steps.score.cost }}", title: Cost}

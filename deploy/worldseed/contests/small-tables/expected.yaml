@@ -1,0 +1,89 @@
+working: ["Aisha's best feedback score is logistic.py's, level with Dana's same program, but Aisha hands forest.py
+    to the final phase and is right to: logistic.py crashes on the table with empty cells, which costs Dana a quarter.",
+  'Unicon cannot carry a submission from one phase to the next, so each hands in again. Chen leads the feedback
+    phase, sends forest.py to the final one, and is refused when they try to change it for support_vectors.py.',
+  Aisha and Chen send the same forest and share first. Emil never submits.]
+refused:
+- {at: 7d 8:00:00, who: Chen, task: final-phase, why: no submissions left}
+submissions:
+- who: Aisha
+  task: feedback-phase
+  number: 1
+  runs: valid x3
+  values: {score: 0.431111}
+- who: Ben
+  task: feedback-phase
+  number: 1
+  runs: valid x3
+  values: {score: 0.851111}
+- who: Aisha
+  task: feedback-phase
+  number: 2
+  runs: valid x3
+  values: {score: 0.933333}
+- who: Chen
+  task: feedback-phase
+  number: 1
+  runs: valid x3
+  values: {score: 0.935555}
+- who: Dana
+  task: feedback-phase
+  number: 1
+  runs: valid x3
+  values: {score: 0.933333}
+- who: Aisha
+  task: feedback-phase
+  number: 3
+  runs: valid x3
+  values: {score: 0.928889}
+- who: Dana
+  task: final-phase
+  number: 1
+  runs: valid, crashed, valid x2
+  values: {score: 0.558334}
+- who: Chen
+  task: final-phase
+  number: 1
+  runs: valid x4
+  values: {score: 0.845}
+- who: Aisha
+  task: final-phase
+  number: 1
+  runs: valid x4
+  values: {score: 0.845}
+- who: Ben
+  task: final-phase
+  number: 1
+  runs: valid x4
+  values: {score: 0.661667}
+leaderboards:
+- look: Feedback over
+  at: 6d 2:00:00
+  leaderboard: feedback
+  as: everyone
+  rows:
+  - {place: 1, who: Chen, score: 0.935555}
+  - {place: 2, who: Aisha, score: 0.933333}
+  - {place: 2, who: Dana, score: 0.933333}
+  - {place: 4, who: Ben, score: 0.851111}
+  - {place: null, who: Emil, score: null}
+- look: Final phase open
+  at: 7d 21:00:00
+  leaderboard: final
+  as: Chen
+  rows:
+  - {place: null, who: Aisha, score: null}
+  - {place: null, who: Ben, score: null}
+  - {place: null, who: Chen, score: null}
+  - {place: null, who: Dana, score: null}
+  - {place: null, who: Emil, score: null}
+- look: Final
+  at: 8d 8:00:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, score: 0.845}
+  - {place: 1, who: Chen, score: 0.845}
+  - {place: 3, who: Ben, score: 0.661667}
+  - {place: 4, who: Dana, score: 0.558334}
+  - {place: null, who: Emil, score: null}

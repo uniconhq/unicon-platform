@@ -1,0 +1,82 @@
+working: ["Cees's total.py passes too few small tests to have its speed looked at, although one of the two large
+    tests passes."]
+refused:
+- {at: 4d 1:00:00, who: Cees, task: best-stretch, why: closed}
+submissions:
+- who: Anouk
+  task: best-stretch
+  number: 1
+  runs: accepted, time_limit, accepted x2, time_limit
+  values: {correctness: 6, speed: 0, style_points: 1}
+- who: Bram
+  task: best-stretch
+  number: 1
+  runs: accepted x3, wrong_answer, accepted
+  values: {correctness: 4, speed: 3, style_points: 1}
+- who: Bram
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {correctness: 6, speed: 3, style_points: 1}
+- who: Anouk
+  task: best-stretch
+  number: 2
+  runs: accepted x5
+  values: {correctness: 6, speed: 3, style_points: 1}
+- who: Cees
+  task: counting-primes
+  number: 1
+  runs: accepted x4, time_limit
+  values: {correctness: 6, speed: 0, style_points: 1}
+- who: Cees
+  task: best-stretch
+  number: 1
+  runs: accepted x2, wrong_answer x3
+  values: {correctness: 2, speed: 0, style_points: 1}
+- who: Anouk
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {correctness: 6, speed: 3, style_points: 1}
+- who: Dina
+  task: best-stretch
+  number: 1
+  runs: accepted x5
+  values: {correctness: 6, speed: 3, style_points: 1}
+- who: Dina
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {correctness: 6, speed: 3, style_points: 1}
+- who: Anouk
+  task: counting-primes
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x3
+  values: {correctness: 1.5, speed: 0, style_points: 1}
+leaderboards:
+- look: Two days in
+  at: 2d 0:00:00
+  leaderboard: lab_grades
+  as: organisers
+  rows:
+  - {place: 1, who: Bram, lab: 9, stretch: 8, primes: 10}
+  - {place: 2, who: Anouk, lab: 5, stretch: 10, primes: 0}
+  - {place: 3, who: Cees, lab: 3.5, stretch: 0, primes: 7}
+  - {place: 4, who: Dina, lab: 0, stretch: 0, primes: 0}
+  - {place: 4, who: Evi, lab: 0, stretch: 0, primes: 0}
+- look: Final
+  at: 4d 3:00:00
+  leaderboard: lab_grades
+  as: organisers
+  rows:
+  - {place: 1, who: Dina, lab: 10, stretch: 10, primes: 10}
+  - {place: 2, who: Bram, lab: 9, stretch: 8, primes: 10}
+  - {place: 3, who: Anouk, lab: 6.25, stretch: 10, primes: 2.5}
+  - {place: 4, who: Cees, lab: 5, stretch: 3, primes: 7}
+  - {place: 5, who: Evi, lab: 0, stretch: 0, primes: 0}
+- look: Final to Cees
+  at: 4d 3:00:00
+  leaderboard: lab_grades
+  as: Cees
+  rows:
+  - {place: null, who: Cees, lab: 5, stretch: 3, primes: 7}

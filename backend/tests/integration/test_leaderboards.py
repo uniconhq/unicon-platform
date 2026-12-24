@@ -8,14 +8,16 @@ from datetime import timedelta
 from typing import Any
 
 import httpx
+import pytest
 from forge.testing import FakeAdapters, FakeClock
 
 from tests.integration.conftest import (
     CONTEST,
     ORIGIN,
     TASK,
-    entrant_of,
+    contestant_of,
     read,
+    run_contest,
     run_pipelines,
     sign_in_as,
     upload,
@@ -75,7 +77,7 @@ async def _settings(
 async def _graded(
     client: httpx.AsyncClient, fake: FakeAdapters, key: str, verdict: str = "accepted"
 ) -> None:
-    """A submission by the signed-in entrant, its pipeline run with its
+    """A submission by the signed-in contestant, its pipeline run with its
     one run judged `verdict`.
     """
     made = await upload(client, fake, f"print({key!r})\n".encode())
@@ -119,7 +121,7 @@ def _standings(carols: str, told: bool, organiser: bool = False) -> dict[str, An
         "rows": [
             {
                 "place": 1,
-                "entrant": {"id": carols, "name": "carol"},
+                "contestant": {"id": carols, "name": "carol"},
                 "cells": [
                     {
                         "column": "score",
@@ -142,7 +144,7 @@ def _standings(carols: str, told: bool, organiser: bool = False) -> dict[str, An
 async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    carols = await entrant_of(client)
+    carols = await contestant_of(client)
     await _settings(client, entered, SETTINGS)
     await _graded(client, entered, "key-0001-aaaa")
 
@@ -184,6 +186,47 @@ async def test_each_caller_reads_the_leaderboards_its_audience_lets_them(
     ]
     assert (other.status_code, other.json()["code"]) == (404, "not_found")
     assert organise.status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("visibility", "visitor", "stranger"),
+    [("everyone", 200, 200), ("signed-in", 404, 200), ("hidden", 404, 404)],
+)
+async def test_an_archived_contest_shows_its_leaderboard_to_nobody_it_kept_out(
+    client: httpx.AsyncClient,
+    entered: FakeAdapters,
+    visibility: str,
+    visitor: int,
+    stranger: int,
+) -> None:
+    await _settings(client, entered, SETTINGS)
+    await sign_in_as(client, entered, 7)
+    await run_contest(client, visibility=visibility)
+    settings = await read(client, f"{CONTEST}/files/contest.yaml")
+    archived = settings["content"].replace("state: published", "state: archived")
+    written = await client.put(
+        f"{CONTEST}/files/contest.yaml",
+        json={
+            "encoding": "utf-8",
+            "content": archived,
+            "token": settings["token"],
+            "confirm": True,
+        },
+        headers=ORIGIN,
+    )
+    assert written.status_code == 200, written.text
+
+    organiser = await client.get(LEADERBOARDS)
+    client.cookies.clear()
+    signed_out = await client.get(PUBLIC)
+    await sign_in_as(client, entered, 20)
+    own = await client.get(LEADERBOARDS)
+    entered.add_user(40, "stranger")
+    await sign_in_as(client, entered, 40)
+    other = await client.get(LEADERBOARDS)
+
+    assert (organiser.status_code, own.status_code) == (200, 200)
+    assert (signed_out.status_code, other.status_code) == (visitor, stranger)
 
 
 async def test_a_manager_of_the_contest_ends_its_freeze_early_asked_first(
@@ -230,10 +273,10 @@ async def test_a_manager_of_the_contest_ends_its_freeze_early_asked_first(
     assert (after_row["cells"][0]["number"], after_row["frozen"]) == ("1", 0)
 
 
-async def test_the_contest_home_carries_the_entrants_own_row_of_each_leaderboard(
+async def test_the_contest_home_carries_the_contestants_own_row_of_each_leaderboard(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    carols = await entrant_of(client)
+    carols = await contestant_of(client)
     await _settings(client, entered, SETTINGS)
     await _graded(client, entered, "key-0001-aaaa")
 
@@ -242,7 +285,7 @@ async def test_the_contest_home_carries_the_entrants_own_row_of_each_leaderboard
     assert home["standing"] == [_standings(carols, told=True)]
 
 
-async def test_an_entrant_marks_their_own_submissions_up_to_the_tasks_marks_until_their_close(
+async def test_a_contestant_marks_their_own_submissions_up_to_the_tasks_marks_until_their_close(
     client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
     await _settings(client, entered, MARKED, marks=1)
@@ -349,13 +392,13 @@ async def test_a_save_of_the_contests_settings_with_nothing_to_report_answers_no
 async def test_organisers_read_a_submission_scored_with_everything_filled_in(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    carols = await entrant_of(client)
+    carols = await contestant_of(client)
     await _graded(client, entered, "key-0001-aaaa")
     own = (await client.get(f"{TASK}/submissions/1")).json()["grading"]
-    refused = await client.get(ORGANISED, params={"entrant": carols})
+    refused = await client.get(ORGANISED, params={"contestant": carols})
     await sign_in_as(client, entered, 7)
 
-    seen = await client.get(ORGANISED, params={"entrant": carols})
+    seen = await client.get(ORGANISED, params={"contestant": carols})
 
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
     assert seen.status_code == 200, seen.text
@@ -391,16 +434,16 @@ async def test_organisers_read_a_submission_scored_with_everything_filled_in(
 async def test_organisers_pick_one_row_with_such_a_submission(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    carols = await entrant_of(client)
+    carols = await contestant_of(client)
     await _graded(client, entered, "key-0001-aaaa")
     await sign_in_as(client, entered, 7)
     nobody = "0192f4a4-7b7e-7000-8000-000000000001"
 
     answers = [
         await client.get(ORGANISED),
-        await client.get(ORGANISED, params={"entrant": "carol"}),
-        await client.get(ORGANISED, params={"entrant": nobody}),
-        await client.get(f"{TASK}/organise/submissions/2", params={"entrant": carols}),
+        await client.get(ORGANISED, params={"contestant": "carol"}),
+        await client.get(ORGANISED, params={"contestant": nobody}),
+        await client.get(f"{TASK}/organise/submissions/2", params={"contestant": carols}),
     ]
 
     assert [(answer.status_code, answer.json()["code"]) for answer in answers] == [

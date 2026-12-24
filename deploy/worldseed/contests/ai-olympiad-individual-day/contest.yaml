@@ -1,0 +1,50 @@
+name: Junior AI Olympiad 2026, Individual Day
+description: |
+  Six hours, two tasks, everyone alone. You hand in a program or notebook that we run.
+
+  Each task has data set A, whose raw score you see right away, and data set B, which decides and
+  stays hidden until the results are released. On Loom Faults, A is the run on 60 readings and B
+  the run on 140; on Small Tables, A is the average over three tables and B over four others.
+  Your latest submission to a task is the one that counts, not your best.
+
+  A raw score is then put on a scale from 0 to 100. On data set B,
+
+      points = 100 x (yours - baseline) / (top - baseline)
+
+  where top is the larger of 0.9 times our own solution's score and the best raw score among the
+  contestants' latest submissions. Points are rounded to two digits, halves up, and are never below
+  0. A run that gives no raw score counts as raw 0. Your result is the sum of both tasks, and equal
+  results share a place.
+
+  Loom Faults: baseline 0.333333, our solution 0.8. Small Tables: baseline 0.42, our solution 0.97.
+
+  We type in the best raw score among the contestants after the contest and before the release.
+start: "0:00:00"
+end: "6:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: loom-faults}
+  - {id: small-tables}
+leaderboards:
+  leaderboard_a:
+    title: Leaderboard A
+    audience: {who: contestants, rows: own}
+    columns:
+      loom: otherwise(latest(loom_faults).raw_a, 0)
+      tables: otherwise(latest(small_tables).raw_a, 0)
+      total: loom + tables
+    sort: [{total: desc}]
+    display: [{loom: {decimals: 4}}, {tables: {decimals: 4}}, {total: {decimals: 4}}]
+  results:
+    title: Results
+    audience: {who: everyone, rows: all}
+    columns:
+      loom: otherwise(latest(loom_faults).points, 0)
+      tables: otherwise(latest(small_tables).points, 0)
+      total: loom + tables
+    sort: [{total: desc}]
+    display: [{total: {decimals: 2}}, {loom: {decimals: 2}}, {tables: {decimals: 2}}]

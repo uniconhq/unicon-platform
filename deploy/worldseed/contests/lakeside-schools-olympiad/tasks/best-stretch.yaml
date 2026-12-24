@@ -1,0 +1,31 @@
+name: Best Stretch
+workflow: nusolympiad/batch@v1
+inputs:
+  code: {contestant: {label: Solution, max_size: 100KB}}
+  language: {contestant: {options: [cpp, python, java], default: cpp}}
+  checker: checker/
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    no_losses: {input: [tests/1.in, tests/2.in]}
+    short: {input: [tests/1.in, tests/3.in, tests/4.in]}
+    everything: {input: [tests/1.in, tests/2.in, tests/3.in, tests/4.in, tests/5.in]}
+  values:
+    s1: min(no_losses.score)
+    s2: min(short.score)
+    s3: min(everything.score)
+    total: 20 * s1 + 30 * s2 + 50 * s3
+  show:
+    always:
+      values: [s1, s2, s3, total]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer, verdict]}
+submissions: {max: 50, rate: {count: 1, per: 60}}

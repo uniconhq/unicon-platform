@@ -1,0 +1,4 @@
+dish: stew.py
+table: 12.5
+cook: python
+total: 18

@@ -1,0 +1,48 @@
+name: Practice Arena, Round 88
+description: |
+  Two hours, three problems, everyone on their own, under the rules of team contests with a smaller
+  penalty. A submission is right only when it passes every test, and you are told at once.
+
+  Rank is by problems solved, then by penalty. A problem you solved adds the minute of your first
+  right submission, counted from the start and rounded down, plus 10 minutes for each submission to
+  it before that one that compiled and was wrong. Problems you never solve add nothing. The same
+  number solved and the same penalty share a place. For each problem you solved, the standings also
+  show how many wrong submissions came before the right one, and what the problem added to your
+  penalty. Both are 0 for a problem you have not solved.
+
+  The standings at the end of the round are not final. For a quarter of an hour after it anybody, whether
+  they took part or not, may send the judges an input that breaks an accepted program. This is done
+  by message, since the site has no hacking of its own, and it earns and costs no points. The judges
+  add the inputs that broke something to the tests and run every submission again on all of them. A
+  submission that now fails counts as a wrong one from the moment it was made, so it can cost its
+  owner 10 minutes when a later one is right, or the whole problem when none is.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-7d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: balloons}
+  - {id: square-plaza}
+  - {id: hidden-summit}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      a_win: first(balloons, balloons.solved == 1)
+      a_tries: "if(a_win, count(balloons, balloons.compiled == 1 and balloons.solved == 0 and balloons.attempt < a_win.attempt), 0)"
+      a_time: "if(a_win, floor(a_win.seconds / 60) + 10 * a_tries, 0)"
+      b_win: first(square_plaza, square_plaza.solved == 1)
+      b_tries: "if(b_win, count(square_plaza, square_plaza.compiled == 1 and square_plaza.solved == 0 and square_plaza.attempt < b_win.attempt), 0)"
+      b_time: "if(b_win, floor(b_win.seconds / 60) + 10 * b_tries, 0)"
+      c_win: first(hidden_summit, hidden_summit.solved == 1)
+      c_tries: "if(c_win, count(hidden_summit, hidden_summit.compiled == 1 and hidden_summit.solved == 0 and hidden_summit.attempt < c_win.attempt), 0)"
+      c_time: "if(c_win, floor(c_win.seconds / 60) + 10 * c_tries, 0)"
+      solved: if(a_win, 1, 0) + if(b_win, 1, 0) + if(c_win, 1, 0)
+      penalty: a_time + b_time + c_time
+    sort: [{solved: desc}, {penalty: asc}]
+    display: [solved, penalty, a_tries, a_time, b_tries, b_time, c_tries, c_time]

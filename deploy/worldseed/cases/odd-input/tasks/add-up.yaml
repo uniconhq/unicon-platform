@@ -1,0 +1,19 @@
+name: Add Up
+workflow: testbench/any-language@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 256KB}}
+  language: {contestant: {label: Language}}
+  time_limit: 10
+  memory_limit: 256
+runs:
+  - {input: tests/1.in, answer: tests/1.ans}
+scoring:
+  values:
+    score: sum(all.score)
+  show:
+    always:
+      values: [score]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [input, verdict, ended]}
+submissions: {max: 100, rate: {count: 10, per: 30}}

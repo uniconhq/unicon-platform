@@ -1,0 +1,28 @@
+description: >-
+  Measures one output with the task's checker: is it allowed, and how good is
+  it, as a number with no limit. Use `value` for a task where more is better
+  and `cost` where less is; the other stays empty.
+inputs:
+  checker: {type: folder, title: Checker, help: A Python folder with check.py at its top.}
+  input: {type: file, title: Test input}
+  output: {type: folder, title: Contestant's output}
+  answer: {type: file, title: Answer file}
+
+steps:
+  - id: measure
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.checker }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 10
+      memory_limit: 512
+      data:
+        input: ${{ inputs.input }}
+        output: ${{ inputs.output }}
+        answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.measure.verdict }}", title: Allowed}
+  value: {from: "${{ steps.measure.value }}", title: Value}
+  cost: {from: "${{ steps.measure.cost }}", title: Cost}

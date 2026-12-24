@@ -1,0 +1,117 @@
+working: ["Frozen: Crane Fold's last circuits are one frozen submission, so 25 still shows for majority. Opened,
+    they are 12 and 10.", 'Circuits at the end, points per problem: Bearly Typed 3 + 3 + 2 = 8 and Alpaca Lambda
+    2 + 2 + 4 = 8, so both have three teams below them.']
+refused:
+- {at: 3d 0:30:00, who: Duck Typists, task: small-circuits, why: closed}
+submissions:
+- who: Alpaca Lambda
+  task: parcel-vans
+  number: 1
+  runs: valid x3
+  values: {small: 27, medium: 1248, large: 6124}
+- who: Bearly Typed
+  task: parcel-vans
+  number: 1
+  runs: valid x2, skipped
+  values: {small: 23, medium: 1431, large: null}
+- who: Alpaca Lambda
+  task: small-circuits
+  number: 1
+  runs: valid x3
+  values: {majority: 18, adder: 13, two_of_four: 11}
+- who: Crane Fold
+  task: parcel-vans
+  number: 1
+  runs: invalid, skipped, valid
+  values: {small: null, medium: null, large: 4041}
+- who: Bearly Typed
+  task: small-circuits
+  number: 1
+  runs: valid, skipped x2
+  values: {majority: 12, adder: null, two_of_four: null}
+- who: Duck Typists
+  task: small-circuits
+  number: 1
+  runs: valid x3
+  values: {majority: 53, adder: 46, two_of_four: 21}
+- who: Alpaca Lambda
+  task: parcel-vans
+  number: 2
+  runs: skipped, valid x2
+  values: {small: null, medium: 431, large: 9801}
+- who: Bearly Typed
+  task: parcel-vans
+  number: 2
+  runs: valid, skipped, valid
+  values: {small: 27, medium: null, large: 9801}
+- who: Bearly Typed
+  task: small-circuits
+  number: 2
+  runs: skipped, valid x2
+  values: {majority: null, adder: 10, two_of_four: 23}
+- who: Duck Typists
+  task: parcel-vans
+  number: 1
+  runs: valid x2, skipped
+  values: {small: 27, medium: 431, large: null}
+- who: Crane Fold
+  task: small-circuits
+  number: 1
+  runs: valid, skipped x2
+  values: {majority: 25, adder: null, two_of_four: null}
+- who: Crane Fold
+  task: small-circuits
+  number: 2
+  runs: valid x2, skipped
+  values: {majority: 12, adder: 10, two_of_four: null}
+leaderboards:
+- look: Lightning round
+  at: 1d 5:00:00
+  leaderboard: lightning
+  as: everyone
+  rows:
+  - {place: 1, who: Alpaca Lambda, score: 8, vans: 4, circuits: 4}
+  - {place: 2, who: Bearly Typed, score: 6, vans: 3, circuits: 3}
+  - {place: 3, who: Crane Fold, score: 2, vans: 2, circuits: 0}
+  - {place: 4, who: Duck Typists, score: 0, vans: 0, circuits: 0}
+  - {place: 4, who: Eel Eval, score: 0, vans: 0, circuits: 0}
+- look: Frozen
+  at: 2d 23:30:00
+  leaderboard: live
+  as: everyone
+  rows:
+  - {place: null, who: Alpaca Lambda, small: 27, medium: 1248, large: 9801, majority: 18, adder: 13, 
+      two_of_four: 11, frozen: null}
+  - {place: null, who: Bearly Typed, small: 27, medium: 1431, large: 9801, majority: 12, adder: 10, 
+      two_of_four: 23, frozen: null}
+  - {place: null, who: Crane Fold, small: null, medium: null, large: 4041, majority: 25, adder: null, 
+      two_of_four: null, frozen: 1}
+  - {place: null, who: Duck Typists, small: 27, medium: 431, large: null, majority: 53, adder: 46, two_of_four: 
+      21, frozen: null}
+  - {place: null, who: Eel Eval, small: null, medium: null, large: null, majority: null, adder: null, 
+      two_of_four: null, frozen: null}
+- look: Results open
+  at: 3d 6:00:00
+  leaderboard: live
+  as: everyone
+  rows:
+  - {place: null, who: Alpaca Lambda, small: 27, medium: 1248, large: 9801, majority: 18, adder: 13, 
+      two_of_four: 11, frozen: null}
+  - {place: null, who: Bearly Typed, small: 27, medium: 1431, large: 9801, majority: 12, adder: 10, 
+      two_of_four: 23, frozen: null}
+  - {place: null, who: Crane Fold, small: null, medium: null, large: 4041, majority: 12, adder: 10, 
+      two_of_four: null, frozen: null}
+  - {place: null, who: Duck Typists, small: 27, medium: 431, large: null, majority: 53, adder: 46, two_of_four: 
+      21, frozen: null}
+  - {place: null, who: Eel Eval, small: null, medium: null, large: null, majority: null, adder: null, 
+      two_of_four: null, frozen: null}
+- look: Final
+  at: 3d 6:00:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Bearly Typed, score: 7, vans: 4, circuits: 3}
+  - {place: 2, who: Alpaca Lambda, score: 6, vans: 3, circuits: 3}
+  - {place: 3, who: Crane Fold, score: 3, vans: 1, circuits: 2}
+  - {place: 3, who: Duck Typists, score: 3, vans: 2, circuits: 1}
+  - {place: 5, who: Eel Eval, score: 0, vans: 0, circuits: 0}

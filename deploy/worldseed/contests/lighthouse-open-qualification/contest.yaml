@@ -1,0 +1,77 @@
+name: Lighthouse Open 2026, Qualification Round
+description: |
+  Three hours, two problems, everyone on their own. Each problem has two test sets, and a set's
+  points are earned only when every case in it is right. Set 1 is visible: you are told at once
+  whether you passed it. Set 2 is hidden: nobody is told until the round is over. Mirror Numbers
+  gives 7 points for its visible set and 13 for its hidden one, Gift Pairs 10 and 20. The example in
+  the statement is judged with the visible set. A hidden set counts only for a submission that also
+  passed the visible one.
+
+  You may submit again. Of the submissions that passed a problem's visible set, only the latest can
+  earn its hidden set, so sending a worse program after a good one can lose you points. The visible
+  set's points stay once earned.
+
+  Rank is by points, then by time. On each problem one submission sets your time: the latest that
+  passed the visible set when it also passed the hidden one, and otherwise the first that passed the
+  visible set. Your time is the later of the two problems' minutes, counted from the start and
+  rounded down, plus 4 minutes for each submission before the one that sets the time that compiled
+  and failed the visible set. A problem with no points adds nothing. The same points and time share
+  a place.
+
+  During the round the standings hold visible sets only, as if there were no hidden ones. The final
+  standings open to everyone when the round ends.
+start: "0:00:00"
+end: "3:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-21d 0:00:00"
+  closes: "2:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: mirror-numbers}
+  - {id: gift-pairs}
+leaderboards:
+  visible_sets:
+    title: Standings, visible sets
+    audience: {who: everyone, rows: all}
+    columns:
+      m_seen: first(mirror_numbers, mirror_numbers.visible > 0)
+      m_at: otherwise(m_seen.attempt, 0)
+      m_minute: otherwise(floor(m_seen.seconds / 60), 0)
+      m: otherwise(m_seen.visible, 0)
+      m_wrong: count(mirror_numbers, mirror_numbers.compiled == 1 and mirror_numbers.visible == 0 and mirror_numbers.attempt < m_at)
+      g_seen: first(gift_pairs, gift_pairs.visible > 0)
+      g_at: otherwise(g_seen.attempt, 0)
+      g_minute: otherwise(floor(g_seen.seconds / 60), 0)
+      g: otherwise(g_seen.visible, 0)
+      g_wrong: count(gift_pairs, gift_pairs.compiled == 1 and gift_pairs.visible == 0 and gift_pairs.attempt < g_at)
+      points: m + g
+      wrong: m_wrong + g_wrong
+      time: max(m_minute, g_minute) + 4 * wrong
+    sort: [{points: desc}, {time: asc}]
+    display: [points, time, wrong, m, g]
+  final:
+    title: Final standings
+    audience: {who: everyone, rows: all}
+    columns:
+      m_seen: first(mirror_numbers, mirror_numbers.visible > 0)
+      m_last: latest(mirror_numbers, mirror_numbers.visible > 0)
+      m_hidden: otherwise(m_last.hidden, 0)
+      m_at: if(m_hidden > 0, m_last.attempt, otherwise(m_seen.attempt, 0))
+      m_minute: if(m_hidden > 0, floor(m_last.seconds / 60), otherwise(floor(m_seen.seconds / 60), 0))
+      m: otherwise(m_seen.visible, 0) + m_hidden
+      m_wrong: count(mirror_numbers, mirror_numbers.compiled == 1 and mirror_numbers.visible == 0 and mirror_numbers.attempt < m_at)
+      g_seen: first(gift_pairs, gift_pairs.visible > 0)
+      g_last: latest(gift_pairs, gift_pairs.visible > 0)
+      g_hidden: otherwise(g_last.hidden, 0)
+      g_at: if(g_hidden > 0, g_last.attempt, otherwise(g_seen.attempt, 0))
+      g_minute: if(g_hidden > 0, floor(g_last.seconds / 60), otherwise(floor(g_seen.seconds / 60), 0))
+      g: otherwise(g_seen.visible, 0) + g_hidden
+      g_wrong: count(gift_pairs, gift_pairs.compiled == 1 and gift_pairs.visible == 0 and gift_pairs.attempt < g_at)
+      points: m + g
+      wrong: m_wrong + g_wrong
+      time: max(m_minute, g_minute) + 4 * wrong
+    sort: [{points: desc}, {time: asc}]
+    display: [points, time, wrong, m, g]

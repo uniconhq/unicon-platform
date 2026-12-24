@@ -1,0 +1,100 @@
+working: ["Bjorn's Even Split is right but leaves a space after the last number, which the statement allows and
+    the first checker cannot read: 0 before the repair and 100 after it.", "Carys has 68 on Expedition Pack and
+    points on both others, and the least of the three is left out. Astrid's second Best Stretch is worse than the
+    first and changes nothing.", 'Astrid and Dmitri each have two problems complete, 200, and share first.']
+refused:
+- {at: 4:02:00, who: Carys, task: even-split, why: closed}
+submissions:
+- who: Astrid
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {points: 100}
+- who: Bjorn
+  task: even-split
+  number: 1
+  runs: accepted x9
+  values: {points: 100}
+- who: Astrid
+  task: even-split
+  number: 1
+  runs: accepted x9
+  values: {points: 100}
+- who: Carys
+  task: even-split
+  number: 1
+  runs: accepted x3, wrong_answer, accepted, wrong_answer x4
+  values: {points: 24}
+- who: Bjorn
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {points: 20}
+- who: Dmitri
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {points: 100}
+- who: Carys
+  task: expedition-pack
+  number: 1
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {points: 68}
+- who: Dmitri
+  task: even-split
+  number: 1
+  runs: accepted x9
+  values: {points: 100}
+- who: Bjorn
+  task: expedition-pack
+  number: 1
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {points: 62.4}
+- who: Carys
+  task: best-stretch
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {points: 20}
+- who: Astrid
+  task: best-stretch
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {points: 20}
+leaderboards:
+- look: Before the repair
+  at: 2:10:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Astrid, total: 200, split: 100, pack: 0, stretch: 100}
+  - {place: 2, who: Dmitri, total: 100, split: 0, pack: 100, stretch: 0}
+  - {place: 3, who: Carys, total: 92, split: 24, pack: 68, stretch: 0}
+  - {place: 4, who: Bjorn, total: 20, split: 0, pack: 0, stretch: 20}
+  - {place: 5, who: Elin, total: 0, split: 0, pack: 0, stretch: 0}
+- look: After the repair
+  at: 2:35:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Astrid, total: 200, split: 100, pack: 0, stretch: 100}
+  - {place: 2, who: Bjorn, total: 120, split: 100, pack: 0, stretch: 20}
+  - {place: 3, who: Dmitri, total: 100, split: 0, pack: 100, stretch: 0}
+  - {place: 4, who: Carys, total: 92, split: 24, pack: 68, stretch: 0}
+  - {place: 5, who: Elin, total: 0, split: 0, pack: 0, stretch: 0}
+- look: Final
+  at: 4:15:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Astrid, total: 200, split: 100, pack: 0, stretch: 100}
+  - {place: 1, who: Dmitri, total: 200, split: 100, pack: 100, stretch: 0}
+  - {place: 3, who: Bjorn, total: 162.4, split: 100, pack: 62.4, stretch: 20}
+  - {place: 4, who: Carys, total: 92, split: 24, pack: 68, stretch: 20}
+  - {place: 5, who: Elin, total: 0, split: 0, pack: 0, stretch: 0}
+checker_failure:
+  submission: {who: Bjorn, task: even-split, number: 1}
+  Bjorn sees before the repair: 0 points; every test ended finished, with no verdict and no score, and nothing
+    of the checker or its message
+  organisers see before the repair: the same tests with the values error of the checker, the step run-checker 
+    of judgekit/check inside judgekit/special, and its ValueError for the empty word
+  after the repair: accepted on every test, 100 points

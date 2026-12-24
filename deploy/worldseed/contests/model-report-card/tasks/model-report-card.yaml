@@ -1,0 +1,44 @@
+name: Model Report Card
+workflow: optilab/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your model's answers
+      max_size: 64KB
+      parts:
+        - {title: Arithmetic, max_size: 32KB}
+        - {title: Sentiment, max_size: 32KB}
+        - {title: Words, max_size: 64KB}
+  checker: checker/
+runs:
+  - {input: public/arithmetic.csv, answer: answers/arithmetic.csv, submitted: 1}
+  - {input: public/sentiment.csv, answer: answers/sentiment.csv, submitted: 2}
+  - {input: public/words.csv, answer: answers/words.csv, submitted: 3}
+scoring:
+  groups:
+    arithmetic: {submitted: 1}
+    sentiment: {submitted: 2}
+    words: {submitted: 3}
+  values:
+    arithmetic_accuracy: max(arithmetic.value)
+    sentiment_accuracy: max(sentiment.value)
+    words_accuracy: max(words.value)
+    mean_accuracy: "sum(all.value, missing: skip) / count(all, all.value >= 0, missing: skip)"
+    arithmetic_calibration: max(arithmetic.cost)
+    sentiment_calibration: max(sentiment.cost)
+    words_calibration: max(words.cost)
+    accuracy_win_rate: "entered(at_least: 0, at_most: 1)"
+    calibration_win_rate: "entered(at_least: 0, at_most: 1)"
+  show:
+    always:
+      values:
+        - arithmetic_accuracy
+        - sentiment_accuracy
+        - words_accuracy
+        - mean_accuracy
+        - arithmetic_calibration
+        - sentiment_calibration
+        - words_calibration
+        - accuracy_win_rate
+        - calibration_win_rate
+submissions: {max: 5, rate: {count: 1, per: 60}}

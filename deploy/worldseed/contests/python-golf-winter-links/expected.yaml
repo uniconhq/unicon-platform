@@ -1,0 +1,103 @@
+working: ["Cato's walrus.py prints 0.0 for a day with one bus, so its 91 bytes count for nothing until one_loop.py's
+    96.", "Birdie's packed programs hold two letters in one character: 73 and 64 characters win that leaderboard,
+    but at 169 and 142 bytes the plain ones still count for bytes.", Cato and Divya hold the same two lengths 
+    and share a place on both.]
+refused:
+- {at: 3d 1:00:00, who: Eero, task: bus-gaps, why: closed}
+submissions:
+- who: Birdie
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 98, chars: 98}
+- who: Cato
+  task: bus-gaps
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2, wrong_answer
+  values: {solved: 0, bytes: 91, chars: 91}
+- who: Birdie
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 84, chars: 84}
+- who: Cato
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 78, chars: 78}
+- who: Divya
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 96, chars: 96}
+- who: Cato
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, bytes: 96, chars: 96}
+- who: Divya
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 78, chars: 78}
+- who: Birdie
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, bytes: 169, chars: 73}
+- who: Birdie
+  task: shelf-labels
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, bytes: 142, chars: 64}
+- who: Eero
+  task: shelf-labels
+  number: 1
+  runs: accepted x5, wrong_answer x2
+  values: {solved: 0, bytes: 162, chars: 162}
+- who: Eero
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, bytes: 129, chars: 129}
+leaderboards:
+- look: Bytes at half time
+  at: 1d 20:00:00
+  leaderboard: bytes_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Cato, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 2, who: Birdie, total: 1908.163265, bus_gaps_points: 979.591837, shelf_labels_points: 928.571429}
+  - {place: 3, who: Divya, total: 1000, bus_gaps_points: 1000, shelf_labels_points: 0}
+  - {place: 4, who: Eero, total: 0, bus_gaps_points: 0, shelf_labels_points: 0}
+  - {place: 4, who: Fenn, total: 0, bus_gaps_points: 0, shelf_labels_points: 0}
+- look: Characters at the end
+  at: 3d 2:00:00
+  leaderboard: chars_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Birdie, total: 2533.818493, bus_gaps_points: 1315.068493, shelf_labels_points: 1218.75}
+  - {place: 2, who: Cato, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 2, who: Divya, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 4, who: Eero, total: 744.186047, bus_gaps_points: 744.186047, shelf_labels_points: 0}
+  - {place: 5, who: Fenn, total: 0, bus_gaps_points: 0, shelf_labels_points: 0}
+- look: Final bytes
+  at: 3d 10:00:00
+  leaderboard: bytes_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Cato, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 1, who: Divya, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 3, who: Birdie, total: 1908.163265, bus_gaps_points: 979.591837, shelf_labels_points: 928.571429}
+  - {place: 4, who: Eero, total: 744.186047, bus_gaps_points: 744.186047, shelf_labels_points: 0}
+  - {place: 5, who: Fenn, total: 0, bus_gaps_points: 0, shelf_labels_points: 0}
+- look: Final characters
+  at: 3d 10:00:00
+  leaderboard: chars_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Birdie, total: 2000, bus_gaps_points: 1000, shelf_labels_points: 1000}
+  - {place: 2, who: Cato, total: 1580.929487, bus_gaps_points: 760.416667, shelf_labels_points: 820.512821}
+  - {place: 2, who: Divya, total: 1580.929487, bus_gaps_points: 760.416667, shelf_labels_points: 820.512821}
+  - {place: 4, who: Eero, total: 565.891473, bus_gaps_points: 565.891473, shelf_labels_points: 0}
+  - {place: 5, who: Fenn, total: 0, bus_gaps_points: 0, shelf_labels_points: 0}

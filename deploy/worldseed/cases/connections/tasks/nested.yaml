@@ -1,0 +1,11 @@
+name: Workflows Inside Workflows
+workflow: wiring/outer@v1
+inputs:
+  page: {contestant: {label: Page, max_size: 10KB}}
+scoring:
+  values:
+    words: max(all.stamped_words) - max(all.plain_words)
+  show:
+    always:
+      values: [words]
+      outputs: [last_word, same, stamped_words, plain_words, letters, stamped_mark, plain_mark]

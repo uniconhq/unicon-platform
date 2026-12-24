@@ -1,0 +1,45 @@
+name: Python Golf, Winter Links
+description: |
+  Three days, two holes, Python only. A solution counts when it passes every test, and then the
+  shorter it is the better. Length is counted twice, in bytes and in characters, and each has a
+  leaderboard of its own. A new line at the very end of the file is not counted.
+
+  On each hole and each leaderboard your shortest solution counts, so you may want one with few
+  bytes and another with few characters. It scores 1000 times the shortest length anyone has,
+  divided by yours: the shortest gets 1000 points and one twice as long 500. A hole you have not
+  solved scores 0. Your score is the sum over the holes; equal scores share a place, and time is
+  not used.
+
+  The shortest lengths are typed in by us. We start from our own solutions (Bus Gaps 98 bytes and
+  98 characters, Shelf Labels 84 and 84), put in the players' shortest once during the contest and
+  once more after the end. In between, points are counted from the lengths typed in last, so a new
+  record can stand above 1000 for a while.
+start: "0:00:00"
+end: "3d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: bus-gaps}
+  - {id: shelf-labels}
+leaderboards:
+  bytes_leaderboard:
+    title: Bytes
+    audience: {who: everyone, rows: all}
+    columns:
+      bus_gaps_points: otherwise(max(bus_gaps.byte_points), 0)
+      shelf_labels_points: otherwise(max(shelf_labels.byte_points), 0)
+      total: bus_gaps_points + shelf_labels_points
+    sort: [{total: desc}]
+    display: [{total: {decimals: 1}}, {bus_gaps_points: {decimals: 1}}, {shelf_labels_points: {decimals: 1}}]
+  chars_leaderboard:
+    title: Characters
+    audience: {who: everyone, rows: all}
+    columns:
+      bus_gaps_points: otherwise(max(bus_gaps.char_points), 0)
+      shelf_labels_points: otherwise(max(shelf_labels.char_points), 0)
+      total: bus_gaps_points + shelf_labels_points
+    sort: [{total: desc}]
+    display: [{total: {decimals: 1}}, {bus_gaps_points: {decimals: 1}}, {shelf_labels_points: {decimals: 1}}]

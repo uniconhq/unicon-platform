@@ -1,0 +1,33 @@
+name: Lakeside Schools Olympiad, Final
+description: |
+  Five hours, two tasks of 100 points each, everyone alone. The rules are the IOI's of 2013 to 2016.
+
+  Every submission is graded in full at once and you see its points on each subtask. A subtask is
+  worth its points times the result on its weakest test. Best Stretch has three: tests 1 and 2 for
+  20 points, tests 1, 3 and 4 for 30, and all five for 50. Expedition Pack has two: tests 1 and 2 for
+  40, and tests 3 and 4 for 60.
+
+  Your score on a task is that of your best single submission. Points from different submissions
+  are never added up: to get 100, one program has to solve every subtask. Your total is the sum
+  of both tasks. Equal totals share a rank, and time is not used. The ranking is public throughout.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - invite: {approval: auto}
+    - signup: {name: Host school, domains: [lakeside.edu], approval: manual}
+tasks:
+  - {id: best-stretch}
+  - {id: expedition-pack}
+leaderboards:
+  ranking:
+    title: Ranking
+    audience: {who: everyone, rows: all}
+    columns:
+      stretch: otherwise(max(best_stretch.total), 0)
+      pack: otherwise(max(expedition_pack.total), 0)
+      total: stretch + pack
+    sort: [{total: desc}]
+    display: [stretch, {pack: {decimals: 2}}, {total: {decimals: 2}}]

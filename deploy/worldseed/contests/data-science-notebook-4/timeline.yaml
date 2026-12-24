@@ -1,0 +1,20 @@
+org: classroom
+speed: 180
+contestants: [Hana, Ivo, Juno, Kamal, Lena]
+events:
+  - {at: "2d 5:00:00", who: Hana, submit: river-temperatures, program: counts_part_days.ipynb}
+  - {at: "3d 14:00:00", who: Ivo, submit: river-temperatures, program: all_right.ipynb}
+  - {at: "4d 9:00:00", who: Hana, submit: river-temperatures, program: all_right.ipynb}
+  - {at: "5d 11:00:00", who: Juno, submit: river-temperatures, program: never_stops.ipynb}
+  - {at: "5d 20:00:00", who: Kamal, submit: river-temperatures, program: spell_at_the_end.ipynb}
+  - {at: "6d 8:00:00", who: Ivo, submit: river-temperatures, program: one_cell_fails.ipynb}
+  - {at: "7d 2:00:00", who: Juno, submit: river-temperatures, program: all_right.ipynb}
+  - {at: "7d 4:00:00", manager: enter, who: Hana, task: river-temperatures, number: 2, value: written, mark: 3}
+  - {at: "7d 5:00:00", manager: enter, who: Ivo, task: river-temperatures, number: 2, value: written, mark: 0.5}
+  - {at: "7d 6:00:00", manager: enter, who: Juno, task: river-temperatures, number: 1, value: written, mark: 0.5}
+  - {at: "7d 7:00:00", manager: enter, who: Kamal, task: river-temperatures, number: 1, value: written, mark: 3}
+  - {at: "7d 10:00:00", manager: release, task: river-temperatures}
+looks:
+  - {look: Tests only, at: "7d 3:00:00", leaderboard: grades, as: organisers}
+  - {look: Returned, at: "7d 14:00:00", leaderboard: grades, as: organisers}
+  - {look: Returned to Ivo, at: "7d 14:00:00", leaderboard: grades, as: Ivo}

@@ -1,0 +1,25 @@
+org: nusolympiad
+speed: 5
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "0:20:00", who: Ben, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:30:00", who: Aisha, submit: best-stretch, program: total.py}
+  - {at: "0:45:00", who: Chen, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:50:00", who: Chen, mark: best-stretch, numbers: [1]}
+  - {at: "1:10:00", who: Aisha, submit: best-stretch, program: every_pair.py}
+  - {at: "1:15:00", who: Aisha, mark: best-stretch, numbers: [1, 2]}
+  - {at: "1:30:00", who: Ben, submit: expedition-pack, program: best.py}
+  - {at: "1:50:00", who: Dana, submit: expedition-pack, program: lightest.py}
+  - {at: "2:05:00", who: Aisha, submit: expedition-pack, program: best.py}
+  - {at: "2:30:00", who: Chen, submit: best-stretch, program: total.py}
+  - {at: "2:50:00", who: Aisha, submit: best-stretch, program: off_the_end.py}
+  - {at: "3:20:00", who: Dana, submit: expedition-pack, program: everything.py}
+  - {at: "3:25:00", who: Dana, mark: expedition-pack, numbers: [1]}
+  - {at: "3:50:00", who: Ben, submit: best-stretch, program: total.py}
+  - {at: "4:05:00", who: Farah, submit: best-stretch, program: total.py}
+  - {at: "4:15:00", who: Farah, submit: expedition-pack, program: best.py}
+  - {at: "4:30:00", who: Chen, submit: expedition-pack, program: most_valuable.py}
+  - {at: "5:02:00", who: Ben, submit: best-stretch, program: one_pass.cpp}
+looks:
+  - {look: During, at: "4:45:00", leaderboard: ranking, as: organisers}
+  - {look: Final, at: "5:15:00", leaderboard: ranking, as: everyone}

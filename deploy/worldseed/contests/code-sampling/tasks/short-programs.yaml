@@ -1,0 +1,53 @@
+name: Short Programs
+workflow: evalworks/sample@v1
+inputs:
+  code:
+    contestant:
+      label: Your model's programs
+      max_size: 8KB
+      parts:
+        - {title: "Digit sum, sample 1", max_size: 8KB}
+        - {title: "Digit sum, sample 2", max_size: 8KB}
+        - {title: "Digit sum, sample 3", max_size: 8KB}
+        - {title: "Digit sum, sample 4", max_size: 8KB}
+        - {title: "Run lengths, sample 1", max_size: 8KB}
+        - {title: "Run lengths, sample 2", max_size: 8KB}
+        - {title: "Run lengths, sample 3", max_size: 8KB}
+        - {title: "Run lengths, sample 4", max_size: 8KB}
+        - {title: "Brackets, sample 1", max_size: 8KB}
+        - {title: "Brackets, sample 2", max_size: 8KB}
+        - {title: "Brackets, sample 3", max_size: 8KB}
+        - {title: "Brackets, sample 4", max_size: 8KB}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: tests/digit-sum.in, answer: tests/digit-sum.ans, code: 1}
+  - {input: tests/digit-sum.in, answer: tests/digit-sum.ans, code: 2}
+  - {input: tests/digit-sum.in, answer: tests/digit-sum.ans, code: 3}
+  - {input: tests/digit-sum.in, answer: tests/digit-sum.ans, code: 4}
+  - {input: tests/run-lengths.in, answer: tests/run-lengths.ans, code: 5}
+  - {input: tests/run-lengths.in, answer: tests/run-lengths.ans, code: 6}
+  - {input: tests/run-lengths.in, answer: tests/run-lengths.ans, code: 7}
+  - {input: tests/run-lengths.in, answer: tests/run-lengths.ans, code: 8}
+  - {input: tests/brackets.in, answer: tests/brackets.ans, code: 9}
+  - {input: tests/brackets.in, answer: tests/brackets.ans, code: 10}
+  - {input: tests/brackets.in, answer: tests/brackets.ans, code: 11}
+  - {input: tests/brackets.in, answer: tests/brackets.ans, code: 12}
+scoring:
+  groups:
+    digit_sum: {input: tests/digit-sum.in}
+    run_lengths: {input: tests/run-lengths.in}
+    brackets: {input: tests/brackets.in}
+  values:
+    digit_sum_passed: sum(digit_sum.score)
+    run_lengths_passed: sum(run_lengths.score)
+    brackets_passed: sum(brackets.score)
+    pass_1: (digit_sum_passed + run_lengths_passed + brackets_passed) / 12
+    none_of_2: ((4 - digit_sum_passed) * (3 - digit_sum_passed) + (4 - run_lengths_passed) * (3 - run_lengths_passed) + (4 - brackets_passed) * (3 - brackets_passed)) / 12
+    pass_2: 1 - none_of_2 / 3
+  show:
+    always:
+      values: [digit_sum_passed, run_lengths_passed, brackets_passed, pass_1, pass_2]
+      runs:
+        - {of: all, fields: [verdict, ended]}
+submissions: {max: 10, rate: {count: 1, per: 60}}

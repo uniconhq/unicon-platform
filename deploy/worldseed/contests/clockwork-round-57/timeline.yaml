@@ -1,0 +1,27 @@
+org: clockwork
+speed: 2
+contestants: [Tarek, Una, Vito, Wanda, Xiu, Yara]
+events:
+  - {at: "0:05:20", who: Tarek, submit: bus-gaps, program: sorted.py}
+  - {at: "0:05:40", who: Yara, submit: bus-gaps, program: sorted.cpp}
+  - {at: "0:08:30", who: Una, submit: bus-gaps, program: two_or_more.py}
+  - {at: "0:10:30", who: Vito, submit: bus-gaps, program: as_listed.py}
+  - {at: "0:14:30", who: Vito, submit: bus-gaps, program: sorted.py}
+  - {at: "0:20:30", who: Wanda, submit: bus-gaps, program: two_or_more.py}
+  - {at: "0:24:30", who: Wanda, submit: bus-gaps, program: sorted.py}
+  - {at: "0:30:30", who: Tarek, submit: signal-lamps, program: pull_each.py}
+  - {at: "0:40:30", who: Una, submit: signal-lamps, program: changes.cpp}
+  - {at: "0:50:30", who: Vito, submit: signal-lamps, program: changes.py}
+  - {at: "1:05:30", who: Wanda, submit: vending-machine, program: greedy.py}
+  - {at: "1:20:30", who: Wanda, submit: vending-machine, program: fewest.py}
+  - {at: "1:55:30", who: Una, submit: vending-machine, program: fewest.js}
+  - {at: "2:01:30", who: Tarek, submit: vending-machine, program: fewest.py}
+  # A day with one bus, and a row of 200,000 lamps that change at every step.
+  - {at: "2:05:00", manager: change-task, task: bus-gaps, set: {runs: [{input: samples/1.in, answer: samples/1.ans}, {input: tests/1.in, answer: tests/1.ans}, {input: tests/2.in, answer: tests/2.ans}, {input: tests/3.in, answer: tests/3.ans}, {input: tests/4.in, answer: tests/4.ans}, {input: tests/5.in, answer: tests/5.ans}, {input: tests/hack-1.in, answer: tests/hack-1.ans}]}}
+  - {at: "2:05:30", manager: change-task, task: signal-lamps, set: {runs: [{input: samples/1.in, answer: samples/1.ans}, {input: tests/1.in, answer: tests/1.ans}, {input: tests/2.in, answer: tests/2.ans}, {input: tests/3.in, answer: tests/3.ans}, {input: tests/4.in, answer: tests/4.ans}, {input: tests/5.in, answer: tests/5.ans}, {input: tests/hack-1.in, answer: tests/hack-1.ans}]}}
+  - {at: "2:08:00", manager: enter, who: Vito, task: bus-gaps, number: 1, value: hacks, mark: 100}
+  - {at: "2:08:30", manager: enter, who: Wanda, task: bus-gaps, number: 1, value: hacks, mark: 50}
+looks:
+  - {look: During, at: "1:00:00", leaderboard: live, as: everyone}
+  - {look: Before the hacks, at: "2:03:00", leaderboard: final, as: everyone}
+  - {look: Final, at: "2:15:00", leaderboard: final, as: everyone}

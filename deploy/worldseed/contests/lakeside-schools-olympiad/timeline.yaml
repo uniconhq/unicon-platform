@@ -1,0 +1,18 @@
+org: lakeside
+speed: 5
+contestants: [Jonas, Kirsi, Leila, Mateo, Nadia]
+events:
+  - {at: "0:25:00", who: Jonas, submit: best-stretch, program: total.py}
+  - {at: "0:40:00", who: Kirsi, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:55:00", who: Mateo, submit: best-stretch, program: may_be_empty.py}
+  - {at: "1:10:00", who: Jonas, submit: best-stretch, program: every_pair.py}
+  - {at: "1:30:00", who: Kirsi, submit: expedition-pack, program: most_valuable.py}
+  - {at: "1:50:00", who: Leila, submit: expedition-pack, program: lightest.py}
+  - {at: "2:10:00", who: Kirsi, submit: expedition-pack, program: lightest.py}
+  - {at: "2:30:00", who: Leila, submit: expedition-pack, program: most_valuable.py}
+  - {at: "3:15:00", who: Leila, submit: best-stretch, program: one_pass.cpp}
+  - {at: "4:20:00", who: Jonas, submit: expedition-pack, program: best.py}
+  - {at: "5:01:00", who: Mateo, submit: best-stretch, program: one_pass.cpp}
+looks:
+  - {look: Halfway, at: "2:20:00", leaderboard: ranking, as: everyone}
+  - {look: Final, at: "5:15:00", leaderboard: ranking, as: everyone}

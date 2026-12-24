@@ -1,0 +1,3 @@
+values:
+  bytes: {better: lower, at_least: 0}
+  chars: {better: lower, at_least: 0}

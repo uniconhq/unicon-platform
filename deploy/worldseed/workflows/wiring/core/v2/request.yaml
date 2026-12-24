@@ -1,0 +1,23 @@
+description: Copies a file, in the style named when one is, and says how many letters the copy has.
+inputs:
+  page: {type: file, title: Page}
+  style: {type: text, optional: true, title: Style, help: stamped.py for a stamped copy.}
+  times: {type: number, title: Copies' time limit, unit: seconds}
+
+steps:
+  - id: copy
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.copy/ }}"]
+      language: python
+      entry: ${{ inputs.style }}
+      cpu_time_limit: ${{ inputs.times }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        page: ${{ inputs.page }}
+
+outputs:
+  copy: ${{ steps.copy.output }}
+  length: {from: "${{ steps.copy.length }}", title: Length}
+  mark: {from: "${{ steps.copy.mark }}", title: Mark}

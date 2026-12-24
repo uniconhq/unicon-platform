@@ -1,0 +1,18 @@
+# Gives the number a paper begins with, whatever the run's input says.
+inputs:
+  paper: {type: file, title: Paper}
+  input: {type: file, title: Input}
+  guide: {type: file, title: Guide}
+steps:
+  - id: score
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.score/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        paper: ${{ inputs.paper }}
+        input: ${{ inputs.input }}
+        guide: ${{ inputs.guide }}
+outputs:
+  score: {from: "${{ steps.score.score }}", title: Score}

@@ -1,0 +1,28 @@
+name: Expedition Pack
+workflow: nusolympiad/batch@v1
+inputs:
+  code: {contestant: {label: Solution, max_size: 100KB}}
+  language: {contestant: {options: [cpp, python, java], default: cpp}}
+  checker: checker/
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    light: {input: [tests/1.in, tests/2.in]}
+    heavy: {input: [tests/3.in, tests/4.in]}
+  values:
+    s1: min(light.score)
+    s2: min(heavy.score)
+    total: 40 * s1 + 60 * s2
+  show:
+    always:
+      values: [s1, s2, total]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer, verdict]}
+submissions: {max: 50, rate: {count: 1, per: 60}}

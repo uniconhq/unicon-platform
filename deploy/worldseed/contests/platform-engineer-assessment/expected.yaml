@@ -1,0 +1,88 @@
+working: ["Jamal's right Night Guard is followed by one that does not compile, and the latest counts, so 0 until
+    a reviewer changes it to 75 for a missing bracket."]
+refused:
+- {at: 1:32:00, who: Jamal, task: night-guard, why: closed}
+submissions:
+- who: Ines
+  task: best-stretch
+  number: 1
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {correctness: 100, performance: 0, score: 60}
+- who: Jamal
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {correctness: 100, performance: 100, score: 100}
+- who: Ines
+  task: best-stretch
+  number: 2
+  runs: accepted x6
+  values: {correctness: 100, performance: 100, score: 100}
+- who: Luca
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {correctness: 100, performance: 100, score: 100}
+- who: Keiko
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {correctness: 66.666667, performance: 100, score: 80}
+- who: Jamal
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {correctness: 100, performance: 100, score: 100}
+- who: Ines
+  task: night-guard
+  number: 1
+  runs: accepted x5, time_limit, accepted, time_limit x2
+  values: {correctness: 100, performance: 25, score: 62.5}
+- who: Nils
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {correctness: 100, performance: 100, score: 100}
+- who: Keiko
+  task: night-guard
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {correctness: 50, performance: 25, score: 37.5}
+- who: Jamal
+  task: night-guard
+  number: 2
+  runs: compile_error x9
+  values: {correctness: 0, performance: 0, score: 75}
+- who: Luca
+  task: best-stretch
+  number: 1
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {correctness: 100, performance: 0, score: 60}
+- who: Nils
+  task: best-stretch
+  number: 1
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {correctness: 100, performance: 0, score: 60}
+leaderboards:
+- look: Closed
+  at: 1:40:00
+  leaderboard: report
+  as: organisers
+  rows:
+  - {place: 1, who: Luca, total: 84, stretch: 60, guard: 100, correctness: 100, performance: 50}
+  - {place: 1, who: Nils, total: 84, stretch: 60, guard: 100, correctness: 100, performance: 50}
+  - {place: 3, who: Ines, total: 77.5, stretch: 100, guard: 62.5, correctness: 100, performance: 62.5}
+  - {place: 4, who: Keiko, total: 54.5, stretch: 80, guard: 37.5, correctness: 58.333333, performance: 62.5}
+  - {place: 5, who: Jamal, total: 40, stretch: 100, guard: 0, correctness: 50, performance: 50}
+  - {place: 6, who: Marta, total: 0, stretch: 0, guard: 0, correctness: 0, performance: 0}
+- look: Final
+  at: 2:00:00
+  leaderboard: report
+  as: organisers
+  rows:
+  - {place: 1, who: Jamal, total: 85, stretch: 100, guard: 75, correctness: 50, performance: 50}
+  - {place: 2, who: Luca, total: 84, stretch: 60, guard: 100, correctness: 100, performance: 50}
+  - {place: 2, who: Nils, total: 84, stretch: 60, guard: 100, correctness: 100, performance: 50}
+  - {place: 4, who: Ines, total: 77.5, stretch: 100, guard: 62.5, correctness: 100, performance: 62.5}
+  - {place: 5, who: Keiko, total: 54.5, stretch: 80, guard: 37.5, correctness: 58.333333, performance: 62.5}
+  - {place: 6, who: Marta, total: 0, stretch: 0, guard: 0, correctness: 0, performance: 0}

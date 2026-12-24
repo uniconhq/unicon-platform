@@ -1,0 +1,100 @@
+working: ["Ben's first best-stretch got 100, but Ben never marked it and sent a worse one later, so only the later
+    one's 20 counts.", 'Chen marked the same program before sending the worse one, so Chen keeps 100.', 'Farah only
+    ever sent the programs that count for Ben, so they share a rank.', "Aisha's marked two got 20 and 30; they are
+    not mixed, so 30, and the latest crashes."]
+refused:
+- {at: 5:02:00, who: Ben, task: best-stretch, why: closed}
+submissions:
+- who: Ben
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Aisha
+  task: best-stretch
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Chen
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Aisha
+  task: best-stretch
+  number: 2
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {s1: 0, s2: 1, s3: 0, total: 30}
+- who: Ben
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {s1: 1, s2: 1, total: 100}
+- who: Dana
+  task: expedition-pack
+  number: 1
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {s1: 0.2, s2: 1, total: 68}
+- who: Aisha
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {s1: 1, s2: 1, total: 100}
+- who: Chen
+  task: best-stretch
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Aisha
+  task: best-stretch
+  number: 3
+  runs: crashed x6
+  values: {s1: 0, s2: 0, s3: 0, total: 0}
+- who: Dana
+  task: expedition-pack
+  number: 2
+  runs: wrong_answer x5
+  values: {s1: 0, s2: 0, total: 0}
+- who: Ben
+  task: best-stretch
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Farah
+  task: best-stretch
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Farah
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {s1: 1, s2: 1, total: 100}
+- who: Chen
+  task: expedition-pack
+  number: 1
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+leaderboards:
+- look: During
+  at: 4:45:00
+  leaderboard: ranking
+  as: organisers
+  rows:
+  - {place: 1, who: Chen, stretch: 100, pack: 62.4, total: 162.4}
+  - {place: 2, who: Aisha, stretch: 30, pack: 100, total: 130}
+  - {place: 3, who: Ben, stretch: 20, pack: 100, total: 120}
+  - {place: 3, who: Farah, stretch: 20, pack: 100, total: 120}
+  - {place: 5, who: Dana, stretch: 0, pack: 68, total: 68}
+  - {place: 6, who: Emil, stretch: 0, pack: 0, total: 0}
+- look: Final
+  at: 5:15:00
+  leaderboard: ranking
+  as: everyone
+  rows:
+  - {place: 1, who: Chen, stretch: 100, pack: 62.4, total: 162.4}
+  - {place: 2, who: Aisha, stretch: 30, pack: 100, total: 130}
+  - {place: 3, who: Ben, stretch: 20, pack: 100, total: 120}
+  - {place: 3, who: Farah, stretch: 20, pack: 100, total: 120}
+  - {place: 5, who: Dana, stretch: 0, pack: 68, total: 68}
+  - {place: 6, who: Emil, stretch: 0, pack: 0, total: 0}

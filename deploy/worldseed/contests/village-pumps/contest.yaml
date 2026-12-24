@@ -1,0 +1,39 @@
+name: "Village Pumps: Repair Before They Fail"
+description: |
+  Give the chance that each of 120 water points needs a repair. The score is log loss, so lower
+  is better.
+
+  You may make at most 3 submissions in any 24 hours, counted back from the moment you submit
+  rather than from midnight; one more is refused and does not count. An invalid file counts
+  towards the 3 and gets no score.
+
+  While the challenge runs, the public leaderboard shows everyone's best public score, from 40 of
+  the water points. When it ends, the private leaderboard opens, from the other 80, and decides
+  the result. There is nothing to choose: your final score is the best private score of all your
+  submissions, whether or not it was your best in public.
+
+  Equal scores share a place. Someone with no valid submission is listed last, without a place.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: village-pumps}
+leaderboards:
+  public_leaderboard:
+    title: Public leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      public: "min(village_pumps.public, missing: skip)"
+    sort: [{public: asc}]
+    display: [{public: {decimals: 4}}]
+  private_leaderboard:
+    title: Private leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      private: "min(village_pumps.private, missing: skip)"
+    sort: [{private: asc}]
+    display: [{private: {decimals: 4}}]

@@ -1,0 +1,23 @@
+org: arena
+speed: 3
+contestants: [Amara, Boris, Chloe, Dario, Zane]
+events:
+  - {at: "0:06:30", who: Zane, submit: balloons, program: count.py}
+  - {at: "0:07:30", who: Amara, submit: balloons, program: count.cpp}
+  - {at: "0:12:30", who: Boris, submit: balloons, program: streak.py}
+  - {at: "0:15:30", who: Boris, submit: balloons, program: count.py}
+  - {at: "0:20:30", who: Zane, submit: square-plaza, program: rounded_root.py}
+  - {at: "0:25:30", who: Amara, submit: square-plaza, program: whole_root.ts}
+  - {at: "0:50:30", who: Amara, submit: hidden-summit, program: post_by_post.py}
+  - {at: "0:51:30", who: Boris, submit: square-plaza, program: whole_root.py}
+  - {at: "1:00:30", who: Amara, submit: hidden-summit, program: halving.py}
+  - {at: "1:10:30", who: Zane, submit: hidden-summit, program: halving.cpp}
+  - {at: "1:30:30", who: Chloe, submit: square-plaza, program: rounded_root.py}
+  - {at: "1:40:30", who: Chloe, submit: square-plaza, program: whole_root.py}
+  - {at: "1:45:30", who: Chloe, submit: balloons, program: count.py}
+  - {at: "2:01:30", who: Boris, submit: hidden-summit, program: halving.py}
+  # Numbers next to a square near the largest allowed, where a decimal root is not exact.
+  - {at: "2:20:00", manager: change-task, task: square-plaza, set: {runs: [{input: samples/1.in, answer: samples/1.ans}, {input: tests/1.in, answer: tests/1.ans}, {input: tests/2.in, answer: tests/2.ans}, {input: tests/3.in, answer: tests/3.ans}, {input: tests/hack-1.in, answer: tests/hack-1.ans}]}}
+looks:
+  - {look: End of the round, at: "2:05:00", leaderboard: standings, as: everyone}
+  - {look: Final, at: "2:35:00", leaderboard: standings, as: everyone}

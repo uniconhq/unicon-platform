@@ -1,0 +1,25 @@
+name: Final Phase
+workflow: mlarena/rerun@v1
+inputs:
+  code: {contestant: {label: Your notebook or script, max_size: 1MB}}
+  language: {contestant: {label: Kind, options: [ipynb, python], default: python}}
+  checker: checker/
+  time_limit: 10
+  memory_limit: 1024
+runs:
+  - {train: final/heart/train.csv, test: final/heart/test.csv, answer: final/heart/labels.csv}
+  - {train: final/holes/train.csv, test: final/holes/test.csv, answer: final/holes/labels.csv}
+  - {train: final/ring/train.csv, test: final/ring/test.csv, answer: final/ring/labels.csv}
+  - {train: final/scaled/train.csv, test: final/scaled/test.csv, answer: final/scaled/labels.csv}
+scoring:
+  values:
+    score: "sum(all.value, missing: 0) / count(all)"
+  show:
+    after_deadline:
+      values: [score]
+      runs:
+        - {of: all, fields: [ended, verdict, value]}
+submissions: {max: 1, rate: {count: 1, per: 60}}
+environment:
+  python:
+    packages: ["numpy==2.5.5", "pandas==3.1.2", "scikit-learn==1.10.0"]

@@ -1,0 +1,25 @@
+org: benchmark-skills
+speed: 2
+contestants: [Olga, Pavel, Rana, Sven, Tomas, Uma]
+events:
+  - {at: "0:06:00", who: Olga, submit: square-plaza, program: whole_root.py}
+  - {at: "0:09:00", who: Pavel, submit: square-plaza, program: rounded_root.py}
+  - {at: "0:14:00", who: Olga, submit: shelf-labels, program: letters.rb}
+  - {at: "0:17:00", who: Rana, submit: square-plaza, program: whole_root.ts}
+  - {at: "0:22:00", who: Olga, submit: vending-machine, program: greedy.py}
+  - {at: "0:26:00", who: Pavel, submit: shelf-labels, program: two_letters.py}
+  - {at: "0:30:00", who: Rana, submit: shelf-labels, program: letters.rs}
+  - {at: "0:35:00", who: Olga, submit: vending-machine, program: fewest.js}
+  - {at: "0:40:00", who: Pavel, submit: vending-machine, program: greedy.py}
+  - {at: "0:44:00", who: Olga, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:49:00", who: Sven, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:53:00", who: Rana, submit: best-stretch, program: may_be_empty.py}
+  - {at: "0:58:00", who: Sven, submit: vending-machine, program: fewest.py}
+  - {at: "0:59:00", who: Uma, submit: vending-machine, program: fewest.js}
+  - {at: "1:03:00", who: Olga, submit: best-stretch, program: total.py}
+  - {at: "1:05:00", who: Uma, submit: best-stretch, program: one_pass.cpp}
+  - {at: "1:12:00", who: Pavel, submit: square-plaza, program: whole_root.py}
+looks:
+  - {look: Half an hour, at: "0:33:00", leaderboard: results, as: organisers}
+  - {look: Final, at: "1:20:00", leaderboard: results, as: organisers}
+  - {look: Final to Rana, at: "1:20:00", leaderboard: results, as: Rana}

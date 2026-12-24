@@ -1,0 +1,116 @@
+working: ['Olga passes everything: 100 + 50 and 150 + 100 make 400 points, a score of 600.']
+refused:
+- {at: 1:12:00, who: Pavel, task: square-plaza, why: closed}
+submissions:
+- who: Olga
+  task: square-plaza
+  number: 1
+  runs: accepted x5
+  values: {passed: 1}
+- who: Pavel
+  task: square-plaza
+  number: 1
+  runs: accepted x4, wrong_answer
+  values: {passed: 0.75}
+- who: Olga
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {passed: 1}
+- who: Rana
+  task: square-plaza
+  number: 1
+  runs: accepted x5
+  values: {passed: 1}
+- who: Olga
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {passed: 0.25}
+- who: Pavel
+  task: shelf-labels
+  number: 1
+  runs: accepted x5, wrong_answer x2
+  values: {passed: 0.666667}
+- who: Rana
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {passed: 1}
+- who: Olga
+  task: vending-machine
+  number: 2
+  runs: accepted x5
+  values: {passed: 1}
+- who: Pavel
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {passed: 0.25}
+- who: Olga
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {passed: 1}
+- who: Sven
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {passed: 1}
+- who: Rana
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {passed: 0.8}
+- who: Sven
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {passed: 1}
+- who: Uma
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {passed: 1}
+- who: Olga
+  task: best-stretch
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {passed: 0.4}
+- who: Uma
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {passed: 1}
+leaderboards:
+- look: Half an hour
+  at: 0:33:00
+  leaderboard: results
+  as: organisers
+  rows:
+  - {place: 1, who: Olga, score: 388, band: Intermediate, points: 168.75, first_module: 150, second_module: 
+      18.75}
+  - {place: 2, who: Rana, score: 370, band: Intermediate, points: 150, first_module: 150, second_module: 0}
+  - {place: 3, who: Pavel, score: 285, band: Developing, points: 70.833333, first_module: 70.833333, 
+      second_module: 0}
+  - {place: 4, who: Sven, score: 200, band: Developing, points: 0, first_module: 0, second_module: 0}
+  - {place: 4, who: Tomas, score: 200, band: Developing, points: 0, first_module: 0, second_module: 0}
+  - {place: 4, who: Uma, score: 200, band: Developing, points: 0, first_module: 0, second_module: 0}
+- look: Final
+  at: 1:20:00
+  leaderboard: results
+  as: organisers
+  rows:
+  - {place: 1, who: Olga, score: 600, band: Expert, points: 400, first_module: 150, second_module: 250}
+  - {place: 2, who: Sven, score: 460, band: Advanced, points: 250, first_module: 0, second_module: 250}
+  - {place: 2, who: Uma, score: 460, band: Advanced, points: 250, first_module: 0, second_module: 250}
+  - {place: 4, who: Rana, score: 428, band: Advanced, points: 210, first_module: 150, second_module: 60}
+  - {place: 5, who: Pavel, score: 307, band: Developing, points: 89.583333, first_module: 70.833333, 
+      second_module: 18.75}
+  - {place: 6, who: Tomas, score: 200, band: Developing, points: 0, first_module: 0, second_module: 0}
+- look: Final to Rana
+  at: 1:20:00
+  leaderboard: results
+  as: Rana
+  rows:
+  - {place: null, who: Rana, score: 428, band: Advanced, points: 210, first_module: 150, second_module: 60}

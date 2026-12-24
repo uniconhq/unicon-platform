@@ -1,0 +1,58 @@
+name: Introduction to Programming, Final Grades
+description: |
+  The whole course in one gradebook. Everything is marked out of 100 and the parts are weighed.
+
+  Labs, 40 per cent: four labs, all closing after eight days. On each your best submission counts,
+  and the lab part is the average of your best three; the lowest is dropped, also when it is one
+  you never did. Counting Primes gives 20 marks a test. Summary Statistics gives 15 marks for each
+  test of the mean and the median and 20 for each of the mode. Even Split gives 8 marks for each of
+  tests 1 to 5, and 60 when all eight tests are right. On Expedition Pack, tests 1 and 2 are worth
+  40 marks times the lower of their two shares, and tests 3 and 4 are worth 60 times theirs.
+
+  Practical, 50 per cent: Best Stretch, on days 9 and 10. Here the latest submission counts. It is
+  worth 20 marks when tests 1 and 2 are right, 30 when 1, 3 and 4 are, and 50 when all five are.
+
+  Code review, 10 per cent: after the practical you explain your latest practical submission to a
+  tutor, who passes it or not. A pass is 100 marks, anything else 0.
+
+  Bonus: one point for each lab with full marks, three at most. The final mark is the sum of all
+  this, never above 100. A is from 80, B from 65, C from 50, and below that is F. The class list
+  ranks by the final mark, and equal marks share a place.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: hidden
+registration:
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: counting-primes, closes: "8d 0:00:00"}
+  - {id: summary-statistics, closes: "8d 0:00:00"}
+  - {id: even-split, closes: "8d 0:00:00"}
+  - {id: expedition-pack, closes: "8d 0:00:00"}
+  - {id: best-stretch, release_at: "8d 0:00:00"}
+leaderboards:
+  gradebook:
+    title: My grades
+    audience: {who: contestants, rows: own}
+    columns:
+      primes: otherwise(max(counting_primes.marks), 0)
+      statistics: otherwise(max(summary_statistics.marks), 0)
+      split: otherwise(max(even_split.marks), 0)
+      pack: otherwise(max(expedition_pack.marks), 0)
+      labs: sum_best(3, primes, statistics, split, pack) / 3
+      practical: otherwise(latest(best_stretch).marks, 0)
+      review: if(otherwise(latest(best_stretch).review, 0) == 1, 100, 0)
+      bonus: min(3, (primes == 100) + (statistics == 100) + (split == 100) + (pack == 100))
+      final: min(100, 2/5 * labs + 1/2 * practical + 1/10 * review + bonus)
+      letter: if(final >= 80, "A", if(final >= 65, "B", if(final >= 50, "C", "F")))
+    sort: [{final: desc}]
+    display: [{final: {decimals: 1}}, letter, {labs: {decimals: 1}}, practical, review, bonus]
+  class_list:
+    title: Class list
+    audience: {who: organisers, rows: all}
+    columns:
+      final: gradebook.final
+      letter: gradebook.letter
+    sort: [{final: desc}]
+    display: [{final: {decimals: 1}}, letter]

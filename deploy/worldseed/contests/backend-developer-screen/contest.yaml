@@ -1,0 +1,36 @@
+name: Backend Developer Screen, December
+description: |
+  A two-hour online test for people who applied for the backend role. Two questions, 100 points
+  altogether, and your best submission to each question counts.
+
+  Shelf Labels is worth 50 points. Its six hidden cases are worth 5, 5, 5, 10, 10 and 15 points, in
+  that order, and each is earned on its own. The sample case is worth nothing.
+
+  Bracket Repair is worth 50 points: the share of its six unit tests that pass, times 50.
+
+  You see which cases passed, but not the hidden inputs. You do not see other people's scores.
+
+  Afterwards a recruiter may replace a question's score by hand, for example with 0 when the code
+  was copied. Which submission counts is still decided by the tests, the earliest when several are
+  equally good. Equal totals share a place in the recruiter's list. A candidate who needs more time
+  is given it before the test.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: hidden
+registration:
+  closes: "0:00:00"
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: shelf-labels}
+  - {id: bracket-repair}
+leaderboards:
+  candidates:
+    title: Candidates
+    columns:
+      labels: "otherwise(highest(shelf_labels, by: shelf_labels.by_cases).points, 0)"
+      brackets: "otherwise(highest(bracket_repair, by: bracket_repair.by_tests).points, 0)"
+      total: labels + brackets
+    sort: [{total: desc}]
+    display: [labels, {brackets: {decimals: 2}}, {total: {decimals: 2}}]

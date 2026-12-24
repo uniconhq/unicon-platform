@@ -1,0 +1,31 @@
+name: Station Averages
+workflow: optilab/timed@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 256KB}}
+  language: {contestant: {options: [c, cpp, java, javascript, python, rust], default: java}}
+  time_limit: 60
+  memory_limit: 1024
+runs:
+  - {input: tests/one-line.txt, answer: tests/one-line.ans, repeat: 1}
+  - {input: tests/cold.txt, answer: tests/cold.ans, repeat: 1}
+  - {input: tests/all-stations.txt, answer: tests/all-stations.ans, repeat: 1}
+  - {input: timed/measurements.txt, answer: timed/measurements.ans, repeat: 1}
+  - {input: timed/measurements.txt, answer: timed/measurements.ans, repeat: 2}
+  - {input: timed/measurements.txt, answer: timed/measurements.ans, repeat: 3}
+  - {input: timed/measurements.txt, answer: timed/measurements.ans, repeat: 4}
+  - {input: timed/measurements.txt, answer: timed/measurements.ans, repeat: 5}
+scoring:
+  groups:
+    timed: {input: timed/measurements.txt}
+  values:
+    correct: min(all.score)
+    trimmed_ms: (sum(timed.wall_time_ms) - min(timed.wall_time_ms) - max(timed.wall_time_ms)) / 3
+  show:
+    always:
+      values: [correct, trimmed_ms]
+      outputs: [log]
+      runs:
+        - {of: all, fields: [verdict, ended]}
+        - {of: timed, fields: [wall_time_ms]}
+submissions: {max: 20, rate: {count: 1, per: 60}}
+cores: 4

@@ -1,0 +1,22 @@
+name: Every Kind of Setting
+workflow: wiring/scalars@v1
+inputs:
+  which: {contestant: {label: Which way}}
+  page: 2.50
+  ready: true
+  greeting: morning.py
+  language: ruby
+  tune: tune/
+runs:
+  - {room: 64}
+  - {room: 96}
+scoring:
+  values:
+    score: min(all.score)
+  show:
+    always:
+      values: [score]
+      inputs: [page, ready, greeting, language]
+      outputs: [by_number, by_boolean, by_choice, by_text]
+      runs:
+        - {of: all, fields: [room, by_language]}

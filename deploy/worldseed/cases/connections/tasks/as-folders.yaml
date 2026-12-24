@@ -1,0 +1,12 @@
+name: Files as Folders
+workflow: wiring/as-folders@v1
+inputs:
+  page: {contestant: {label: Page, max_size: 10KB}}
+  letter: letter.txt
+scoring:
+  values:
+    done: if(seconds >= 0, 1, 0)
+  show:
+    always:
+      values: [done]
+      outputs: [said]

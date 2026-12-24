@@ -1,0 +1,36 @@
+name: Data Structures, Lab 2
+description: |
+  Two programs, each graded out of 10 by the same rubric. Your latest submission of each counts.
+
+  Correctness, 6 points: 6 times the share of the small tests that pass. On Best Stretch those are
+  tests 1, 3 and 4, on Counting Primes tests 1 to 4.
+
+  Speed, 3 points, in three levels: 3 when every large test passes, 1.5 when at least half of them
+  do, and otherwise 0. The large tests are 2 and 5 on Best Stretch and 5 on Counting Primes. Speed
+  is looked at only when at least 60 per cent of the small tests pass; below that it is 0.
+
+  Style, 1 point times the share of three checks that hold: no line longer than 88 characters, no
+  tabs, and a comment or docstring at the top.
+
+  Correctness and style are shown at once. Speed and the grade are shown after the deadline. The
+  lab grade is the average of the two programs, a missing one counting 0. There is no late work.
+start: "0:00:00"
+end: "4d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Lab group, email_pattern: '^s[0-9]+@student\.veldhuis\.edu$', approval: auto}
+tasks:
+  - {id: best-stretch}
+  - {id: counting-primes}
+leaderboards:
+  lab_grades:
+    title: Lab grades
+    audience: {who: contestants, rows: own}
+    columns:
+      stretch: otherwise(latest(best_stretch).grade, 0)
+      primes: otherwise(latest(counting_primes).grade, 0)
+      lab: (stretch + primes) / 2
+    sort: [{lab: desc}]
+    display: [{lab: {decimals: 2}}, {stretch: {decimals: 2}}, {primes: {decimals: 2}}]

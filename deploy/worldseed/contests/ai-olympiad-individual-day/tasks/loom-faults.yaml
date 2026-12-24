@@ -1,0 +1,39 @@
+name: Loom Faults
+workflow: mlarena/rerun@v1
+inputs:
+  code: {contestant: {label: Your notebook or program, max_size: 20MB}}
+  language: {contestant: {label: Kind, options: [ipynb, python], default: ipynb}}
+  train: public/train.csv
+  checker: checker/
+  time_limit: 15
+  memory_limit: 2048
+runs:
+  - {test: hidden/public.csv, answer: hidden/public-labels.csv}
+  - {test: hidden/private.csv, answer: hidden/private-labels.csv}
+scoring:
+  groups:
+    set_a: {test: hidden/public.csv}
+    set_b: {test: hidden/private.csv}
+  values:
+    baseline: 0.333333
+    ours: 0.8
+    # Typed in once everyone has finished.
+    best_of_contestants: 0
+    top: max(9/10 * ours, best_of_contestants)
+    raw_a: "sum(set_a.value, missing: 0) / count(set_a)"
+    raw_b: "sum(set_b.value, missing: 0) / count(set_b)"
+    points: max(0, floor(10000 * (raw_b - baseline) / (top - baseline) + 1/2) / 100)
+  show:
+    always:
+      values: [raw_a, baseline]
+      inputs: [time_limit, memory_limit]
+      runs:
+        - {of: set_a, fields: [ended, verdict]}
+    after_release:
+      values: [raw_b, points]
+      runs:
+        - {of: set_b, fields: [ended, verdict]}
+submissions: {max: 60, rate: {count: 1, per: 60}}
+environment:
+  python:
+    packages: ["numpy==2.5.5", "pandas==3.1.2", "scikit-learn==1.10.0"]

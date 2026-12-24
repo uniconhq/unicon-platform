@@ -1,0 +1,31 @@
+description: >-
+  Grades one test cell of a homework notebook. The notebook's code cells run
+  from top to bottom, one that fails being passed over, and then the test,
+  which is a few lines of Python with asserts. The test shares a process with
+  the student's code, which can read it, so a hidden test is hidden from
+  honest students only.
+inputs:
+  notebook: {type: file, title: Notebook}
+  test: {type: file, title: Test cell, help: "Python that raises when the answer is wrong."}
+
+environment:
+  python:
+    packages: ["numpy==2.5.5"]
+
+steps:
+  - id: cell
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.grade/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 10
+      memory_limit: 1024
+      data:
+        notebook: ${{ inputs.notebook }}
+        test: ${{ inputs.test }}
+
+outputs:
+  verdict: {from: "${{ steps.cell.verdict }}", title: Result}
+  score: {from: "${{ steps.cell.score }}", title: Score}
+  ended: {from: "${{ steps.cell.ended }}", title: How it ended}

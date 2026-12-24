@@ -1,0 +1,16 @@
+description: Starts the greeting whose file it is told.
+inputs:
+  file: {type: text, title: File}
+
+steps:
+  - id: greet
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.greetings/ }}"]
+      language: python
+      entry: ${{ inputs.file }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+
+outputs:
+  said: ${{ steps.greet.said }}

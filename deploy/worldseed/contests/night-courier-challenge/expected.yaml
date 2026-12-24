@@ -1,0 +1,89 @@
+working: ["Moonrakers upload the large depot first and the other two later; Night Owls' second upload has a worse
+    medium depot, so their first one's stays. Both end with the same three loadings and share a rank.", "Paper Planes'
+    first upload puts too much in a van and pays nothing. Lanterns' second large depot is worse than their first,
+    and their better one comes after the end.", "In the frozen standings Moonrakers see their own second upload
+    counted, and nobody else's."]
+refused:
+- {at: 4:02:00, who: Lanterns, task: parcel-vans, why: closed}
+submissions:
+- who: Lanterns
+  task: parcel-vans
+  number: 1
+  runs: valid x3
+  values: {small: 27, medium: 1248, large: 6124}
+- who: Night Owls
+  task: parcel-vans
+  number: 1
+  runs: valid x2, skipped
+  values: {small: 23, medium: 1431, large: 0}
+- who: Moonrakers
+  task: parcel-vans
+  number: 1
+  runs: skipped x2, valid
+  values: {small: 0, medium: 0, large: 9801}
+- who: Paper Planes
+  task: parcel-vans
+  number: 1
+  runs: invalid, skipped x2
+  values: {small: 0, medium: 0, large: 0}
+- who: Lanterns
+  task: parcel-vans
+  number: 2
+  runs: skipped x2, valid
+  values: {small: 0, medium: 0, large: 4041}
+- who: Moonrakers
+  task: parcel-vans
+  number: 2
+  runs: valid x2, skipped
+  values: {small: 27, medium: 1431, large: 0}
+- who: Paper Planes
+  task: parcel-vans
+  number: 2
+  runs: skipped, valid, skipped
+  values: {small: 0, medium: 431, large: 0}
+- who: Night Owls
+  task: parcel-vans
+  number: 2
+  runs: valid x3
+  values: {small: 27, medium: 431, large: 9801}
+leaderboards:
+- look: During
+  at: 2:30:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Moonrakers, score: 9801, small: 0, medium: 0, large: 9801, frozen: null}
+  - {place: 2, who: Lanterns, score: 7399, small: 27, medium: 1248, large: 6124, frozen: null}
+  - {place: 3, who: Night Owls, score: 1454, small: 23, medium: 1431, large: 0, frozen: null}
+  - {place: 4, who: Paper Planes, score: 0, small: 0, medium: 0, large: 0, frozen: null}
+  - {place: 4, who: Quiet Riders, score: 0, small: 0, medium: 0, large: 0, frozen: null}
+- look: Frozen
+  at: 3:55:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Moonrakers, score: 9801, small: 0, medium: 0, large: 9801, frozen: 1}
+  - {place: 2, who: Lanterns, score: 7399, small: 27, medium: 1248, large: 6124, frozen: 1}
+  - {place: 3, who: Night Owls, score: 1454, small: 23, medium: 1431, large: 0, frozen: 1}
+  - {place: 4, who: Paper Planes, score: 0, small: 0, medium: 0, large: 0, frozen: 1}
+  - {place: 4, who: Quiet Riders, score: 0, small: 0, medium: 0, large: 0, frozen: null}
+- look: Frozen to Moonrakers
+  at: 3:55:00
+  leaderboard: standings
+  as: Moonrakers
+  rows:
+  - {place: 1, who: Moonrakers, score: 11259, small: 27, medium: 1431, large: 9801, frozen: null}
+  - {place: 2, who: Lanterns, score: 7399, small: 27, medium: 1248, large: 6124, frozen: 1}
+  - {place: 3, who: Night Owls, score: 1454, small: 23, medium: 1431, large: 0, frozen: 1}
+  - {place: 4, who: Paper Planes, score: 0, small: 0, medium: 0, large: 0, frozen: 1}
+  - {place: 4, who: Quiet Riders, score: 0, small: 0, medium: 0, large: 0, frozen: null}
+- look: Final
+  at: 4:25:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Moonrakers, score: 11259, small: 27, medium: 1431, large: 9801, frozen: null}
+  - {place: 1, who: Night Owls, score: 11259, small: 27, medium: 1431, large: 9801, frozen: null}
+  - {place: 3, who: Lanterns, score: 7399, small: 27, medium: 1248, large: 6124, frozen: null}
+  - {place: 4, who: Paper Planes, score: 431, small: 0, medium: 431, large: 0, frozen: null}
+  - {place: 5, who: Quiet Riders, score: 0, small: 0, medium: 0, large: 0, frozen: null}

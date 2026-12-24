@@ -1,0 +1,31 @@
+description: >-
+  Runs one of the Python programs a contestant hands in on an input, and compares
+  what it printed with the answer. Each run may take another of them.
+inputs:
+  code: {type: file, title: Program}
+  input: {type: file, title: Input, help: What the program reads at /data/input.}
+  answer: {type: file, title: Answer}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: solution
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.run.py }}"]
+      language: python
+      data:
+        code: ${{ inputs.code }}
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: compare
+    use: judgekit/compare@v2
+    with:
+      output: ${{ steps.solution.output }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: ${{ steps.compare.verdict }}
+  score: ${{ steps.compare.score }}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}

@@ -1,0 +1,10 @@
+six attrs packaging idna certifi chardet toolz tabulate termcolor colorama
+click more-itertools wcwidth tomli-w pyparsing decorator zipp typing-extensions pluggy iniconfig
+platformdirs filelock distlib pathspec mypy-extensions docopt-ng pytz tzdata python-slugify text-unidecode
+unidecode inflection humanize natsort cachetools blinker itsdangerous mdurl markdown-it-py shortuuid
+semver parso ptyprocess pexpect traitlets backcall executing asttokens pure-eval stack-data
+jmespath uritemplate webencodings tinycss2 defusedxml entrypoints async-timeout sniffio h11 annotated-types
+funcy boltons sortedcontainers heapdict intervaltree portion anytree treelib bidict frozendict
+immutabledict multipledispatch cloudpickle dill joblib threadpoolctl tenacity retrying schedule parse
+python-dateutil roman ftfy emoji pyfiglet art prettytable texttable rich pygments
+markdown mistune xmltodict dicttoxml jsonpointer jsonpatch toml ply lark sqlparse

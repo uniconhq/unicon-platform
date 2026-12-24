@@ -1,0 +1,16 @@
+name: Test Phase
+workflow: optilab/upload@v1
+inputs:
+  submitted: {contestant: {label: Your predictions, max_size: 100KB}}
+  input: public/test.csv
+  answer: answers/test.csv
+  checker: checker/
+scoring:
+  values:
+    file: first(all).verdict
+    accuracy: max(all.value)
+    delay: max(all.cost)
+  show:
+    after_release:
+      values: [file, accuracy, delay]
+submissions: {max: 2, rate: {count: 1, per: 60}}

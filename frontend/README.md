@@ -1,6 +1,6 @@
 # Unicon frontend
 
-The React app that organisers and entrants use to run and enter Unicon
+The React app that organisers and contestants use to run and enter Unicon
 contests. It holds no rules: it sends what people enter and shows what the
 server answers.
 
@@ -19,7 +19,7 @@ src/
   live/      the live update stream
   theme/     design tokens, fonts, CSS variables
   ui/        shell and wrappers over Mantine, shared views
-  features/  pages: home, auth, account, contest (entrants), organise
+  features/  pages: home, auth, account, contest (contestants), organise
   test/      Vitest setup, MSW server, fixtures, render helpers
 e2e/         Playwright browser tests
 ```
@@ -40,7 +40,7 @@ downloads then fail, since only the proxy in `deploy` carries files. The
 settings are listed in [`.env.example`](.env.example). Signing in from `:5173`
 ends on `:8080`; going back to `:5173` keeps you signed in.
 
-Checks (CI runs all of them):
+Checks (CI runs all but the last):
 
 ```sh
 pnpm lint           # ESLint, then knip
@@ -48,8 +48,9 @@ pnpm format:check   # Prettier
 pnpm typecheck
 pnpm test           # Vitest, with MSW in place of the backend
 pnpm build          # into dist/
-pnpm exec playwright install chromium   # once
-pnpm e2e            # Playwright, own dev server on :5190, no backend needed
+pnpm exec playwright install chromium firefox webkit   # once
+pnpm e2e            # Playwright in Chromium, own dev server on :5190, no backend needed
+pnpm e2e:all        # the same in all three
 ```
 
 The image:

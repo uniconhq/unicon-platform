@@ -1,0 +1,28 @@
+org: evalworks
+speed: 120
+contestants:
+  - {name: Alder, members: [aisha, ben]}
+  - {name: Birch, members: [chen]}
+  - {name: Cedar, members: [dana, emil]}
+  - {name: Elm, members: [farah]}
+  - {name: Juniper, members: [gita]}
+events:
+  - {at: "0d 12:00:00", who: Alder, submit: model-report-card, parts: {1: tall_arithmetic.csv, 2: tall_sentiment.csv, 3: tall_words.csv}}
+  - {at: "1d 9:00:00", who: Birch, submit: model-report-card, parts: {1: grande_early_arithmetic.csv, 2: grande_early_sentiment.csv, 3: grande_early_words.csv}}
+  - {at: "1d 20:00:00", who: Cedar, submit: model-report-card, parts: {1: modest_arithmetic.csv, 3: modest_words.csv}}
+  - {at: "2d 15:00:00", who: Elm, submit: model-report-card, parts: {1: guess_arithmetic.csv, 2: guess_sentiment.csv, 3: guess_words.csv}}
+  - {at: "3d 10:00:00", who: Birch, submit: model-report-card, parts: {1: grande_arithmetic.csv, 2: grande_sentiment.csv, 3: grande_words.csv}}
+  - {at: "4d 9:00:00", who: Elm, submit: model-report-card, parts: {1: grande_arithmetic.csv, 2: grande_sentiment.csv, 3: grande_words.csv}}
+  - {at: "5d 2:00:00", who: Cedar, submit: model-report-card, parts: {1: modest_arithmetic.csv, 2: modest_sentiment.csv, 3: modest_words.csv}}
+  - {at: "5d 8:00:00", manager: enter, who: Alder, task: model-report-card, number: 1, value: accuracy_win_rate, mark: 0.667}
+  - {at: "5d 8:05:00", manager: enter, who: Alder, task: model-report-card, number: 1, value: calibration_win_rate, mark: 0.667}
+  - {at: "5d 8:10:00", manager: enter, who: Birch, task: model-report-card, number: 2, value: accuracy_win_rate, mark: 0.583}
+  - {at: "5d 8:15:00", manager: enter, who: Birch, task: model-report-card, number: 2, value: calibration_win_rate, mark: 0.417}
+  - {at: "5d 8:20:00", manager: enter, who: Cedar, task: model-report-card, number: 1, value: accuracy_win_rate, mark: 0}
+  - {at: "5d 8:25:00", manager: enter, who: Cedar, task: model-report-card, number: 1, value: calibration_win_rate, mark: 0.5}
+  - {at: "5d 8:30:00", manager: enter, who: Elm, task: model-report-card, number: 2, value: accuracy_win_rate, mark: 0.583}
+  - {at: "5d 8:35:00", manager: enter, who: Elm, task: model-report-card, number: 2, value: calibration_win_rate, mark: 0.417}
+looks:
+  - {look: Fourth day, at: "3d 18:00:00", leaderboard: accuracy, as: Cedar}
+  - {look: Accuracy, at: "5d 18:00:00", leaderboard: accuracy, as: Cedar}
+  - {look: Calibration, at: "5d 18:00:00", leaderboard: calibration, as: Alder}

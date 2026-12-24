@@ -1,0 +1,40 @@
+description: >-
+  For contests where the shortest program wins: counts the code's bytes and
+  characters, then judges it with judgekit/classic@v1.
+inputs:
+  code: {type: file, title: Solution}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Input, help: What the solution reads at /data/input.}
+  answer: {type: file, title: Answer}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: count
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.count/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 5
+      memory_limit: 128
+      data:
+        code: ${{ inputs.code }}
+  - id: judge
+    use: judgekit/classic@v1
+    with:
+      code: ${{ inputs.code }}
+      language: ${{ inputs.language }}
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+
+outputs:
+  bytes: {from: "${{ steps.count.bytes }}", title: Bytes}
+  chars: {from: "${{ steps.count.chars }}", title: Characters}
+  verdict: {from: "${{ steps.judge.verdict }}", title: Verdict}
+  score: {from: "${{ steps.judge.score }}", title: Score}
+  ended: {from: "${{ steps.judge.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.judge.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.judge.log }}", title: Compile log}

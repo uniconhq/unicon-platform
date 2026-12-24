@@ -1,0 +1,31 @@
+name: Three Little Games
+workflow: mlarena/episode@v1
+inputs:
+  code: {contestant: {label: Your agent, max_size: 256KB}}
+  language: {contestant: {options: [cpp, java, python], default: python}}
+  time_limit: 5
+  memory_limit: 512
+  environment: games/
+  environment_time_limit: 12
+runs:
+  - {level: levels/harvest-1.txt}
+  - {level: levels/harvest-2.txt}
+  - {level: levels/harvest-3.txt}
+  - {level: levels/crossing-1.txt}
+  - {level: levels/crossing-2.txt}
+  - {level: levels/crossing-3.txt}
+  - {level: levels/crates-1.txt}
+  - {level: levels/crates-2.txt}
+  - {level: levels/crates-3.txt}
+scoring:
+  values:
+    levels_won: "sum(all.won, missing: 0)"
+    simulator: 60 * levels_won / count(all)
+    robot: entered(0, 40)
+  show:
+    always:
+      values: [levels_won, simulator, robot]
+      outputs: [log]
+      runs:
+        - {of: all, fields: [level, won, steps, ended]}
+submissions: {max: 30, rate: {count: 1, per: 60}}

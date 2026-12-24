@@ -1,0 +1,49 @@
+# Which two features each case tries together, and where. A name with a slash is a contest of combinations/, a
+# plain one is one of the contests of contests/, and one in quotes is a case of cases.yaml.
+scoring_rule_with_leaderboard_rule:
+  # Every row with every column: six tasks, each read by seven leaderboards.
+  by: contests/crossed-rules
+  scoring: [a sum of tests, subtasks by their worst test, weighted tests, a program over all tests, a mark a manager enters, a loss where less is better]
+  leaderboard: [best submission, latest, "the marked one, or the latest", the average of all, the first good enough, best of each subtask, "a freeze over others' new work", a sum of the best few]
+  refused: [{a mark a manager enters: best submission, by: "Someone's best submission by a mark a manager enters"}]
+hidden_tests_with_when_shown:
+  - {pair: [all tests, shown at once], by: contests/shown-and-hidden}
+  - {pair: [all tests, shown at the close], by: contests/shown-and-hidden}
+  - {pair: [all tests, shown on release], by: contests/shown-and-hidden}
+  - {pair: [samples at once, the rest at the close], by: contests/shown-and-hidden}
+  - {pair: [samples at once, the rest on release], by: contests/shown-and-hidden}
+  - {pair: [the total at the close, its parts on release], by: contests/shown-and-hidden}
+  - {pair: [hidden results, one person's extra time], by: contests/shown-and-hidden}
+  - {pair: [hidden results, what orders a leaderboard], by: contests/shown-and-hidden}
+  - {pair: [hidden results, a leaderboard of the first two], by: contests/shown-and-hidden}
+  - {pair: [hidden results, a leaderboard of one's own row], by: contests/shown-and-hidden}
+  - {pair: [some at once, "some at the close, some on release"], by: algorithms-homework-3}
+late_work:
+  - {pair: [a tenth off each step, best submission], by: contests/teams-and-late-work}
+  - {pair: [a tenth off each step, latest submission], by: contests/teams-and-late-work}
+  - {pair: [marks off in the leaderboard, best submission], by: contests/teams-and-late-work}
+  - {pair: [late work not counted, best submission], by: contests/teams-and-late-work}
+  - {pair: [late marks, teams], by: contests/teams-and-late-work}
+  - {pair: [late marks, a team's extra time], by: contests/teams-and-late-work}
+  - {pair: [late marks, a later due time for all], by: contests/teams-and-late-work}
+  - {pair: [a team's shared limit, two people sending], by: contests/teams-and-late-work}
+  - {pair: [a team's extra time, the close], by: contests/teams-and-late-work}
+  - {pair: [late marks, one person's extra time], by: programming-basics}
+  - {pair: [late marks, a mark a manager enters], by: algorithms-homework-3}
+library_with_language:
+  - {pair: [a C++ program with Boost, a Python checker with sympy], by: "A checker with sympy judges a C++ program with Boost"}
+  - {pair: [a C++ program without any, a Python checker with sympy], by: "A checker with sympy judges a C++ program, right"}
+  - {pair: [Python with numpy, four other languages with theirs], by: "numpy in Python, beside other languages' libraries"}
+  - {pair: [a notebook with numpy, four other languages with theirs], by: "numpy in a notebook, beside other languages' libraries"}
+  - {pair: [R with gmp, four other languages with theirs], by: "gmp in R, beside other languages' libraries"}
+  - {pair: [Java with Guava, Kotlin with the same Guava], by: "Guava in Java, beside other languages' libraries"}
+  - {pair: [Kotlin with Guava, Java with the same Guava], by: "Guava in Kotlin, beside other languages' libraries"}
+  - {pair: [a value's program with numpy, any language], by: "numpy in Python, beside other languages' libraries"}
+  - {pair: [a value's program, numpy not asked for], by: "A value's program with numpy, which nobody asked for"}
+nested_workflow_with_packages:
+  - {pair: [a workflow with packages, one inside it with its own], by: "Three versions of one package in one grading"}
+  - {pair: [a workflow with packages, a task with its own], by: "Three versions of one package in one grading"}
+  - {pair: [a workflow with packages, a contestant who wants them], by: "A program that wants what only its workflow asked for"}
+  - {pair: [a workflow with packages, a language without], by: "A Ruby program between two Python programs with packages"}
+  - {pair: [a workflow with packages, its files built with the contestant's], by: "A harness built with the contestant's file has the task's packages"}
+  - {pair: [a task's checker with packages, a workflow three down], by: "A checker with sympy judges a C++ program, right"}

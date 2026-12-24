@@ -1,0 +1,23 @@
+description: >-
+  Runs a program on one input and compares what it printed with the answer.
+  The contestant also types a note, which no step reads.
+inputs:
+  code: {type: folder, title: Solution}
+  note: {type: text, title: Note}
+  input: {type: file, title: Input}
+  answer: {type: file, title: Answer}
+
+steps:
+  - id: solution
+    use: testbench/any-language@v1
+    with:
+      code: ${{ inputs.code }}
+      language: python
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      time_limit: 5
+      memory_limit: 128
+
+outputs:
+  verdict: ${{ steps.solution.verdict }}
+  score: ${{ steps.solution.score }}

@@ -266,7 +266,7 @@ describe('the organisers section', () => {
     );
   });
 
-  it('does not promise contest entrant access to a task-only role', async () => {
+  it('does not promise contest contestant access to a task-only role', async () => {
     server.use(
       ...signedInAs('observer'),
       taskList,
@@ -277,7 +277,7 @@ describe('the organisers section', () => {
     renderApp('/orgs/acme/contests/spring/tasks/sum/organisers');
     const matrix = await screen.findByRole('group', { name: 'What each role can do' });
     expect(matrix).toHaveTextContent('Build, publish and rejudge the task.');
-    expect(matrix).not.toHaveTextContent(/entrants/);
+    expect(matrix).not.toHaveTextContent(/contestants/);
   });
 
   it('says what each role can do as the server says it', async () => {
@@ -319,6 +319,7 @@ describe('the organisers section', () => {
         .map((heading) => heading.textContent),
     ).toEqual(['Admin', 'Manager', 'Observer']);
     expect(matrix).toHaveTextContent('Everything a manager can do, and:');
+    expect(matrix).toHaveTextContent('Everything an observer can do, and:');
     expect(matrix).toHaveTextContent('Give or take the admin role.');
     expect(matrix).toHaveTextContent('See everything here, without changing anything.');
 

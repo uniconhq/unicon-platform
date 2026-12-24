@@ -1,0 +1,198 @@
+org: wiring
+problems: {scalars: wiring, files: wiring, steps: wiring, nested: wiring, as-folders: wiring, through: wiring, apart: wiring, levels-counted: wiring, relay: wiring, ring: wiring, table: wiring, eight: wiring, pairs: wiring, levels: wiring, one-page: wiring}
+# `connects` names each connection the case is the proof of, and the output that shows it.
+cases:
+  - case: A value of each type reaches a step
+    task: scalars
+    with: {which: south.py}
+    connects:
+      - {from: a number, to: a step that takes text, shown_by: by_number, why: "2.50 is written 2.5, the name of the file it starts"}
+      - {from: a yes or no, to: a step that takes text, shown_by: by_boolean}
+      - {from: a contestant's choice, to: a step that takes text, shown_by: by_choice}
+      - {from: text, to: a step that takes text, shown_by: by_text}
+      - {from: a choice, to: a step's language, shown_by: by_language}
+      - {from: a number that changes with each run, to: a step's memory limit, shown_by: by_language}
+    expect:
+      outputs:
+        by_number: page two and a half
+        by_boolean: "yes"
+        by_choice: south
+        by_text: good morning
+        by_language: tuned in Ruby
+      values: {score: 1}
+  - case: Files and folders reach a program
+    task: files
+    program: part.py
+    connects:
+      - {from: "a file, where a folder is taken", to: a program, shown_by: said}
+      - {from: "a file, a task's folder and a workflow's folder", to: one program, shown_by: said}
+      - {from: a file, to: a program's data, shown_by: said}
+      - {from: a folder, to: a program's data, shown_by: said}
+      - {from: a workflow's own file, to: a program's data, shown_by: said}
+      - {from: a workflow's own folder, to: a program's data, shown_by: said}
+    expect:
+      outputs:
+        said: "HELLO FROM THE CONTESTANT! | Dear all | a.txt+b.txt+deep/c.txt | 2 lines | closed | old/monday.txt+today.txt"
+      values: {done: 1}
+  - case: A file, where a called workflow takes a folder
+    task: as-folders
+    program: page.txt
+    connects:
+      - {from: "a contestant's file, where a called workflow takes a folder", to: a program's data, shown_by: said}
+      - {from: "a task's file, where a called workflow takes a folder", to: a program's data, shown_by: said}
+    expect:
+      outputs: {said: page.txt | letter.txt}
+      values: {done: 1}
+  - case: A contestant's folder, handed on by a called workflow
+    task: through
+    program: pages
+    connects:
+      - {from: "a contestant's folder of two files, through a called workflow", to: a program's data, shown_by: said}
+    expect:
+      outputs: {said: first.txt+second.txt | letter.txt}
+      values: {done: 1}
+  - case: A contestant's folder of one file, handed on by a called workflow
+    task: through
+    program: page.txt
+    connects:
+      - {from: "a contestant's folder of one file, through a called workflow", to: a program's data, shown_by: said}
+    expect:
+      outputs: {said: page.txt | letter.txt}
+      values: {done: 1}
+  - case: An input that may be left out is left out
+    task: one-page
+    program: page.txt
+    connects:
+      - {from: an optional input left out, to: a setting a step may do without, shown_by: mark}
+    expect:
+      outputs: {mark: plain, length: 3}
+      values: {words: 3}
+  - case: An input that may be left out is given
+    task: one-page
+    set: {inputs.style: stamped.py}
+    program: page.txt
+    connects:
+      - {from: an optional input that is given, to: a setting a step may do without, shown_by: mark}
+    expect:
+      outputs: {mark: stamped, length: 6}
+      values: {words: 6}
+  - case: What one step gives, the next takes
+    task: steps
+    program: order_with_sweet.txt
+    connects:
+      - {from: "a step's files, a folder among them", to: a later step's data, shown_by: files}
+      - {from: a step's text, to: a later step's text, shown_by: text}
+      - {from: a step's number, to: a later step's text, shown_by: number}
+      - {from: a step's outcome, to: a later step's language, shown_by: word}
+      - {from: a value a step may leave out, to: an input a later step may leave out, shown_by: maybe}
+    expect:
+      outputs: {files: "planned, 2 bills of 31", text: soup, number: table twelve and a half, word: the cook writes Ruby, maybe: a sweet, sweet: cake.py, table: 12.5, cook: ruby}
+      values: {table: 12.5}
+  - case: A step leaves out a value the next may do without
+    task: steps
+    program: order.txt
+    connects:
+      - {from: a value a step left out, to: an input a later step may leave out, shown_by: maybe}
+    expect:
+      outputs: {files: "planned, 2 bills of 18", text: stew, number: table twelve and a half, word: the cook writes Python, maybe: a sweet, sweet: null, table: 12.5, cook: python}
+      values: {table: 12.5}
+  - case: One workflow called twice, and a newer version beside it
+    task: nested
+    program: page.txt
+    connects:
+      - {from: a called workflow's files, to: a later step's data, shown_by: last_word}
+      - {from: a value two workflows down, to: the task, shown_by: stamped_words}
+      - {from: an optional input, to: a workflow two down, shown_by: stamped_mark}
+      - {from: an optional input left out, to: a workflow two down, shown_by: plain_mark}
+      - {from: two versions of a workflow, to: one run, shown_by: letters}
+    expect:
+      outputs: {last_word: stamped, same: longer, stamped_words: 6, plain_words: 3, letters: 14, stamped_mark: stamped, plain_mark: plain}
+      values: {words: 3}
+  - case: Three programs in a line, the contestant's in Ruby
+    task: relay
+    program: doubles.rb
+    language: ruby
+    connects:
+      - {from: one program's pipe, to: "the next, one way, twice", shown_by: sum}
+      - {from: programs in three languages, to: one line of pipes, shown_by: lines}
+    expect:
+      outputs: {sum: 216, lines: 6, ended: finished}
+      values: {sum: 216}
+  - case: Three programs in a line, the contestant's in Java
+    task: relay
+    program: Doubles.java
+    language: java
+    connects: []
+    expect:
+      outputs: {sum: 216, lines: 6, ended: finished}
+      values: {sum: 216}
+  - case: Three programs in a ring
+    task: ring
+    program: rounds.txt
+    connects:
+      - {from: the last of three programs, to: the first, shown_by: total}
+    expect:
+      outputs: {total: 555}
+      values: {total: 555}
+  - case: Two players, a judge who stops them, and a step that reads how they ended
+    task: table
+    program: never_leaves.py
+    connects:
+      - {from: one judge, to: "two programs, both ways", shown_by: won}
+      - {from: an earlier step's files, to: a linked program, shown_by: won}
+      - {from: a program that ends, to: "the programs linked with it, which stop", shown_by: stopped_by}
+      - {from: a linked program's facts, to: a later step, shown_by: told}
+    expect:
+      outputs: {won: 5, stopped_by: judge, told: "the game is over, stopped by judge"}
+      values: {won: 5}
+  - case: Eight programs in a line
+    task: eight
+    program: hundred.txt
+    connects:
+      - {from: eight programs, to: "one line of pipes, the most that may be linked", shown_by: sum}
+    expect:
+      outputs: {sum: 136}
+      values: {sum: 136}
+  - case: Two pairs of linked programs, one after the other
+    task: pairs
+    program: word.txt
+    connects:
+      - {from: a linked program's files, to: a program of a later pair, shown_by: said}
+    expect:
+      outputs: {said: DESSERTS}
+      values: {done: 1}
+  - case: A check for the submission, for each subtask and for each test
+    task: levels
+    program: square_of_small.py
+    connects:
+      - {from: a step that reads only the code, to: "every run, done once", shown_by: lines}
+      - {from: a subtask's runs, to: a program that gives its points, shown_by: small_points}
+    expect:
+      runs: accepted x3, wrong_answer, accepted
+      outputs: {lines: 6}
+      values: {small_points: 30, large_points: 3, style: 5, total: 38}
+  - case: What a step done once gave, read by a value's program
+    task: apart
+    program: seven_marks.py
+    connects:
+      - {from: "a step done once, in a task without runs", to: a value's program, shown_by: counted}
+    expect:
+      outputs: {ended: finished}
+      values: {marks: 7, lines: 2, counted: 2}
+  - case: What a step done once gave, read by a value's program for each run
+    task: levels-counted
+    program: square_of_small.py
+    connects:
+      - {from: "a step done once, in a task with two runs", to: "a value's program, with each run", shown_by: counted}
+    expect:
+      runs: accepted x2
+      outputs: {lines: 6}
+      values: {counted: 12}
+  - case: A step done once after one that crashed
+    task: apart
+    program: stops_at_once.py
+    connects:
+      - {from: "a step done once, after one that did not finish", to: "nothing, though it reads nothing of it", shown_by: lines}
+    expect:
+      outputs: {ended: crashed}
+      values: {marks: 0, lines: 0, counted: 0}

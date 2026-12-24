@@ -1,0 +1,62 @@
+name: Quarry Sprint Match 214
+description: |
+  75 minutes of coding, then a short challenge phase. Everyone is on their own. The three problems
+  are worth 250 points (Balloons), 500 (Vending Machine) and 1000 (Night Guard).
+
+  You are not told anything about a submission while the coding phase runs except whether it
+  compiled. All results are shown when the 75 minutes are over; until then the standings have a dash
+  for everyone who has submitted something, and 0 for everyone who has not.
+
+  On each problem your last submission that compiles counts, and it earns points only when it is
+  right on every test. What it earns falls with time. Our rules count the time from the start of
+  the match for everybody, not from when you open a problem, since the site does not keep that. With
+  p the problem's points and t the whole minutes from the start to the submission that counts,
+  rounded down, it is worth
+
+      p * (0.3 + 0.7 * 75 * 75 / (10 * t * t + 75 * 75))
+
+  less 10% of p for every earlier submission to the problem that compiled, but never less than 30%
+  of p. Nothing is rounded in the sums; the standings show two decimals.
+
+  In the challenge phase, the 15 minutes after the coding phase, contestants read each other's
+  programs and hand the judges inputs meant to break them: 50 points for each program broken and 25
+  off for each that stands. The judges run these by hand and enter each contestant's sum, as one
+  number, on their first submission to Balloons. It is added to the points of the three problems,
+  and is 0 for whoever has no entry. Challenges change nobody else's points here, as the final tests
+  already hold such inputs.
+
+  Rank is by total points, and the same total shares a place.
+start: "0:00:00"
+end: "1:15:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-1d 0:00:00"
+  closes: "0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: balloons}
+  - {id: vending-machine}
+  - {id: night-guard}
+leaderboards:
+  match:
+    title: Match standings
+    audience: {who: everyone, rows: all}
+    columns:
+      easy_last: latest(balloons, balloons.compiled == 1)
+      easy_minute: otherwise(floor(easy_last.seconds / 60), 0)
+      easy_worth: max(75, 250 * (0.3 + 0.7 * 5625 / (10 * easy_minute * easy_minute + 5625)) - 25 * (count(balloons, balloons.compiled == 1) - 1))
+      easy: "if(easy_last, if(easy_last.solved == 1, easy_worth, 0), 0)"
+      medium_last: latest(vending_machine, vending_machine.compiled == 1)
+      medium_minute: otherwise(floor(medium_last.seconds / 60), 0)
+      medium_worth: max(150, 500 * (0.3 + 0.7 * 5625 / (10 * medium_minute * medium_minute + 5625)) - 50 * (count(vending_machine, vending_machine.compiled == 1) - 1))
+      medium: "if(medium_last, if(medium_last.solved == 1, medium_worth, 0), 0)"
+      hard_last: latest(night_guard, night_guard.compiled == 1)
+      hard_minute: otherwise(floor(hard_last.seconds / 60), 0)
+      hard_worth: max(300, 1000 * (0.3 + 0.7 * 5625 / (10 * hard_minute * hard_minute + 5625)) - 100 * (count(night_guard, night_guard.compiled == 1) - 1))
+      hard: "if(hard_last, if(hard_last.solved == 1, hard_worth, 0), 0)"
+      challenges: otherwise(first(balloons).challenges, 0)
+      total: easy + medium + hard + challenges
+    sort: [{total: desc}]
+    display: [{total: {decimals: 2}}, {easy: {decimals: 2}}, {medium: {decimals: 2}}, {hard: {decimals: 2}}, challenges]

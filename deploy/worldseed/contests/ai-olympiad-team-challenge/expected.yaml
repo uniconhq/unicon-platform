@@ -1,0 +1,62 @@
+working: ["Team Dhole's last agent wins 3 levels where the one before won all 9, and it is also the one that drove
+    the robot: 20 + 35.", "Teams Condor and Egret have the same agent and, after Condor's appeal, the same 31.5
+    from the judges."]
+refused:
+- {at: 3:01:00, who: Team Condor, task: three-little-games, why: closed}
+submissions:
+- who: Team Baobab
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {simulator: 20}
+- who: Team Condor
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {simulator: 0}
+- who: Team Dhole
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {simulator: 60}
+- who: Team Condor
+  task: three-little-games
+  number: 2
+  runs: finished x6, crashed x3
+  values: {simulator: 40}
+- who: Team Baobab
+  task: three-little-games
+  number: 2
+  runs: finished x9
+  values: {simulator: 60}
+- who: Team Egret
+  task: three-little-games
+  number: 1
+  runs: finished x6, crashed x3
+  values: {simulator: 40}
+- who: Team Dhole
+  task: three-little-games
+  number: 2
+  runs: finished x9
+  values: {simulator: 20}
+leaderboards:
+- look: Simulator
+  at: 3:10:00
+  leaderboard: trophies
+  as: everyone
+  rows:
+  - {place: 1, who: Team Baobab, total: 60, simulator: 60, robot: 0}
+  - {place: 2, who: Team Condor, total: 40, simulator: 40, robot: 0}
+  - {place: 2, who: Team Egret, total: 40, simulator: 40, robot: 0}
+  - {place: 4, who: Team Dhole, total: 20, simulator: 20, robot: 0}
+  - {place: 5, who: Team Fjord, total: 0, simulator: 0, robot: 0}
+- look: Final
+  at: 4:00:00
+  leaderboard: trophies
+  as: everyone
+  rows:
+  - {place: 1, who: Team Baobab, total: 82, simulator: 60, robot: 22}
+  - {place: 2, who: Team Condor, total: 71.5, simulator: 40, robot: 31.5}
+  - {place: 2, who: Team Egret, total: 71.5, simulator: 40, robot: 31.5}
+  - {place: 4, who: Team Dhole, total: 55, simulator: 20, robot: 35}
+  - {place: 5, who: Team Fjord, total: 0, simulator: 0, robot: 0}

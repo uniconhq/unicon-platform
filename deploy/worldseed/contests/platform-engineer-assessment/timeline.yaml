@@ -1,0 +1,23 @@
+org: quillstack
+speed: 2
+contestants: [Ines, Jamal, Keiko, Luca, Marta, Nils]
+events:
+  - {at: "0:15:00", who: Ines, submit: best-stretch, program: every_pair.py}
+  - {at: "0:22:00", who: Jamal, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:31:00", who: Ines, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:40:00", who: Luca, submit: night-guard, program: two_ends.py}
+  - {at: "0:48:00", who: Keiko, submit: best-stretch, program: may_be_empty.py}
+  - {at: "0:55:00", who: Jamal, submit: night-guard, program: two_ends.py}
+  - {at: "1:02:00", who: Ines, submit: night-guard, program: every_start.py}
+  - {at: "1:06:00", who: Nils, submit: night-guard, program: two_ends.py}
+  - {at: "1:09:00", who: Keiko, submit: night-guard, program: from_the_start.py}
+  - {at: "1:16:00", who: Jamal, submit: night-guard, program: missing_bracket.cpp}
+  - {at: "1:24:00", who: Luca, submit: best-stretch, program: every_pair.py}
+  - {at: "1:27:00", who: Nils, submit: best-stretch, program: every_pair.py}
+  - {at: "1:32:00", who: Jamal, submit: night-guard, program: two_ends.cpp}
+  - {at: "1:50:00", manager: enter, who: Jamal, task: night-guard, number: 2, value: changed_score, mark: 75}
+  - {at: "1:55:00", manager: release, task: best-stretch}
+  - {at: "1:55:00", manager: release, task: night-guard}
+looks:
+  - {look: Closed, at: "1:40:00", leaderboard: report, as: organisers}
+  - {look: Final, at: "2:00:00", leaderboard: report, as: organisers}

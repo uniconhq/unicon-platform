@@ -1,0 +1,28 @@
+description: >-
+  Runs the contestant's code, which writes its own marks, then looks at the code.
+  Both are done once, and the second reads nothing of the first.
+inputs:
+  code: {type: file, title: Solution}
+
+steps:
+  - id: solution
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.solution.yaml }}
+  - id: look
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.look/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.look.yaml }}
+      data:
+        code: ${{ inputs.code }}
+
+outputs:
+  marks: {from: "${{ steps.solution.marks }}", title: Marks}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}
+  lines: {from: "${{ steps.look.lines }}", title: Lines of code}

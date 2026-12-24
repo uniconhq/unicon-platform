@@ -1,0 +1,11 @@
+name: From Step to Step
+workflow: wiring/steps@v1
+inputs:
+  order: {contestant: {label: Order, max_size: 10KB}}
+scoring:
+  values:
+    table: max(all.table)
+  show:
+    always:
+      values: [table]
+      outputs: [files, text, number, word, maybe, sweet, table, cook]

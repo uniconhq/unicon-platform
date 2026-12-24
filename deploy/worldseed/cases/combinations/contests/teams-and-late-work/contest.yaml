@@ -1,0 +1,36 @@
+name: Late Work From Teams
+description: |
+  Teams of up to three hand in five tasks, all due after an hour and taken for an hour more.
+
+  Work started late loses marks in a different way on each task: a tenth of the marks for every ten minutes
+  begun, or ten marks for every ten minutes begun, or it does not count at all. Extra time given to a team
+  moves its due time and its close by as much. A team shares its submissions: four on the last task, whoever
+  sends them.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Any team, approval: auto}
+contestants: {most: 3, fewest: 1}
+tasks:
+  - {id: tenth-each-step, due: "1:00:00"}
+  - {id: ten-each-step, due: "1:00:00"}
+  - {id: latest-counts, due: "1:00:00"}
+  - {id: late-is-nothing, due: "1:00:00"}
+  - {id: four-in-all, due: "1:00:00"}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone}
+    columns:
+      tenths: otherwise(max(tenth_each_step.grade), 0)
+      best: "highest(ten_each_step, by: max(0, ten_each_step.total - 10 * ceil(ten_each_step.seconds_late / 600)))"
+      tens: "otherwise(max(0, best.total - 10 * ceil(best.seconds_late / 600)), 0)"
+      newest: otherwise(latest(latest_counts).grade, 0)
+      in_time: "otherwise(max(late_is_nothing.total, where: late_is_nothing.seconds_late == 0), 0)"
+      four: otherwise(max(four_in_all.grade), 0)
+      sum_of_all: tenths + tens + newest + in_time + four
+    sort: [{sum_of_all: desc}]
+    display: [sum_of_all, tenths, tens, newest, in_time, four]

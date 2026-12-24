@@ -1,0 +1,45 @@
+name: Number Theory, Practice and Quiz
+description: |
+  Practice: four variants of one question, each asking for a number that you hand in as a small text
+  file. Every variant you get right is worth 2 points, however many tries it takes, and 6 points
+  are full marks, so you may leave one out and doing all four gives no more than 6.
+
+  When you do it matters. Until the end of day 3 full marks count as 110 per cent; fewer points
+  count as their percentage of 6. Until the end of day 5 it is the percentage of 6, up to 100.
+  After that and until the end of day 7 it is the same but never more than 80. At each of the
+  three moments we take the points you have by then, and your practice result is the best of the
+  three.
+
+  Quiz: one more question, out of 10, open from day 5 to day 7. A right answer on your first try is
+  worth 10, on the second 7, on the third 3. You have three tries.
+
+  The total is half the practice result plus five times the quiz points, so 105 at most. Equal
+  totals share a place.
+start: "0:00:00"
+end: "7d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Section 1, code: carl-gauss-1, approval: auto}
+    - signup: {name: Section 2, code: noether-2, approval: auto}
+tasks:
+  - {id: twin-primes}
+  - {id: square-free}
+  - {id: coin-ways}
+  - {id: digits-of-a-power}
+  - {id: last-digits, release_at: "5d 0:00:00"}
+leaderboards:
+  results:
+    title: Results
+    audience: {who: contestants, rows: own}
+    columns:
+      early_points: "min(6, 2 * (min(1, count(twin_primes, twin_primes.solved == 1 and twin_primes.seconds < 259200)) + min(1, count(square_free, square_free.solved == 1 and square_free.seconds < 259200)) + min(1, count(coin_ways, coin_ways.solved == 1 and coin_ways.seconds < 259200)) + min(1, count(digits_of_a_power, digits_of_a_power.solved == 1 and digits_of_a_power.seconds < 259200))))"
+      timely_points: "min(6, 2 * (min(1, count(twin_primes, twin_primes.solved == 1 and twin_primes.seconds < 432000)) + min(1, count(square_free, square_free.solved == 1 and square_free.seconds < 432000)) + min(1, count(coin_ways, coin_ways.solved == 1 and coin_ways.seconds < 432000)) + min(1, count(digits_of_a_power, digits_of_a_power.solved == 1 and digits_of_a_power.seconds < 432000))))"
+      points: min(6, 2 * (min(1, count(twin_primes, twin_primes.solved == 1)) + min(1, count(square_free, square_free.solved == 1)) + min(1, count(coin_ways, coin_ways.solved == 1)) + min(1, count(digits_of_a_power, digits_of_a_power.solved == 1))))
+      practice: max(if(early_points == 6, 110, 100 * early_points / 6), 100 * timely_points / 6, min(80, 100 * points / 6))
+      quiz_win: first(last_digits, last_digits.solved == 1)
+      quiz: if(quiz_win, if(quiz_win.attempt == 1, 10, if(quiz_win.attempt == 2, 7, 3)), 0)
+      total: practice / 2 + 5 * quiz
+    sort: [{total: desc}]
+    display: [{total: {decimals: 1}}, points, {practice: {decimals: 1}}, quiz]

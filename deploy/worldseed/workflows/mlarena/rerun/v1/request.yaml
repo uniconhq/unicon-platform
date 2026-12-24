@@ -1,0 +1,40 @@
+description: >-
+  Runs the contestant's notebook or script from top to bottom on data they have
+  not seen, then measures the submission.csv it leaves in /box/out with
+  optilab/score@v1.
+inputs:
+  code: {type: file, title: Notebook or script}
+  language: {type: enum, options: [ipynb, python, r], title: Kind}
+  train: {type: file, title: Training data, help: At /data/train.csv.}
+  test: {type: file, title: Test data, help: At /data/test.csv.}
+  answer: {type: file, title: Test labels}
+  checker: {type: folder, title: Scorer}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: notebook
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      data:
+        train.csv: ${{ inputs.train }}
+        test.csv: ${{ inputs.test }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: score
+    use: optilab/score@v1
+    with:
+      checker: ${{ inputs.checker }}
+      input: ${{ inputs.test }}
+      output: ${{ steps.notebook.output }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.score.verdict }}", title: Allowed}
+  value: {from: "${{ steps.score.value }}", title: Value}
+  cost: {from: "${{ steps.score.cost }}", title: Cost}
+  ended: {from: "${{ steps.notebook.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.notebook.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.notebook.log }}", title: Log}

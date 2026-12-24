@@ -1,0 +1,28 @@
+name: Best Stretch
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your code, max_size: 128KB}}
+  language: {contestant: {options: [python, typescript, javascript, cpp, java, rust, ruby], default: python}}
+  time_limit: 3
+  memory_limit: 512
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    tests: {input: [tests/1.in, tests/2.in, tests/3.in, tests/4.in, tests/5.in]}
+  values:
+    passed: sum(tests.score) / count(tests)
+  show:
+    always:
+      values: [passed]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer, verdict]}
+        - {of: tests, fields: [verdict]}
+submissions: {max: 30, rate: {count: 1, per: 30}}

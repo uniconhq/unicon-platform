@@ -1,0 +1,38 @@
+name: Small Circuits Contest 2026
+description: |
+  Build three logic circuits with as few AND gates as you can. A right circuit scores
+  100 x best / size, where size is its number of AND gates and best the smallest size known. A
+  wrong or missing circuit scores 0. Your total is the average of the three circuits, and the
+  highest total wins.
+
+  Submit as often as you like, up to 40 times, all three circuits or only some. For each circuit
+  your best score in any submission counts, so a circuit you got right stays yours.
+
+  What the smallest size is depends on everyone. While the contest runs we score against the
+  smallest circuits we built ourselves: 18 gates for Majority, 10 for Adder and 11 for Two of
+  four. So a score can be over 100 for a while. After the close we look through every right
+  circuit handed in before it, type in the smallest size of each, ours included, and all scores
+  are worked out again. Those are final.
+
+  The leaderboard is open to everyone. Equal totals share a place. Someone who hands in nothing
+  has 0.
+start: "0:00:00"
+end: "6d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: small-circuits}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      total: "otherwise(best_each(small_circuits, total, {majority_points: desc, adder_points: desc, two_of_four_points: desc}), 0)"
+      majority: otherwise(max(small_circuits.majority_points), 0)
+      adder: otherwise(max(small_circuits.adder_points), 0)
+      two_of_four: otherwise(max(small_circuits.two_of_four_points), 0)
+    sort: [{total: desc}]
+    display: [{total: {decimals: 2}}, {majority: {decimals: 2}}, {adder: {decimals: 2}}, {two_of_four: {decimals: 2}}]

@@ -1,0 +1,12 @@
+name: In Two Parts
+workflow: judgekit/upload@v1
+inputs:
+  submitted: {contestant: {parts: [{title: First}, {title: Second}]}}
+  checker: checker/
+runs:
+  - {input: levels/1.in, answer: levels/1.ans, submitted: 1}
+  - {input: levels/2.in, answer: levels/2.ans, submitted: 2}
+scoring:
+  values:
+    score: sum(all.score)
+  show: {always: {values: [score]}}

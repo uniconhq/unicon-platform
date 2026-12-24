@@ -1,0 +1,61 @@
+description: >-
+  Starts four small programs, each named by a value of another type: a number,
+  a yes or no, a choice and a line of text all reach a step that asks for
+  text. What each program says is the value it was started by.
+inputs:
+  which: {type: enum, options: [north.py, south.py], title: Which way}
+  page: {type: number, title: Page}
+  ready: {type: boolean, title: Ready}
+  greeting: {type: text, title: Greeting's file}
+  language: {type: enum, options: [python, ruby], title: Language of the last step}
+  tune: {type: folder, title: Programs of the last step}
+  room: {type: number, title: Memory for the last step, unit: MB}
+
+steps:
+  - id: number-page
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.number/ }}"]
+      language: python
+      entry: ${{ inputs.page }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+  - id: boolean-page
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.boolean/ }}"]
+      language: python
+      entry: ${{ inputs.ready }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+  - id: chosen-page
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.ways/ }}"]
+      language: python
+      entry: ${{ inputs.which }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+  - id: text-page
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.greetings/ }}"]
+      language: python
+      entry: ${{ inputs.greeting }}
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+  - id: tune
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.tune }}"]
+      language: ${{ inputs.language }}
+      memory_limit: ${{ inputs.room }}
+      manifest: ${{ workflow.program.yaml }}
+
+outputs:
+  by_number: {from: "${{ steps.number-page.said }}", title: Started by a number}
+  by_boolean: {from: "${{ steps.boolean-page.said }}", title: Started by a yes or no}
+  by_choice: {from: "${{ steps.chosen-page.said }}", title: Started by a choice}
+  by_text: {from: "${{ steps.text-page.said }}", title: Started by text}
+  by_language: {from: "${{ steps.tune.said }}", title: The last step}
+  score: ${{ steps.tune.score }}

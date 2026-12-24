@@ -1,0 +1,68 @@
+working: ["Quentin's last upload solves only the easy case, and the last one is graded, so the earlier full marks
+    are lost.", 'Samir is one day late and Rosa two, so 10 and 20 points off; the late points never touch what the
+    grader gives.']
+refused:
+- {at: 7d 3:00:00, who: Tove, task: best-stretch, why: closed}
+submissions:
+- who: Priya
+  task: best-stretch
+  number: 1
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {automatic: 46}
+- who: Quentin
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {automatic: 70}
+- who: Priya
+  task: best-stretch
+  number: 2
+  runs: accepted x6
+  values: {automatic: 70}
+- who: Rosa
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {automatic: 58}
+- who: Quentin
+  task: best-stretch
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {automatic: 34}
+- who: Samir
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {automatic: 70}
+- who: Rosa
+  task: best-stretch
+  number: 2
+  runs: accepted x6
+  values: {automatic: 70}
+leaderboards:
+- look: Closed
+  at: 7d 4:00:00
+  leaderboard: grades
+  as: organisers
+  rows:
+  - {place: 1, who: Priya, grade: 70, automatic: 70, days_late: 0, by_hand: 0}
+  - {place: 2, who: Samir, grade: 60, automatic: 70, days_late: 1, by_hand: 0}
+  - {place: 3, who: Rosa, grade: 50, automatic: 70, days_late: 2, by_hand: 0}
+  - {place: 4, who: Quentin, grade: 34, automatic: 34, days_late: 0, by_hand: 0}
+  - {place: 5, who: Tove, grade: 0, automatic: 0, days_late: 0, by_hand: 0}
+- look: Published
+  at: 7d 16:00:00
+  leaderboard: grades
+  as: organisers
+  rows:
+  - {place: 1, who: Priya, grade: 94, automatic: 70, days_late: 0, by_hand: 24}
+  - {place: 2, who: Rosa, grade: 78, automatic: 70, days_late: 2, by_hand: 28}
+  - {place: 2, who: Samir, grade: 78, automatic: 70, days_late: 1, by_hand: 18}
+  - {place: 4, who: Quentin, grade: 61.5, automatic: 34, days_late: 0, by_hand: 27.5}
+  - {place: 5, who: Tove, grade: 0, automatic: 0, days_late: 0, by_hand: 0}
+- look: Published to Samir
+  at: 7d 16:00:00
+  leaderboard: grades
+  as: Samir
+  rows:
+  - {place: null, who: Samir, grade: 78, automatic: 70, days_late: 1, by_hand: 18}

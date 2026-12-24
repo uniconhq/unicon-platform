@@ -1,0 +1,53 @@
+name: Lantern Depths Challenge
+description: |
+  Teams of up to four write an agent that explores a dungeon of three floors. An agent plays a
+  set of fixed episodes, one dungeon each, and gets a reward in each.
+
+  Agents are compared on three numbers, in this order. First the ascensions: the share of
+  episodes in which it took the amulet. Then the median reward: the rewards put in order and the
+  middle one taken, or halfway between the two in the middle when their number is even. Then the
+  mean reward. Higher is better for all three. An episode in which the agent runs over its time or
+  memory limit has reward 0 and is no ascension, and counts in all three. An agent that crashes
+  keeps the score it had.
+
+  The development phase, days 0 to 6, has 4 episodes and shows results at once on a public
+  leaderboard. A team may make 20 submissions. The test phase, days 6 to 9, has 8 other episodes
+  and decides the challenge. A team may make 3 submissions, and sees nothing of the results until
+  the phase closes. In both, a team's best submission counts, compared on the same three numbers
+  in the same order.
+
+  Teams equal on all three share a place, and share the prize. A team that submits nothing in a
+  phase is listed last there, without a place.
+start: "0:00:00"
+end: "9d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+contestants: {most: 4, fewest: 1}
+tasks:
+  - {id: development, closes: "6d 0:00:00"}
+  - {id: test, release_at: "6d 0:00:00", closes: "9d 0:00:00"}
+leaderboards:
+  development_leaderboard:
+    title: Development phase
+    audience: {who: everyone, rows: all}
+    columns:
+      # A reward stays far below 10,000, so the three compare in order in one number.
+      best: "highest(development, by: development.ascensions * 100000000 + development.median * 10000 + development.mean)"
+      ascensions: best.ascensions
+      median: best.median
+      mean: best.mean
+    sort: [{ascensions: desc}, {median: desc}, {mean: desc}]
+    display: [{ascensions: {decimals: 3}}, {median: {decimals: 1}}, {mean: {decimals: 2}}]
+  test_leaderboard:
+    title: Test phase
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(test, by: test.ascensions * 100000000 + test.median * 10000 + test.mean)"
+      ascensions: best.ascensions
+      median: best.median
+      mean: best.mean
+    sort: [{ascensions: desc}, {median: desc}, {mean: desc}]
+    display: [{ascensions: {decimals: 3}}, {median: {decimals: 1}}, {mean: {decimals: 2}}]

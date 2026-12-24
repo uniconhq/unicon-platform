@@ -1,0 +1,25 @@
+org: sprintroom
+speed: 2
+contestants: [Mateo, Nia, Omar, Pilar, Rui, Sven]
+events:
+  - {at: "0:06:30", who: Nia, submit: longest-climb, program: one_walk.py}
+  - {at: "0:09:30", who: Mateo, submit: longest-climb, program: level_counts.py}
+  - {at: "0:12:30", who: Mateo, submit: longest-climb, program: one_walk.py}
+  - {at: "0:15:30", who: Rui, submit: longest-climb, program: one_walk.py}
+  - {at: "0:20:30", who: Nia, submit: bracket-repair, program: only_counts.js}
+  - {at: "0:26:20", who: Mateo, submit: bracket-repair, program: one_pass.js}
+  - {at: "0:26:40", who: Nia, submit: bracket-repair, program: one_pass.js}
+  - {at: "0:31:30", who: Rui, submit: bracket-repair, program: one_pass.js}
+  - {at: "0:35:30", who: Omar, submit: toll-road, program: best_of_window.cpp}
+  - {at: "0:40:30", who: Pilar, submit: longest-climb, program: past_the_end.py}
+  - {at: "0:44:30", who: Pilar, submit: longest-climb, program: one_walk.py}
+  - {at: "1:00:30", who: Nia, submit: toll-road, program: every_jump.cpp}
+  - {at: "1:10:30", who: Omar, submit: longest-climb, program: one_walk.py}
+  - {at: "1:15:30", who: Nia, submit: toll-road, program: wrong_name.cpp}
+  - {at: "1:28:30", who: Nia, submit: toll-road, program: best_of_window.cpp}
+  - {at: "1:31:30", who: Pilar, submit: bracket-repair, program: one_pass.js}
+looks:
+  - {look: During, at: "0:50:00", leaderboard: top_three, as: everyone}
+  - {look: Final, at: "1:35:00", leaderboard: top_three, as: everyone}
+  - {look: Final to Pilar, at: "1:35:00", leaderboard: top_three, as: Pilar}
+  - {look: Final to the hosts, at: "1:35:00", leaderboard: top_three, as: organisers}

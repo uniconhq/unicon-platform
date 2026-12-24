@@ -1,0 +1,109 @@
+working: ["Una's Bus Gaps passed every test of the round, 500 - 16 = 484, and crashes on the added day with a single
+    bus: 0. Tarek's Signal Lamps, 1000 - 120 = 880, is far too slow for the added row: 0.", "Vito's first Bus Gaps
+    fails the example, so it is no wrong attempt: 500 - 28 = 472. Wanda's first one passed the pretests and was
+    then replaced, so it is one: 500 - 48 - 50 = 402.", "Wanda's greedy Vending Machine passes the example but not
+    the pretests, one wrong attempt: 1500 - 480 - 50 = 970.", "The site has no hacking: Vito's 100 and Wanda's 100
+    - 50 = 50 are entered by the judges after the round.", 'Tarek and Yara both have only Bus Gaps from minute 5
+    left, 490, and share a place.']
+refused:
+- {at: 2:01:30, who: Tarek, task: vending-machine, why: closed}
+submissions:
+- who: Tarek
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Yara
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Una
+  task: bus-gaps
+  number: 1
+  runs: accepted x6, crashed
+  values: {first_test: 1, pretests: 1, solved: 0}
+- who: Vito
+  task: bus-gaps
+  number: 1
+  runs: wrong_answer x2, accepted x2, wrong_answer x2, crashed
+  values: {first_test: 0, pretests: 0, solved: 0, hacks: 100}
+- who: Vito
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Wanda
+  task: bus-gaps
+  number: 1
+  runs: accepted x6, crashed
+  values: {first_test: 1, pretests: 1, solved: 0, hacks: 50}
+- who: Wanda
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Tarek
+  task: signal-lamps
+  number: 1
+  runs: accepted x6, time_limit
+  values: {first_test: 1, pretests: 1, solved: 0}
+- who: Una
+  task: signal-lamps
+  number: 1
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Vito
+  task: signal-lamps
+  number: 1
+  runs: accepted x7
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Wanda
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {first_test: 1, pretests: 0, solved: 0}
+- who: Wanda
+  task: vending-machine
+  number: 2
+  runs: accepted x5
+  values: {first_test: 1, pretests: 1, solved: 1}
+- who: Una
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {first_test: 1, pretests: 1, solved: 1}
+leaderboards:
+- look: During
+  at: 1:00:00
+  leaderboard: live
+  as: everyone
+  rows:
+  - {place: 1, who: Tarek, points: 1370, a: 490, b: 880, c: 0}
+  - {place: 2, who: Una, points: 1324, a: 484, b: 840, c: 0}
+  - {place: 3, who: Vito, points: 1272, a: 472, b: 800, c: 0}
+  - {place: 4, who: Yara, points: 490, a: 490, b: 0, c: 0}
+  - {place: 5, who: Wanda, points: 402, a: 402, b: 0, c: 0}
+  - {place: 6, who: Xiu, points: 0, a: 0, b: 0, c: 0}
+- look: Before the hacks
+  at: 2:03:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Una, points: 2134, a: 484, b: 840, c: 810, hacks: 0}
+  - {place: 2, who: Wanda, points: 1372, a: 402, b: 0, c: 970, hacks: 0}
+  - {place: 3, who: Tarek, points: 1370, a: 490, b: 880, c: 0, hacks: 0}
+  - {place: 4, who: Vito, points: 1272, a: 472, b: 800, c: 0, hacks: 0}
+  - {place: 5, who: Yara, points: 490, a: 490, b: 0, c: 0, hacks: 0}
+  - {place: 6, who: Xiu, points: 0, a: 0, b: 0, c: 0, hacks: 0}
+- look: Final
+  at: 2:15:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Una, points: 1650, a: 0, b: 840, c: 810, hacks: 0}
+  - {place: 2, who: Wanda, points: 1422, a: 402, b: 0, c: 970, hacks: 50}
+  - {place: 3, who: Vito, points: 1372, a: 472, b: 800, c: 0, hacks: 100}
+  - {place: 4, who: Tarek, points: 490, a: 490, b: 0, c: 0, hacks: 0}
+  - {place: 4, who: Yara, points: 490, a: 490, b: 0, c: 0, hacks: 0}
+  - {place: 6, who: Xiu, points: 0, a: 0, b: 0, c: 0, hacks: 0}

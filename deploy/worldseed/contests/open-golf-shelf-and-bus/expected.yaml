@@ -1,0 +1,111 @@
+working: [Gus and Hedda both have 59 bytes; Gus was there 13 hours earlier. Imre and Jana have 78 bytes in the
+    same hour and share a place., "Kester's shorter Ruby program came after the deadline, so 395 bytes stay on the
+    leaderboard and 90 goes in the late table."]
+refused:
+- {at: 3d 0:30:00, who: Jana, task: bus-gaps, why: closed}
+submissions:
+- who: Gus
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 126}
+- who: Hedda
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 90}
+- who: Gus
+  task: shelf-labels
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, size: 59}
+- who: Imre
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 78}
+- who: Jana
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 78}
+- who: Hedda
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 59}
+- who: Imre
+  task: bus-gaps
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2, wrong_answer
+  values: {solved: 0, size: 91}
+- who: Kester
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 395}
+- who: Imre
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, size: 96}
+- who: Gus
+  task: shelf-labels
+  number: 3
+  runs: accepted x7
+  values: {solved: 1, size: 339}
+- who: Kester
+  task: bus-gaps
+  number: 2
+  runs: accepted x7
+  values: {solved: 1, size: 90}
+- who: Jana
+  task: bus-gaps
+  number: 1
+  runs: accepted x7
+  values: {solved: 1, size: 98}
+leaderboards:
+- look: First day
+  at: 1d 0:00:00
+  leaderboard: shelf_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Gus, size: 59, hour: 9}
+  - {place: 2, who: Hedda, size: 59, hour: 22}
+  - {place: 3, who: Imre, size: 78, hour: 14}
+  - {place: 3, who: Jana, size: 78, hour: 14}
+  - {place: null, who: Kester, size: null, hour: null}
+  - {place: null, who: Lotte, size: null, hour: null}
+- look: Final shelf labels
+  at: 3d 2:00:00
+  leaderboard: shelf_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Gus, size: 59, hour: 9}
+  - {place: 2, who: Hedda, size: 59, hour: 22}
+  - {place: 3, who: Imre, size: 78, hour: 14}
+  - {place: 3, who: Jana, size: 78, hour: 14}
+  - {place: null, who: Kester, size: null, hour: null}
+  - {place: null, who: Lotte, size: null, hour: null}
+- look: Final bus gaps
+  at: 3d 2:00:00
+  leaderboard: bus_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Hedda, size: 90, hour: 5}
+  - {place: 2, who: Imre, size: 96, hour: 39}
+  - {place: 3, who: Kester, size: 395, hour: 34}
+  - {place: null, who: Gus, size: null, hour: null}
+  - {place: null, who: Jana, size: null, hour: null}
+  - {place: null, who: Lotte, size: null, hour: null}
+- look: Late bus gaps
+  at: 3d 2:00:00
+  leaderboard: late_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Kester, size: 90, hour: 51}
+  - {place: 2, who: Jana, size: 98, hour: 57}
+  - {place: null, who: Gus, size: null, hour: null}
+  - {place: null, who: Hedda, size: null, hour: null}
+  - {place: null, who: Imre, size: null, hour: null}
+  - {place: null, who: Lotte, size: null, hour: null}

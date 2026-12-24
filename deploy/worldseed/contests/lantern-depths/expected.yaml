@@ -1,0 +1,99 @@
+working: ['In the test phase treasure_first.py has the higher median and mean, but round_the_traps.py takes the
+    amulet in all 8 episodes and the other in 7, so Deep Six and Candlelight share first with the same agent.',
+  Torchbearers send a worse agent second; the first still counts. Candlelight's third comes after the close., 'two_floors.py
+    crashes on the third floor and keeps its score. ponders.py runs out of time there, which stops the dungeon too,
+    so those episodes are 0.']
+refused:
+- {at: 9d 3:00:00, who: Candlelight, task: test, why: closed}
+submissions:
+- who: Candlelight
+  task: development
+  number: 1
+  runs: finished x4
+  values: {ascensions: 0, median: 30, mean: 47.5}
+- who: Torchbearers
+  task: development
+  number: 1
+  runs: finished x4
+  values: {ascensions: 0.25, median: 222.5, mean: 341.25}
+- who: Deep Six
+  task: development
+  number: 1
+  runs: time_limit x4
+  values: {ascensions: 0, median: 0, mean: 0}
+- who: Rat Catchers
+  task: development
+  number: 1
+  runs: crashed x3, finished
+  values: {ascensions: 0, median: 395, mean: 370}
+- who: Torchbearers
+  task: development
+  number: 2
+  runs: finished x4
+  values: {ascensions: 0.75, median: 977.5, mean: 820}
+- who: Deep Six
+  task: development
+  number: 2
+  runs: finished x4
+  values: {ascensions: 1, median: 790, mean: 793.75}
+- who: Rat Catchers
+  task: test
+  number: 1
+  runs: crashed x8
+  values: {ascensions: 0, median: 477.5, mean: 492.5}
+- who: Torchbearers
+  task: test
+  number: 1
+  runs: finished x8
+  values: {ascensions: 0.875, median: 1090, mean: 1057.5}
+- who: Deep Six
+  task: test
+  number: 1
+  runs: finished x8
+  values: {ascensions: 1, median: 775, mean: 790}
+- who: Candlelight
+  task: test
+  number: 1
+  runs: time_limit x8
+  values: {ascensions: 0, median: 0, mean: 0}
+- who: Torchbearers
+  task: test
+  number: 2
+  runs: finished x8
+  values: {ascensions: 0.25, median: 297.5, mean: 370}
+- who: Candlelight
+  task: test
+  number: 2
+  runs: finished x8
+  values: {ascensions: 1, median: 775, mean: 790}
+leaderboards:
+- look: Development over
+  at: 5d 18:00:00
+  leaderboard: development_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Deep Six, ascensions: 1, median: 790, mean: 793.75}
+  - {place: 2, who: Torchbearers, ascensions: 0.75, median: 977.5, mean: 820}
+  - {place: 3, who: Rat Catchers, ascensions: 0, median: 395, mean: 370}
+  - {place: 4, who: Candlelight, ascensions: 0, median: 30, mean: 47.5}
+  - {place: null, who: Lost Party, ascensions: null, median: null, mean: null}
+- look: Test open
+  at: 8d 20:00:00
+  leaderboard: test_leaderboard
+  as: Candlelight
+  rows:
+  - {place: null, who: Candlelight, ascensions: null, median: null, mean: null}
+  - {place: null, who: Deep Six, ascensions: null, median: null, mean: null}
+  - {place: null, who: Lost Party, ascensions: null, median: null, mean: null}
+  - {place: null, who: Rat Catchers, ascensions: null, median: null, mean: null}
+  - {place: null, who: Torchbearers, ascensions: null, median: null, mean: null}
+- look: Final
+  at: 9d 12:00:00
+  leaderboard: test_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Candlelight, ascensions: 1, median: 775, mean: 790}
+  - {place: 1, who: Deep Six, ascensions: 1, median: 775, mean: 790}
+  - {place: 3, who: Torchbearers, ascensions: 0.875, median: 1090, mean: 1057.5}
+  - {place: 4, who: Rat Catchers, ascensions: 0, median: 477.5, mean: 492.5}
+  - {place: null, who: Lost Party, ascensions: null, median: null, mean: null}

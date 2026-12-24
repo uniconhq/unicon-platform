@@ -1,0 +1,88 @@
+org: testbench
+speed: 4
+# Everybody hands the same cards in to every task. Eve signs up and sends nothing.
+contestants: [Ada, Bo, Cy, Di, Eve]
+problems: {sum-of-tests: scorecards, subtasks: scorecards, weighted: scorecards, by-program: scorecards, by-reader: scorecards, losses: scorecards}
+events:
+  - {at: "0:10:30", who: Ada, submit: sum-of-tests, program: little.txt}
+  - {at: "0:11:30", who: Ada, submit: subtasks, program: little.txt}
+  - {at: "0:12:30", who: Ada, submit: weighted, program: little.txt}
+  - {at: "0:13:30", who: Ada, submit: by-program, program: little.txt}
+  - {at: "0:14:30", who: Ada, submit: by-reader, program: little.txt}
+  - {at: "0:15:30", who: Ada, submit: losses, program: little.txt}
+  - {at: "0:20:30", who: Bo, submit: sum-of-tests, program: most.txt}
+  - {at: "0:21:30", who: Bo, submit: subtasks, program: most.txt}
+  - {at: "0:22:30", who: Bo, submit: weighted, program: most.txt}
+  - {at: "0:23:30", who: Bo, submit: by-program, program: most.txt}
+  - {at: "0:24:30", who: Bo, submit: by-reader, program: most.txt}
+  - {at: "0:25:30", who: Bo, submit: losses, program: most.txt}
+  - {at: "0:30:30", who: Cy, submit: sum-of-tests, program: easy_only.txt}
+  - {at: "0:31:30", who: Cy, submit: subtasks, program: easy_only.txt}
+  - {at: "0:32:30", who: Cy, submit: weighted, program: easy_only.txt}
+  - {at: "0:33:30", who: Cy, submit: by-program, program: easy_only.txt}
+  - {at: "0:34:30", who: Cy, submit: by-reader, program: easy_only.txt}
+  - {at: "0:35:30", who: Cy, submit: losses, program: easy_only.txt}
+  - {at: "0:40:30", who: Ada, submit: sum-of-tests, program: hard_only.txt}
+  - {at: "0:41:30", who: Ada, submit: subtasks, program: hard_only.txt}
+  - {at: "0:42:30", who: Ada, submit: weighted, program: hard_only.txt}
+  - {at: "0:43:30", who: Ada, submit: by-program, program: hard_only.txt}
+  - {at: "0:44:30", who: Ada, submit: by-reader, program: hard_only.txt}
+  - {at: "0:45:30", who: Ada, submit: losses, program: hard_only.txt}
+  - {at: "0:50:00", who: Ada, mark: sum-of-tests, numbers: [2]}
+  - {at: "0:50:20", who: Ada, mark: subtasks, numbers: [2]}
+  - {at: "0:50:40", who: Ada, mark: weighted, numbers: [2]}
+  - {at: "0:51:00", who: Ada, mark: by-program, numbers: [2]}
+  - {at: "0:51:20", who: Ada, mark: by-reader, numbers: [2]}
+  - {at: "0:51:40", who: Ada, mark: losses, numbers: [2]}
+  - {at: "1:00:30", who: Cy, submit: sum-of-tests, program: hard_only.txt}
+  - {at: "1:01:30", who: Cy, submit: subtasks, program: hard_only.txt}
+  - {at: "1:02:30", who: Cy, submit: weighted, program: hard_only.txt}
+  - {at: "1:03:30", who: Cy, submit: by-program, program: hard_only.txt}
+  - {at: "1:04:30", who: Cy, submit: by-reader, program: hard_only.txt}
+  - {at: "1:05:30", who: Cy, submit: losses, program: hard_only.txt}
+  - {at: "1:20:00", who: Cy, mark: sum-of-tests, numbers: [1]}
+  - {at: "1:35:30", who: Di, submit: sum-of-tests, program: full.txt}
+  - {at: "1:36:30", who: Di, submit: subtasks, program: full.txt}
+  - {at: "1:37:30", who: Di, submit: weighted, program: full.txt}
+  - {at: "1:38:30", who: Di, submit: by-program, program: full.txt}
+  - {at: "1:39:30", who: Di, submit: by-reader, program: full.txt}
+  - {at: "1:40:30", who: Ada, submit: sum-of-tests, program: easy_only.txt}
+  - {at: "1:40:30", who: Di, submit: losses, program: full.txt}
+  - {at: "1:41:30", who: Ada, submit: subtasks, program: easy_only.txt}
+  - {at: "1:42:30", who: Ada, submit: weighted, program: easy_only.txt}
+  - {at: "1:43:30", who: Ada, submit: by-program, program: easy_only.txt}
+  - {at: "1:44:30", who: Ada, submit: by-reader, program: easy_only.txt}
+  - {at: "1:45:30", who: Ada, submit: losses, program: easy_only.txt}
+  - {at: "1:45:30", who: Bo, submit: sum-of-tests, program: half.txt}
+  - {at: "1:46:30", who: Bo, submit: subtasks, program: half.txt}
+  - {at: "1:47:30", who: Bo, submit: weighted, program: half.txt}
+  - {at: "1:48:30", who: Bo, submit: by-program, program: half.txt}
+  - {at: "1:49:30", who: Bo, submit: by-reader, program: half.txt}
+  - {at: "1:50:30", who: Bo, submit: losses, program: half.txt}
+  - {at: "1:52:30", who: Cy, submit: sum-of-tests, program: torn.txt}
+  - {at: "1:53:30", who: Cy, submit: subtasks, program: torn.txt}
+  - {at: "1:54:30", who: Cy, submit: weighted, program: torn.txt}
+  - {at: "1:55:30", who: Cy, submit: by-program, program: torn.txt}
+  - {at: "1:56:30", who: Cy, submit: by-reader, program: torn.txt}
+  - {at: "1:57:30", who: Cy, submit: losses, program: torn.txt}
+  - {at: "2:15:00", manager: enter, who: Ada, task: by-reader, number: 1, value: style, mark: 30}
+  - {at: "2:16:00", manager: enter, who: Ada, task: by-reader, number: 3, value: style, mark: 10}
+  - {at: "2:17:00", manager: enter, who: Bo, task: by-reader, number: 2, value: style, mark: 55}
+  - {at: "2:18:00", manager: enter, who: Cy, task: by-reader, number: 3, value: style, mark: 0}
+looks:
+  - {look: "best, frozen", at: "2:10:00", leaderboard: best, as: everyone}
+  - {look: "best, final", at: "2:40:00", leaderboard: best, as: everyone}
+  - {look: "newest, frozen", at: "2:10:00", leaderboard: newest, as: everyone}
+  - {look: "newest, final", at: "2:40:00", leaderboard: newest, as: everyone}
+  - {look: "chosen, frozen", at: "2:10:00", leaderboard: chosen, as: everyone}
+  - {look: "chosen, final", at: "2:40:00", leaderboard: chosen, as: everyone}
+  - {look: "average, frozen", at: "2:10:00", leaderboard: average, as: everyone}
+  - {look: "average, final", at: "2:40:00", leaderboard: average, as: everyone}
+  - {look: "first_right, frozen", at: "2:10:00", leaderboard: first_right, as: everyone}
+  - {look: "first_right, final", at: "2:40:00", leaderboard: first_right, as: everyone}
+  - {look: "joined, frozen", at: "2:10:00", leaderboard: joined, as: everyone}
+  - {look: "joined, final", at: "2:40:00", leaderboard: joined, as: everyone}
+  - {look: "best_three, frozen", at: "2:10:00", leaderboard: best_three, as: everyone}
+  - {look: "best_three, final", at: "2:40:00", leaderboard: best_three, as: everyone}
+  - {look: "best, frozen, to Ada", at: "2:10:00", leaderboard: best, as: Ada}
+  - {look: "chosen, frozen, to the organisers", at: "2:10:00", leaderboard: chosen, as: organisers}

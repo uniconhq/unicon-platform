@@ -1,0 +1,40 @@
+name: Heritage Round 2026
+description: |
+  An olympiad day as it was run from 2010 to 2012. Contestants work alone for five hours on two
+  tasks worth 100 points each, and most of the results stay hidden until the end.
+
+  During the contest you are told only how each submission does on the first subtask. Everything
+  else is shown once the contest is over. You have two tokens for each task: spend one by marking a
+  submission. You may move your tokens until the end.
+
+  Best Stretch has three subtasks: tests 1 and 2 for 20 points, tests 1, 3 and 4 for 30, and all five
+  for 50. Expedition Pack has two: tests 1 and 2 for 40, and tests 3 and 4 for 60.
+
+  Your score on a task is the best full score among the submissions you marked and your latest one,
+  which counts as the latest even when it does not compile.
+  Any other submission is ignored, however good it was. A submission's full score is the sum of its
+  own subtasks, each worth its points times the result on its weakest test; subtasks of different
+  submissions are never mixed. Your total is the sum of the two tasks. Equal totals share a rank,
+  and time is not used.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Former contestants, code: abacus-1989, approval: auto}
+tasks:
+  - {id: best-stretch, marks: 2}
+  - {id: expedition-pack, marks: 2}
+leaderboards:
+  ranking:
+    title: Ranking
+    audience: {who: everyone, rows: all}
+    columns:
+      stretch_marked: "otherwise(max(best_stretch.total, where: best_stretch.marked == 1), 0)"
+      stretch: max(stretch_marked, otherwise(latest(best_stretch).total, 0))
+      pack_marked: "otherwise(max(expedition_pack.total, where: expedition_pack.marked == 1), 0)"
+      pack: max(pack_marked, otherwise(latest(expedition_pack).total, 0))
+      total: stretch + pack
+    sort: [{total: desc}]
+    display: [stretch, {pack: {decimals: 2}}, {total: {decimals: 2}}]

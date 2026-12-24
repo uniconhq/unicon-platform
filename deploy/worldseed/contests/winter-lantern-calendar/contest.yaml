@@ -1,0 +1,45 @@
+name: Winter Lantern Calendar
+description: |
+  A puzzle a day for three days, and a fourth day to catch up. Lantern Chain opens at the start,
+  Sledge Crates a day later and Star Map a day after that. All of them stay open until the end of the
+  fourth day. Each puzzle has two parts, and a right answer to a part is a star, so there are six.
+
+  You solve the puzzle in any way you like and hand in only the answer, as a small text file, one for
+  each part. You may send both parts together or one at a time, and are told at once which are
+  right. A wrong answer costs nothing, and a star once earned stays. The input is the same for
+  everybody.
+
+  The leaderboard is by stars, and equal stars by who earned their last star earlier. That is counted
+  in whole hours from the start of the calendar, rounded down, from your first right answer to each
+  part. The same hour shares a place, and whoever has no star has hour 0.
+
+  If a puzzle turns out to be broken we take it out. Its stars then count for nobody, and neither do
+  the hours they were earned in.
+
+  This is a calendar among friends: you need the code to join.
+start: "0:00:00"
+end: "4d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Friends, code: lantern-dec, approval: auto}
+tasks:
+  - {id: lantern-chain}
+  - {id: sledge-crates, release_at: "1d 0:00:00"}
+  - {id: star-map, release_at: "2d 0:00:00"}
+leaderboards:
+  calendar:
+    title: Stars
+    audience: {who: contestants, rows: all}
+    columns:
+      lantern: otherwise(max(lantern_chain.one), 0) + otherwise(max(lantern_chain.two), 0)
+      lantern_hour: max(otherwise(floor(first(lantern_chain, lantern_chain.one == 1).seconds / 3600), 0), otherwise(floor(first(lantern_chain, lantern_chain.two == 1).seconds / 3600), 0))
+      sledge: otherwise(max(sledge_crates.one), 0) + otherwise(max(sledge_crates.two), 0)
+      sledge_hour: max(otherwise(floor(first(sledge_crates, sledge_crates.one == 1).seconds / 3600), 0), otherwise(floor(first(sledge_crates, sledge_crates.two == 1).seconds / 3600), 0))
+      stars_map: otherwise(max(star_map.one), 0) + otherwise(max(star_map.two), 0)
+      stars_map_hour: max(otherwise(floor(first(star_map, star_map.one == 1).seconds / 3600), 0), otherwise(floor(first(star_map, star_map.two == 1).seconds / 3600), 0))
+      stars: lantern + sledge + stars_map
+      last_hour: max(lantern_hour, sledge_hour, stars_map_hour)
+    sort: [{stars: desc}, {last_hour: asc}]
+    display: [stars, last_hour, lantern, sledge, stars_map]

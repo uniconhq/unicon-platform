@@ -1,0 +1,38 @@
+name: "First Try: A Benchmark for Models That Write Code"
+description: |
+  Each contestant is a model, entered by a team of up to three. For each of three problems it hands in four programs, all four as the
+  model wrote them, and we count how many pass that problem's tests.
+
+  Two numbers are reported. pass@1 is the chance that one sample picked at random passes, and
+  pass@2 the chance that at least one of two picked at random does. Both are averaged over the
+  three problems, and the statement gives the formula. A sample that is missing, crashes,
+  runs out of time or is wrong does not pass, and still counts among the four.
+
+  The table is open to everyone all the time and ranks by pass@1, higher first, then by pass@2.
+  The two need not agree: a model can be behind on pass@1 and ahead on pass@2. A contestant's
+  submission with the highest pass@1 counts, the earliest when several are equal, with its own
+  pass@2. Contestants equal on both share a place. One that hands in nothing is listed last, without
+  a place.
+start: "0:00:00"
+end: "4d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+contestants: {most: 3, fewest: 1}
+tasks:
+  - {id: short-programs}
+leaderboards:
+  results:
+    title: Results
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(short_programs, by: short_programs.pass_1)"
+      pass_1: best.pass_1
+      pass_2: best.pass_2
+      digit_sum: best.digit_sum_passed
+      run_lengths: best.run_lengths_passed
+      brackets: best.brackets_passed
+    sort: [{pass_1: desc}, {pass_2: desc}]
+    display: [{pass_1: {decimals: 3}}, {pass_2: {decimals: 3}}, digit_sum, run_lengths, brackets]

@@ -1,0 +1,56 @@
+name: Harbour Bikes Demand Forecast
+description: |
+  Predict how many bicycles are hired each hour. You upload predictions for the whole test set
+  as often as you like, up to 40 times. The score is the root mean squared error, so lower is
+  better.
+
+  During the two weeks you see only your public score, from 28 of the 80 test hours. The public
+  leaderboard ranks everyone by their best public score, shows how many submissions each person
+  has made, invalid ones included, and decides nothing. When the contest
+  ends, the private scores, from the other 52 hours, open to everyone and decide the result.
+
+  Two of your submissions count at the end. You choose them by marking up to two before the
+  contest closes. If you mark fewer than two, the places left are filled by your unmarked
+  submissions with the best public scores, the earlier first when they are equal. Your final
+  score is the better private score of the submissions that count.
+
+  On both leaderboards equal scores rank by when the submission shown was made, the earlier
+  first, counted in whole hours since the start. Within the same hour they share the place. When
+  two of your own are equal, your earlier one is shown.
+
+  An invalid file gets no score and never counts, but uses up a submission. Someone with no valid
+  submission is listed last, without a place.
+start: "0:00:00"
+end: "14d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: hourly-hires, marks: 2}
+leaderboards:
+  public_leaderboard:
+    title: Public leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "lowest(hourly_hires, by: hourly_hires.public, missing: skip)"
+      public: best.public
+      hour: floor(best.seconds / 3600)
+      entries: count(hourly_hires)
+    sort: [{public: asc}, {hour: asc}]
+    display: [{public: {decimals: 3}}, hour, entries]
+  private_leaderboard:
+    title: Private leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      marks: count(hourly_hires, hourly_hires.marked == 1)
+      spare: "lowest(hourly_hires, by: hourly_hires.public, where: hourly_hires.marked == 0, missing: skip)"
+      next_spare: "lowest(hourly_hires, by: hourly_hires.public, where: hourly_hires.marked == 0 and hourly_hires.attempt != otherwise(spare.attempt, 0), missing: skip)"
+      fill: if(marks < 2, otherwise(spare.attempt, 0), 0)
+      next_fill: if(marks < 1, otherwise(next_spare.attempt, 0), 0)
+      final: "lowest(hourly_hires, by: hourly_hires.private, where: hourly_hires.marked == 1 or hourly_hires.attempt == fill or hourly_hires.attempt == next_fill, missing: skip)"
+      private: final.private
+      hour: floor(final.seconds / 3600)
+    sort: [{private: asc}, {hour: asc}]
+    display: [{private: {decimals: 3}}, hour]

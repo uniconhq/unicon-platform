@@ -1,0 +1,64 @@
+org: testbench
+speed: 4
+contestants: [Ada, Bo, Cy, Di]
+problems: {at-once: scorecards, at-the-close: scorecards, on-release: scorecards, samples-then-close: scorecards, samples-then-release: scorecards, close-then-release: scorecards}
+events:
+  - {at: "0:10:30", who: Ada, submit: at-once, program: little.txt}
+  - {at: "0:11:30", who: Ada, submit: at-the-close, program: little.txt}
+  - {at: "0:12:30", who: Ada, submit: on-release, program: little.txt}
+  - {at: "0:13:30", who: Ada, submit: samples-then-close, program: little.txt}
+  - {at: "0:14:30", who: Ada, submit: samples-then-release, program: little.txt}
+  - {at: "0:15:30", who: Ada, submit: close-then-release, program: little.txt}
+  - {at: "0:20:30", who: Bo, submit: at-once, program: most.txt}
+  - {at: "0:21:30", who: Bo, submit: at-the-close, program: most.txt}
+  - {at: "0:22:30", who: Bo, submit: on-release, program: most.txt}
+  - {at: "0:23:30", who: Bo, submit: samples-then-close, program: most.txt}
+  - {at: "0:24:30", who: Bo, submit: samples-then-release, program: most.txt}
+  - {at: "0:25:30", who: Bo, submit: close-then-release, program: most.txt}
+  - {at: "0:30:30", who: Cy, submit: at-once, program: easy_only.txt}
+  - {at: "0:31:30", who: Cy, submit: at-the-close, program: easy_only.txt}
+  - {at: "0:32:30", who: Cy, submit: on-release, program: easy_only.txt}
+  - {at: "0:33:30", who: Cy, submit: samples-then-close, program: easy_only.txt}
+  - {at: "0:34:30", who: Cy, submit: samples-then-release, program: easy_only.txt}
+  - {at: "0:35:30", who: Cy, submit: close-then-release, program: easy_only.txt}
+  - {at: "0:40:30", who: Ada, submit: at-once, program: hard_only.txt}
+  - {at: "0:41:30", who: Ada, submit: at-the-close, program: hard_only.txt}
+  - {at: "0:42:30", who: Ada, submit: on-release, program: hard_only.txt}
+  - {at: "0:43:30", who: Ada, submit: samples-then-close, program: hard_only.txt}
+  - {at: "0:44:30", who: Ada, submit: samples-then-release, program: hard_only.txt}
+  - {at: "0:45:30", who: Ada, submit: close-then-release, program: hard_only.txt}
+  - {at: "1:00:30", who: Cy, submit: at-once, program: torn.txt}
+  - {at: "1:01:30", who: Cy, submit: at-the-close, program: torn.txt}
+  - {at: "1:02:30", who: Cy, submit: on-release, program: torn.txt}
+  - {at: "1:03:30", who: Cy, submit: samples-then-close, program: torn.txt}
+  - {at: "1:04:30", who: Cy, submit: samples-then-release, program: torn.txt}
+  - {at: "1:05:30", who: Cy, submit: close-then-release, program: torn.txt}
+  - {at: "1:30:00", manager: extend, who: Cy, tasks: [samples-then-close], by: "0:30:00"}
+  - {at: "2:15:30", who: Cy, submit: samples-then-close, program: full.txt}
+  - {at: "2:18:30", who: Cy, submit: at-the-close, program: full.txt}
+  - {at: "2:50:00", manager: release, task: on-release}
+  - {at: "2:51:00", manager: release, task: close-then-release}
+  - {at: "3:10:00", manager: release, task: samples-then-release}
+looks:
+  - {look: "totals, open", at: "1:40:00", leaderboard: totals, as: everyone}
+  - {look: "samples, open", at: "1:40:00", leaderboard: samples, as: everyone}
+  - {look: "top_two, open", at: "1:40:00", leaderboard: top_two, as: everyone}
+  - {look: "mine, open", at: "1:40:00", leaderboard: mine, as: Ada}
+  - {look: "totals, closed, but for Cy's extra time", at: "2:20:00", leaderboard: totals, as: everyone}
+  - {look: "samples, closed, but for Cy's extra time", at: "2:20:00", leaderboard: samples, as: everyone}
+  - {look: "top_two, closed, but for Cy's extra time", at: "2:20:00", leaderboard: top_two, as: everyone}
+  - {look: "mine, closed, but for Cy's extra time", at: "2:20:00", leaderboard: mine, as: Ada}
+  - {look: "totals, closed", at: "2:40:00", leaderboard: totals, as: everyone}
+  - {look: "samples, closed", at: "2:40:00", leaderboard: samples, as: everyone}
+  - {look: "top_two, closed", at: "2:40:00", leaderboard: top_two, as: everyone}
+  - {look: "mine, closed", at: "2:40:00", leaderboard: mine, as: Ada}
+  - {look: "totals, two tasks released", at: "3:00:00", leaderboard: totals, as: everyone}
+  - {look: "samples, two tasks released", at: "3:00:00", leaderboard: samples, as: everyone}
+  - {look: "top_two, two tasks released", at: "3:00:00", leaderboard: top_two, as: everyone}
+  - {look: "mine, two tasks released", at: "3:00:00", leaderboard: mine, as: Ada}
+  - {look: "totals, all released", at: "3:20:00", leaderboard: totals, as: everyone}
+  - {look: "samples, all released", at: "3:20:00", leaderboard: samples, as: everyone}
+  - {look: "top_two, all released", at: "3:20:00", leaderboard: top_two, as: everyone}
+  - {look: "mine, all released", at: "3:20:00", leaderboard: mine, as: Ada}
+  - {look: "totals, open, to Ada", at: "1:40:00", leaderboard: totals, as: Ada}
+  - {look: "totals, open, to the organisers", at: "1:40:00", leaderboard: totals, as: organisers}

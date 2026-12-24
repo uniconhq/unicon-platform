@@ -1,0 +1,20 @@
+org: tabular-lab
+speed: 192
+problems: {feedback-phase: small-tables, final-phase: small-tables}
+contestants: [Aisha, Ben, Chen, Dana, Emil]
+events:
+  - {at: "0d 18:00:00", who: Aisha, submit: feedback-phase, program: commonest.py}
+  - {at: "1d 9:00:00", who: Ben, submit: feedback-phase, program: nearest_unscaled.py}
+  - {at: "2d 10:00:00", who: Aisha, submit: feedback-phase, program: logistic.py}
+  - {at: "3d 14:00:00", who: Chen, submit: feedback-phase, program: support_vectors.py}
+  - {at: "4d 9:00:00", who: Dana, submit: feedback-phase, program: logistic.py}
+  - {at: "4d 20:00:00", who: Aisha, submit: feedback-phase, program: forest.py}
+  - {at: "6d 8:00:00", who: Dana, submit: final-phase, program: logistic.py}
+  - {at: "6d 15:00:00", who: Chen, submit: final-phase, program: forest.py}
+  - {at: "6d 21:00:00", who: Aisha, submit: final-phase, program: forest.py}
+  - {at: "7d 8:00:00", who: Chen, submit: final-phase, program: support_vectors.py}
+  - {at: "7d 14:00:00", who: Ben, submit: final-phase, program: nearest_unscaled.py}
+looks:
+  - {look: Feedback over, at: "6d 2:00:00", leaderboard: feedback, as: everyone}
+  - {look: Final phase open, at: "7d 21:00:00", leaderboard: final, as: Chen}
+  - {look: Final, at: "8d 8:00:00", leaderboard: final, as: everyone}

@@ -1,0 +1,44 @@
+name: Coding Academy, Missions 6 and 7
+description: |
+  Two missions that earn experience points, EXP. Your latest submission of a mission is the one you
+  finalise.
+
+  Each mission has public tests, whose input and answer you can see, private tests, where you only
+  hear that you failed, and evaluation tests, of which you hear nothing until the missions close.
+  The mission's grade is the share of all its tests that pass, whatever their kind, as a
+  percentage. The mission closes after six days. A tutor may then change the grade, and the changed
+  grade is the one used in everything below.
+
+  A mission is worth 800 EXP times the grade as a percentage. Handing in your latest submission
+  within the first three days earns 200 EXP more, provided its grade is at least 50. Someone who
+  hands in nothing gets nothing.
+
+  You are level 1 to begin with, level 2 from 500 EXP, level 3 from 1200 and level 4 from 1900.
+  Level 4 earns the badge Pathfinder; until then you are an Explorer.
+  Everyone in the course sees everyone's EXP and level once the missions have closed. The ranking
+  is by EXP, and equal EXP shares a place.
+start: "0:00:00"
+end: "6d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  capacity: 200
+  ways:
+    - signup: {name: Academy, domains: ["*.academy.sg"], approval: auto}
+tasks:
+  - {id: signal-lamps}
+  - {id: balloons}
+leaderboards:
+  experience:
+    title: Experience
+    audience: {who: contestants, rows: all}
+    columns:
+      lamps: latest(signal_lamps)
+      party: latest(balloons)
+      lamps_exp: otherwise(8 * lamps.grade + if(lamps.seconds < 259200 and lamps.grade >= 50, 200, 0), 0)
+      party_exp: otherwise(8 * party.grade + if(party.seconds < 259200 and party.grade >= 50, 200, 0), 0)
+      exp: lamps_exp + party_exp
+      level: 1 + (exp >= 500) + (exp >= 1200) + (exp >= 1900)
+      badge: if(level == 4, "Pathfinder", "Explorer")
+    sort: [{exp: desc}]
+    display: [{exp: {decimals: 0}}, level, badge, {lamps_exp: {decimals: 0}}, {party_exp: {decimals: 0}}]

@@ -1,0 +1,25 @@
+name: One Check for Each Level
+workflow: wiring/levels@v1
+inputs:
+  code: {contestant: {label: Solution, max_size: 64KB}}
+runs:
+  - {input: levels/1.in, answer: levels/1.ans}
+  - {input: levels/2.in, answer: levels/2.ans}
+  - {input: levels/3.in, answer: levels/3.ans}
+  - {input: levels/4.in, answer: levels/4.ans}
+  - {input: levels/5.in, answer: levels/5.ans}
+scoring:
+  groups:
+    small: {input: [levels/1.in, levels/2.in, levels/5.in]}
+    large: {input: [levels/3.in, levels/4.in]}
+  values:
+    small_points: exec("subtask/", python, small)
+    large_points: exec("subtask/", python, large)
+    style: if(max(all.lines) <= 10, 5, 0)
+    total: small_points + large_points + style
+  show:
+    always:
+      values: [small_points, large_points, style, total]
+      outputs: [lines]
+      runs:
+        - {of: all, fields: [verdict]}

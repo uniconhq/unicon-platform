@@ -1,0 +1,35 @@
+name: Drone Tour
+workflow: optilab/run@v1
+inputs:
+  code: {contestant: {label: Your solver, max_size: 5MB}}
+  language: {contestant: {options: [cpp, c, java, python, rust], default: cpp}}
+  checker: checker/
+  answer: no-best.txt
+  time_limit: 3
+  memory_limit: 2048
+runs:
+  - {input: provisional/1.in}
+  - {input: provisional/2.in}
+  - {input: final/1.in}
+  - {input: final/2.in}
+  - {input: final/3.in}
+  - {input: final/4.in}
+scoring:
+  groups:
+    set_b: {input: [provisional/1.in, provisional/2.in]}
+    set_x: {input: [final/1.in, final/2.in, final/3.in, final/4.in]}
+  values:
+    gap_on_b: exec("gaps/", python, set_b)
+    # The lengths to compare with are known only once every program is in.
+    gap: "0"
+  show:
+    always:
+      values: [gap_on_b]
+      outputs: [log]
+      runs:
+        - {of: set_b, fields: [input, verdict, cost, ended]}
+    after_release:
+      values: [gap]
+      runs:
+        - {of: set_x, fields: [input, verdict, cost, ended]}
+submissions: {max: 40, rate: {count: 1, per: 60}}

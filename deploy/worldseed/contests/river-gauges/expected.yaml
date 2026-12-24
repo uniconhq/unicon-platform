@@ -1,0 +1,112 @@
+working: ['Chen has the best final round but never passed 0.3 in practice, so Chen ranks below Aisha and Ben, who
+    did.', "Aisha's curve fails on the series that starts with a gap, which costs a quarter of the share and adds
+    12.5 to the error; it still beats the two later tries. The fourth final submission is refused.", Dana and 
+    Emil send the same practice program and share a place. Emil's better one comes after the round closed.]
+refused:
+- {at: 5d 8:00:00, who: Emil, task: practice-round, why: closed}
+- {at: 9d 20:00:00, who: Aisha, task: final-round, why: no submissions left}
+submissions:
+- who: Aisha
+  task: practice-round
+  number: 1
+  runs: valid x3
+  values: {share: 0.095679, error: 5.226728}
+- who: Ben
+  task: practice-round
+  number: 1
+  runs: valid x3
+  values: {share: 0.22037, error: 1.330124}
+- who: Chen
+  task: practice-round
+  number: 1
+  runs: invalid x3
+  values: {share: 0, error: 50}
+- who: Aisha
+  task: practice-round
+  number: 2
+  runs: valid x3
+  values: {share: 0.759259, error: 0.703037}
+- who: Dana
+  task: practice-round
+  number: 1
+  runs: valid x3
+  values: {share: 0.22037, error: 1.330124}
+- who: Chen
+  task: practice-round
+  number: 2
+  runs: valid x3
+  values: {share: 0.095679, error: 5.226728}
+- who: Emil
+  task: practice-round
+  number: 1
+  runs: valid x3
+  values: {share: 0.22037, error: 1.330124}
+- who: Ben
+  task: practice-round
+  number: 2
+  runs: valid x3
+  values: {share: 0.833333, error: 0.46413}
+- who: Aisha
+  task: final-round
+  number: 1
+  runs: valid, crashed, valid x2
+  values: {share: 0.59893, error: 12.785312}
+- who: Chen
+  task: final-round
+  number: 1
+  runs: valid x4
+  values: {share: 0.805584, error: 0.433412}
+- who: Dana
+  task: final-round
+  number: 1
+  runs: valid x4
+  values: {share: 0.195714, error: 1.640012}
+- who: Ben
+  task: final-round
+  number: 1
+  runs: valid x4
+  values: {share: 0.195714, error: 1.640012}
+- who: Aisha
+  task: final-round
+  number: 2
+  runs: valid x4
+  values: {share: 0.195714, error: 1.640012}
+- who: Aisha
+  task: final-round
+  number: 3
+  runs: invalid x4
+  values: {share: 0, error: 50}
+leaderboards:
+- look: Practice over
+  at: 6d 0:00:00
+  leaderboard: practice
+  as: everyone
+  rows:
+  - {place: 1, who: Ben, share: 0.833333, error: 0.46413}
+  - {place: 2, who: Aisha, share: 0.759259, error: 0.703037}
+  - {place: 3, who: Dana, share: 0.22037, error: 1.330124}
+  - {place: 3, who: Emil, share: 0.22037, error: 1.330124}
+  - {place: 5, who: Chen, share: 0.095679, error: 5.226728}
+  - {place: 6, who: Farah, share: 0, error: 50}
+- look: Final round still open
+  at: 9d 14:00:00
+  leaderboard: final
+  as: Dana
+  rows:
+  - {place: null, who: Aisha, qualified: 1, share: null, error: null}
+  - {place: null, who: Ben, qualified: 1, share: null, error: null}
+  - {place: null, who: Chen, qualified: 0, share: null, error: null}
+  - {place: null, who: Dana, qualified: 0, share: null, error: null}
+  - {place: null, who: Emil, qualified: 0, share: 0, error: 50}
+  - {place: null, who: Farah, qualified: 0, share: 0, error: 50}
+- look: Final
+  at: 10d 12:00:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, qualified: 1, share: 0.59893, error: 12.785312}
+  - {place: 2, who: Ben, qualified: 1, share: 0.195714, error: 1.640012}
+  - {place: 3, who: Chen, qualified: 0, share: 0.805584, error: 0.433412}
+  - {place: 4, who: Dana, qualified: 0, share: 0.195714, error: 1.640012}
+  - {place: 5, who: Emil, qualified: 0, share: 0, error: 50}
+  - {place: 5, who: Farah, qualified: 0, share: 0, error: 50}

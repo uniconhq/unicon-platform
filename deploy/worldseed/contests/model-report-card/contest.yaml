@@ -1,0 +1,56 @@
+name: Model Report Card, Winter Round
+description: |
+  A closed comparison of language models. Each contestant is one model, entered by a team of up to
+  five. A model answers three scenarios, and each scenario gives an accuracy (higher is better)
+  and a calibration error (lower is better). There is no overall number and no winner: there are
+  two tables, one for each metric.
+
+  A model's latest submission counts, even when an earlier one was better. All contestants see both
+  tables, every row, from the start; nobody else sees the contest at all.
+
+  Each table is ranked by its mean win rate, which depends on every model in the table, so the
+  organisers work it out after the close and type it in. For one metric and one scenario a model
+  is compared with each other model that has that scenario: it wins 1 when it is better, 1/2 when
+  they are equal and 0 when it is worse, and its win rate there is the sum divided by the number
+  of those other models. The mean win rate is the average over the scenarios the model has,
+  rounded to three decimals, halves up. A scenario left out or invalid is not a loss: it is left
+  out of that model's average and of the others' comparisons.
+
+  Until the win rates are typed in the column is empty and there are no places. Equal win rates
+  share a place. A model that hands in nothing is listed last, without a place. The accuracy
+  table also shows the mean accuracy over the scenarios a model has, for information only.
+start: "0:00:00"
+end: "5d 0:00:00"
+state: published
+visibility: hidden
+registration:
+  capacity: 20
+  ways:
+    - invite: {approval: auto}
+contestants: {most: 5, fewest: 1}
+tasks:
+  - {id: model-report-card}
+leaderboards:
+  accuracy:
+    title: Accuracy
+    audience: {who: contestants, rows: all}
+    columns:
+      last: latest(model_report_card)
+      win_rate: last.accuracy_win_rate
+      arithmetic: last.arithmetic_accuracy
+      sentiment: last.sentiment_accuracy
+      words: last.words_accuracy
+      mean: last.mean_accuracy
+    sort: [{win_rate: desc}]
+    display: [{win_rate: {decimals: 3}}, {arithmetic: {decimals: 3}}, {sentiment: {decimals: 3}}, {words: {decimals: 3}}, {mean: {decimals: 3}}]
+  calibration:
+    title: Calibration
+    audience: {who: contestants, rows: all}
+    columns:
+      last: latest(model_report_card)
+      win_rate: last.calibration_win_rate
+      arithmetic: last.arithmetic_calibration
+      sentiment: last.sentiment_calibration
+      words: last.words_calibration
+    sort: [{win_rate: desc}]
+    display: [{win_rate: {decimals: 3}}, {arithmetic: {decimals: 3}}, {sentiment: {decimals: 3}}, {words: {decimals: 3}}]

@@ -1,0 +1,25 @@
+org: tidewater-data
+speed: 360
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "1d 9:30:00", who: Aisha, submit: hourly-hires, program: forest.csv}
+  - {at: "2d 10:30:00", who: Chen, submit: hourly-hires, program: hour_average.csv}
+  - {at: "2d 20:30:00", who: Dana, submit: hourly-hires, program: rows_missing.csv}
+  - {at: "3d 15:30:00", who: Dana, submit: hourly-hires, program: linear.csv}
+  - {at: "4d 11:30:00", who: Ben, submit: hourly-hires, program: average.csv}
+  - {at: "5d 12:30:00", who: Chen, submit: hourly-hires, program: boosted.csv}
+  - {at: "6d 8:30:00", who: Aisha, submit: hourly-hires, program: fitted_to_public.csv}
+  - {at: "8d 9:30:00", who: Emil, submit: hourly-hires, program: boosted.csv}
+  - {at: "9d 13:30:00", who: Dana, submit: hourly-hires, program: hour_average.csv}
+  - {at: "10d 14:30:00", who: Chen, submit: hourly-hires, program: fitted_to_public.csv}
+  - {at: "11d 16:30:00", who: Aisha, submit: hourly-hires, program: boosted.csv}
+  - {at: "12d 10:30:00", who: Ben, submit: hourly-hires, program: forest.csv}
+  - {at: "12d 22:00:00", who: Aisha, mark: hourly-hires, numbers: [2, 3]}
+  - {at: "13d 0:00:00", who: Ben, mark: hourly-hires, numbers: [2]}
+  - {at: "13d 2:00:00", who: Dana, mark: hourly-hires, numbers: [2]}
+  - {at: "14d 1:30:00", who: Emil, submit: hourly-hires, program: forest.csv}
+looks:
+  - {look: Second week, at: "13d 6:00:00", leaderboard: public_leaderboard, as: everyone}
+  - {look: Private before the end, at: "13d 6:00:00", leaderboard: private_leaderboard, as: Ben}
+  - {look: Final public, at: "14d 14:00:00", leaderboard: public_leaderboard, as: everyone}
+  - {look: Final, at: "14d 14:00:00", leaderboard: private_leaderboard, as: everyone}

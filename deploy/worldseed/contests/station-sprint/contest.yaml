@@ -1,0 +1,37 @@
+name: Station Sprint
+description: |
+  How fast can you read 200,000 temperatures? One program, one input, the clock decides.
+
+  Every program runs on the same machine, our own, so that times can be compared. It must first be
+  right on three small tests. Then it runs five times on the big file, and must be right every
+  time. The five runs are identical.
+
+  A program's time is the trimmed mean of the five: leave out the fastest and the slowest and
+  average the other three, which is (sum - fastest - slowest) / 3. It is the time on the clock
+  from start to finish, in milliseconds, so use as many cores as you like.
+
+  Your latest correct submission counts, even when an earlier one was faster. A submission that
+  is wrong, crashes or runs out of time in any of the eight runs is not correct and never counts.
+  Rank is by time, lowest first. Equal times would share a place. Someone with no correct
+  submission is listed last, without a time or a place. Beside each time stands which of that
+  person's submissions it is, counted from 1.
+start: "0:00:00"
+end: "4d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+machines: theirs
+tasks:
+  - {id: station-averages}
+leaderboards:
+  times:
+    title: Times
+    audience: {who: everyone, rows: all}
+    columns:
+      last: latest(station_averages, station_averages.correct == 1)
+      trimmed_ms: last.trimmed_ms
+      submission: last.attempt
+    sort: [{trimmed_ms: asc}]
+    display: [{trimmed_ms: {decimals: 1}}, submission]

@@ -128,7 +128,7 @@ async def run_pipelines(
 ) -> None:
     """Every run of the kinds `pipelines` names not yet begun, run to its
     end, and any run that starts in turn. The step that compiles the
-    entrant's code ends `compile_error` when `verdict` is that; a later step
+    contestant's code ends `compile_error` when `verdict` is that; a later step
     finishes with `verdict` and a score of 1 when that is `accepted`, else 0,
     and does only the runs every earlier step finished. Starts made in the
     background, a rejudge's, land first.
@@ -214,7 +214,11 @@ async def stuck(client: httpx.AsyncClient, clock: FakeClock) -> None:
     by, and the sweep run."""
     await MACHINES[client].setup.settle()
     MACHINES[client].fake.ci.abandon()
-    clock.advance(STUCK)
+    await swept(client, clock, STUCK)
+
+
+async def swept(client: httpx.AsyncClient, clock: FakeClock, later: timedelta) -> None:
+    clock.advance(later)
     await gradings.sweep()
     await MACHINES[client].setup.settle()
 
@@ -379,23 +383,26 @@ async def edit_task(client: httpx.AsyncClient, old: str, new: str) -> None:
 
 
 async def enter(client: httpx.AsyncClient, fake: FakeAdapters, setup: Setup, user_id: int) -> str:
-    """Leaves the client signed in as the user; returns the entrant's id."""
+    """Leaves the client signed in as the user; returns the contestant's id."""
     await sign_in_as(client, fake, user_id)
-    registered = await client.post(f"{CONTEST}/entrants", json={}, headers=ORIGIN)
+    registered = await client.post(f"{CONTEST}/contestants", json={}, headers=ORIGIN)
     assert registered.status_code == 201, registered.text
-    entrant: str = registered.json()["id"]
+    contestant: str = registered.json()["id"]
     await sign_in_as(client, fake, 7)
-    approved = await client.post(f"{CONTEST}/organise/entrants/{entrant}/approve", headers=ORIGIN)
+    approved = await client.post(
+        f"{CONTEST}/organise/contestants/{contestant}/approve", headers=ORIGIN
+    )
     assert approved.status_code == 200, approved.text
     await sign_in_as(client, fake, user_id)
-    return entrant
+    return contestant
 
 
 @pytest.fixture
 async def entered(
     client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> FakeAdapters:
-    """carol (20) the approved entrant of a running acme/spring, signed in."""
+    """carol (20) the approved contestant of a running acme/spring, signed
+    in."""
     await run_contest(client, visibility="everyone")
     await publish(client)
     await enter(client, world, held_setup, 20)
@@ -403,11 +410,11 @@ async def entered(
     return world
 
 
-async def entrant_of(client: httpx.AsyncClient) -> str:
-    panel = await client.get(f"{CONTEST}/entrants/mine")
+async def contestant_of(client: httpx.AsyncClient) -> str:
+    panel = await client.get(f"{CONTEST}/contestants/mine")
     assert panel.status_code == 200, panel.text
-    entrant: str = panel.json()["entrant"]["id"]
-    return entrant
+    contestant: str = panel.json()["contestant"]["id"]
+    return contestant
 
 
 async def upload(

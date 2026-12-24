@@ -1,0 +1,90 @@
+working: ['On Loom Faults the best contestant, 0.760297, is above 0.9 x 0.8 = 0.72 and sets the top. On Small Tables
+    0.845 is below 0.9 x 0.97 = 0.873, so nobody gets 100.', "Bogdan's program for Loom Faults works only on 60
+    rows, so it has a score on set A and none on set B."]
+refused:
+- {at: 6:02:00, who: Dawit, task: loom-faults, why: closed}
+submissions:
+- who: Aruzhan
+  task: loom-faults
+  number: 1
+  runs: valid x2
+  values: {raw_a: 0.80752, raw_b: 0.760297}
+- who: Bogdan
+  task: small-tables
+  number: 1
+  runs: valid x7
+  values: {raw_a: 0.935555, raw_b: 0.793333}
+- who: Camila
+  task: loom-faults
+  number: 1
+  runs: valid x2
+  values: {raw_a: 0.780022, raw_b: 0.737218}
+- who: Aruzhan
+  task: small-tables
+  number: 1
+  runs: valid x7
+  values: {raw_a: 0.928889, raw_b: 0.845}
+- who: Dawit
+  task: small-tables
+  number: 1
+  runs: valid x7
+  values: {raw_a: 0.431111, raw_b: 0.383333}
+- who: Bogdan
+  task: loom-faults
+  number: 1
+  runs: valid, crashed
+  values: {raw_a: 0.713805, raw_b: 0}
+- who: Camila
+  task: small-tables
+  number: 1
+  runs: valid x7
+  values: {raw_a: 0.928889, raw_b: 0.845}
+- who: Aruzhan
+  task: loom-faults
+  number: 2
+  runs: valid x2
+  values: {raw_a: 0.780022, raw_b: 0.737218}
+- who: Eirik
+  task: small-tables
+  number: 1
+  runs: valid x7
+  values: {raw_a: 0.851111, raw_b: 0.661667}
+- who: Bogdan
+  task: small-tables
+  number: 2
+  runs: valid x4, crashed, valid x2
+  values: {raw_a: 0.933333, raw_b: 0.558334}
+- who: Eirik
+  task: loom-faults
+  number: 1
+  runs: valid x2
+  values: {raw_a: 0.80752, raw_b: 0.760297}
+leaderboards:
+- look: Set A
+  at: 4:00:00
+  leaderboard: leaderboard_a
+  as: organisers
+  rows:
+  - {place: 1, who: Aruzhan, loom: 0.780022, tables: 0.928889, total: 1.708911}
+  - {place: 1, who: Camila, loom: 0.780022, tables: 0.928889, total: 1.708911}
+  - {place: 3, who: Bogdan, loom: 0.713805, tables: 0.935555, total: 1.64936}
+  - {place: 4, who: Dawit, loom: 0, tables: 0.431111, total: 0.431111}
+  - {place: 5, who: Eirik, loom: 0, tables: 0, total: 0}
+  - {place: 5, who: Fatou, loom: 0, tables: 0, total: 0}
+- look: Set A to Bogdan
+  at: 5:30:00
+  leaderboard: leaderboard_a
+  as: Bogdan
+  rows:
+  - {place: null, who: Bogdan, loom: 0.713805, tables: 0.933333, total: 1.647138}
+- look: Final
+  at: 6:35:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: 1, who: Aruzhan, total: 188.41, loom: 94.59, tables: 93.82}
+  - {place: 1, who: Camila, total: 188.41, loom: 94.59, tables: 93.82}
+  - {place: 3, who: Eirik, total: 153.35, loom: 100, tables: 53.35}
+  - {place: 4, who: Bogdan, total: 30.54, loom: 0, tables: 30.54}
+  - {place: 5, who: Dawit, total: 0, loom: 0, tables: 0}
+  - {place: 5, who: Fatou, total: 0, loom: 0, tables: 0}

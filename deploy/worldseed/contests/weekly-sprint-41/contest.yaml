@@ -1,0 +1,48 @@
+name: Weekly Sprint 41
+description: |
+  90 minutes, three problems, everyone on their own. You write one function for each problem, and the
+  site calls it on every test. The easy problem, Longest Climb, is worth 3 points and takes Python;
+  the medium one, Bracket Repair, 5 points and JavaScript; the hard one, Toll Road, 6 points and C++.
+  A problem's points are earned by a function that is right on every test, and you are told at once.
+
+  Rank is by points, then by finish time. Your finish time is the minute of your last first-right
+  submission, counted from the start and rounded down, plus 5 minutes for every wrong submission made
+  to a problem before you got it right. A crash or running out of time is a wrong submission; code
+  that does not compile is not. Wrong submissions to a problem you never solve cost nothing. Someone
+  with no points has a finish time of 0. The same points and finish time share a place.
+
+  The page everyone sees lists the top three, with everybody who ties with the third. If you take
+  part and are not among them, your own row is added for you. The hosts see every row.
+start: "0:00:00"
+end: "1:30:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-7d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: longest-climb}
+  - {id: bracket-repair}
+  - {id: toll-road}
+leaderboards:
+  top_three:
+    title: Top three
+    audience: {who: everyone, rows: 3}
+    columns:
+      climb_win: first(longest_climb, longest_climb.solved == 1)
+      climb: if(climb_win, 3, 0)
+      climb_tries: "if(climb_win, count(longest_climb, longest_climb.compiled == 1 and longest_climb.solved == 0 and longest_climb.attempt < climb_win.attempt), 0)"
+      climb_minute: if(climb_win, floor(climb_win.seconds / 60), 0)
+      bracket_win: first(bracket_repair, bracket_repair.solved == 1)
+      bracket: if(bracket_win, 5, 0)
+      bracket_tries: "if(bracket_win, count(bracket_repair, bracket_repair.compiled == 1 and bracket_repair.solved == 0 and bracket_repair.attempt < bracket_win.attempt), 0)"
+      bracket_minute: if(bracket_win, floor(bracket_win.seconds / 60), 0)
+      toll_win: first(toll_road, toll_road.solved == 1)
+      toll: if(toll_win, 6, 0)
+      toll_tries: "if(toll_win, count(toll_road, toll_road.compiled == 1 and toll_road.solved == 0 and toll_road.attempt < toll_win.attempt), 0)"
+      toll_minute: if(toll_win, floor(toll_win.seconds / 60), 0)
+      points: climb + bracket + toll
+      finish: max(climb_minute, bracket_minute, toll_minute) + 5 * (climb_tries + bracket_tries + toll_tries)
+    sort: [{points: desc}, {finish: asc}]
+    display: [points, finish, climb, bracket, toll]

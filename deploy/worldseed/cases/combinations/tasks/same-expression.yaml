@@ -1,0 +1,15 @@
+name: Same Expression
+workflow: nusolympiad/batch@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 64KB}}
+  language: {contestant: {options: [cpp, python], default: cpp}}
+  checker: checker/
+environment:
+  python: {packages: [sympy]}
+runs:
+  - {input: expression.in, answer: nothing.ans}
+scoring:
+  values:
+    score: sum(all.score)
+  show: {always: {values: [score], runs: [{of: all, fields: [verdict, ended]}]}}
+submissions: {max: 100, rate: {count: 10, per: 30}}

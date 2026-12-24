@@ -1,0 +1,16 @@
+description: >-
+  Gives a called workflow a file wherever it takes a folder: a contestant's
+  and the task's.
+inputs:
+  page: {type: file, title: Page}
+  letter: {type: file, title: A file of the task}
+
+steps:
+  - id: look
+    use: wiring/look@v1
+    with:
+      first: ${{ inputs.page }}
+      second: ${{ inputs.letter }}
+
+outputs:
+  said: {from: "${{ steps.look.said }}", title: What each folder held}

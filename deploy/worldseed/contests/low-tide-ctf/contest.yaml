@@ -1,0 +1,61 @@
+name: Low Tide CTF 2026
+description: |
+  Capture the flag for teams of up to four, five hours, four challenges. Each challenge hides a
+  flag; hand it in as a small text file and you are told at once whether it is right. A wrong
+  flag costs nothing. Hints are free: we post them to everyone as announcements.
+
+  What a challenge is worth depends on how many teams solve it. Its value is
+  500 - 25 x solves x solves, never below 100: 475 points when one team solves it, 400 for two,
+  275 for three, 100 for four or more. Every team that solved it gets the same final value,
+  however early it was. Only flags handed in before the end count as solves.
+
+  Until the end the scoreboard counts every solved challenge at its starting value of 500,
+  because we work the final values out once the contest is over and type them in. So the
+  scoreboard during the contest shows what you solved, not what it will be worth.
+
+  Rank is by points. Teams with equal points are ranked by who reached them first: the minute of
+  the last challenge they solved, counted from the start, the earlier first. In the same minute
+  they share the place. A team that solves nothing has 0 points and 0 minutes.
+
+  The scoreboard freezes for the last hour. It then shows how many flags a team has handed in
+  since, but not whether they were right. Your own row is never frozen for you. It opens at the
+  prize-giving, once the final values are in.
+
+  If a challenge turns out to be broken we withdraw it. It then counts for nobody, not even for
+  those who solved it.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+contestants: {most: 4, fewest: 1}
+freeze: {from: "4:00:00", until: organisers}
+tasks:
+  - {id: rail-fence}
+  - {id: blank-ink}
+  - {id: same-key-twice}
+  - {id: stopped-clock}
+leaderboards:
+  scoreboard:
+    title: Scoreboard
+    audience: {who: everyone, rows: all}
+    columns:
+      # What a solve is worth. The final values are typed in here after the end.
+      rail_value: 500
+      ink_value: 500
+      key_value: 500
+      clock_value: 500
+      rail: first(rail_fence, rail_fence.solved == 1)
+      ink: first(blank_ink, blank_ink.solved == 1)
+      key: first(same_key_twice, same_key_twice.solved == 1)
+      clock: first(stopped_clock, stopped_clock.solved == 1)
+      rail_points: if(rail, rail_value, 0)
+      ink_points: if(ink, ink_value, 0)
+      key_points: if(key, key_value, 0)
+      clock_points: if(clock, clock_value, 0)
+      points: rail_points + ink_points + key_points + clock_points
+      last_solve: max(if(rail, floor(rail.seconds / 60), 0), if(ink, floor(ink.seconds / 60), 0), if(key, floor(key.seconds / 60), 0), if(clock, floor(clock.seconds / 60), 0))
+    sort: [{points: desc}, {last_solve: asc}]
+    display: [points, last_solve, rail_points, ink_points, key_points, clock_points]

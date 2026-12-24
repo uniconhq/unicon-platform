@@ -1,0 +1,52 @@
+name: "Open Golf: Shelf Labels and Bus Gaps"
+description: |
+  Write the shortest program, in any of the languages offered. Each problem has a leaderboard of
+  its own and there is no overall score.
+
+  Only programs that pass every test count. On a problem your shortest one in bytes counts, in
+  whichever language it is, and of equally short ones your earliest. A new line at the very end is
+  not counted. People are ranked by that size, the smaller first, then by when they sent it, in
+  whole hours since the start, the earlier first; the same size in the same hour shares a place.
+  Someone with no right program is listed last without a place.
+
+  The deadline is after two days. You may go on sending programs for another day, but those never
+  count on the leaderboard. For Bus Gaps a second table, After the Deadline, lists each person's
+  shortest late one, by size and then hour in the same way.
+start: "0:00:00"
+end: "3d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: shelf-labels, due: "2d 0:00:00"}
+  - {id: bus-gaps, due: "2d 0:00:00"}
+leaderboards:
+  shelf_leaderboard:
+    title: Shelf Labels
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "lowest(shelf_labels, by: shelf_labels.size, where: shelf_labels.solved == 1 and shelf_labels.seconds_late == 0)"
+      size: best.size
+      hour: floor(best.seconds / 3600)
+    sort: [{size: asc}, {hour: asc}]
+    display: [size, hour]
+  bus_leaderboard:
+    title: Bus Gaps
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "lowest(bus_gaps, by: bus_gaps.size, where: bus_gaps.solved == 1 and bus_gaps.seconds_late == 0)"
+      size: best.size
+      hour: floor(best.seconds / 3600)
+    sort: [{size: asc}, {hour: asc}]
+    display: [size, hour]
+  late_leaderboard:
+    title: After the Deadline, Bus Gaps
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "lowest(bus_gaps, by: bus_gaps.size, where: bus_gaps.solved == 1 and bus_gaps.seconds_late > 0)"
+      size: best.size
+      hour: floor(best.seconds / 3600)
+    sort: [{size: asc}, {hour: asc}]
+    display: [size, hour]

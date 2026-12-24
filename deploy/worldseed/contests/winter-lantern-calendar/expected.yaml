@@ -1,0 +1,109 @@
+working: ['Freya and Hilde each have a star of Sledge Crates in the second morning. Once it is taken out they lose
+    it, and their last hours go back to 7 and 22.', "Freya's last star comes at 2 days 19:20 and Ivar's at 2 days
+    19:40, both hour 67, and both have four stars, so they share second.", "Hilde's second part of Star Map comes
+    after the end, so they stay at three stars.", 'A puzzle not open yet, or taken out, has no column for those
+    who take part.']
+refused:
+- {at: 4d 01:30:00, who: Hilde, task: star-map, why: closed}
+submissions:
+- who: Freya
+  task: lantern-chain
+  number: 1
+  runs: accepted x2
+  values: {one: 1, two: 1}
+- who: Gustav
+  task: lantern-chain
+  number: 1
+  runs: wrong_answer, skipped
+  values: {one: 0, two: 0}
+- who: Gustav
+  task: lantern-chain
+  number: 2
+  runs: accepted, skipped
+  values: {one: 1, two: 0}
+- who: Gustav
+  task: lantern-chain
+  number: 3
+  runs: skipped, accepted
+  values: {one: 0, two: 1}
+- who: Hilde
+  task: lantern-chain
+  number: 1
+  runs: accepted, skipped
+  values: {one: 1, two: 0}
+- who: Freya
+  task: sledge-crates
+  number: 1
+  runs: wrong_answer, accepted
+  values: {one: 0, two: 1}
+- who: Hilde
+  task: sledge-crates
+  number: 1
+  runs: skipped, accepted
+  values: {one: 0, two: 1}
+- who: Gustav
+  task: star-map
+  number: 1
+  runs: accepted x2
+  values: {one: 1, two: 1}
+- who: Freya
+  task: star-map
+  number: 1
+  runs: accepted, wrong_answer
+  values: {one: 1, two: 0}
+- who: Ivar
+  task: lantern-chain
+  number: 1
+  runs: accepted x2
+  values: {one: 1, two: 1}
+- who: Freya
+  task: star-map
+  number: 2
+  runs: skipped, accepted
+  values: {one: 0, two: 1}
+- who: Ivar
+  task: star-map
+  number: 1
+  runs: accepted x2
+  values: {one: 1, two: 1}
+- who: Hilde
+  task: lantern-chain
+  number: 2
+  runs: skipped, accepted
+  values: {one: 0, two: 1}
+- who: Hilde
+  task: star-map
+  number: 1
+  runs: accepted, skipped
+  values: {one: 1, two: 0}
+leaderboards:
+- look: The second morning
+  at: 1d 10:00:00
+  leaderboard: calendar
+  as: Freya
+  rows:
+  - {place: 1, who: Freya, stars: 3, last_hour: 30, lantern: 2, sledge: 1}
+  - {place: 2, who: Gustav, stars: 2, last_hour: 20, lantern: 2, sledge: 0}
+  - {place: 3, who: Hilde, stars: 2, last_hour: 31, lantern: 1, sledge: 1}
+  - {place: 4, who: Ivar, stars: 0, last_hour: 0, lantern: 0, sledge: 0}
+  - {place: 4, who: Jorunn, stars: 0, last_hour: 0, lantern: 0, sledge: 0}
+- look: The puzzle taken out
+  at: 1d 18:00:00
+  leaderboard: calendar
+  as: Freya
+  rows:
+  - {place: 1, who: Freya, stars: 2, last_hour: 7, lantern: 2}
+  - {place: 2, who: Gustav, stars: 2, last_hour: 20, lantern: 2}
+  - {place: 3, who: Hilde, stars: 1, last_hour: 22, lantern: 1}
+  - {place: 4, who: Ivar, stars: 0, last_hour: 0, lantern: 0}
+  - {place: 4, who: Jorunn, stars: 0, last_hour: 0, lantern: 0}
+- look: Final
+  at: 4d 06:00:00
+  leaderboard: calendar
+  as: Hilde
+  rows:
+  - {place: 1, who: Gustav, stars: 4, last_hour: 55, lantern: 2, stars_map: 2}
+  - {place: 2, who: Freya, stars: 4, last_hour: 67, lantern: 2, stars_map: 2}
+  - {place: 2, who: Ivar, stars: 4, last_hour: 67, lantern: 2, stars_map: 2}
+  - {place: 4, who: Hilde, stars: 3, last_hour: 87, lantern: 2, stars_map: 1}
+  - {place: 5, who: Jorunn, stars: 0, last_hour: 0, lantern: 0, stars_map: 0}

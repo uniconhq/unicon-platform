@@ -1,0 +1,67 @@
+working: ['Tern Base has 4, 1 and 1 samples passing, Marlin 13B and Osprey Mini 2, 2 and 2. pass@1 is 0.5 for all
+    three; pass@2 is (1 + 1/2 + 1/2) / 3 = 0.667 against 5/6 = 0.833.', 'Kestrel 7B leads on pass@1 with 4, 4 and
+    0 (0.667) but its pass@2 is only 0.667. Its second submission is worse and does not count.', "Osprey Mini's
+    first submission leaves out the four bracket samples, which count as not passing. Its last comes after the end."]
+refused:
+- {at: 4d 1:00:00, who: Osprey Mini, task: short-programs, why: closed}
+submissions:
+- who: Marlin 13B
+  task: short-programs
+  number: 1
+  runs: accepted, crashed x2, wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x2, crashed
+  values: {pass_1: 0.333333, pass_2: 0.611111, digit_sum_passed: 1, run_lengths_passed: 2, brackets_passed: 1}
+- who: Kestrel 7B
+  task: short-programs
+  number: 1
+  runs: accepted x8, wrong_answer x2, crashed, wrong_answer
+  values: {pass_1: 0.666667, pass_2: 0.666667, digit_sum_passed: 4, run_lengths_passed: 4, brackets_passed: 0}
+- who: Osprey Mini
+  task: short-programs
+  number: 1
+  runs: accepted, crashed x3, accepted, wrong_answer x3, skipped x4
+  values: {pass_1: 0.166667, pass_2: 0.333333, digit_sum_passed: 1, run_lengths_passed: 1, brackets_passed: 0}
+- who: Tern Base
+  task: short-programs
+  number: 1
+  runs: accepted x5, wrong_answer x3, accepted, wrong_answer x2, crashed
+  values: {pass_1: 0.5, pass_2: 0.666667, digit_sum_passed: 4, run_lengths_passed: 1, brackets_passed: 1}
+- who: Marlin 13B
+  task: short-programs
+  number: 2
+  runs: accepted x2, wrong_answer, crashed, accepted, wrong_answer, accepted, wrong_answer, accepted x2, 
+    wrong_answer, crashed
+  values: {pass_1: 0.5, pass_2: 0.833333, digit_sum_passed: 2, run_lengths_passed: 2, brackets_passed: 2}
+- who: Kestrel 7B
+  task: short-programs
+  number: 2
+  runs: accepted x2, wrong_answer, crashed, wrong_answer x4, accepted x2, crashed, wrong_answer
+  values: {pass_1: 0.333333, pass_2: 0.555556, digit_sum_passed: 2, run_lengths_passed: 0, brackets_passed: 2}
+- who: Osprey Mini
+  task: short-programs
+  number: 2
+  runs: crashed, accepted x2, crashed, accepted x2, wrong_answer x2, accepted x2, wrong_answer, crashed
+  values: {pass_1: 0.5, pass_2: 0.833333, digit_sum_passed: 2, run_lengths_passed: 2, brackets_passed: 2}
+leaderboards:
+- look: Second day
+  at: 1d 20:00:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: 1, who: Kestrel 7B, pass_1: 0.666667, pass_2: 0.666667, digit_sum: 4, run_lengths: 4, brackets: 0}
+  - {place: 2, who: Marlin 13B, pass_1: 0.333333, pass_2: 0.611111, digit_sum: 1, run_lengths: 2, brackets: 1}
+  - {place: 3, who: Osprey Mini, pass_1: 0.166667, pass_2: 0.333333, digit_sum: 1, run_lengths: 1, brackets: 0}
+  - {place: null, who: Tern Base, pass_1: null, pass_2: null, digit_sum: null, run_lengths: null, brackets: 
+      null}
+  - {place: null, who: Wren Large, pass_1: null, pass_2: null, digit_sum: null, run_lengths: null, brackets: 
+      null}
+- look: Final
+  at: 4d 6:00:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: 1, who: Kestrel 7B, pass_1: 0.666667, pass_2: 0.666667, digit_sum: 4, run_lengths: 4, brackets: 0}
+  - {place: 2, who: Marlin 13B, pass_1: 0.5, pass_2: 0.833333, digit_sum: 2, run_lengths: 2, brackets: 2}
+  - {place: 2, who: Osprey Mini, pass_1: 0.5, pass_2: 0.833333, digit_sum: 2, run_lengths: 2, brackets: 2}
+  - {place: 4, who: Tern Base, pass_1: 0.5, pass_2: 0.666667, digit_sum: 4, run_lengths: 1, brackets: 1}
+  - {place: null, who: Wren Large, pass_1: null, pass_2: null, digit_sum: null, run_lengths: null, brackets: 
+      null}

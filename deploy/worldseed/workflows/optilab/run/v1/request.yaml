@@ -1,0 +1,37 @@
+description: >-
+  Runs the contestant's program on one instance, then measures what it printed
+  with optilab/score@v1.
+inputs:
+  code: {type: file, title: Solution}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Instance, help: What the solution reads at /data/input.}
+  answer: {type: file, title: Answer file, help: "What the checker needs to know, such as the best result known."}
+  checker: {type: folder, title: Checker}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: solution
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: score
+    use: optilab/score@v1
+    with:
+      checker: ${{ inputs.checker }}
+      input: ${{ inputs.input }}
+      output: ${{ steps.solution.output }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.score.verdict }}", title: Allowed}
+  value: {from: "${{ steps.score.value }}", title: Value}
+  cost: {from: "${{ steps.score.cost }}", title: Cost}
+  ended: {from: "${{ steps.solution.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.solution.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.solution.log }}", title: Compile log}

@@ -25,8 +25,8 @@ DEMOS = Path(__file__).resolve().parents[2] / "devseed/workflows/judgekit"
 """The dev seed's workflows to build on, which a test publishes in its own org."""
 SUM = """\
 inputs:
-  code: {entrant: {label: Your solution}}
-  language: {entrant: {label: Language, options: [python]}}
+  code: {contestant: {label: Your solution}}
+  language: {contestant: {label: Language, options: [python]}}
   time_limit: 2
   memory_limit: 256
 runs:
@@ -135,36 +135,48 @@ def save_task(
         }
         for path, id_ in (uploads or {}).items()
     ]
+    saved = answer(send_save(organiser, task, request_of(request), changes), "a save")
+    if saved.get("status") == "preparing":
+        state = prepared(organiser, task)
+        assert state["status"] == "ready", state.get("reason")
+        saved = state["result"]
+    assert saved.get("number") == 1, saved
+
+
+def send_save(
+    organiser: Caller, task: str, request: Any, changes: list[dict[str, Any]]
+) -> APIResponse:
+    """One save of the task's `request` with its file `changes`, confirmed."""
     held = organiser.get(f"{task}/request")
     body = {
         "changes": changes,
-        "request": {"request": request_of(request), "token": held["token"]},
-        "confirm": True,
+        "request": {"request": request, "token": held["token"]},
         "message": "Task",
     }
-    sent = organiser.request.fetch(
-        API + f"{task}/save", method="POST", data=body, headers=organiser.headers
-    )
-    # A self-reported column is confirmed only by answering its question.
+    return send_confirmed(organiser, "POST", f"{task}/save", body)
+
+
+def send_confirmed(
+    organiser: Caller, method: str, path: str, body: dict[str, Any]
+) -> APIResponse:
+    """A question that names the version it asks about, such as one about a
+    self-reported column, is confirmed only by answering it."""
+    body = body | {"confirm": True}
+    url, headers = API + path, organiser.headers
+    sent = organiser.request.fetch(url, method=method, data=body, headers=headers)
     if sent.status == 409 and sent.json().get("code") == "confirmation_required":
         body["asked"] = sent.json()["asked"]
-        sent = organiser.request.fetch(
-            API + f"{task}/save", method="POST", data=body, headers=organiser.headers
-        )
-    saved = answer(sent, f"POST {task}/save")
-    if saved.get("status") == "preparing":
-        deadline = time.monotonic() + 16 * 60
-        while True:
-            state = organiser.get(f"{task}/preparation")
-            assert state["status"] != "refused", state.get("reason")
-            if state["status"] == "ready":
-                saved = state["result"]
-                break
-            assert time.monotonic() < deadline, (
-                "the task's packages were not prepared in time"
-            )
-            time.sleep(1)
-    assert saved.get("number") == 1, saved
+        sent = organiser.request.fetch(url, method=method, data=body, headers=headers)
+    return sent
+
+
+def prepared(organiser: Caller, task: str) -> dict[str, Any]:
+    """How the preparation of the packages of the task's latest save ended."""
+    deadline = time.monotonic() + 16 * 60
+    while (state := organiser.get(f"{task}/preparation"))["status"] == "preparing":
+        assert time.monotonic() < deadline, "the packages were not prepared in time"
+        time.sleep(1)
+    return dict(state)
 
 
 def save_draft(maker: Caller, path: str, folder: Path, uploads: dict[str, str]) -> None:
@@ -246,22 +258,22 @@ def open_once_published(organiser: Caller, contest: str, text: str) -> None:
         time.sleep(3)
 
 
-def entrant_rows(organiser: Caller, contest: str) -> list[dict[str, Any]]:
-    listed = organiser.get(f"{contest}/organise/entrants")
+def contestant_rows(organiser: Caller, contest: str) -> list[dict[str, Any]]:
+    listed = organiser.get(f"{contest}/organise/contestants")
     rows = (
         listed
         if isinstance(listed, list)
-        else listed.get("entrants", listed.get("items", []))
+        else listed.get("contestants", listed.get("items", []))
     )
     return list(rows)
 
 
-def let_in(organiser: Caller, entrant: Caller, contest: str) -> None:
-    entrant.send("POST", f"{contest}/entrants", {})
-    for row in entrant_rows(organiser, contest):
+def let_in(organiser: Caller, contestant: Caller, contest: str) -> None:
+    contestant.send("POST", f"{contest}/contestants", {})
+    for row in contestant_rows(organiser, contest):
         if row.get("status") == "pending":
             organiser.send(
-                "POST", f"{contest}/organise/entrants/{row['id']}/approve", {}
+                "POST", f"{contest}/organise/contestants/{row['id']}/approve", {}
             )
 
 
@@ -316,14 +328,14 @@ def task_upload(organiser: Caller, task: str, path: str, content: bytes) -> str:
 
 
 def submit(
-    entrant: Caller,
+    contestant: Caller,
     task: str,
     name: str,
     content: bytes,
     values: dict[str, str] | None = None,
 ) -> int:
     """Submit the one file `name` as the task's `code` folder; its number."""
-    slot = entrant.send(
+    slot = contestant.send(
         "POST",
         f"{task}/uploads",
         {
@@ -333,9 +345,9 @@ def submit(
             "sha256": hashlib.sha256(content).hexdigest(),
         },
     )
-    put_upload(entrant, slot, content)
-    entrant.send("POST", f"{task}/uploads/{slot['id']}/complete", {})
-    made = entrant.send(
+    put_upload(contestant, slot, content)
+    contestant.send("POST", f"{task}/uploads/{slot['id']}/complete", {})
+    made = contestant.send(
         "POST",
         f"{task}/submissions",
         {
@@ -362,10 +374,10 @@ def outcomes_of(run: dict[str, Any]) -> dict[str, str]:
 UNFINISHED = ("queued", "grading", "delayed")
 
 
-def graded(entrant: Caller, task: str, number: int) -> dict[str, Any]:
+def graded(contestant: Caller, task: str, number: int) -> dict[str, Any]:
     deadline = time.monotonic() + VERDICT_TIMEOUT_MS / 1000
     while time.monotonic() < deadline:
-        grading = entrant.get(f"{task}/submissions/{number}")["grading"]
+        grading = contestant.get(f"{task}/submissions/{number}")["grading"]
         if grading["status"] not in UNFINISHED:
             return dict(grading)
         time.sleep(3)

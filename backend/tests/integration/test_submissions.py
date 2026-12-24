@@ -1,4 +1,4 @@
-"""An entrant's submissions through the routes: a submit answered with the
+"""A contestant's submissions through the routes: a submit answered with the
 new submission and its queued grading, the same key sent twice making one
 submission, and the refusals a submit meets, each with its code.
 """
@@ -27,9 +27,9 @@ from tests.integration.conftest import (
     BUILT_FILES,
     ORIGIN,
     TASK,
+    contestant_of,
     edit_task,
     enter,
-    entrant_of,
     opened,
     read,
     run_pipelines,
@@ -37,6 +37,7 @@ from tests.integration.conftest import (
     turned_away,
     upload,
 )
+from unicon.api.deps import ARRIVED_HEADER
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 KEY = "key-0001-aaaa"
@@ -117,7 +118,7 @@ async def test_a_submit_the_server_failed_counts_from_its_first_arrival_when_sen
         else:
             patched.setattr(identity, "current", busy)
         failed = await client.post(SUBMISSIONS, json=_submit_body(made["id"]), headers=ORIGIN)
-    clock.set(CLOSE + timedelta(minutes=1))
+    clock.set(CLOSE + timedelta(minutes=10))
     changed = await client.post(SUBMISSIONS, json=_submit_body(other["id"]), headers=ORIGIN)
     again = await client.post(SUBMISSIONS, json=_submit_body(made["id"]), headers=ORIGIN)
 
@@ -275,6 +276,54 @@ async def test_a_submit_and_a_slot_that_arrive_before_the_close_are_taken_howeve
     assert submitted.json()["submitted_at"] == "2026-09-26T14:59:59Z"
 
 
+async def test_a_submit_counts_from_when_the_proxy_had_it_and_never_from_later_than_now(
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
+) -> None:
+    first, second = [await upload(client, entered, source) for source in (SOURCE, b"print(2)\n")]
+    clock.set(CLOSE + timedelta(minutes=10))
+
+    async def submit(made: dict[str, Any], key: str, at: datetime) -> httpx.Response:
+        return await client.post(
+            SUBMISSIONS,
+            json=_submit_body(made["id"], key=key),
+            headers=ORIGIN | {ARRIVED_HEADER: f"{at.timestamp():.3f}"},
+        )
+
+    taken = await submit(first, "key-0001-aaaa", CLOSE - timedelta(seconds=10))
+    refused = await submit(second, "key-0002-bbbb", CLOSE + timedelta(days=1))
+
+    assert (taken.status_code, taken.json()["submitted_at"]) == (201, "2026-09-26T14:59:50Z")
+    assert (refused.status_code, refused.json()["code"]) == (403, "task_closed")
+
+
+async def test_a_submit_just_after_the_close_counts_at_it_when_its_file_was_asked_for_before(
+    client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
+) -> None:
+    clock.set(CLOSE - timedelta(seconds=17))
+    made = await upload(client, entered, SOURCE)
+    clock.set(CLOSE + timedelta(seconds=1))
+
+    taken = await client.post(SUBMISSIONS, json=_submit_body(made["id"]), headers=ORIGIN)
+
+    assert (taken.status_code, taken.json()["submitted_at"]) == (201, "2026-09-26T15:00:00Z")
+
+
+@pytest.mark.parametrize("stamp", ["", "soon", "nan", "inf", "1e300"])
+async def test_a_submit_with_no_readable_time_from_the_proxy_counts_from_now(
+    client: httpx.AsyncClient, entered: FakeAdapters, stamp: str
+) -> None:
+    made = await upload(client, entered, SOURCE)
+
+    submitted = await client.post(
+        SUBMISSIONS, json=_submit_body(made["id"]), headers=ORIGIN | {ARRIVED_HEADER: stamp}
+    )
+
+    assert (submitted.status_code, submitted.json()["submitted_at"]) == (
+        201,
+        "2026-09-26T12:00:00Z",
+    )
+
+
 async def test_a_submit_past_the_tasks_submissions_is_refused_with_the_limit(
     client: httpx.AsyncClient, entered: FakeAdapters, clock: FakeClock
 ) -> None:
@@ -343,12 +392,12 @@ TUNABLE = workflow_files(
     },
     **{path: data for path, data in CLASSIC.items() if path not in BUILT_FILES},
 )
-"""Classic with one more number input, which the task makes the entrant's."""
+"""Classic with one more number input, which the task makes the contestant's."""
 
 
 async def _on_tunable(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
     """acme/spring/sum moved onto ada's workflow with a number input,
-    `ratio`, the entrant's to give, at most 0.5; carol signed in again.
+    `ratio`, the contestant's to give, at most 0.5; carol signed in again.
     """
     await sign_in_as(client, fake, 7)
     ada = AsUser(7, fake.mint(7))
@@ -357,7 +406,7 @@ async def _on_tunable(client: httpx.AsyncClient, fake: FakeAdapters) -> None:
     current = await read(client, f"{TASK}/request")
     request = current["request"]
     request["workflow"] = "ada/tunable@v1"
-    request["inputs"]["ratio"] = {"entrant": {"max": 0.5}}
+    request["inputs"]["ratio"] = {"contestant": {"max": 0.5}}
     body = {"request": {"request": request, "token": current["token"]}, "confirm": True}
     saved = await client.post(f"{TASK}/save", json=body, headers=ORIGIN)
     assert "number" in saved.json(), saved.text
@@ -416,7 +465,7 @@ async def test_a_json_number_for_a_number_input_is_refused(
     assert (refused.status_code, refused.json()["code"]) == (422, "validation_error")
 
 
-async def test_another_entrants_submission_is_no_such_submission(
+async def test_another_contestants_submission_is_no_such_submission(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     carols = await upload(client, entered, SOURCE)
@@ -482,15 +531,17 @@ async def test_a_json_number_as_any_inputs_value_is_refused_not_read_as_true_or_
     assert (refused.status_code, refused.json()["code"]) == (422, "validation_error")
 
 
-async def test_organisers_list_and_download_an_entrants_files(
+async def test_organisers_list_and_download_a_contestants_files(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _submit(client, entered)
-    entrant = await entrant_of(client)
-    address = f"{DOWNLOADS}/entrants/{entrant}/1/{MAIN}"
+    contestant = await contestant_of(client)
+    address = f"{DOWNLOADS}/contestants/{contestant}/1/{MAIN}"
 
     await sign_in_as(client, entered, 7)
-    listed = await client.get(f"{TASK}/organise/submissions/1/files", params={"entrant": entrant})
+    listed = await client.get(
+        f"{TASK}/organise/submissions/1/files", params={"contestant": contestant}
+    )
     door = await opened(client, address, "main.py")
 
     assert listed.status_code == 200, listed.text
@@ -498,12 +549,12 @@ async def test_organisers_list_and_download_an_entrants_files(
     assert await entered.workspaces.fetch(door) == SOURCE
 
     for bad in (
-        f"{DOWNLOADS}/entrants/{entrant}/1/files/code/other.py",
-        f"{DOWNLOADS}/entrants/not-a-uuid/1/{MAIN}",
-        f"{DOWNLOADS}/entrants/{entrant}/0/{MAIN}",
-        f"{DOWNLOADS}/entrants/{entrant}/x/{MAIN}",
-        f"{DOWNLOADS}/entrants/{entrant}/1/submission.json",
-        f"{DOWNLOADS}/entrants/{entrant}/1/files/",
+        f"{DOWNLOADS}/contestants/{contestant}/1/files/code/other.py",
+        f"{DOWNLOADS}/contestants/not-a-uuid/1/{MAIN}",
+        f"{DOWNLOADS}/contestants/{contestant}/0/{MAIN}",
+        f"{DOWNLOADS}/contestants/{contestant}/x/{MAIN}",
+        f"{DOWNLOADS}/contestants/{contestant}/1/submission.json",
+        f"{DOWNLOADS}/contestants/{contestant}/1/files/",
     ):
         assert await turned_away(client, bad) in (404, 422)
 
@@ -513,17 +564,17 @@ async def test_organisers_list_and_download_an_entrants_files(
 
 IN_PARTS = (
     "runs:\n- input: 1.in\n  answer: 1.ans\n",
-    "  input: {entrant: {parts: [{}, {}]}}\n"
+    "  input: {contestant: {parts: [{}, {}]}}\n"
     "runs:\n- {input: 1, answer: 1.ans}\n- {input: 2, answer: 1.ans}\n",
 )
-"""The starter with its `input` the entrant's, in two parts, one per run.
+"""The starter with its `input` the contestant's, in two parts, one per run.
 The code stays given once: a step that compiles it once is never given a
 source that differs by run."""
 FIRST = b"1 2\n"
 SECOND = b"2 1\n"
 
 
-async def test_an_input_given_in_parts_is_read_back_by_part_by_its_entrant_and_organisers(
+async def test_an_input_given_in_parts_is_read_back_by_part_by_its_contestant_and_organisers(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
@@ -547,15 +598,15 @@ async def test_an_input_given_in_parts_is_read_back_by_part_by_its_entrant_and_o
         headers=ORIGIN,
     )
     assert submitted.status_code == 201, submitted.text
-    entrant = await entrant_of(client)
+    contestant = await contestant_of(client)
 
     own = await client.get(f"{SUBMISSIONS}/1/files")
     door = await opened(client, f"{DOWNLOADS}/1/files/input/2/2.in", "2.in")
     await sign_in_as(client, entered, 7)
     organisers = await client.get(
-        f"{TASK}/organise/submissions/1/files", params={"entrant": entrant}
+        f"{TASK}/organise/submissions/1/files", params={"contestant": contestant}
     )
-    at = f"{DOWNLOADS}/entrants/{entrant}/1"
+    at = f"{DOWNLOADS}/contestants/{contestant}/1"
     organisers_door = await opened(client, f"{at}/files/input/1/1.in", "1.in")
 
     assert own.json()["inputs"]["input"] == {

@@ -1,0 +1,29 @@
+name: Test Phase
+workflow: mlarena/episode@v1
+inputs:
+  code: {contestant: {label: Your agent, max_size: 256KB}}
+  language: {contestant: {options: [cpp, python, rust], default: python}}
+  environment: environment/
+  time_limit: 4
+  memory_limit: 256
+  environment_time_limit: 10
+runs:
+  - {level: final/1.txt}
+  - {level: final/2.txt}
+  - {level: final/3.txt}
+  - {level: final/4.txt}
+  - {level: final/5.txt}
+  - {level: final/6.txt}
+  - {level: final/7.txt}
+  - {level: final/8.txt}
+scoring:
+  values:
+    ascensions: "sum(all.won, missing: 0) / count(all)"
+    median: exec("median/", python, all)
+    mean: "sum(all.reward, missing: 0) / count(all)"
+  show:
+    after_deadline:
+      values: [ascensions, median, mean]
+      runs:
+        - {of: all, fields: [reward, won, steps, ended]}
+submissions: {max: 3, rate: {count: 1, per: 60}}

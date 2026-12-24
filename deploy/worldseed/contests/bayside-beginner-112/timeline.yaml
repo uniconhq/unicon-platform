@@ -1,0 +1,24 @@
+org: bayside
+speed: 2
+contestants: [Haru, Ivo, Jun, Kiko, Lena]
+events:
+  - {at: "0:04:30", who: Haru, submit: ticket-price, program: count_free.rs}
+  - {at: "0:05:30", who: Ivo, submit: ticket-price, program: count_free.cpp}
+  - {at: "0:08:30", who: Jun, submit: ticket-price, program: one_free.py}
+  - {at: "0:10:30", who: Jun, submit: ticket-price, program: count_free.rb}
+  - {at: "0:12:30", who: Haru, submit: shelf-labels, program: letters.rs}
+  - {at: "0:15:30", who: Ivo, submit: shelf-labels, program: two_letters.py}
+  - {at: "0:19:30", who: Ivo, submit: shelf-labels, program: letters.rb}
+  - {at: "0:30:30", who: Haru, submit: vending-machine, program: greedy.py}
+  - {at: "0:38:20", who: Ivo, submit: vending-machine, program: fewest.py}
+  - {at: "0:38:40", who: Haru, submit: vending-machine, program: fewest.py}
+  - {at: "0:50:30", who: Jun, submit: warehouse-robot, program: walk.py}
+  - {at: "0:55:30", who: Kiko, submit: ticket-price, program: moved_value.rs}
+  - {at: "0:58:30", who: Kiko, submit: ticket-price, program: count_free.rs}
+  # Already solved, so a later mistake costs nothing.
+  - {at: "1:05:30", who: Kiko, submit: ticket-price, program: one_free.py}
+  - {at: "1:20:30", who: Haru, submit: warehouse-robot, program: right_and_down.py}
+  - {at: "1:41:30", who: Kiko, submit: shelf-labels, program: letters.rb}
+looks:
+  - {look: During, at: "0:45:00", leaderboard: standings, as: everyone}
+  - {look: Final, at: "1:45:00", leaderboard: standings, as: everyone}

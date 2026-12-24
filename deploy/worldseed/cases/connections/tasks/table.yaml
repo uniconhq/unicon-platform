@@ -1,0 +1,12 @@
+name: Two Players and a Judge
+workflow: wiring/table@v1
+inputs:
+  code: {contestant: {label: Player, max_size: 64KB}}
+  seed: seed.txt
+scoring:
+  values:
+    won: max(all.won)
+  show:
+    after_deadline:
+      values: [won]
+      outputs: [stopped_by, told]

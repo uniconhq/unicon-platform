@@ -1,0 +1,47 @@
+name: Harbour Heuristics 9
+description: |
+  Four hours, one problem that has no perfect answer, everyone on their own. Your program places the
+  masts of Antenna Masts, and a test's result is how many houses they reach, 0 when the output breaks
+  a rule or the program does not finish.
+
+  Only your last submission that compiles counts, even when an earlier one did better.
+
+  During the contest the provisional standings add up the results of three tests. When it is over,
+  five other tests that nobody has seen decide the final standings, and the provisional ones no
+  longer matter. There each test is worth 1,000,000,000 points to whoever reached the most houses on
+  it and a share of that to the others: your result divided by the best result.
+
+  The best result of a test is the most houses reached on it by any contestant's submission that
+  counts. The site scores each contestant alone and cannot look for it, so the organisers do: after
+  the end they read the five best results and type in 1 divided by each, rounded to 12 decimals, as
+  the test's weight, and the site scores everybody again. Your final score is 1,000,000,000 times the
+  sum of your five results, each times its test's weight, rounded to the nearest whole number. It is
+  shown when the organisers release the results.
+
+  Rank is by score, and the same score shares a place. Someone who submitted nothing that compiles
+  has 0.
+start: "0:00:00"
+end: "4:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-10d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: antenna-masts}
+leaderboards:
+  provisional:
+    title: Provisional standings
+    audience: {who: everyone, rows: all}
+    columns:
+      houses: otherwise(latest(antenna_masts, antenna_masts.compiled == 1).provisional, 0)
+    sort: [{houses: desc}]
+    display: [houses]
+  final:
+    title: Final standings
+    audience: {who: everyone, rows: all}
+    columns:
+      score: otherwise(latest(antenna_masts, antenna_masts.compiled == 1).final, 0)
+    sort: [{score: desc}]
+    display: [score]

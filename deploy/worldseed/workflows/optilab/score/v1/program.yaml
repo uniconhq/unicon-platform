@@ -1,0 +1,5 @@
+# A checker writes `value` when more is better and `cost` when less is.
+values:
+  verdict: {type: outcome, outcomes: {valid: green, invalid: red}}
+  value: {better: higher, optional: true}
+  cost: {better: lower, optional: true}

@@ -1,0 +1,74 @@
+working: ["Unicon has no average over other contestants' ranks, so a manager types each average rank in after the close.",
+  'overlap: Ben 1, Emil 1, Dana 3, Aisha 4, Chen 5. count_error: Aisha 1, Dana 2, Ben 3, Emil 3, Chen 5. area_error:
+    Ben 1, Emil 1, Dana 3, Aisha 4, Chen 5.', 'Averages: Ben and Emil 5/3 = 1.67, Dana 8/3 = 2.67, Aisha 9/3 = 3,
+    Chen 15/3 = 5.', "Dana's second file has only two pictures, so the first stays the one that counts. Chen's better
+    file comes after the close."]
+refused:
+- {at: 7d 3:00:00, who: Chen, task: cell-outlines, why: closed}
+submissions:
+- who: Aisha
+  task: cell-outlines
+  number: 1
+  runs: valid x3
+  values: {file: valid, overlap: 0.735874, count_error: 35.666667, area_error: 0.150446, average_rank: null}
+- who: Ben
+  task: cell-outlines
+  number: 1
+  runs: valid x3
+  values: {file: valid, overlap: 0.887918, count_error: 0, area_error: 0.065831, average_rank: null}
+- who: Chen
+  task: cell-outlines
+  number: 1
+  runs: valid x3
+  values: {file: valid, overlap: 0.577193, count_error: 75.666667, area_error: 1.233111, average_rank: 5}
+- who: Emil
+  task: cell-outlines
+  number: 1
+  runs: valid x3
+  values: {file: valid, overlap: 0.889197, count_error: 1.333333, area_error: 0.040504, average_rank: 1.67}
+- who: Dana
+  task: cell-outlines
+  number: 1
+  runs: valid x3
+  values: {file: valid, overlap: 0.840442, count_error: 0.333333, area_error: 0.214883, average_rank: 2.67}
+- who: Aisha
+  task: cell-outlines
+  number: 2
+  runs: valid x3
+  values: {file: valid, overlap: 0.746479, count_error: 0, area_error: 0.399594, average_rank: 3}
+- who: Ben
+  task: cell-outlines
+  number: 2
+  runs: valid x3
+  values: {file: valid, overlap: 0.889197, count_error: 1.333333, area_error: 0.040504, average_rank: 1.67}
+- who: Dana
+  task: cell-outlines
+  number: 2
+  runs: invalid x3
+  values: {file: invalid, overlap: null, count_error: null, area_error: null, average_rank: null}
+leaderboards:
+- look: Fifth day
+  at: 4d 22:00:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: null, who: Aisha, average_rank: null, overlap: 0.746479, count_error: 0, area_error: 0.399594}
+  - {place: null, who: Ben, average_rank: null, overlap: 0.887918, count_error: 0, area_error: 0.065831}
+  - {place: null, who: Chen, average_rank: null, overlap: 0.577193, count_error: 75.666667, area_error: 
+      1.233111}
+  - {place: null, who: Dana, average_rank: null, overlap: 0.840442, count_error: 0.333333, area_error: 
+      0.214883}
+  - {place: null, who: Emil, average_rank: null, overlap: 0.889197, count_error: 1.333333, area_error: 
+      0.040504}
+  - {place: null, who: Farah, average_rank: null, overlap: null, count_error: null, area_error: null}
+- look: Final
+  at: 7d 20:00:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: 1, who: Ben, average_rank: 1.67, overlap: 0.889197, count_error: 1.333333, area_error: 0.040504}
+  - {place: 1, who: Emil, average_rank: 1.67, overlap: 0.889197, count_error: 1.333333, area_error: 0.040504}
+  - {place: 3, who: Dana, average_rank: 2.67, overlap: 0.840442, count_error: 0.333333, area_error: 0.214883}
+  - {place: 4, who: Aisha, average_rank: 3, overlap: 0.746479, count_error: 0, area_error: 0.399594}
+  - {place: 5, who: Chen, average_rank: 5, overlap: 0.577193, count_error: 75.666667, area_error: 1.233111}
+  - {place: null, who: Farah, average_rank: null, overlap: null, count_error: null, area_error: null}

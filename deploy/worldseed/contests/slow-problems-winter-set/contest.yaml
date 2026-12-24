@@ -1,0 +1,47 @@
+name: Slow Problems Club, Winter Set
+description: |
+  Four problems, two weeks, no hurry. Each problem asks for one number, and how you find it is up to
+  you: with a program, a pencil or both. You hand in the number alone, as a small text file, since
+  that is what the site can check; your program stays with you.
+
+  An answer is right or wrong and you are told at once. You may try again as often as the site lets
+  you, and wrong answers cost nothing. There are no points: members are ranked by how many problems
+  they have solved, and members with as many by who solved their last one earlier. That is counted in
+  whole hours from the start of the set, rounded down, from your first right answer to each problem;
+  answering a solved problem again changes nothing. The same hour is a shared rank, and members who
+  have solved nothing share the last one.
+
+  The set is for members, who sign up with the code in the club's letter. Members see the whole list.
+start: "0:00:00"
+end: "14d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Members, code: slow-winter, approval: auto}
+tasks:
+  - {id: digits-of-a-power}
+  - {id: twin-primes}
+  - {id: coin-ways}
+  - {id: square-free}
+leaderboards:
+  members:
+    title: Members
+    audience: {who: contestants, rows: all}
+    columns:
+      power_win: first(digits_of_a_power, digits_of_a_power.solved == 1)
+      power: if(power_win, 1, 0)
+      power_hour: if(power_win, floor(power_win.seconds / 3600), 0)
+      twins_win: first(twin_primes, twin_primes.solved == 1)
+      twins: if(twins_win, 1, 0)
+      twins_hour: if(twins_win, floor(twins_win.seconds / 3600), 0)
+      coins_win: first(coin_ways, coin_ways.solved == 1)
+      coins: if(coins_win, 1, 0)
+      coins_hour: if(coins_win, floor(coins_win.seconds / 3600), 0)
+      squares_win: first(square_free, square_free.solved == 1)
+      squares: if(squares_win, 1, 0)
+      squares_hour: if(squares_win, floor(squares_win.seconds / 3600), 0)
+      solved: power + twins + coins + squares
+      last_hour: max(power_hour, twins_hour, coins_hour, squares_hour)
+    sort: [{solved: desc}, {last_hour: asc}]
+    display: [solved, last_hour, power, twins, coins, squares]

@@ -1,0 +1,84 @@
+working: ["Daichi has 30 minutes more, so 2:10 and 2:20 are in time for Daichi while Bruno's 2:12 is refused.",
+  "Farid's labels were right and are replaced by 0 for copying, which takes Farid out of a tie on the same two programs'
+    points."]
+refused:
+- {at: 2:12:00, who: Bruno, task: shelf-labels, why: closed}
+submissions:
+- who: Amara
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {points: 50}
+- who: Bruno
+  task: shelf-labels
+  number: 1
+  runs: accepted x5, wrong_answer x2
+  values: {points: 25}
+- who: Celine
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {points: 50}
+- who: Amara
+  task: bracket-repair
+  number: 1
+  runs: accepted x2, wrong_answer x4
+  values: {points: 16.666667}
+- who: Farid
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {points: 0}
+- who: Celine
+  task: bracket-repair
+  number: 1
+  runs: accepted x6
+  values: {points: 50}
+- who: Bruno
+  task: bracket-repair
+  number: 1
+  runs: accepted x6
+  values: {points: 50}
+- who: Farid
+  task: bracket-repair
+  number: 1
+  runs: accepted x2, wrong_answer x4
+  values: {points: 16.666667}
+- who: Celine
+  task: bracket-repair
+  number: 2
+  runs: accepted x2, wrong_answer x4
+  values: {points: 16.666667}
+- who: Daichi
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {points: 50}
+- who: Daichi
+  task: bracket-repair
+  number: 1
+  runs: accepted x2, wrong_answer x4
+  values: {points: 16.666667}
+leaderboards:
+- look: Before the review
+  at: 2:40:00
+  leaderboard: candidates
+  as: organisers
+  rows:
+  - {place: 1, who: Celine, labels: 50, brackets: 50, total: 100}
+  - {place: 2, who: Bruno, labels: 25, brackets: 50, total: 75}
+  - {place: 3, who: Amara, labels: 50, brackets: 16.666667, total: 66.666667}
+  - {place: 3, who: Daichi, labels: 50, brackets: 16.666667, total: 66.666667}
+  - {place: 3, who: Farid, labels: 50, brackets: 16.666667, total: 66.666667}
+  - {place: 6, who: Edda, labels: 0, brackets: 0, total: 0}
+- look: Final
+  at: 2:55:00
+  leaderboard: candidates
+  as: organisers
+  rows:
+  - {place: 1, who: Celine, labels: 50, brackets: 50, total: 100}
+  - {place: 2, who: Bruno, labels: 25, brackets: 50, total: 75}
+  - {place: 3, who: Amara, labels: 50, brackets: 16.666667, total: 66.666667}
+  - {place: 3, who: Daichi, labels: 50, brackets: 16.666667, total: 66.666667}
+  - {place: 5, who: Farid, labels: 0, brackets: 16.666667, total: 16.666667}
+  - {place: 6, who: Edda, labels: 0, brackets: 0, total: 0}

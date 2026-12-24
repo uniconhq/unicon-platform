@@ -1,0 +1,31 @@
+name: Shelf Labels
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your code, max_size: 256KB}}
+  language: {contestant: {label: Language, options: [java, python, ruby, rust, csharp, kotlin], default: java}}
+  time_limit: 4
+  memory_limit: 512
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+  - {input: tests/6.in, answer: tests/6.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    hidden_cases: {input: [tests/1.in, tests/2.in, tests/3.in, tests/4.in, tests/5.in, tests/6.in]}
+  values:
+    by_cases: "sum(hidden_cases.score, weights: {input: {\"tests/1.in\": 5, \"tests/2.in\": 5, \"tests/3.in\": 5, \"tests/4.in\": 10, \"tests/5.in\": 10, \"tests/6.in\": 15}})"
+    replaced: entered(0, 50)
+    points: otherwise(replaced, by_cases)
+  show:
+    always:
+      values: [by_cases]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer, verdict, ended]}
+        - {of: hidden_cases, fields: [verdict, ended]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

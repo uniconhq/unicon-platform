@@ -1,0 +1,13 @@
+name: Marks and Lines
+workflow: wiring/apart@v1
+inputs:
+  code: {contestant: {label: Solution, max_size: 64KB}}
+scoring:
+  values:
+    marks: otherwise(max(all.marks), 0)
+    lines: otherwise(max(all.lines), 0)
+    counted: exec("counted/", python, all)
+  show:
+    after_deadline:
+      values: [marks, lines, counted]
+      outputs: [ended]

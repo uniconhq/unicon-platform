@@ -1,0 +1,23 @@
+name: Village Pumps
+workflow: optilab/upload@v1
+inputs:
+  submitted: {contestant: {label: Your predictions, max_size: 100KB}}
+  input: public/test.csv
+  checker: checker/
+runs:
+  - {answer: answers/public.csv}
+  - {answer: answers/private.csv}
+scoring:
+  groups:
+    public_points: {answer: answers/public.csv}
+    private_points: {answer: answers/private.csv}
+  values:
+    file: first(public_points).verdict
+    public: max(public_points.cost)
+    private: max(private_points.cost)
+  show:
+    always:
+      values: [file, public]
+    after_deadline:
+      values: [private]
+submissions: {max: 50, rate: {count: 3, per: 86400}}

@@ -1,0 +1,27 @@
+name: Summary Statistics
+workflow: classroom/homework@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 64KB}}
+  checker: checker/
+runs:
+  - {input: tests/mean-1.in, answer: tests/mean-1.ans}
+  - {input: tests/mean-2.in, answer: tests/mean-2.ans}
+  - {input: tests/median-1.in, answer: tests/median-1.ans}
+  - {input: tests/median-2.in, answer: tests/median-2.ans}
+  - {input: tests/mode-1.in, answer: tests/mode-1.ans}
+  - {input: tests/mode-2.in, answer: tests/mode-2.ans}
+scoring:
+  groups:
+    mean_tests: {input: [tests/mean-1.in, tests/mean-2.in]}
+    median_tests: {input: [tests/median-1.in, tests/median-2.in]}
+    mode_tests: {input: [tests/mode-1.in, tests/mode-2.in]}
+  values:
+    mean_marks: 15 * sum(mean_tests.score)
+    median_marks: 15 * sum(median_tests.score)
+    mode_marks: 20 * sum(mode_tests.score)
+    marks: mean_marks + median_marks + mode_marks
+  show:
+    always:
+      values: [mean_marks, median_marks, mode_marks, marks]
+      outputs: [style]
+submissions: {max: 20, rate: {count: 1, per: 60}}

@@ -1,0 +1,19 @@
+org: veldhuis
+speed: 100
+contestants: [Anouk, Bram, Cees, Dina, Evi]
+events:
+  - {at: "0d 10:00:00", who: Anouk, submit: best-stretch, program: every_pair.py}
+  - {at: "0d 18:00:00", who: Bram, submit: best-stretch, program: may_be_empty.py}
+  - {at: "1d 5:00:00", who: Bram, submit: counting-primes, program: sieve.py}
+  - {at: "1d 12:00:00", who: Anouk, submit: best-stretch, program: one_pass.cpp}
+  - {at: "1d 20:00:00", who: Cees, submit: counting-primes, program: every_divisor.py}
+  - {at: "2d 6:00:00", who: Cees, submit: best-stretch, program: total.py}
+  - {at: "2d 15:00:00", who: Anouk, submit: counting-primes, program: sieve.py}
+  - {at: "3d 2:00:00", who: Dina, submit: best-stretch, program: one_pass.cpp}
+  - {at: "3d 9:00:00", who: Dina, submit: counting-primes, program: sieve.py}
+  - {at: "3d 18:00:00", who: Anouk, submit: counting-primes, program: odd_numbers.py}
+  - {at: "4d 1:00:00", who: Cees, submit: best-stretch, program: one_pass.cpp}
+looks:
+  - {look: Two days in, at: "2d 0:00:00", leaderboard: lab_grades, as: organisers}
+  - {look: Final, at: "4d 3:00:00", leaderboard: lab_grades, as: organisers}
+  - {look: Final to Cees, at: "4d 3:00:00", leaderboard: lab_grades, as: Cees}

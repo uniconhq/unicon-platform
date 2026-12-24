@@ -1,0 +1,37 @@
+name: Junior AI Olympiad 2026, Team Challenge
+description: |
+  Teams of two to four write one agent, first for a simulator and then for a real robot. The team
+  challenge has trophies of its own and does not touch the individual results.
+
+  Simulator stage, 60 points: the agent plays nine levels, three each of three small games, and
+  gets 60 times the share of the nine that it wins. An agent that fails on a level has not won it.
+  You see the result at once.
+
+  Robot stage, 40 points: after the three hours the agent of your latest submission drives our
+  robot through an arena, and the judges give 0 to 40 points. So your latest submission counts for
+  both stages. Within an hour a team may appeal, and the judges may then change the points; the last
+  number they give stands. The robot stage counts as 0 until the judges have given a number, and a
+  team that submitted nothing gets 0 for both.
+
+  Rank is by the sum, then by the robot stage. Teams still level share the place.
+start: "0:00:00"
+end: "3:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - invite: {approval: auto}
+contestants: {most: 4, fewest: 2, locks: first_submission}
+tasks:
+  - {id: three-little-games}
+leaderboards:
+  trophies:
+    title: Team Challenge
+    audience: {who: everyone, rows: all}
+    columns:
+      counted: latest(three_little_games)
+      simulator: otherwise(counted.simulator, 0)
+      robot: otherwise(counted.robot, 0)
+      total: simulator + robot
+    sort: [{total: desc}, {robot: desc}]
+    display: [{total: {decimals: 1}}, {simulator: {decimals: 1}}, robot]

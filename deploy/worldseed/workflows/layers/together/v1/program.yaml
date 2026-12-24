@@ -1,0 +1,3 @@
+values:
+  packaging: {type: number, better: higher}
+  contestant: {type: number, better: higher}

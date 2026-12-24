@@ -1,0 +1,2 @@
+values:
+  reached: {type: number, better: lower}

@@ -1,0 +1,21 @@
+org: harbour
+speed: 4
+contestants: [Ines, Kofi, Lars, Mina, Noor, Otto]
+events:
+  - {at: "0:30:00", who: Ines, submit: antenna-masts, program: next_best_mast.py}
+  - {at: "0:45:00", who: Kofi, submit: antenna-masts, program: even_spread.py}
+  - {at: "1:00:00", who: Lars, submit: antenna-masts, program: first_houses.py}
+  - {at: "1:20:00", who: Mina, submit: antenna-masts, program: off_the_island.py}
+  - {at: "1:40:00", who: Noor, submit: antenna-masts, program: moved_about.cpp}
+  - {at: "2:15:00", who: Kofi, submit: antenna-masts, program: moved_about.cpp}
+  - {at: "2:40:00", who: Mina, submit: antenna-masts, program: next_best_mast.py}
+  - {at: "3:00:00", who: Ines, submit: antenna-masts, program: missing_colon.py}
+  - {at: "3:50:00", who: Noor, submit: antenna-masts, program: even_spread.py}
+  - {at: "4:02:00", who: Lars, submit: antenna-masts, program: moved_about.cpp}
+  # One over the most houses reached on each final test, to 12 decimals.
+  - {at: "4:10:00", manager: change-task, task: antenna-masts, set: {scoring.values.final: "floor(1000000000 * sum(final_tests.value, weights: {input: {\"final/1.in\": 0.0125, \"final/2.in\": 0.010869565217, \"final/3.in\": 0.006849315068, \"final/4.in\": 0.004587155963, \"final/5.in\": 0.004347826087}}, missing: 0) + 0.5)"}}
+  - {at: "4:20:00", manager: release, task: antenna-masts}
+looks:
+  - {look: During, at: "2:00:00", leaderboard: provisional, as: everyone}
+  - {look: Provisional at the end, at: "4:05:00", leaderboard: provisional, as: everyone}
+  - {look: Final, at: "4:30:00", leaderboard: final, as: everyone}

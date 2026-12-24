@@ -1,0 +1,16 @@
+org: optilab
+speed: 144
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "0d 12:00:00", who: Emil, submit: small-circuits, parts: {1: majority_every_row.aag, 2: adder_every_row.aag, 3: two-of-four_every_row.aag}}
+  - {at: "1d 9:00:00", who: Aisha, submit: small-circuits, parts: {1: majority_every_row.aag, 2: adder_ripple.aag, 3: two-of-four_pairs.aag}}
+  - {at: "2d 8:00:00", who: Chen, submit: small-circuits, parts: {1: majority_counting.aag, 2: adder_separate_carry.aag, 3: two-of-four_halves.aag}}
+  - {at: "2d 20:00:00", who: Dana, submit: small-circuits, parts: {1: majority_counting.aag, 3: two-of-four_halves.aag}}
+  - {at: "3d 10:00:00", who: Ben, submit: small-circuits, parts: {1: majority_shared.aag, 2: adder_or_for_xor.aag}}
+  - {at: "4d 14:00:00", who: Aisha, submit: small-circuits, parts: {1: majority_triples.aag, 2: adder_separate_carry.aag}}
+  - {at: "5d 11:00:00", who: Dana, submit: small-circuits, parts: {1: majority_triples.aag, 2: adder_separate_carry.aag}}
+  - {at: "6d 2:00:00", who: Emil, submit: small-circuits, parts: {1: majority_shared.aag, 2: adder_ripple.aag, 3: two-of-four_halves.aag}}
+  - {at: "6d 8:00:00", manager: change-task, task: small-circuits, set: {scoring.values.majority_best: 12}}
+looks:
+  - {look: Fourth day, at: "4d 0:00:00", leaderboard: standings, as: everyone}
+  - {look: Final, at: "6d 14:00:00", leaderboard: standings, as: everyone}

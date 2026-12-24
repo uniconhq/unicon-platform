@@ -1,0 +1,70 @@
+working: ['Unicon has no points by rank in each game, so each game gives a score of its own and the sum decides.',
+  "plans_all_three.py wins all nine levels. Chen sent it first, but Chen's latest is harvest_only.py and is the
+    one that counts.", "no_crates_yet.py wins six levels and crashes in three of nine, more than a fifth, so Emil
+    is disqualified at 0 and shares last place with Farah. Emil's better agent comes after the end."]
+refused:
+- {at: 5d 1:00:00, who: Emil, task: three-little-games, why: closed}
+submissions:
+- who: Ben
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {harvest: 3.333333, crossing: 3.333333, crates: 0, failed: 0, points: 6.666667}
+- who: Aisha
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {harvest: 130, crossing: 3.333333, crates: 0, failed: 0, points: 133.333333}
+- who: Chen
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {harvest: 130, crossing: 128.333333, crates: 113.333333, failed: 0, points: 371.666667}
+- who: Dana
+  task: three-little-games
+  number: 1
+  runs: finished x9
+  values: {harvest: 130, crossing: 3.333333, crates: 0, failed: 0, points: 133.333333}
+- who: Emil
+  task: three-little-games
+  number: 1
+  runs: finished x6, crashed x3
+  values: {harvest: 130, crossing: 128.333333, crates: 0, failed: 3, points: 0}
+- who: Chen
+  task: three-little-games
+  number: 2
+  runs: finished x9
+  values: {harvest: 130, crossing: 3.333333, crates: 0, failed: 0, points: 133.333333}
+- who: Aisha
+  task: three-little-games
+  number: 2
+  runs: finished x9
+  values: {harvest: 130, crossing: 128.333333, crates: 113.333333, failed: 0, points: 371.666667}
+- who: Dana
+  task: three-little-games
+  number: 2
+  runs: finished x9
+  values: {harvest: 3.333333, crossing: 3.333333, crates: 0, failed: 0, points: 6.666667}
+leaderboards:
+- look: Second day
+  at: 2d 18:00:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Chen, points: 371.666667, harvest: 130, crossing: 128.333333, crates: 113.333333}
+  - {place: 2, who: Aisha, points: 133.333333, harvest: 130, crossing: 3.333333, crates: 0}
+  - {place: 2, who: Dana, points: 133.333333, harvest: 130, crossing: 3.333333, crates: 0}
+  - {place: 4, who: Ben, points: 6.666667, harvest: 3.333333, crossing: 3.333333, crates: 0}
+  - {place: 5, who: Emil, points: 0, harvest: 130, crossing: 128.333333, crates: 0}
+  - {place: 5, who: Farah, points: 0, harvest: 0, crossing: 0, crates: 0}
+- look: Final
+  at: 5d 6:00:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, points: 371.666667, harvest: 130, crossing: 128.333333, crates: 113.333333}
+  - {place: 2, who: Chen, points: 133.333333, harvest: 130, crossing: 3.333333, crates: 0}
+  - {place: 3, who: Ben, points: 6.666667, harvest: 3.333333, crossing: 3.333333, crates: 0}
+  - {place: 3, who: Dana, points: 6.666667, harvest: 3.333333, crossing: 3.333333, crates: 0}
+  - {place: 5, who: Emil, points: 0, harvest: 130, crossing: 128.333333, crates: 0}
+  - {place: 5, who: Farah, points: 0, harvest: 0, crossing: 0, crates: 0}

@@ -1,0 +1,20 @@
+org: lighthouse
+speed: 3
+contestants: [Nadia, Otis, Priya, Quinn, Rafael, Sana]
+events:
+  - {at: "0:12:30", who: Nadia, submit: mirror-numbers, program: same_digit.py}
+  - {at: "0:20:30", who: Nadia, submit: mirror-numbers, program: every_number.py}
+  - {at: "0:25:30", who: Otis, submit: mirror-numbers, program: halves.py}
+  - {at: "0:30:30", who: Priya, submit: gift-pairs, program: remainders.cpp}
+  - {at: "0:40:30", who: Nadia, submit: gift-pairs, program: remainders.py}
+  - {at: "0:50:30", who: Otis, submit: mirror-numbers, program: every_number.py}
+  - {at: "1:05:30", who: Otis, submit: gift-pairs, program: every_pair.py}
+  - {at: "1:10:30", who: Nadia, submit: mirror-numbers, program: halves.py}
+  - {at: "1:14:30", who: Priya, submit: mirror-numbers, program: halves.py}
+  - {at: "1:40:30", who: Quinn, submit: gift-pairs, program: with_itself.py}
+  - {at: "2:40:30", who: Rafael, submit: gift-pairs, program: every_pair.py}
+  - {at: "2:55:30", who: Rafael, submit: mirror-numbers, program: every_number.py}
+  - {at: "3:01:30", who: Quinn, submit: gift-pairs, program: remainders.py}
+looks:
+  - {look: During, at: "1:30:00", leaderboard: visible_sets, as: everyone}
+  - {look: Final, at: "3:10:00", leaderboard: final, as: everyone}

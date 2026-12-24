@@ -1,0 +1,32 @@
+name: Bus Gaps
+workflow: shortcode/measure@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 8KB}}
+  language: python
+  time_limit: 5
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+  - {input: tests/hack-1.in, answer: tests/hack-1.ans}
+scoring:
+  values:
+    # The shortest lengths so far, typed in from the leaderboards.
+    shortest_bytes: 98
+    shortest_chars: 98
+    solved: min(all.score)
+    bytes: max(all.bytes)
+    chars: max(all.chars)
+    byte_points: if(solved == 1, 1000 * shortest_bytes / bytes, 0)
+    char_points: if(solved == 1, 1000 * shortest_chars / chars, 0)
+  show:
+    always:
+      values: [solved, bytes, chars, byte_points, char_points, shortest_bytes, shortest_chars]
+      inputs: [time_limit]
+      runs:
+        - {of: all, fields: [input, answer, verdict, ended]}
+submissions: {max: 200, rate: {count: 2, per: 60}}

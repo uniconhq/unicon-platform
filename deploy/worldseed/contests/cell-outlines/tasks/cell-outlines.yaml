@@ -1,0 +1,25 @@
+name: Cell Outlines
+workflow: optilab/upload@v1
+inputs:
+  submitted: {contestant: {label: Your masks, max_size: 32KB}}
+  input: public/images.txt
+  checker: metrics/
+runs:
+  - {answer: answers/overlap.txt}
+  - {answer: answers/count.txt}
+  - {answer: answers/area.txt}
+scoring:
+  groups:
+    overlap_run: {answer: answers/overlap.txt}
+    count_run: {answer: answers/count.txt}
+    area_run: {answer: answers/area.txt}
+  values:
+    file: first(all).verdict
+    overlap: max(overlap_run.value)
+    count_error: max(count_run.cost)
+    area_error: max(area_run.cost)
+    average_rank: "entered(at_least: 1, at_most: 100)"
+  show:
+    always:
+      values: [file, overlap, count_error, area_error, average_rank]
+submissions: {max: 15, rate: {count: 1, per: 60}}

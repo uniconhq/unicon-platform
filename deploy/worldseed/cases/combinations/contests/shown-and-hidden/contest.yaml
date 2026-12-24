@@ -1,0 +1,62 @@
+name: Hidden Tests, Shown at Different Times
+description: |
+  Six tasks with the same four tests. What differs is when you see your marks: at once, when the task closes,
+  when a manager releases the results, or some at one time and the rest at another.
+
+  The contest is two hours. A task has closed once nobody can hand in to it any more, so extra time given to
+  one person keeps its results from everybody until that time has passed.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: at-once}
+  - {id: at-the-close}
+  - {id: on-release}
+  - {id: samples-then-close}
+  - {id: samples-then-release}
+  - {id: close-then-release}
+leaderboards:
+  totals:
+    title: Everything
+    audience: {who: everyone}
+    columns:
+      once: otherwise(max(at_once.total), 0)
+      closed: otherwise(max(at_the_close.total), 0)
+      released: otherwise(max(on_release.total), 0)
+      rest_at_close: otherwise(max(samples_then_close.total), 0)
+      rest_on_release: otherwise(max(samples_then_release.total), 0)
+      marks_at_close: otherwise(max(close_then_release.total), 0)
+    sort: [{once: desc}]
+    display: [once, closed, released, rest_at_close, rest_on_release, marks_at_close]
+  samples:
+    title: Samples
+    audience: {who: everyone}
+    columns:
+      once: otherwise(max(at_once.easy_marks), 0)
+      closed: otherwise(max(at_the_close.easy_marks), 0)
+      released: otherwise(max(on_release.easy_marks), 0)
+      rest_at_close: otherwise(max(samples_then_close.easy_marks), 0)
+      rest_on_release: otherwise(max(samples_then_release.easy_marks), 0)
+      marks_at_close: otherwise(max(close_then_release.easy_marks), 0)
+    sort: [{rest_at_close: desc}]
+    display: [once, closed, released, rest_at_close, rest_on_release, marks_at_close]
+  top_two:
+    title: The first two at the close
+    audience: {who: everyone, rows: 2}
+    columns:
+      closed: otherwise(max(at_the_close.total), 0)
+    sort: [{closed: desc}]
+    display: [closed]
+  mine:
+    title: Your own marks
+    audience: {who: contestants, rows: own}
+    columns:
+      released: otherwise(latest(on_release).total, 0)
+      marks_at_close: otherwise(latest(close_then_release).total, 0)
+      both: released + marks_at_close
+    sort: [{both: desc}]
+    display: [both, released, marks_at_close]

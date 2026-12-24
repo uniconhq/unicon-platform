@@ -1,0 +1,30 @@
+name: Mirror Numbers
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [cpp, python, java], default: cpp}}
+  time_limit: 5
+  memory_limit: 1024
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/visible.in, answer: tests/visible.ans}
+  - {input: tests/hidden.in, answer: tests/hidden.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    visible_set: {input: [samples/1.in, tests/visible.in]}
+  values:
+    visible: 7 * min(visible_set.score)
+    hidden: 13 * min(all.score)
+  show:
+    always:
+      values: [visible]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer]}
+        - {of: visible_set, fields: [verdict, ended]}
+    after_deadline:
+      values: [hidden]
+      runs:
+        - {of: all, fields: [verdict, ended]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

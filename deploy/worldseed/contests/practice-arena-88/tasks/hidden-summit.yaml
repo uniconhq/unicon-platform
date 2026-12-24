@@ -1,0 +1,29 @@
+name: Hidden Summit
+workflow: judgekit/interactive@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [cpp, python], default: cpp}}
+  judge: judge/
+  judge_language: python
+  judge_manifest: judge/program.yaml
+  judge_time_limit: 3
+  judge_memory_limit: 256
+  time_limit: 1
+  memory_limit: 256
+runs:
+  - {input: samples/1.in}
+  - {input: tests/1.in}
+  - {input: tests/2.in}
+  - {input: tests/3.in}
+  - {input: tests/4.in}
+  - {input: tests/5.in}
+scoring:
+  values:
+    solved: min(all.score)
+  show:
+    always:
+      values: [solved]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, ended, time_ms]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

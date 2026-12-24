@@ -1,0 +1,37 @@
+name: Drone Tour
+workflow: optilab/run@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 512KB}}
+  language: {contestant: {options: [cpp, java, python, rust], default: cpp}}
+  checker: checker/
+  answer: no-best.txt
+  time_limit: 3
+  memory_limit: 1024
+runs:
+  - {input: provisional/1.in}
+  - {input: provisional/2.in}
+  - {input: final/1.in}
+  - {input: final/2.in}
+  - {input: final/3.in}
+  - {input: final/4.in}
+  - {input: final/5.in}
+  - {input: final/6.in}
+scoring:
+  groups:
+    provisional_tests: {input: [provisional/1.in, provisional/2.in]}
+    final_tests: {input: [final/1.in, final/2.in, final/3.in, final/4.in, final/5.in, final/6.in]}
+  values:
+    provisional: sum(provisional_tests.cost) / 2
+    # Weighed by the shortest length of each test once the match is over.
+    final: 100 * sum(final_tests, otherwise(1 / final_tests.cost, 0)) / 6
+  show:
+    always:
+      values: [provisional]
+      outputs: [log, compiled]
+      runs:
+        - {of: provisional_tests, fields: [verdict, cost, ended, time_ms]}
+    after_release:
+      values: [final]
+      runs:
+        - {of: final_tests, fields: [input, verdict, cost, ended]}
+submissions: {max: 200, rate: {count: 1, per: 30}}

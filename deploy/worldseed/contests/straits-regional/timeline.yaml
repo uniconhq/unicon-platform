@@ -1,0 +1,36 @@
+org: riverside
+speed: 5
+contestants:
+  - {name: Kestrel, members: [aisha, ben, chen]}
+  - {name: Heron, members: [dana, eli, farah]}
+  - {name: Osprey, members: [gita, hugo, ines]}
+  - {name: Magpie, members: [jon, kaya, liam]}
+  - {name: Robin, members: [mina, noor, omar]}
+  - {name: Wren, members: [pia, quan, rosa]}
+events:
+  - {at: "0:12:30", who: Kestrel, submit: balloons, program: count.cpp}
+  - {at: "0:20:30", who: Heron, submit: balloons, program: count.py}
+  - {at: "0:25:30", who: Robin, submit: balloons, program: streak.py}
+  - {at: "0:30:30", who: Osprey, submit: balloons, program: count.py}
+  - {at: "0:45:30", who: Kestrel, submit: vending-machine, program: greedy.py}
+  - {at: "0:50:30", who: Magpie, submit: balloons, program: count.cpp}
+  - {at: "1:00:30", who: Robin, submit: balloons, program: forever.py}
+  - {at: "1:02:30", who: Heron, submit: vending-machine, program: semicolon.cpp}
+  - {at: "1:10:30", who: Kestrel, submit: vending-machine, program: fewest.py}
+  - {at: "1:20:30", who: Magpie, submit: vending-machine, program: fewest.py}
+  - {at: "1:22:30", who: Heron, submit: vending-machine, program: fewest.py}
+  - {at: "1:40:30", who: Osprey, submit: vending-machine, program: fewest.py}
+  - {at: "2:30:30", who: Heron, submit: warehouse-robot, program: walk.py}
+  - {at: "2:30:35", who: Kestrel, submit: warehouse-robot, program: walk.py}
+  # Already solved, so a later mistake costs nothing.
+  - {at: "3:20:30", who: Kestrel, submit: balloons, program: streak.py}
+  - {at: "4:15:30", who: Osprey, submit: warehouse-robot, program: right_and_down.py}
+  - {at: "4:30:30", who: Robin, submit: balloons, program: count.py}
+  - {at: "4:40:30", who: Magpie, submit: warehouse-robot, program: one_column.py}
+  - {at: "4:59:30", who: Osprey, submit: warehouse-robot, program: walk.py}
+  - {at: "5:00:30", who: Magpie, submit: warehouse-robot, program: walk.py}
+  - {at: "5:30:00", manager: end-freeze}
+looks:
+  - {look: During, at: "3:00:00", leaderboard: standings, as: everyone}
+  - {look: Frozen, at: "5:10:00", leaderboard: standings, as: everyone}
+  - {look: Final, at: "5:40:00", leaderboard: standings, as: everyone}

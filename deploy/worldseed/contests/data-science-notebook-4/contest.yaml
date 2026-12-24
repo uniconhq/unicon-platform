@@ -1,0 +1,31 @@
+name: Data Science for Rivers, Notebook 4
+description: |
+  One notebook, three questions, 10 points; the course counts it out of 20, so everything is doubled
+  at the end. Points are shown out of 10 and the grade out of 20.
+
+  Question 1 has two tests of 2 points each. Question 2 has two tests and gives its 3 points only
+  when both pass. Question 3 is read by a tutor, who gives 0 to 3 points; until then it counts 0.
+
+  Hand in as often as you like within seven days; the latest notebook is the one graded. The first
+  test of questions 1 and 2 is shown at once. The others, your points and your grade are shown when the
+  grades are returned. A cell of yours that fails is passed over and the rest still count, but a
+  notebook that never stops gets nothing from the tests. Nothing is taken after the deadline.
+start: "0:00:00"
+end: "7d 0:00:00"
+state: published
+visibility: hidden
+registration:
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: river-temperatures}
+leaderboards:
+  grades:
+    title: Grades
+    audience: {who: contestants, rows: own}
+    columns:
+      tests: otherwise(latest(river_temperatures).tests, 0)
+      written: otherwise(latest(river_temperatures).written, 0)
+      grade: 2 * (tests + written)
+    sort: [{grade: desc}]
+    display: [grade, tests, written]

@@ -1,0 +1,18 @@
+name: Which Version Have I?
+workflow: layers/outer@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 64KB}}
+  language: {contestant: {options: [python, ruby], default: python}}
+environment:
+  python: {packages: [packaging==26.*]}
+runs:
+  - {input: nothing.in, answer: version.ans}
+scoring:
+  values:
+    score: sum(all.score)
+    outer_has: max(all.outer_has)
+    outer_finds: max(all.outer_finds)
+    inner_has: max(all.inner_has)
+    inner_finds: max(all.inner_finds)
+  show: {always: {values: [score, outer_has, outer_finds, inner_has, inner_finds], runs: [{of: all, fields: [verdict, ended]}]}}
+submissions: {max: 100, rate: {count: 10, per: 30}}

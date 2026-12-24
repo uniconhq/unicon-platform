@@ -1,0 +1,24 @@
+org: mlarena
+speed: 6
+contestants: [Aruzhan, Bogdan, Camila, Dawit, Eirik, Fatou]
+events:
+  - {at: "0:50:00", who: Aruzhan, submit: loom-faults, program: logistic.py}
+  - {at: "1:10:00", who: Bogdan, submit: small-tables, program: support_vectors.py}
+  - {at: "1:35:00", who: Camila, submit: loom-faults, program: forest.ipynb}
+  - {at: "2:00:00", who: Aruzhan, submit: small-tables, program: forest.py}
+  - {at: "2:20:00", who: Dawit, submit: small-tables, program: commonest.py}
+  - {at: "2:50:00", who: Bogdan, submit: loom-faults, program: sixty_rows.py}
+  - {at: "3:15:00", who: Camila, submit: small-tables, program: forest.py}
+  - {at: "3:45:00", who: Aruzhan, submit: loom-faults, program: forest.ipynb}
+  - {at: "4:20:00", who: Eirik, submit: small-tables, program: nearest_unscaled.py}
+  - {at: "5:00:00", who: Bogdan, submit: small-tables, program: logistic.py}
+  - {at: "5:40:00", who: Eirik, submit: loom-faults, program: logistic.py}
+  - {at: "6:02:00", who: Dawit, submit: loom-faults, program: forest.ipynb}
+  - {at: "6:10:00", manager: change-task, task: loom-faults, set: {scoring.values.best_of_contestants: 0.760297}}
+  - {at: "6:15:00", manager: change-task, task: small-tables, set: {scoring.values.best_of_contestants: 0.845}}
+  - {at: "6:22:00", manager: release, task: loom-faults}
+  - {at: "6:23:00", manager: release, task: small-tables}
+looks:
+  - {look: Set A, at: "4:00:00", leaderboard: leaderboard_a, as: organisers}
+  - {look: Set A to Bogdan, at: "5:30:00", leaderboard: leaderboard_a, as: Bogdan}
+  - {look: Final, at: "6:35:00", leaderboard: results, as: everyone}

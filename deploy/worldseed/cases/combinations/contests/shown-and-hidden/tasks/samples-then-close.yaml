@@ -1,0 +1,21 @@
+name: Samples First, the Rest at the Close
+workflow: testbench/scorecard@v1
+inputs:
+  card: {contestant: {label: Your card, max_size: 1KB}}
+runs:
+  - {test: public/1.txt}
+  - {test: public/2.txt}
+  - {test: tests/3.txt}
+  - {test: tests/4.txt}
+scoring:
+  groups:
+    easy: {test: [public/1.txt, public/2.txt]}
+    hard: {test: [tests/3.txt, tests/4.txt]}
+  values:
+    easy_marks: 20 * sum(easy.score)
+    hard_marks: 30 * sum(hard.score)
+    total: easy_marks + hard_marks
+  show:
+    always: {values: [easy_marks], runs: [{of: easy, fields: [test, score]}]}
+    after_deadline: {values: [hard_marks, total], runs: [{of: hard, fields: [score]}]}
+submissions: {max: 20, rate: {count: 5, per: 30}}

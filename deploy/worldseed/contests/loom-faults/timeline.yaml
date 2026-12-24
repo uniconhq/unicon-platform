@@ -1,0 +1,26 @@
+org: millworks
+speed: 240
+contestants:
+  - {name: Warp and Weft, members: [aisha, ben]}
+  - {name: Shuttle, members: [chen]}
+  - {name: Selvedge, members: [dana, emil, farah]}
+  - {name: Bobbin, members: [gita, hugo]}
+  - {name: Heddle, members: [ines]}
+events:
+  - {at: "0d 20:30:00", who: Shuttle, submit: loom-faults, program: own_path.py}
+  - {at: "1d 10:30:00", who: Warp and Weft, submit: loom-faults, program: centroids.py}
+  - {at: "1d 15:30:00", who: Shuttle, submit: loom-faults, program: wrong_file_name.py}
+  - {at: "2d 12:30:00", who: Selvedge, submit: loom-faults, program: sixty_rows.py}
+  - {at: "3d 9:30:00", who: Bobbin, submit: loom-faults, program: endless_search.py}
+  - {at: "3d 18:30:00", who: Warp and Weft, submit: loom-faults, program: forest.ipynb}
+  - {at: "4d 14:30:00", who: Shuttle, submit: loom-faults, program: centroids.py}
+  - {at: "5d 11:30:00", who: Selvedge, submit: loom-faults, program: logistic.py}
+  - {at: "6d 10:30:00", who: Shuttle, submit: loom-faults, program: logistic.py}
+  - {at: "7d 9:30:00", who: Bobbin, submit: loom-faults, program: sixty_rows.py}
+  - {at: "7d 16:30:00", who: Shuttle, submit: loom-faults, program: forest.ipynb}
+  - {at: "8d 8:00:00", who: Warp and Weft, mark: loom-faults, numbers: [1, 2]}
+  - {at: "8d 10:00:00", who: Selvedge, mark: loom-faults, numbers: [2]}
+  - {at: "8d 12:00:00", who: Shuttle, mark: loom-faults, numbers: [2, 4]}
+looks:
+  - {look: Before the end, at: "9d 0:00:00", leaderboard: public_leaderboard, as: everyone}
+  - {look: Final, at: "10d 12:00:00", leaderboard: private_leaderboard, as: everyone}

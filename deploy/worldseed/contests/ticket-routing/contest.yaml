@@ -1,0 +1,58 @@
+name: Ticket Routing Challenge 2026
+description: |
+  Send each support ticket to the right team. The challenge has three phases, each with its own
+  tickets, dates and rules. Every phase ranks by accuracy, higher first, then by delay, lower
+  first; people equal in both share a place. An invalid file uses up a submission but is never
+  the one that counts. Someone with no valid file in a phase is listed last there, without a
+  place.
+
+  Training phase, open for all ten days, up to 50 submissions. It is for checking your files: the
+  answers are public. Only you and the organisers see your results. Your best submission counts.
+
+  Validation phase, from day 1 to day 7, up to 10 submissions. Results come back at once and the
+  leaderboard is open to everyone. Your best submission counts: the one with the highest
+  accuracy, the earliest when several are equal, with its own delay.
+
+  Test phase, from day 6 to day 10, up to 2 submissions. This phase decides the challenge. Your
+  latest valid submission counts, even when the one before it was better. Nobody but the
+  organisers sees any result, not even whether a file was valid, until the organisers release
+  them all together, about half a day after the phase closes.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: training-phase}
+  - {id: validation-phase, release_at: "1d 0:00:00", closes: "7d 0:00:00"}
+  - {id: test-phase, release_at: "6d 0:00:00", closes: "10d 0:00:00"}
+leaderboards:
+  training:
+    title: Training phase
+    audience: {who: contestants, rows: own}
+    columns:
+      best: "highest(training_phase, by: training_phase.accuracy, missing: skip)"
+      accuracy: best.accuracy
+      delay: best.delay
+    sort: [{accuracy: desc}, {delay: asc}]
+    display: [{accuracy: {decimals: 3}}, {delay: {decimals: 3}}]
+  validation:
+    title: Validation phase
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(validation_phase, by: validation_phase.accuracy, missing: skip)"
+      accuracy: best.accuracy
+      delay: best.delay
+    sort: [{accuracy: desc}, {delay: asc}]
+    display: [{accuracy: {decimals: 3}}, {delay: {decimals: 3}}]
+  test:
+    title: Test phase
+    audience: {who: everyone, rows: all}
+    columns:
+      last: 'latest(test_phase, where: test_phase.file == "valid")'
+      accuracy: last.accuracy
+      delay: last.delay
+    sort: [{accuracy: desc}, {delay: asc}]
+    display: [{accuracy: {decimals: 3}}, {delay: {decimals: 3}}]

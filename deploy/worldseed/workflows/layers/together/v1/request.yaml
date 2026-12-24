@@ -1,0 +1,22 @@
+description: >-
+  Runs its own harness and the contestant's file as one program. The workflow
+  asks for a version of a package, but the program has the task's.
+environment:
+  python: {packages: [packaging==25.*]}
+inputs:
+  code: {type: file, title: "Your solution.py, with a function named answer"}
+
+steps:
+  - id: both
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.harness/ }}", "${{ inputs.code }}"]
+      language: python
+      entry: main.py
+      manifest: ${{ workflow.program.yaml }}
+      memory_limit: 256
+
+outputs:
+  harness_has: {from: "${{ steps.both.packaging }}", title: Version the harness has}
+  contestant_has: {from: "${{ steps.both.contestant }}", title: Version the contestant's file has}
+  ended: {from: "${{ steps.both.ended }}", title: How it ended}

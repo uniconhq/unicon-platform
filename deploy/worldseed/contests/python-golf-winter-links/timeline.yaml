@@ -1,0 +1,31 @@
+org: shortcode
+speed: 72
+contestants: [Birdie, Cato, Divya, Eero, Fenn]
+events:
+  - {at: "0d 3:00:00", who: Birdie, submit: bus-gaps, program: three_lines.py}
+  - {at: "0d 6:00:00", who: Cato, submit: bus-gaps, program: walrus.py}
+  - {at: "0d 12:00:00", who: Birdie, submit: shelf-labels, program: four_lines.py}
+  - {at: "0d 20:00:00", who: Cato, submit: shelf-labels, program: star.py}
+  - {at: "1d 2:00:00", who: Divya, submit: bus-gaps, program: one_loop.py}
+  - {at: "1d 9:00:00", who: Cato, submit: bus-gaps, program: one_loop.py}
+  - at: "1d 12:00:00"
+    manager: change-task
+    task: bus-gaps
+    set: {scoring.values.shortest_bytes: 96, scoring.values.shortest_chars: 96}
+  - at: "1d 14:00:00"
+    manager: change-task
+    task: shelf-labels
+    set: {scoring.values.shortest_bytes: 78, scoring.values.shortest_chars: 78}
+  - {at: "2d 0:00:00", who: Divya, submit: shelf-labels, program: star.py}
+  - {at: "2d 6:00:00", who: Birdie, submit: bus-gaps, program: packed.py}
+  - {at: "2d 11:00:00", who: Birdie, submit: shelf-labels, program: packed.py}
+  - {at: "2d 16:00:00", who: Eero, submit: shelf-labels, program: two_letters.py}
+  - {at: "2d 20:00:00", who: Eero, submit: bus-gaps, program: sorted.py}
+  - {at: "3d 1:00:00", who: Eero, submit: bus-gaps, program: one_loop.py}
+  - {at: "3d 4:00:00", manager: change-task, task: bus-gaps, set: {scoring.values.shortest_chars: 73}}
+  - {at: "3d 6:00:00", manager: change-task, task: shelf-labels, set: {scoring.values.shortest_chars: 64}}
+looks:
+  - {look: Bytes at half time, at: "1d 20:00:00", leaderboard: bytes_leaderboard, as: everyone}
+  - {look: Characters at the end, at: "3d 2:00:00", leaderboard: chars_leaderboard, as: everyone}
+  - {look: Final bytes, at: "3d 10:00:00", leaderboard: bytes_leaderboard, as: everyone}
+  - {look: Final characters, at: "3d 10:00:00", leaderboard: chars_leaderboard, as: everyone}

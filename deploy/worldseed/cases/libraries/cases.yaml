@@ -1,0 +1,203 @@
+org: testbench
+problems: {library: libraries}
+# Each does real work with the library, and prints what can be worked out without it. `libraries` names what the case is the test of.
+cases:
+  - case: "scipy: a root, an integral and a small plan"
+    task: library
+    set: {environment: {python: {packages: [scipy]}}, runs: [{input: scipy.in, answer: scipy.ans}]}
+    program: scipy_work.py
+    language: python
+    libraries: [scipy]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "matplotlib and Pillow: a chart drawn, then read back"
+    task: library
+    set: {environment: {python: {packages: [matplotlib, pillow]}}, runs: [{input: chart.in, answer: chart.ans}]}
+    program: chart_and_back.py
+    language: python
+    libraries: [matplotlib, pillow]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "networkx: shortest roads"
+    task: library
+    set: {environment: {python: {packages: [networkx]}}, runs: [{input: roads.in, answer: roads.ans}]}
+    program: shortest_roads.py
+    language: python
+    libraries: [networkx]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "sympy: exact algebra"
+    task: library
+    set: {environment: {python: {packages: [sympy]}}, runs: [{input: algebra.in, answer: algebra.ans}]}
+    program: algebra.py
+    language: python
+    libraries: [sympy]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "sortedcontainers: running medians"
+    task: library
+    set: {environment: {python: {packages: [sortedcontainers]}}, runs: [{input: medians.in, answer: medians.ans}]}
+    program: running_medians.py
+    language: python
+    libraries: [sortedcontainers]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "numba: a loop made fast"
+    task: library
+    set: {environment: {python: {packages: [numba]}}, runs: [{input: collatz.in, answer: collatz.ans}]}
+    program: collatz.py
+    language: python
+    libraries: [numba]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "OpenCV: boxes found in a picture"
+    task: library
+    set: {environment: {python: {packages: [opencv-python-headless]}}, runs: [{input: boxes.in, answer: boxes.ans}]}
+    program: boxes.py
+    language: python
+    libraries: [opencv]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "XGBoost and LightGBM: which fruit is ripe"
+    task: library
+    set: {environment: {python: {packages: [xgboost, lightgbm, scikit-learn]}}, runs: [{input: ripe.in, answer: ripe.ans}], inputs.memory_limit: 1024}
+    program: two_boosters.py
+    language: python
+    libraries: [xgboost, lightgbm]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "PyTorch: a line fitted"
+    task: library
+    set: {environment: {python: {conda: [pytorch-cpu]}}, runs: [{input: line.in, answer: line.ans}], inputs.memory_limit: 1024, inputs.time_limit: 40}
+    program: fits_a_line.py
+    language: python
+    libraries: [pytorch]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "Transformers with PyTorch: a small model"
+    task: library
+    set: {environment: {python: {conda: [pytorch-cpu, transformers]}}, runs: [{input: tokens.in, answer: tokens.ans}], inputs.memory_limit: 1536, inputs.time_limit: 40}
+    program: small_bert.py
+    language: python
+    libraries: [transformers, pytorch]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "NLTK: words cut to their stems"
+    task: library
+    set: {environment: {python: {packages: [nltk]}}, runs: [{input: words.in, answer: words.ans}]}
+    program: words.py
+    language: python
+    libraries: [nltk]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "statsmodels: a line through a study"
+    task: library
+    set: {environment: {python: {packages: [statsmodels]}}, runs: [{input: study.in, answer: study.ans}]}
+    program: study.py
+    language: python
+    libraries: [statsmodels]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: A notebook with pandas and sympy
+    task: library
+    set: {environment: {python: {packages: [pandas, sympy]}}, runs: [{input: teams.in, answer: means.ans}]}
+    program: means.ipynb
+    language: ipynb
+    libraries: [pandas, sympy]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "dplyr, tibble and jsonlite: means by team"
+    task: library
+    set: {environment: {r: {packages: [dplyr, tibble, jsonlite]}}, runs: [{input: teams.in, answer: teams.ans}]}
+    program: teams.R
+    language: r
+    libraries: [dplyr, tibble, jsonlite]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "data.table: totals by team"
+    task: library
+    set: {environment: {r: {packages: [data.table]}}, runs: [{input: teams.in, answer: totals.ans}]}
+    program: totals.R
+    language: r
+    libraries: [data.table]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "ggplot2: a chart saved as a picture"
+    task: library
+    set: {environment: {r: {packages: [ggplot2]}}, runs: [{input: teams.in, answer: plot.ans}]}
+    program: plot.R
+    language: r
+    libraries: [ggplot2]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "Rcpp: C++ written inside R"
+    task: library
+    set: {environment: {r: {packages: [Rcpp]}}, runs: [{input: fib.in, answer: fib.ans}], inputs.time_limit: 60, inputs.memory_limit: 1024}
+    program: fib.R
+    language: r
+    libraries: [Rcpp]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: testthat, on R 4.5
+    task: library
+    set: {environment: {r: {version: "4.5", packages: [testthat]}}, runs: [{input: tests.in, answer: tests.ans}]}
+    program: testthat.R
+    language: r
+    libraries: [testthat]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "Guava and Gson: a shop's stock"
+    task: library
+    set: {environment: {java: {packages: [com.google.guava:guava:33.8.0-jre, com.google.code.gson:gson:2.15.0]}}, runs: [{input: shop.in, answer: shop.ans}]}
+    program: Shop.java
+    language: java
+    libraries: [guava, gson]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "Commons Math: a line and two unknowns"
+    task: library
+    set: {environment: {java: {packages: [org.apache.commons:commons-math3:3.6.1]}}, runs: [{input: heights.in, answer: maths.ans}]}
+    program: Maths.java
+    language: java
+    libraries: [commons-math]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: JUnit
+    task: library
+    set: {environment: {java: {packages: [org.junit.jupiter:junit-jupiter:6.1.3, org.junit.platform:junit-platform-launcher:6.1.3]}}, runs: [{input: tests.in, answer: tests.ans}]}
+    program: junit
+    language: java
+    libraries: [junit]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: kotlin-test and coroutines
+    task: library
+    set: {environment: {kotlin: {packages: [org.jetbrains.kotlin:kotlin-test-junit5:2.4.20, org.junit.platform:junit-platform-launcher:1.+, org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0]}}, runs: [{input: tests.in, answer: tests.ans}]}
+    program: kotlin_test
+    language: kotlin
+    libraries: [kotlin-test, kotlinx-coroutines]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: lodash and mathjs
+    task: library
+    set: {environment: {javascript: {packages: [lodash, mathjs]}}, runs: [{input: lodash.in, answer: lodash.ans}]}
+    program: sums.js
+    language: javascript
+    libraries: [lodash, mathjs]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: Jest
+    task: library
+    set: {environment: {javascript: {packages: [jest@30]}}, runs: [{input: tests.in, answer: tests.ans}]}
+    program: jest
+    language: javascript
+    libraries: [jest]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: Chai with Node's types
+    task: library
+    set: {environment: {typescript: {packages: [chai@6, "@types/chai@5", "@types/node@26"]}}, runs: [{input: tests.in, answer: tests.ans}]}
+    program: chai.mts
+    language: typescript
+    libraries: [chai, "@types/node"]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "Boost: a large factorial"
+    task: library
+    set: {environment: {cpp: {conda: [libboost-headers]}}, runs: [{input: factorial.in, answer: factorial.ans}]}
+    program: factorial.cpp
+    language: cpp
+    libraries: [boost]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: Eigen and GoogleTest
+    task: library
+    set: {environment: {cpp: {conda: [eigen, gtest]}}, runs: [{input: tests.in, answer: tests.ans}], inputs.memory_limit: 1024}
+    program: gtest
+    language: cpp
+    libraries: [eigen, googletest]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+  - case: "GMP: a large factorial in C"
+    task: library
+    set: {environment: {c: {conda: [gmp]}}, runs: [{input: factorial.in, answer: factorial.ans}]}
+    program: factorial.c
+    language: c
+    libraries: [gmp]
+    expect: {compiled: true, runs: accepted, values: {score: 1}}
+covered_elsewhere:
+  - {case: "numpy, pandas and scikit-learn, from PyPI", by: "ai-olympiad-individual-day: loom-faults"}
+  - {case: "pandas in a notebook", by: "data-science-notebook-4: small-tables"}

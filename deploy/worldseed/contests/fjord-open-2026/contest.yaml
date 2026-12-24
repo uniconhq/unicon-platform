@@ -1,0 +1,44 @@
+name: Fjord Open 2026
+description: |
+  Four hours, three problems, everyone on their own. Each problem gives up to 100 points, split over
+  groups of tests, and a program that does part of the job earns part of the points.
+
+  Even Split has a first group of five tests worth 8 points each, added up, and a second group worth
+  60 points that you earn only when all three of its tests are right and every test of the first
+  group is too. On Expedition Pack a test gives the share of the best value you packed, and a group
+  gives its points times the share of its weakest test: 40 for tests 1 and 2, 60 for tests 3 and 4.
+  On Best Stretch a group is earned only when every test in it is right: 20 points for tests 1 and 2,
+  30 for tests 1, 3 and 4, and 50 for all five. The examples in the statements are run but are worth nothing.
+
+  Your score on a problem is that of your best single submission. Only your best two problems of the
+  three count: your total is the sum of those two. Equal totals share a rank; time is not used, and
+  submissions after the end are not taken.
+
+  More than one output can be right, so each problem has a program of its own that judges the output.
+  If that program fails on an output the test counts as 0 until the judges repair it; they then judge
+  every submission to the problem again, and the new result is the one that counts.
+
+  The scoreboard is live and open to all.
+start: "0:00:00"
+end: "4:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-14d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: even-split}
+  - {id: expedition-pack}
+  - {id: best-stretch}
+leaderboards:
+  scoreboard:
+    title: Scoreboard
+    audience: {who: everyone, rows: all}
+    columns:
+      split: otherwise(max(even_split.points), 0)
+      pack: otherwise(max(expedition_pack.points), 0)
+      stretch: otherwise(max(best_stretch.points), 0)
+      total: sum_best(2, split, pack, stretch)
+    sort: [{total: desc}]
+    display: [{total: {decimals: 1}}, split, {pack: {decimals: 1}}, stretch]

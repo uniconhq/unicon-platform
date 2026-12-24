@@ -1,0 +1,74 @@
+working: ['The four programs that count at the end, from fastest: mapped.cpp, dictionary.py, exact_fractions.py,
+    file_for_each_station.py, each at least three times slower than the one before.', "Dana's mapped.cpp was as
+    fast as Aisha's, but Dana's latest correct one is file_for_each_station.py. The wrong one after it does not
+    count.", Ben's only submission in time is wrong wherever a reading is below zero. The right one comes 
+    after the end.]
+refused:
+- {at: 4d 1:00:00, who: Ben, task: station-averages, why: closed}
+submissions:
+- who: Aisha
+  task: station-averages
+  number: 1
+  runs: accepted x8
+  values: {correct: 1}
+- who: Chen
+  task: station-averages
+  number: 1
+  runs: accepted x8
+  values: {correct: 1}
+- who: Ben
+  task: station-averages
+  number: 1
+  runs: accepted, wrong_answer x7
+  values: {correct: 0}
+- who: Dana
+  task: station-averages
+  number: 1
+  runs: accepted x8
+  values: {correct: 1}
+- who: Emil
+  task: station-averages
+  number: 1
+  runs: accepted x8
+  values: {correct: 1}
+- who: Aisha
+  task: station-averages
+  number: 2
+  runs: accepted x8
+  values: {correct: 1}
+- who: Dana
+  task: station-averages
+  number: 2
+  runs: accepted x8
+  values: {correct: 1}
+- who: Dana
+  task: station-averages
+  number: 3
+  runs: accepted, wrong_answer x7
+  values: {correct: 0}
+leaderboards:
+- look: Second evening
+  at: 2d 0:00:00
+  leaderboard: times
+  as: everyone
+  rows:
+  - {place: 1, who: Dana, submission: 1}
+  - {place: 2, who: Aisha, submission: 1}
+  - {place: 3, who: Chen, submission: 1}
+  - {place: null, who: Ben, submission: null}
+  - {place: null, who: Emil, submission: null}
+  - {place: null, who: Farah, submission: null}
+- look: Final
+  at: 4d 6:00:00
+  leaderboard: times
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, submission: 2}
+  - {place: 2, who: Emil, submission: 1}
+  - {place: 3, who: Chen, submission: 1}
+  - {place: 4, who: Dana, submission: 2}
+  - {place: null, who: Ben, submission: null}
+  - {place: null, who: Farah, submission: null}
+varies: {trimmed_ms: 'Left out above, since it depends on the machine. For each submission it must be (sum - least
+    - most) / 3 of the wall_time_ms its own five runs on timed/measurements.txt report.', times.trimmed_ms: 'The
+    trimmed_ms of the submission named in the row, missing where there is none.'}

@@ -1,0 +1,27 @@
+name: Ticket Homework
+description: |
+  One piece of homework for a hundred students, ten days long. Your program earns 20 marks for each
+  of its five tests, and your best submission counts. Work handed in late loses a tenth of its
+  marks for each day begun. Equal marks go to whoever earned them on the earlier day.
+
+  The leaderboard stands still from the fifth day until the results are out.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Students, approval: auto}
+freeze: {from: "5d 0:00:00", until: organisers}
+tasks:
+  - {id: ticket-price, due: "6d 0:00:00"}
+leaderboards:
+  marks:
+    title: Marks
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(ticket_price, by: ticket_price.grade)"
+      grade: otherwise(best.grade, 0)
+      day: otherwise(floor(best.seconds / 86400), 0)
+    sort: [{grade: desc}, {day: asc}]
+    display: [grade, day]

@@ -1,0 +1,28 @@
+description: >-
+  How every task of our olympiads runs on one test: 2 seconds and 256 MB,
+  judged by the task's own checker. Tasks list only their tests and subtasks.
+inputs:
+  code: {type: file, title: Solution}
+  language: {type: enum, options: [cpp, python, java], title: Language}
+  input: {type: file, title: Test input, help: What the solution reads at /data/input.}
+  answer: {type: file, title: Answer file}
+  checker: {type: folder, title: Checker}
+
+steps:
+  - id: judge
+    use: judgekit/special@v1
+    with:
+      code: ${{ inputs.code }}
+      language: ${{ inputs.language }}
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      checker: ${{ inputs.checker }}
+      time_limit: 2
+      memory_limit: 256
+
+outputs:
+  verdict: {from: "${{ steps.judge.verdict }}", title: Verdict}
+  score: {from: "${{ steps.judge.score }}", title: Score}
+  ended: {from: "${{ steps.judge.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.judge.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.judge.log }}", title: Compile log}

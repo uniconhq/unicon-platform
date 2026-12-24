@@ -1,0 +1,21 @@
+description: >-
+  Says which version of a package its own program has. It asks for an older
+  one than the workflow that uses it.
+environment:
+  python: {packages: [packaging==24.*, tabulate]}
+inputs: {}
+
+steps:
+  - id: look
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.look/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      memory_limit: 256
+      data:
+        mine: ${{ workflow.mine.txt }}
+
+outputs:
+  packaging: {from: "${{ steps.look.packaging }}", title: Version it has}
+  others: {from: "${{ steps.look.others }}", title: Packages of others it can find}

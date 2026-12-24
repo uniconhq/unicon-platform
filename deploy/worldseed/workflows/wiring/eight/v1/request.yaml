@@ -1,0 +1,79 @@
+description: >-
+  Eight programs in a line, the most that may be linked. Each adds its own
+  place to the number it is given, so the last holds the sum.
+inputs:
+  start: {type: file, title: Starting number}
+
+steps:
+  - id: p1
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p1.py
+      language: python
+      memory_limit: 64
+      data:
+        start: ${{ inputs.start }}
+  - id: p2
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p2.py
+      language: python
+      memory_limit: 64
+  - id: p3
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p3.py
+      language: python
+      memory_limit: 64
+  - id: p4
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p4.py
+      language: python
+      memory_limit: 64
+  - id: p5
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p5.py
+      language: python
+      memory_limit: 64
+  - id: p6
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p6.py
+      language: python
+      memory_limit: 64
+  - id: p7
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p7.py
+      language: python
+      memory_limit: 64
+  - id: p8
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.line/ }}"]
+      entry: p8.py
+      language: python
+      cpu_time_limit: 3
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+
+links:
+  - p1 -> p2
+  - p2 -> p3
+  - p3 -> p4
+  - p4 -> p5
+  - p5 -> p6
+  - p6 -> p7
+  - p7 -> p8
+
+outputs:
+  sum: {from: "${{ steps.p8.sum }}", title: Sum}

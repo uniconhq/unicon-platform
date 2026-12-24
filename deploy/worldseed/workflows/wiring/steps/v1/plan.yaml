@@ -1,0 +1,5 @@
+values:
+  dish: {type: text}
+  table: {better: lower, at_least: 0}
+  cook: {type: outcome, outcomes: {python: green, ruby: red}}
+  sweet: {type: text, optional: true}

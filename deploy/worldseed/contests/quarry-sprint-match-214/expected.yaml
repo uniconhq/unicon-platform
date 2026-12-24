@@ -1,0 +1,109 @@
+working: ["While the match runs nobody sees a result, so whoever has submitted reads '-' and there are no places.",
+  'Bao and Farid send both right answers in the same minutes: 250 x (0.3 + 0.7 x 5625 / 5785) = 245.16 and 500 x
+    (0.3 + 0.7 x 5625 / 11875) = 315.79. Bao replaces a right Night Guard by a wrong one, which counts and earns
+    0, so they tie.', "Esra's second Balloons is right in minute 15: 250 x (0.3 + 0.7 x 5625 / 7875) = 200, less
+    25 for the earlier submission: 175.", "Deniz's Balloons is wrong, so their first submission to it earns nothing
+    but carries their challenge points: 50 - 25 = 25.", 'The site does not know when a problem was opened and has
+    no challenge phase: the time runs from the start, and the judges enter the challenge points.']
+refused:
+- {at: 1:16:30, who: Deniz, task: night-guard, why: closed}
+submissions:
+- who: Bao
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Farid
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Cleo
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, challenges: 50}
+- who: Deniz
+  task: balloons
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {solved: 0, challenges: 25}
+- who: Esra
+  task: balloons
+  number: 1
+  runs: time_limit x5
+  values: {solved: 0}
+- who: Esra
+  task: balloons
+  number: 2
+  runs: accepted x5
+  values: {solved: 1}
+- who: Bao
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Farid
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Cleo
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {solved: 0}
+- who: Deniz
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Bao
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {solved: 1}
+- who: Cleo
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {solved: 1}
+- who: Bao
+  task: night-guard
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {solved: 0}
+leaderboards:
+- look: During
+  at: 0:45:00
+  leaderboard: match
+  as: everyone
+  rows:
+  - {place: null, who: Bao, total: null, easy: null, medium: null, hard: 0, challenges: null}
+  - {place: null, who: Cleo, total: null, easy: null, medium: null, hard: 0, challenges: null}
+  - {place: null, who: Deniz, total: null, easy: null, medium: null, hard: 0, challenges: null}
+  - {place: null, who: Esra, total: null, easy: null, medium: 0, hard: 0, challenges: null}
+  - {place: null, who: Farid, total: null, easy: null, medium: null, hard: 0, challenges: null}
+  - {place: null, who: Gaia, total: 0, easy: 0, medium: 0, hard: 0, challenges: 0}
+- look: Before the challenges
+  at: 1:20:00
+  leaderboard: match
+  as: everyone
+  rows:
+  - {place: 1, who: Cleo, total: 621.719115, easy: 239.473684, medium: 0, hard: 382.245431, challenges: 0}
+  - {place: 2, who: Bao, total: 560.94937, easy: 245.159896, medium: 315.789474, hard: 0, challenges: 0}
+  - {place: 2, who: Farid, total: 560.94937, easy: 245.159896, medium: 315.789474, hard: 0, challenges: 0}
+  - {place: 4, who: Deniz, total: 241.040462, easy: 0, medium: 241.040462, hard: 0, challenges: 0}
+  - {place: 5, who: Esra, total: 175, easy: 175, medium: 0, hard: 0, challenges: 0}
+  - {place: 6, who: Gaia, total: 0, easy: 0, medium: 0, hard: 0, challenges: 0}
+- look: Final
+  at: 1:40:00
+  leaderboard: match
+  as: everyone
+  rows:
+  - {place: 1, who: Cleo, total: 671.719115, easy: 239.473684, medium: 0, hard: 382.245431, challenges: 50}
+  - {place: 2, who: Bao, total: 560.94937, easy: 245.159896, medium: 315.789474, hard: 0, challenges: 0}
+  - {place: 2, who: Farid, total: 560.94937, easy: 245.159896, medium: 315.789474, hard: 0, challenges: 0}
+  - {place: 4, who: Deniz, total: 266.040462, easy: 0, medium: 241.040462, hard: 0, challenges: 25}
+  - {place: 5, who: Esra, total: 175, easy: 175, medium: 0, hard: 0, challenges: 0}
+  - {place: 6, who: Gaia, total: 0, easy: 0, medium: 0, hard: 0, challenges: 0}

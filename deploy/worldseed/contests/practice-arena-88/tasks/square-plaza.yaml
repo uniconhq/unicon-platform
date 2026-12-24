@@ -1,0 +1,25 @@
+name: Square Plaza
+workflow: judgekit/classic@v1
+environment:
+  typescript:
+    packages: ["@types/node@26"]
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [cpp, python, typescript], default: cpp}}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+scoring:
+  values:
+    solved: min(all.score)
+  show:
+    always:
+      values: [solved]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, ended, time_ms]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

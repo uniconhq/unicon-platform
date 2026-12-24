@@ -1,0 +1,20 @@
+org: longhaul
+speed: 72
+contestants: [Goran, Hana, Idris, Jia, Kaan]
+events:
+  - {at: "0d 05:00:00", who: Goran, submit: drone-tour, program: as_listed.py}
+  - {at: "0d 12:00:00", who: Hana, submit: drone-tour, program: nearest_next.py}
+  - {at: "0d 20:00:00", who: Idris, submit: drone-tour, program: up_and_down.cpp}
+  - {at: "1d 03:00:00", who: Goran, submit: drone-tour, program: untangled.rs}
+  - {at: "1d 08:00:00", who: Jia, submit: drone-tour, program: from_zero.py}
+  - {at: "1d 20:00:00", who: Hana, submit: drone-tour, program: every_order.py}
+  - {at: "2d 04:00:00", who: Hana, submit: drone-tour, program: untangled.rs}
+  - {at: "2d 12:00:00", who: Idris, submit: drone-tour, program: as_listed.py}
+  - {at: "2d 18:00:00", who: Jia, submit: drone-tour, program: nearest_next.py}
+  - {at: "3d 01:00:00", who: Idris, submit: drone-tour, program: up_and_down.cpp}
+  # The shortest tour found on each final test.
+  - {at: "3d 02:00:00", manager: change-task, task: drone-tour, set: {scoring.values.final: "100 * sum(final_tests, otherwise(1 / final_tests.cost, 0), weights: {input: {\"final/1.in\": 4692, \"final/2.in\": 6376, \"final/3.in\": 8434, \"final/4.in\": 12498, \"final/5.in\": 14840, \"final/6.in\": 17820}}) / 6"}}
+  - {at: "3d 04:00:00", manager: release, task: drone-tour}
+looks:
+  - {look: Midway, at: "1d 12:00:00", leaderboard: provisional, as: everyone}
+  - {look: Final, at: "3d 06:00:00", leaderboard: final, as: everyone}

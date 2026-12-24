@@ -1,0 +1,39 @@
+name: Small Circuits
+workflow: optilab/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your circuits
+      max_size: 16KB
+      parts:
+        - {title: Majority, max_size: 16KB}
+        - {title: Adder, max_size: 16KB}
+        - {title: Two of four, max_size: 8KB}
+  checker: checker/
+runs:
+  - {input: public/majority.txt, answer: public/majority.txt, submitted: 1}
+  - {input: public/adder.txt, answer: public/adder.txt, submitted: 2}
+  - {input: public/two-of-four.txt, answer: public/two-of-four.txt, submitted: 3}
+scoring:
+  groups:
+    majority: {submitted: 1}
+    adder: {submitted: 2}
+    two_of_four: {submitted: 3}
+  values:
+    # The smallest sizes known. Ours at the start, then the smallest anyone found.
+    majority_best: 18
+    adder_best: 10
+    two_of_four_best: 11
+    majority_size: min(majority.cost)
+    adder_size: min(adder.cost)
+    two_of_four_size: min(two_of_four.cost)
+    majority_points: otherwise(100 * majority_best / majority_size, 0)
+    adder_points: otherwise(100 * adder_best / adder_size, 0)
+    two_of_four_points: otherwise(100 * two_of_four_best / two_of_four_size, 0)
+    total: (majority_points + adder_points + two_of_four_points) / 3
+  show:
+    always:
+      values: [majority_size, adder_size, two_of_four_size, majority_points, adder_points, two_of_four_points, total]
+      runs:
+        - {of: all, fields: [verdict]}
+submissions: {max: 40, rate: {count: 2, per: 60}}

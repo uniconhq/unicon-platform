@@ -1,0 +1,3 @@
+values:
+  length: {better: higher, at_least: 0}
+  mark: {type: outcome, outcomes: {stamped: green, plain: grey}}

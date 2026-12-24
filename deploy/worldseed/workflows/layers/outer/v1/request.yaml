@@ -1,0 +1,41 @@
+description: >-
+  Runs a solution, and says which version of a package each program had: its
+  own, and that of a workflow it uses. Both ask for a version of their own.
+environment:
+  python: {packages: [packaging==25.*, sortedcontainers]}
+inputs:
+  code: {type: folder, title: Solution}
+  language: {type: enum, options: [python, ruby], title: Language}
+  input: {type: file, title: Input}
+  answer: {type: file, title: Answer}
+
+steps:
+  - id: grade
+    use: testbench/any-language@v1
+    with:
+      code: ${{ inputs.code }}
+      language: ${{ inputs.language }}
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      time_limit: 10
+      memory_limit: 256
+  - id: look
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.look/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      memory_limit: 256
+      data:
+        mine: ${{ workflow.mine.txt }}
+  - id: inner
+    use: layers/inner@v1
+
+outputs:
+  verdict: ${{ steps.grade.verdict }}
+  score: ${{ steps.grade.score }}
+  ended: ${{ steps.grade.ended }}
+  outer_has: {from: "${{ steps.look.packaging }}", title: Version the outer workflow has}
+  outer_finds: {from: "${{ steps.look.others }}", title: Packages of others the outer workflow finds}
+  inner_has: {from: "${{ steps.inner.packaging }}", title: Version the inner workflow has}
+  inner_finds: {from: "${{ steps.inner.others }}", title: Packages of others the inner workflow finds}

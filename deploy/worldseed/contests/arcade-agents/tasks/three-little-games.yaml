@@ -1,0 +1,37 @@
+name: Three Little Games
+workflow: mlarena/episode@v1
+inputs:
+  code: {contestant: {label: Your agent, max_size: 256KB}}
+  language: {contestant: {options: [cpp, java, python], default: python}}
+  time_limit: 5
+  memory_limit: 512
+  environment: games/
+  environment_time_limit: 12
+runs:
+  - {level: levels/harvest-1.txt}
+  - {level: levels/harvest-2.txt}
+  - {level: levels/harvest-3.txt}
+  - {level: levels/crossing-1.txt}
+  - {level: levels/crossing-2.txt}
+  - {level: levels/crossing-3.txt}
+  - {level: levels/crates-1.txt}
+  - {level: levels/crates-2.txt}
+  - {level: levels/crates-3.txt}
+scoring:
+  groups:
+    harvest_levels: {level: [levels/harvest-1.txt, levels/harvest-2.txt, levels/harvest-3.txt]}
+    crossing_levels: {level: [levels/crossing-1.txt, levels/crossing-2.txt, levels/crossing-3.txt]}
+    crates_levels: {level: [levels/crates-1.txt, levels/crates-2.txt, levels/crates-3.txt]}
+  values:
+    harvest: "(100 * sum(harvest_levels.won, missing: 0) + sum(harvest_levels.reward, missing: 0)) / count(harvest_levels)"
+    crossing: "(100 * sum(crossing_levels.won, missing: 0) + sum(crossing_levels.reward, missing: 0)) / count(crossing_levels)"
+    crates: "(100 * sum(crates_levels.won, missing: 0) + sum(crates_levels.reward, missing: 0)) / count(crates_levels)"
+    failed: count(all, all.ended != "finished")
+    points: if(failed > count(all) / 5, 0, harvest + crossing + crates)
+  show:
+    always:
+      values: [harvest, crossing, crates, failed, points]
+      outputs: [log]
+      runs:
+        - {of: all, fields: [won, reward, steps, ended]}
+submissions: {max: 20, rate: {count: 1, per: 60}}

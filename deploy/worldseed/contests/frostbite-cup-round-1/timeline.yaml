@@ -1,0 +1,23 @@
+org: frostbite
+speed: 3
+contestants: [Lior, Mira, Noor, Owen, Paz]
+events:
+  - {at: "0:10:30", who: Lior, submit: snack-budget-practice, program: output.txt}
+  - {at: "0:15:30", who: Mira, submit: snack-budget-practice, program: last_case_wrong.txt}
+  - {at: "0:20:30", who: Mira, submit: snack-budget-practice, program: output.txt}
+  - {at: "0:58:30", who: Noor, submit: snack-budget, program: output.txt}
+  - {at: "1:02:30", who: Lior, submit: snack-budget, program: output.txt}
+  - {at: "1:03:30", who: Mira, submit: snack-budget, program: output.txt}
+  - {at: "1:03:45", who: Noor, submit: snack-budget, program: last_case_wrong.txt}
+  - {at: "1:05:30", who: Noor, submit: snack-budget, program: output.txt}
+  - {at: "1:20:30", who: Owen, submit: wall-painting-practice, program: output.txt}
+  - {at: "1:32:20", who: Owen, submit: wall-painting, program: output.txt}
+  - {at: "1:32:40", who: Noor, submit: wall-painting, program: output.txt}
+  - {at: "1:33:30", who: Lior, submit: wall-painting, program: last_case_wrong.txt}
+  - {at: "1:34:30", who: Mira, submit: wall-painting, program: output.txt}
+  - {at: "1:37:30", who: Paz, submit: wall-painting, program: output.txt}
+  - {at: "2:04:00", manager: release, task: snack-budget}
+  - {at: "2:04:30", manager: release, task: wall-painting}
+looks:
+  - {look: Before the results, at: "1:50:00", leaderboard: scoreboard, as: everyone}
+  - {look: Final, at: "2:15:00", leaderboard: scoreboard, as: everyone}

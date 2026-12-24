@@ -1,0 +1,40 @@
+description: >-
+  Three programs in a line. The first reads the input and passes each number
+  on, the contestant's changes it, and the last adds up what arrives.
+inputs:
+  code: {type: folder, title: Middle program, help: Reads /pipes/from_first and writes /pipes/to_last.}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Numbers}
+
+steps:
+  - id: first
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.first/ }}"]
+      language: python
+      memory_limit: 64
+      data:
+        input: ${{ inputs.input }}
+  - id: middle
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      memory_limit: 128
+  - id: last
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.last/ }}"]
+      language: javascript
+      cpu_time_limit: 3
+      memory_limit: 128
+      manifest: ${{ workflow.program.yaml }}
+
+links:
+  - first -> middle
+  - middle -> last
+
+outputs:
+  sum: {from: "${{ steps.last.sum }}", title: Sum at the end}
+  lines: {from: "${{ steps.last.lines }}", title: Lines that arrived}
+  ended: {from: "${{ steps.middle.ended }}", title: How the middle program ended}

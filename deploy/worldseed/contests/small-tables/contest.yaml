@@ -1,0 +1,42 @@
+name: "Conference Challenge Track: Learning from Small Tables"
+description: |
+  One of this year's challenges at the conference. Each challenge sets its own rules; these are
+  ours. Write one program that learns any small table. There are two phases.
+
+  Feedback phase, days 0 to 6, up to 10 submissions. Your program runs on three tables and you
+  see its score on each at once. The leaderboard is public and shows everyone's best score.
+
+  Final phase, days 6 to 8. Your program runs on four tables nobody has seen. We cannot carry a
+  program over from one phase to the next, so hand in the one you want judged again: you have
+  exactly one submission, and it need not be the one that did best in the feedback phase. Its
+  result, and the final leaderboard, are hidden until the phase closes.
+
+  A score is the average over the phase's tables, from 0 to 1, higher is better. A table your
+  program fails on counts as 0. The final phase alone decides the challenge. Equal scores share a
+  place, in either phase. Someone who submits nothing in a phase is listed last there, without a
+  score or a place.
+start: "0:00:00"
+end: "8d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: feedback-phase, closes: "6d 0:00:00"}
+  - {id: final-phase, release_at: "6d 0:00:00", closes: "8d 0:00:00"}
+leaderboards:
+  feedback:
+    title: Feedback phase
+    audience: {who: everyone, rows: all}
+    columns:
+      score: max(feedback_phase.score)
+    sort: [{score: desc}]
+    display: [{score: {decimals: 4}}]
+  final:
+    title: Final phase
+    audience: {who: everyone, rows: all}
+    columns:
+      score: max(final_phase.score)
+    sort: [{score: desc}]
+    display: [{score: {decimals: 4}}]

@@ -1,0 +1,43 @@
+name: Meadow Computing League, December
+description: |
+  For school pupils, each on their own: three problems that together are worth 1000 points, a third
+  of them each. A problem's points are split evenly over its tests: Fence Posts has 10, Night Guard 8
+  and Warehouse Robot 5. A test you pass gives its share even when others fail. The example in the
+  statement is run too but gives no points. Nothing is rounded until it is shown.
+
+  You see how you did on every test as soon as a submission is judged. Only your last submission to
+  a problem counts, even when an earlier one scored more, and submitting again costs nothing. One
+  that does not compile is ignored, and the one before it still counts.
+
+  In other leagues you choose when your four hours begin. The site has one clock for everybody, so
+  here the four hours are the same for all, and a submission after them is not taken.
+
+  During the contest you see your own result only. All results are published after it, highest total
+  first, and the same total shares a place. Pupils with 750 points or more move up to the next
+  division, a line the coaches drew once they had seen the results.
+
+  Sign up with your school e-mail address, which must be at a student or pupil address, such as
+  name@student.hillside.edu.
+start: "0:00:00"
+end: "4:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-21d 0:00:00"
+  ways:
+    - signup: {name: Pupils, email_pattern: '^[^@]+@(student|pupil)\.[a-z0-9.-]+$', approval: auto}
+tasks:
+  - {id: fence-posts}
+  - {id: night-guard}
+  - {id: warehouse-robot}
+leaderboards:
+  results:
+    title: Results
+    audience: {who: contestants, rows: own}
+    columns:
+      fence: otherwise(latest(fence_posts, fence_posts.compiled == 1).points, 0)
+      guard: otherwise(latest(night_guard, night_guard.compiled == 1).points, 0)
+      robot: otherwise(latest(warehouse_robot, warehouse_robot.compiled == 1).points, 0)
+      total: fence + guard + robot
+    sort: [{total: desc}]
+    display: [{total: {decimals: 0}}, {fence: {decimals: 0}}, {guard: {decimals: 0}}, {robot: {decimals: 0}}]

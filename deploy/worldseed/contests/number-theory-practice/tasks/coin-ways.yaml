@@ -1,0 +1,14 @@
+name: Coin Ways
+workflow: judgekit/upload@v1
+inputs:
+  submitted: {contestant: {label: "Your answer, in a text file", max_size: 1KB}}
+  checker: checker/
+  input: question.txt
+  answer: answer.txt
+scoring:
+  values:
+    solved: min(all.score)
+  show:
+    always:
+      values: [solved]
+submissions: {max: 200, rate: {count: 3, per: 60}}

@@ -1,0 +1,41 @@
+name: Night Courier Challenge 2026
+description: |
+  Teams of two to four have four hours to load the vans of three courier depots: small, medium and
+  large. The depots' lists are given at the start, and there is no program to hand in: a team works
+  out a loading for a depot in any way it likes and uploads it. An upload may hold one, two or all
+  three depots.
+
+  A loading scores what the parcels in its vans pay together, with no upper limit, and 0 when it
+  breaks a rule of the problem. A depot's score is the best your team ever uploaded for it, whichever
+  upload that was in, and a depot never uploaded scores 0. The team's score is the sum of the three
+  depots. Equal scores share a rank; time is not used.
+
+  Scores are live for everyone until 2 hours 45 minutes. From then until a quarter of an hour after
+  the end the standings are frozen: they leave out every upload made since, and show how many a team
+  has waiting. A team always sees its own.
+
+  There is room for 40 teams, and a team may change its members until its first upload.
+start: "0:00:00"
+end: "4:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-30d 0:00:00"
+  capacity: 40
+  ways:
+    - signup: {name: Teams, approval: auto}
+contestants: {most: 4, fewest: 2, locks: first_submission}
+freeze: {from: "2:45:00", until: "4:15:00"}
+tasks:
+  - {id: parcel-vans}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      small: otherwise(max(parcel_vans.small), 0)
+      medium: otherwise(max(parcel_vans.medium), 0)
+      large: otherwise(max(parcel_vans.large), 0)
+      score: small + medium + large
+    sort: [{score: desc}]
+    display: [score, small, medium, large]

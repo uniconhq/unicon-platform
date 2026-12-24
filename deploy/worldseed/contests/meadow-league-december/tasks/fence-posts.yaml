@@ -1,0 +1,31 @@
+name: Fence Posts
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [c, cpp, java, python], default: c}}
+  time_limit: 1
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+  - {input: tests/6.in, answer: tests/6.ans}
+  - {input: tests/7.in, answer: tests/7.ans}
+  - {input: tests/8.in, answer: tests/8.ans}
+  - {input: tests/9.in, answer: tests/9.ans}
+  - {input: tests/10.in, answer: tests/10.ans}
+scoring:
+  groups:
+    scored: {input: [tests/1.in, tests/2.in, tests/3.in, tests/4.in, tests/5.in, tests/6.in, tests/7.in, tests/8.in, tests/9.in, tests/10.in]}
+  values:
+    points: 1000 * sum(scored.score) / (3 * count(scored))
+  show:
+    always:
+      values: [points]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, ended, time_ms, memory_kb]}
+submissions: {max: 50, rate: {count: 1, per: 60}}

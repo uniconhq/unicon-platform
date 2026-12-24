@@ -1,0 +1,35 @@
+# The one task everybody asks about. Each run and each value is shown at
+# another moment, and `$` marks a word table.yaml looks for.
+name: $the task's title
+workflow: ""
+inputs:
+  paper: {contestant: {label: Your paper}}
+  guide: guide.txt
+runs:
+  - {input: runs/sample.txt}
+  - {input: runs/after.txt}
+  - {input: runs/released.txt}
+  - {input: runs/never.txt}
+scoring:
+  groups:
+    sample: {input: [runs/sample.txt]}
+    after: {input: [runs/after.txt]}
+    released: {input: [runs/released.txt]}
+    never: {input: [runs/never.txt]}
+  values:
+    points: 1000000 * min(sample.score)
+    points_after: 1000000 * min(after.score) + 1
+    points_released: 1000000 * min(released.score) + 2
+    points_never: 1000000 * min(never.score) + 3
+  show:
+    always:
+      values: [points]
+      inputs: [guide]
+      runs: [{of: sample, fields: [input]}]
+    after_deadline:
+      values: [points_after]
+      runs: [{of: after, fields: [input]}]
+    after_release:
+      values: [points_released]
+      runs: [{of: released, fields: [input]}]
+submissions: {rate: {count: 100, per: 1}}

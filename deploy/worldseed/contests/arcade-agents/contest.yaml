@@ -1,0 +1,38 @@
+name: Pocket Arcade Agent Cup
+description: |
+  Write one agent that plays three little games, Harvest, Crossing and Crates, on three levels of
+  each. The levels are the same for everyone and are played once.
+
+  A level gives its game score, and 100 more when it is won. A game's points are the average of
+  that over its three levels. Your points are the sum of the three games' points, so every game
+  weighs the same and what others do does not change yours. We do not give points by rank in each
+  game, as some such contests do.
+
+  An agent that crashes or runs over its time or memory limit in more than a fifth of the nine
+  levels is disqualified: that submission has 0 points, although its points in each game are
+  still shown.
+
+  Your latest submission counts, even when an earlier one had more points. The leaderboard is
+  open all the time and ranks by points, highest first. Equal points share a place. Someone who
+  submits nothing has 0 points in everything and shares the last place with anyone else on 0.
+start: "0:00:00"
+end: "5d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: three-little-games}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      last: latest(three_little_games)
+      harvest: otherwise(last.harvest, 0)
+      crossing: otherwise(last.crossing, 0)
+      crates: otherwise(last.crates, 0)
+      points: otherwise(last.points, 0)
+    sort: [{points: desc}]
+    display: [{points: {decimals: 2}}, {harvest: {decimals: 2}}, {crossing: {decimals: 2}}, {crates: {decimals: 2}}]

@@ -1,0 +1,25 @@
+org: hydrolab
+speed: 240
+problems: {practice-round: river-gauges, final-round: river-gauges}
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "0d 20:00:00", who: Aisha, submit: practice-round, program: last_reading.py}
+  - {at: "1d 12:00:00", who: Ben, submit: practice-round, program: straight_line.js}
+  - {at: "2d 9:00:00", who: Chen, submit: practice-round, program: gaps_only.py}
+  - {at: "2d 18:00:00", who: Aisha, submit: practice-round, program: curve.py}
+  - {at: "3d 10:00:00", who: Dana, submit: practice-round, program: straight_line.js}
+  - {at: "3d 20:00:00", who: Chen, submit: practice-round, program: last_reading.py}
+  - {at: "4d 8:00:00", who: Emil, submit: practice-round, program: straight_line.js}
+  - {at: "4d 13:00:00", who: Ben, submit: practice-round, program: tide_and_curve.py}
+  - {at: "5d 8:00:00", who: Emil, submit: practice-round, program: curve.py}
+  - {at: "6d 10:00:00", who: Aisha, submit: final-round, program: curve.py}
+  - {at: "6d 16:00:00", who: Chen, submit: final-round, program: tide_and_curve.py}
+  - {at: "7d 9:00:00", who: Dana, submit: final-round, program: straight_line.js}
+  - {at: "7d 14:00:00", who: Ben, submit: final-round, program: straight_line.js}
+  - {at: "8d 13:00:00", who: Aisha, submit: final-round, program: straight_line.js}
+  - {at: "9d 9:00:00", who: Aisha, submit: final-round, program: gaps_only.py}
+  - {at: "9d 20:00:00", who: Aisha, submit: final-round, program: tide_and_curve.py}
+looks:
+  - {look: Practice over, at: "6d 0:00:00", leaderboard: practice, as: everyone}
+  - {look: Final round still open, at: "9d 14:00:00", leaderboard: final, as: Dana}
+  - {look: Final, at: "10d 12:00:00", leaderboard: final, as: everyone}

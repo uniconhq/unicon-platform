@@ -1,0 +1,35 @@
+name: Loom Faults
+workflow: mlarena/rerun@v1
+inputs:
+  code: {contestant: {label: Your notebook or script, max_size: 1MB}}
+  language: {contestant: {label: Kind, options: [ipynb, python], default: ipynb}}
+  train: public/train.csv
+  checker: checker/
+  time_limit: 15
+  memory_limit: 2048
+runs:
+  - {test: hidden/public.csv, answer: hidden/public-labels.csv}
+  - {test: hidden/private.csv, answer: hidden/private-labels.csv}
+scoring:
+  groups:
+    public_run: {test: hidden/public.csv}
+    private_run: {test: hidden/private.csv}
+  values:
+    public: max(public_run.value)
+    private: max(private_run.value)
+  show:
+    always:
+      values: [public]
+      inputs: [time_limit, memory_limit]
+      runs:
+        - {of: public_run, fields: [ended, verdict]}
+    after_deadline:
+      values: [private]
+      runs:
+        - {of: private_run, fields: [ended, verdict]}
+submissions: {max: 4, rate: {count: 1, per: 60}}
+environment:
+  python:
+    packages: ["numpy==2.5.5", "pandas==3.1.2", "scikit-learn==1.10.0"]
+cores: 2
+disk: 5

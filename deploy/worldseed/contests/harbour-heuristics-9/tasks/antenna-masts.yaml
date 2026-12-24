@@ -1,0 +1,37 @@
+name: Antenna Masts
+workflow: optilab/run@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 512KB}}
+  language: {contestant: {options: [cpp, rust, python, java], default: cpp}}
+  checker: checker/
+  answer: no-best.txt
+  time_limit: 2
+  memory_limit: 1024
+runs:
+  - {input: provisional/1.in}
+  - {input: provisional/2.in}
+  - {input: provisional/3.in}
+  - {input: final/1.in}
+  - {input: final/2.in}
+  - {input: final/3.in}
+  - {input: final/4.in}
+  - {input: final/5.in}
+scoring:
+  groups:
+    provisional_tests: {input: [provisional/1.in, provisional/2.in, provisional/3.in]}
+    final_tests: {input: [final/1.in, final/2.in, final/3.in, final/4.in, final/5.in]}
+  values:
+    provisional: "sum(provisional_tests.value, missing: 0)"
+    # Weighed by one over the best result of each test once the contest is over.
+    final: "floor(1000000000 * sum(final_tests.value, missing: 0) + 0.5)"
+  show:
+    always:
+      values: [provisional]
+      outputs: [log, compiled]
+      runs:
+        - {of: provisional_tests, fields: [verdict, value, ended, time_ms]}
+    after_release:
+      values: [final]
+      runs:
+        - {of: final_tests, fields: [input, verdict, value, ended]}
+submissions: {max: 100, rate: {count: 1, per: 60}}

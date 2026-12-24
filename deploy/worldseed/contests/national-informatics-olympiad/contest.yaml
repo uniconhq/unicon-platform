@@ -1,0 +1,44 @@
+name: National Informatics Olympiad 2026
+description: |
+  Contestants work alone for five hours on two tasks worth 100 points each, under the IOI's rules
+  since 2017.
+
+  Each task is split into subtasks. A submission earns a subtask's points only by what it does on
+  the subtask's weakest test. Your score on a subtask is the best any of your submissions got on
+  it, so two half-right programs can add up. Your score on a task is the sum of its subtasks, and
+  your total is the sum of the tasks. Equal totals share a rank; time is not used.
+
+  You see your score on every subtask as soon as a submission is graded. Nobody but the
+  organisers sees the ranking before they publish it, half an hour after the contest ends.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  closes: "0:00:00"
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: best-stretch}
+  - {id: expedition-pack}
+leaderboards:
+  my_scores:
+    title: My scores
+    audience: {who: contestants, rows: own}
+    columns:
+      stretch: "otherwise(best_each(best_stretch, total, {s1: desc, s2: desc, s3: desc}), 0)"
+      pack: "otherwise(best_each(expedition_pack, total, {s1: desc, s2: desc}), 0)"
+      total: stretch + pack
+    sort: [{total: desc}]
+    display: [stretch, {pack: {decimals: 2}}, {total: {decimals: 2}}]
+  ranking:
+    title: Ranking
+    audience: {who: organisers, rows: all}
+    columns:
+      # My scores is each contestant's own, so a column read from it would be
+      # too.
+      stretch: "otherwise(best_each(best_stretch, total, {s1: desc, s2: desc, s3: desc}), 0)"
+      pack: "otherwise(best_each(expedition_pack, total, {s1: desc, s2: desc}), 0)"
+      total: stretch + pack
+    sort: [{total: desc}]
+    display: [stretch, {pack: {decimals: 2}}, {total: {decimals: 2}}]

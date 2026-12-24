@@ -1,0 +1,16 @@
+name: Lines Counted for Each Level
+workflow: wiring/levels@v1
+inputs:
+  code: {contestant: {label: Solution, max_size: 64KB}}
+runs:
+  - {input: levels/1.in, answer: levels/1.ans}
+  - {input: levels/2.in, answer: levels/2.ans}
+scoring:
+  values:
+    counted: exec("counted/", python, all)
+  show:
+    always:
+      values: [counted]
+      outputs: [lines]
+      runs:
+        - {of: all, fields: [verdict]}

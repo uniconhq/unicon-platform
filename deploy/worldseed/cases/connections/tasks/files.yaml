@@ -1,0 +1,14 @@
+name: Files and Folders
+workflow: wiring/files@v1
+inputs:
+  part: {contestant: {label: part.py, max_size: 10KB}}
+  library: library/
+  letter: letter.txt
+  shelf: shelf/
+scoring:
+  values:
+    done: if(seconds >= 0, 1, 0)
+  show:
+    always:
+      values: [done]
+      outputs: [said]

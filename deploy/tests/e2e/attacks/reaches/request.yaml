@@ -1,0 +1,32 @@
+description: >-
+  Runs a solution, then a program of the organiser's that counts what it can
+  reach outside its own box. It must be nothing.
+inputs:
+  code: {type: folder, title: Solution}
+  input: {type: file, title: Input}
+  answer: {type: file, title: Answer}
+
+steps:
+  - id: grade
+    use: testbench/any-language@v1
+    with:
+      code: ${{ inputs.code }}
+      language: python
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      time_limit: 5
+      memory_limit: 256
+  - id: reach
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.reach/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      wall_time_limit: 60
+      memory_limit: 256
+
+outputs:
+  verdict: ${{ steps.grade.verdict }}
+  score: ${{ steps.grade.score }}
+  ended: ${{ steps.grade.ended }}
+  reached: {from: "${{ steps.reach.reached }}", title: Things reached}

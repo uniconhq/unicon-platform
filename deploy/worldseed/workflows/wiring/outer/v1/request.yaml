@@ -1,0 +1,41 @@
+description: >-
+  Copies a contestant's page twice through wiring/middle@v1, once stamped and
+  once not, and once with a newer version of the workflow that one calls. The
+  last step reads the copies.
+inputs:
+  page: {type: file, title: Page}
+
+steps:
+  - id: stamped
+    use: wiring/middle@v1
+    with:
+      page: ${{ inputs.page }}
+      style: stamped.py
+  - id: plain
+    use: wiring/middle@v1
+    with:
+      page: ${{ inputs.page }}
+  - id: letters
+    use: wiring/core@v2
+    with:
+      page: ${{ inputs.page }}
+      times: 2
+  - id: read
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.read/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        stamped: ${{ steps.stamped.copy }}
+        plain: ${{ steps.plain.copy }}
+
+outputs:
+  last_word: {from: "${{ steps.read.last_word }}", title: Last word of the stamped copy}
+  same: {from: "${{ steps.read.same }}", title: The plain copy matches the page's length}
+  stamped_words: {from: "${{ steps.stamped.length }}", title: Words when stamped}
+  plain_words: {from: "${{ steps.plain.length }}", title: Words when not}
+  letters: {from: "${{ steps.letters.length }}", title: Letters}
+  stamped_mark: ${{ steps.stamped.mark }}
+  plain_mark: ${{ steps.plain.mark }}

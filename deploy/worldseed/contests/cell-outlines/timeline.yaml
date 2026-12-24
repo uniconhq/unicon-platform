@@ -1,0 +1,21 @@
+org: bio-imaging
+speed: 180
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "0d 15:00:00", who: Aisha, submit: cell-outlines, program: brightness_5.txt}
+  - {at: "1d 10:00:00", who: Ben, submit: cell-outlines, program: smoothed_specks_removed.txt}
+  - {at: "2d 9:00:00", who: Chen, submit: cell-outlines, program: brightness_4.txt}
+  - {at: "2d 18:00:00", who: Emil, submit: cell-outlines, program: smoothed.txt}
+  - {at: "3d 11:00:00", who: Dana, submit: cell-outlines, program: specks_removed.txt}
+  - {at: "4d 13:00:00", who: Aisha, submit: cell-outlines, program: smoothed_tight.txt}
+  - {at: "5d 10:00:00", who: Ben, submit: cell-outlines, program: smoothed.txt}
+  - {at: "6d 9:00:00", who: Dana, submit: cell-outlines, program: two_images.txt}
+  - {at: "7d 3:00:00", who: Chen, submit: cell-outlines, program: smoothed.txt}
+  - {at: "7d 10:00:00", manager: enter, who: Aisha, task: cell-outlines, number: 2, value: average_rank, mark: 3}
+  - {at: "7d 10:01:00", manager: enter, who: Ben, task: cell-outlines, number: 2, value: average_rank, mark: 1.67}
+  - {at: "7d 10:02:00", manager: enter, who: Chen, task: cell-outlines, number: 1, value: average_rank, mark: 5}
+  - {at: "7d 10:03:00", manager: enter, who: Dana, task: cell-outlines, number: 1, value: average_rank, mark: 2.67}
+  - {at: "7d 10:04:00", manager: enter, who: Emil, task: cell-outlines, number: 1, value: average_rank, mark: 1.67}
+looks:
+  - {look: Fifth day, at: "4d 22:00:00", leaderboard: results, as: everyone}
+  - {look: Final, at: "7d 20:00:00", leaderboard: results, as: everyone}

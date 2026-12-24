@@ -1,0 +1,88 @@
+working: ['The most houses reached on the five final tests by a submission that counts: [80, 92, 146, 218, 230].
+    The weights are [0.0125, 0.010869565217, 0.006849315068, 0.004587155963, 0.004347826087].', 'The site cannot
+    compare contestants inside a score, so the organisers type the weights in after the end and everyone is scored
+    again.', "Ines's second program does not compile, so the first still counts, and it is the same program as Mina's
+    last: they share a place.", Noor's last program is worse than the first and is the one that counts. Lars's
+    better one is late.]
+refused:
+- {at: 4:02:00, who: Lars, task: antenna-masts, why: closed}
+submissions:
+- who: Ines
+  task: antenna-masts
+  number: 1
+  runs: valid x8
+  values: {provisional: 495, final: 4940366972}
+- who: Kofi
+  task: antenna-masts
+  number: 1
+  runs: valid x8
+  values: {provisional: 216, final: 2052199390}
+- who: Lars
+  task: antenna-masts
+  number: 1
+  runs: valid x8
+  values: {provisional: 288, final: 3161500811}
+- who: Mina
+  task: antenna-masts
+  number: 1
+  runs: invalid x8
+  values: {provisional: 0, final: 0}
+- who: Noor
+  task: antenna-masts
+  number: 1
+  runs: valid x8
+  values: {provisional: 498, final: 5000000000}
+- who: Kofi
+  task: antenna-masts
+  number: 2
+  runs: valid x8
+  values: {provisional: 498, final: 5000000000}
+- who: Mina
+  task: antenna-masts
+  number: 2
+  runs: valid x8
+  values: {provisional: 495, final: 4940366972}
+- who: Ines
+  task: antenna-masts
+  number: 2
+  runs: compile_error x8
+  values: {provisional: 0, final: 0}
+- who: Noor
+  task: antenna-masts
+  number: 2
+  runs: valid x8
+  values: {provisional: 216, final: 2052199390}
+leaderboards:
+- look: During
+  at: 2:00:00
+  leaderboard: provisional
+  as: everyone
+  rows:
+  - {place: 1, who: Noor, houses: 498}
+  - {place: 2, who: Ines, houses: 495}
+  - {place: 3, who: Lars, houses: 288}
+  - {place: 4, who: Kofi, houses: 216}
+  - {place: 5, who: Mina, houses: 0}
+  - {place: 5, who: Otto, houses: 0}
+- look: Provisional at the end
+  at: 4:05:00
+  leaderboard: provisional
+  as: everyone
+  rows:
+  - {place: 1, who: Kofi, houses: 498}
+  - {place: 2, who: Ines, houses: 495}
+  - {place: 2, who: Mina, houses: 495}
+  - {place: 4, who: Lars, houses: 288}
+  - {place: 5, who: Noor, houses: 216}
+  - {place: 6, who: Otto, houses: 0}
+- look: Final
+  at: 4:30:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Kofi, score: 5000000000}
+  - {place: 2, who: Ines, score: 4940366972}
+  - {place: 2, who: Mina, score: 4940366972}
+  - {place: 4, who: Lars, score: 3161500811}
+  - {place: 5, who: Noor, score: 2052199390}
+  - {place: 6, who: Otto, score: 0}

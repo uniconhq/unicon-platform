@@ -1,0 +1,25 @@
+org: lanternfriends
+speed: 120
+contestants: [Freya, Gustav, Hilde, Ivar, Jorunn]
+events:
+  - {at: "0d 07:30:00", who: Freya, submit: lantern-chain, parts: {1: one.txt, 2: two.txt}}
+  - {at: "0d 08:30:00", who: Gustav, submit: lantern-chain, parts: {1: one_not_lower.txt}}
+  - {at: "0d 12:30:00", who: Gustav, submit: lantern-chain, parts: {1: one.txt}}
+  - {at: "0d 20:30:00", who: Gustav, submit: lantern-chain, parts: {2: two.txt}}
+  - {at: "0d 22:30:00", who: Hilde, submit: lantern-chain, parts: {1: one.txt}}
+  - {at: "1d 06:30:00", who: Freya, submit: sledge-crates, parts: {1: one.txt, 2: two.txt}}
+  - {at: "1d 07:30:00", who: Hilde, submit: sledge-crates, parts: {2: two.txt}}
+  # The answer kept for part one counts the square crates too, so right answers were turned away.
+  - {at: "1d 12:00:00", manager: change-contest, set: {tasks.sledge-crates.withdrawn: true}}
+  - {at: "2d 07:30:00", who: Gustav, submit: star-map, parts: {1: one.txt, 2: two.txt}}
+  - {at: "2d 08:30:00", who: Freya, submit: star-map, parts: {1: one.txt, 2: two_four_sides.txt}}
+  - {at: "2d 11:30:00", who: Ivar, submit: lantern-chain, parts: {1: one.txt, 2: two.txt}}
+  - {at: "2d 19:20:00", who: Freya, submit: star-map, parts: {2: two.txt}}
+  - {at: "2d 19:40:00", who: Ivar, submit: star-map, parts: {1: one.txt, 2: two.txt}}
+  - {at: "3d 10:30:00", who: Hilde, submit: lantern-chain, parts: {2: two.txt}}
+  - {at: "3d 15:30:00", who: Hilde, submit: star-map, parts: {1: one.txt}}
+  - {at: "4d 01:30:00", who: Hilde, submit: star-map, parts: {2: two.txt}}
+looks:
+  - {look: The second morning, at: "1d 10:00:00", leaderboard: calendar, as: Freya}
+  - {look: The puzzle taken out, at: "1d 18:00:00", leaderboard: calendar, as: Freya}
+  - {look: Final, at: "4d 06:00:00", leaderboard: calendar, as: Hilde}

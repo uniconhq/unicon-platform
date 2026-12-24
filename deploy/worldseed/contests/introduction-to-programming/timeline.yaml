@@ -1,0 +1,36 @@
+org: classroom
+speed: 240
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "1d 0:00:00", who: Aisha, submit: counting-primes, program: sieve.py}
+  - {at: "1d 12:00:00", who: Ben, submit: counting-primes, program: every_divisor.py}
+  - {at: "2d 0:00:00", who: Aisha, submit: summary-statistics, program: all_three.py}
+  - {at: "2d 12:00:00", who: Ben, submit: summary-statistics, program: all_three.py}
+  - {at: "3d 0:00:00", who: Chen, submit: summary-statistics, program: mean_only.py}
+  - {at: "3d 12:00:00", who: Aisha, submit: even-split, program: heaviest_first.py}
+  - {at: "4d 0:00:00", who: Ben, submit: even-split, program: sums.py}
+  - {at: "4d 12:00:00", who: Aisha, submit: even-split, program: sums.py}
+  - {at: "5d 0:00:00", who: Chen, submit: even-split, program: heaviest_first.py}
+  - {at: "5d 12:00:00", who: Aisha, submit: expedition-pack, program: best.py}
+  - {at: "6d 0:00:00", who: Chen, submit: counting-primes, program: sieve.py}
+  - {at: "6d 6:00:00", who: Dana, submit: counting-primes, program: sieve.py}
+  - {at: "6d 12:00:00", who: Dana, submit: summary-statistics, program: all_three.py}
+  - {at: "7d 0:00:00", who: Chen, submit: expedition-pack, program: lightest.py}
+  - {at: "7d 6:00:00", who: Chen, submit: summary-statistics, program: first_mode.py}
+  - {at: "7d 12:00:00", who: Dana, submit: even-split, program: sums.py}
+  - {at: "8d 6:00:00", who: Ben, submit: expedition-pack, program: best.py}
+  - {at: "8d 12:00:00", who: Aisha, submit: best-stretch, program: total.py}
+  - {at: "8d 18:00:00", who: Ben, submit: best-stretch, program: every_pair.py}
+  - {at: "9d 0:00:00", who: Chen, submit: best-stretch, program: may_be_empty.py}
+  - {at: "9d 6:00:00", who: Dana, submit: best-stretch, program: every_pair.py}
+  - {at: "9d 12:00:00", who: Farah, submit: best-stretch, program: every_pair.py}
+  - {at: "9d 18:00:00", who: Aisha, submit: best-stretch, program: linear.py}
+  - {at: "10d 8:00:00", manager: enter, who: Aisha, task: best-stretch, number: 2, value: review, mark: 1}
+  - {at: "10d 9:00:00", manager: enter, who: Ben, task: best-stretch, number: 1, value: review, mark: 1}
+  - {at: "10d 10:00:00", manager: enter, who: Chen, task: best-stretch, number: 1, value: review, mark: 0}
+  - {at: "10d 11:00:00", manager: enter, who: Dana, task: best-stretch, number: 1, value: review, mark: 1}
+  - {at: "10d 14:00:00", manager: release, task: best-stretch}
+looks:
+  - {look: Labs closed, at: "8d 3:00:00", leaderboard: class_list, as: organisers}
+  - {look: Final, at: "10d 18:00:00", leaderboard: class_list, as: organisers}
+  - {look: Final to Chen, at: "10d 18:00:00", leaderboard: gradebook, as: Chen}

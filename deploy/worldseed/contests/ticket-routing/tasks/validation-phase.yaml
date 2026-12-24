@@ -1,0 +1,16 @@
+name: Validation Phase
+workflow: optilab/upload@v1
+inputs:
+  submitted: {contestant: {label: Your predictions, max_size: 100KB}}
+  input: public/validation.csv
+  answer: answers/validation.csv
+  checker: checker/
+scoring:
+  values:
+    file: first(all).verdict
+    accuracy: max(all.value)
+    delay: max(all.cost)
+  show:
+    always:
+      values: [file, accuracy, delay]
+submissions: {max: 10, rate: {count: 1, per: 60}}

@@ -1,0 +1,21 @@
+name: Digits of a Factorial
+workflow: testbench/any-language@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 64KB}}
+  language: {contestant: {options: [python, ipynb, r, java, kotlin], default: python}}
+  time_limit: 20
+  memory_limit: 512
+environment:
+  python: {packages: [numpy]}
+  r: {packages: [gmp]}
+  java: {packages: ["com.google.guava:guava:33.8.0-jre"]}
+  kotlin: {packages: ["com.google.guava:guava:33.8.0-jre"]}
+runs:
+  - {input: digits.in, answer: digits.ans}
+  - {input: digits.in, answer: nothing.ans}
+scoring:
+  values:
+    score: sum(all.score)
+    spread: exec("spread/", python, all)
+  show: {always: {values: [score, spread], runs: [{of: all, fields: [verdict, ended]}]}}
+submissions: {max: 100, rate: {count: 10, per: 30}}

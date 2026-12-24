@@ -1,0 +1,3 @@
+values:
+  last_word: {type: text}
+  same: {type: outcome, outcomes: {longer: green, not_longer: red}}

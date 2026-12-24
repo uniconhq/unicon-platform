@@ -1,0 +1,77 @@
+working: ["Shuttle's crash and its wrongly named file each use up a submission, so its fifth is refused.", 'sixty_rows.py
+    runs only on the public data, which has 60 rows. Bobbin marks nothing, so it counts, and Bobbin has no private
+    score and no place.', Selvedge and Shuttle count the same logistic.py; Selvedge sent it a day earlier.]
+refused:
+- {at: 7d 16:30:00, who: Shuttle, task: loom-faults, why: no submissions left}
+submissions:
+- who: Shuttle
+  task: loom-faults
+  number: 1
+  runs: crashed x2
+  values: {public: null, private: null}
+- who: Warp and Weft
+  task: loom-faults
+  number: 1
+  runs: valid x2
+  values: {public: 0.780022, private: 0.73489}
+- who: Shuttle
+  task: loom-faults
+  number: 2
+  runs: invalid x2
+  values: {public: null, private: null}
+- who: Selvedge
+  task: loom-faults
+  number: 1
+  runs: valid, crashed
+  values: {public: 0.713805, private: null}
+- who: Bobbin
+  task: loom-faults
+  number: 1
+  runs: time_limit x2
+  values: {public: null, private: null}
+- who: Warp and Weft
+  task: loom-faults
+  number: 2
+  runs: valid x2
+  values: {public: 0.780022, private: 0.737218}
+- who: Shuttle
+  task: loom-faults
+  number: 3
+  runs: valid x2
+  values: {public: 0.780022, private: 0.73489}
+- who: Selvedge
+  task: loom-faults
+  number: 2
+  runs: valid x2
+  values: {public: 0.80752, private: 0.760297}
+- who: Shuttle
+  task: loom-faults
+  number: 4
+  runs: valid x2
+  values: {public: 0.80752, private: 0.760297}
+- who: Bobbin
+  task: loom-faults
+  number: 2
+  runs: valid, crashed
+  values: {public: 0.713805, private: null}
+leaderboards:
+- look: Before the end
+  at: 9d 0:00:00
+  leaderboard: public_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Selvedge, public: 0.80752, hour: 131}
+  - {place: 2, who: Shuttle, public: 0.80752, hour: 154}
+  - {place: 3, who: Warp and Weft, public: 0.780022, hour: 34}
+  - {place: 4, who: Bobbin, public: 0.713805, hour: 177}
+  - {place: null, who: Heddle, public: null, hour: null}
+- look: Final
+  at: 10d 12:00:00
+  leaderboard: private_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Selvedge, private: 0.760297, hour: 131}
+  - {place: 2, who: Shuttle, private: 0.760297, hour: 154}
+  - {place: 3, who: Warp and Weft, private: 0.737218, hour: 90}
+  - {place: null, who: Bobbin, private: null, hour: null}
+  - {place: null, who: Heddle, private: null, hour: null}

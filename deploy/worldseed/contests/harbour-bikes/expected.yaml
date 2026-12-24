@@ -1,0 +1,114 @@
+working: ['Aisha leads in public with the file fitted to the public hours, at 56.15 in private. Aisha marked it
+    and boosted.csv, so 27.37 counts; the forest at 21.03 was not marked.', 'Chen marks nothing, so the two best
+    public ones count: the fitted file (56.15) and boosted.csv (27.37). Chen, Emil and Aisha all end on boosted.csv
+    and rank by who sent it first.', 'Dana marks only linear.csv (71.27); the place left goes to the best public
+    one not marked, hour_average.csv, 56.15.', "Ben marks one of two, so both count and the forest gives 21.03.
+    Emil's forest an hour after the end is refused. Farah never submits."]
+refused:
+- {at: 14d 1:30:00, who: Emil, task: hourly-hires, why: closed}
+submissions:
+- who: Aisha
+  task: hourly-hires
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 24.087845, private: 21.03423}
+- who: Chen
+  task: hourly-hires
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 58.306208, private: 56.14825}
+- who: Dana
+  task: hourly-hires
+  number: 1
+  runs: invalid x2
+  values: {file: invalid, public: null, private: null}
+- who: Dana
+  task: hourly-hires
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 82.826311, private: 71.269529}
+- who: Ben
+  task: hourly-hires
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 102.99887, private: 97.44025}
+- who: Chen
+  task: hourly-hires
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 33.262575, private: 27.366164}
+- who: Aisha
+  task: hourly-hires
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 20.412505, private: 56.14825}
+- who: Emil
+  task: hourly-hires
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 33.262575, private: 27.366164}
+- who: Dana
+  task: hourly-hires
+  number: 3
+  runs: valid x2
+  values: {file: valid, public: 58.306208, private: 56.14825}
+- who: Chen
+  task: hourly-hires
+  number: 3
+  runs: valid x2
+  values: {file: valid, public: 20.412505, private: 56.14825}
+- who: Aisha
+  task: hourly-hires
+  number: 3
+  runs: valid x2
+  values: {file: valid, public: 33.262575, private: 27.366164}
+- who: Ben
+  task: hourly-hires
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 24.087845, private: 21.03423}
+leaderboards:
+- look: Second week
+  at: 13d 6:00:00
+  leaderboard: public_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, public: 20.412505, hour: 152, entries: 3}
+  - {place: 2, who: Chen, public: 20.412505, hour: 254, entries: 3}
+  - {place: 3, who: Ben, public: 24.087845, hour: 298, entries: 2}
+  - {place: 4, who: Emil, public: 33.262575, hour: 201, entries: 1}
+  - {place: 5, who: Dana, public: 58.306208, hour: 229, entries: 3}
+  - {place: null, who: Farah, public: null, hour: null, entries: 0}
+- look: Private before the end
+  at: 13d 6:00:00
+  leaderboard: private_leaderboard
+  as: Ben
+  rows:
+  - {place: null, who: Aisha, private: null, hour: null}
+  - {place: null, who: Ben, private: null, hour: null}
+  - {place: null, who: Chen, private: null, hour: null}
+  - {place: null, who: Dana, private: null, hour: null}
+  - {place: null, who: Emil, private: null, hour: null}
+  - {place: null, who: Farah, private: null, hour: null}
+- look: Final public
+  at: 14d 14:00:00
+  leaderboard: public_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, public: 20.412505, hour: 152, entries: 3}
+  - {place: 2, who: Chen, public: 20.412505, hour: 254, entries: 3}
+  - {place: 3, who: Ben, public: 24.087845, hour: 298, entries: 2}
+  - {place: 4, who: Emil, public: 33.262575, hour: 201, entries: 1}
+  - {place: 5, who: Dana, public: 58.306208, hour: 229, entries: 3}
+  - {place: null, who: Farah, public: null, hour: null, entries: 0}
+- look: Final
+  at: 14d 14:00:00
+  leaderboard: private_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Ben, private: 21.03423, hour: 298}
+  - {place: 2, who: Chen, private: 27.366164, hour: 132}
+  - {place: 3, who: Emil, private: 27.366164, hour: 201}
+  - {place: 4, who: Aisha, private: 27.366164, hour: 280}
+  - {place: 5, who: Dana, private: 56.14825, hour: 229}
+  - {place: null, who: Farah, private: null, hour: null}

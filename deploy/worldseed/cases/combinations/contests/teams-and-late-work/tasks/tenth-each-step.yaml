@@ -1,0 +1,19 @@
+name: A Tenth Off for Every Ten Minutes
+workflow: testbench/scorecard@v1
+inputs:
+  card: {contestant: {label: Your card, max_size: 1KB}}
+runs:
+  - {test: public/1.txt}
+  - {test: public/2.txt}
+  - {test: tests/3.txt}
+  - {test: tests/4.txt}
+scoring:
+  groups:
+    easy: {test: [public/1.txt, public/2.txt]}
+    hard: {test: [tests/3.txt, tests/4.txt]}
+  values:
+    total: 20 * sum(easy.score) + 30 * sum(hard.score)
+    grade: total * max(0, 1 - 1/10 * ceil(seconds_late / 600))
+  show:
+    always: {values: [total, grade], runs: [{of: all, fields: [test, score]}]}
+submissions: {max: 20, rate: {count: 5, per: 30}}

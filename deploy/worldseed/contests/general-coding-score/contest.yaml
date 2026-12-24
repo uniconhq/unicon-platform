@@ -1,0 +1,48 @@
+name: General Coding Score, Winter Sitting
+description: |
+  Seventy minutes, four questions in two modules. Your result is one number from 200 to 600.
+
+  On each question your best submission counts, by the share of its tests that pass; the sample is
+  run too but does not count. The first module has Square Plaza and Shelf Labels, worth up to 50
+  points each. The second has Vending Machine and Best Stretch, worth up to 75 each. On top of
+  that a module gives a bonus only when every test of both its questions passes: 50 points for the
+  first module and 100 for the second.
+
+  The points, from 0 to 400, become a coding score by this fixed table. Points between two lines of
+  the table are read off the straight line between them, and the result is rounded down.
+
+  | Points | 0 | 100 | 200 | 300 | 400 |
+  |---|---|---|---|---|---|
+  | Coding score | 200 | 320 | 420 | 500 | 600 |
+
+  Bands: below 320 is Developing, from 320 Intermediate, from 420 Advanced and from 500 Expert.
+  Equal coding scores share a place. You see your own result as soon as you submit, and nobody
+  else's.
+start: "0:00:00"
+end: "1:10:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Test takers, approval: auto}
+tasks:
+  - {id: square-plaza}
+  - {id: shelf-labels}
+  - {id: vending-machine}
+  - {id: best-stretch}
+leaderboards:
+  results:
+    title: Results
+    audience: {who: contestants, rows: own}
+    columns:
+      plaza: otherwise(max(square_plaza.passed), 0)
+      labels: otherwise(max(shelf_labels.passed), 0)
+      vending: otherwise(max(vending_machine.passed), 0)
+      stretch: otherwise(max(best_stretch.passed), 0)
+      first_module: 50 * (plaza + labels) + if(plaza == 1 and labels == 1, 50, 0)
+      second_module: 75 * (vending + stretch) + if(vending == 1 and stretch == 1, 100, 0)
+      points: first_module + second_module
+      score: floor(if(points < 100, 200 + 6/5 * points, if(points < 200, 320 + (points - 100), if(points < 300, 420 + 4/5 * (points - 200), 500 + (points - 300)))))
+      band: if(score < 320, "Developing", if(score < 420, "Intermediate", if(score < 500, "Advanced", "Expert")))
+    sort: [{score: desc}]
+    display: [score, band, {points: {decimals: 2}}, {first_module: {decimals: 2}}, {second_module: {decimals: 2}}]

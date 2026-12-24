@@ -1,0 +1,39 @@
+description: >-
+  Three programs in a ring pass a number round, each adding its own amount,
+  until it has gone round as often as the contestant asked.
+inputs:
+  rounds: {type: file, title: Rounds}
+
+steps:
+  - id: north
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.start/ }}"]
+      language: python
+      cpu_time_limit: 3
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        rounds: ${{ inputs.rounds }}
+  - id: east
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.pass/ }}"]
+      entry: east.py
+      language: python
+      memory_limit: 64
+  - id: south
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.pass/ }}"]
+      entry: south.py
+      language: python
+      memory_limit: 64
+
+links:
+  - north -> east
+  - east -> south
+  - south -> north
+
+outputs:
+  total: {from: "${{ steps.north.total }}", title: Total}

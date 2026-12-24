@@ -18,3 +18,8 @@
 .spacer {
   flex: 1;
 }
+
+/* Never cut: on a phone the breadcrumb scrolls instead. */
+.account {
+  flex: none;
+}

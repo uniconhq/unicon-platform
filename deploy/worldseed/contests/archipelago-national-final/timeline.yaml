@@ -1,0 +1,24 @@
+org: archipelago
+speed: 5
+contestants: [Alia, Bram, Citra, Dewi, Eka]
+events:
+  - {at: "0:20:00", who: Alia, submit: night-guard, program: every_start.py}
+  - {at: "0:30:00", who: Bram, submit: cable-lengths, program: every_digit.py}
+  - {at: "0:45:00", who: Citra, submit: cable-lengths, program: six_digits.cpp}
+  - {at: "1:00:00", who: Dewi, submit: cable-lengths, program: along_the_streets.py}
+  - {at: "1:20:00", who: Bram, submit: night-guard, program: two_ends.py}
+  - {at: "1:40:00", who: Alia, submit: night-guard, program: from_the_start.py}
+  - {at: "2:00:00", who: Citra, submit: night-guard, program: every_start.py}
+  - {at: "2:20:00", who: Alia, submit: cable-lengths, program: nine_digits.cpp}
+  # The first version wants the six digits of the jury's file, though the statement takes any close answer.
+  - {at: "3:00:00", manager: change-task, task: cable-lengths, set: {workflow: judgekit/classic@v2}}
+  - {at: "3:30:00", who: Citra, submit: night-guard, program: from_the_start.py}
+  - {at: "4:00:00", who: Dewi, submit: cable-lengths, program: whole_metres.py}
+  - {at: "4:30:00", who: Dewi, submit: night-guard, program: missing_bracket.cpp}
+  - {at: "5:02:00", who: Dewi, submit: night-guard, program: two_ends.py}
+looks:
+  - {look: Before the correction, at: "2:50:00", leaderboard: ranking, as: organisers}
+  - {look: Before the correction to Alia, at: "2:50:00", leaderboard: public_score, as: Alia}
+  - {look: After the correction, at: "3:15:00", leaderboard: ranking, as: organisers}
+  - {look: After the correction to Alia, at: "3:15:00", leaderboard: public_score, as: Alia}
+  - {look: Final, at: "5:15:00", leaderboard: ranking, as: everyone}

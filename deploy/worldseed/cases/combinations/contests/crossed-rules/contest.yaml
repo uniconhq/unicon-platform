@@ -1,0 +1,121 @@
+name: Every Scoring Rule With Every Leaderboard Rule
+description: |
+  Six tasks, each with its own way to turn four tests into marks, and seven leaderboards, each with its own
+  way to pick from what someone handed in. Every leaderboard reads every task it may.
+
+  The contest is two hours. From an hour and a half in, until half an hour after the end, everyone else's new
+  work is shown only as frozen. You may mark one submission to each task. A reader gives a style mark, up to 60,
+  after the end.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Anyone, approval: auto}
+freeze: {from: "1:30:00", until: "2:30:00"}
+tasks:
+  - {id: sum-of-tests, marks: 1}
+  - {id: subtasks, marks: 1}
+  - {id: weighted, marks: 1}
+  - {id: by-program, marks: 1}
+  - {id: by-reader, marks: 1}
+  - {id: losses, marks: 1}
+leaderboards:
+  best:
+    title: The best submission
+    audience: {who: everyone}
+    columns:
+      sums: otherwise(max(sum_of_tests.total), 0)
+      parts: otherwise(max(subtasks.total), 0)
+      weights: otherwise(max(weighted.total), 0)
+      median: otherwise(max(by_program.total), 0)
+      reader: otherwise(highest(by_reader, by_reader.tests).total, 0)
+      loss: lowest(losses, losses.public).private
+      all_four: sums + parts + weights + median
+    sort: [{all_four: desc}]
+    display: [all_four, sums, parts, weights, median, reader, loss]
+  newest:
+    title: The latest submission
+    audience: {who: everyone}
+    columns:
+      sums: latest(sum_of_tests).total
+      parts: latest(subtasks).total
+      weights: latest(weighted).total
+      median: latest(by_program).total
+      reader: latest(by_reader).total
+      loss: latest(losses).private
+      all_four: sums + parts + weights + median
+    sort: [{all_four: desc}]
+    display: [all_four, sums, parts, weights, median, reader, loss]
+  chosen:
+    title: The submission you marked, or the latest
+    audience: {who: everyone}
+    columns:
+      sums: otherwise(latest(sum_of_tests, sum_of_tests.marked == 1), latest(sum_of_tests)).total
+      parts: otherwise(latest(subtasks, subtasks.marked == 1), latest(subtasks)).total
+      weights: otherwise(latest(weighted, weighted.marked == 1), latest(weighted)).total
+      median: otherwise(latest(by_program, by_program.marked == 1), latest(by_program)).total
+      reader: otherwise(latest(by_reader, by_reader.marked == 1), latest(by_reader)).total
+      loss: otherwise(latest(losses, losses.marked == 1), latest(losses)).private
+      all_four: sums + parts + weights + median
+    sort: [{all_four: desc}]
+    display: [all_four, sums, parts, weights, median, reader, loss]
+  average:
+    title: Every submission counts the same
+    audience: {who: everyone}
+    columns:
+      sums: sum(sum_of_tests.total) / count(sum_of_tests)
+      parts: sum(subtasks.total) / count(subtasks)
+      weights: sum(weighted.total) / count(weighted)
+      median: sum(by_program.total) / count(by_program)
+      reader: sum(by_reader.total) / count(by_reader)
+      loss: sum(losses.private) / count(losses)
+      all_four: sums + parts + weights + median
+    sort: [{all_four: desc}]
+    display: [all_four, sums, parts, weights, median, reader, loss]
+  first_right:
+    title: The first good enough, with time
+    audience: {who: everyone}
+    columns:
+      sums_win: first(sum_of_tests, sum_of_tests.total >= 60)
+      sums_tries: if(sums_win, count(sum_of_tests, sum_of_tests.total < 60 and sum_of_tests.attempt < sums_win.attempt), 0)
+      sums_time: if(sums_win, floor(sums_win.seconds / 60) + 20 * sums_tries, 0)
+      parts_win: first(subtasks, subtasks.total >= 60)
+      parts_tries: if(parts_win, count(subtasks, subtasks.total < 60 and subtasks.attempt < parts_win.attempt), 0)
+      parts_time: if(parts_win, floor(parts_win.seconds / 60) + 20 * parts_tries, 0)
+      weights_win: first(weighted, weighted.total >= 60)
+      weights_tries: if(weights_win, count(weighted, weighted.total < 60 and weighted.attempt < weights_win.attempt), 0)
+      weights_time: if(weights_win, floor(weights_win.seconds / 60) + 20 * weights_tries, 0)
+      median_win: first(by_program, by_program.total >= 60)
+      median_tries: if(median_win, count(by_program, by_program.total < 60 and by_program.attempt < median_win.attempt), 0)
+      median_time: if(median_win, floor(median_win.seconds / 60) + 20 * median_tries, 0)
+      reader_win: first(by_reader, by_reader.tests >= 25)
+      reader_tries: if(reader_win, count(by_reader, by_reader.tests < 25 and by_reader.attempt < reader_win.attempt), 0)
+      reader_time: if(reader_win, floor(reader_win.seconds / 60) + 20 * reader_tries, 0)
+      loss_win: first(losses, losses.public <= 2)
+      loss_tries: if(loss_win, count(losses, losses.public > 2 and losses.attempt < loss_win.attempt), 0)
+      loss_time: if(loss_win, floor(loss_win.seconds / 60) + 20 * loss_tries, 0)
+      solved: if(sums_win, 1, 0) + if(parts_win, 1, 0) + if(weights_win, 1, 0) + if(median_win, 1, 0) + if(reader_win, 1, 0) + if(loss_win, 1, 0)
+      penalty: sums_time + parts_time + weights_time + median_time + reader_time + loss_time
+    sort: [{solved: desc}, {penalty: asc}]
+    display: [solved, penalty, sums_time, parts_time, weights_time, median_time, reader_time, loss_time]
+  joined:
+    title: The best of each part
+    audience: {who: everyone}
+    columns:
+      sums: "best_each(sum_of_tests, total, {first_half: desc, second_half: desc})"
+      parts: "best_each(subtasks, total, {st1: desc, st2: desc})"
+      weights: "best_each(weighted, total, {low: desc, high: desc})"
+      loss: "best_each(losses, both, {public: asc, private: asc})"
+      three: sums + parts + weights
+    sort: [{three: desc}]
+    display: [three, sums, parts, weights, loss]
+  best_three:
+    title: The best three tasks
+    audience: {who: everyone}
+    columns:
+      three: sum_best(3, best.sums, best.parts, best.weights, best.median, best.reader)
+      without_reader: sum_best(3, best.sums, best.parts, best.weights, best.median)
+    sort: [{without_reader: desc}, {three: desc}]
+    display: [without_reader, three]

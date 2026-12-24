@@ -1,0 +1,49 @@
+name: Loom Faults Code Challenge
+description: |
+  Teams of up to five write a notebook or a script that predicts faults on weaving looms. We
+  rerun it on hidden data, once for a public score and once for a private score. The score is
+  balanced accuracy, from 0 to 1, higher is better.
+
+  A team may submit 4 times in all. A submission that crashes, runs out of time or leaves no
+  valid submission.csv has no score for that run, and still uses up one of the 4.
+
+  The public leaderboard is open all the time and ranks teams by their best public score. When
+  the contest ends the private leaderboard opens and decides the result. A team marks up to two
+  submissions before the end, and its final score is the better private score of those it marked.
+  If it marked none, or none it marked has a private score, the submission with its best public
+  score counts, with whatever private score that one has.
+
+  On both leaderboards equal scores rank by when the submission shown was made, the earlier
+  first, counted in whole hours since the start; within the same hour teams share the place. When
+  two of a team's own are equal, its earlier one is shown. A team with no score is listed last,
+  without a place.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+machines: any
+contestants: {most: 5, fewest: 1, locks: first_submission}
+tasks:
+  - {id: loom-faults, marks: 2}
+leaderboards:
+  public_leaderboard:
+    title: Public leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(loom_faults, by: loom_faults.public, missing: skip)"
+      public: best.public
+      hour: floor(best.seconds / 3600)
+    sort: [{public: desc}, {hour: asc}]
+    display: [{public: {decimals: 4}}, hour]
+  private_leaderboard:
+    title: Private leaderboard
+    audience: {who: everyone, rows: all}
+    columns:
+      final: "otherwise(highest(loom_faults, by: loom_faults.private, where: loom_faults.marked == 1, missing: skip), highest(loom_faults, by: loom_faults.public, missing: skip))"
+      private: final.private
+      hour: if(private >= 0, floor(final.seconds / 3600), 0)
+    sort: [{private: desc}, {hour: asc}]
+    display: [{private: {decimals: 4}}, hour]

@@ -1,0 +1,35 @@
+org: tidewater-security
+speed: 5
+contestants:
+  - {name: Gulls, members: [aisha, ben, chen]}
+  - {name: Puffins, members: [dana, eli]}
+  - {name: Terns, members: [farah, gita, hugo, ines]}
+  - {name: Skuas, members: [jon]}
+  - {name: Fulmars, members: [kaya, liam]}
+events:
+  - {at: "0:20:30", who: Gulls, submit: rail-fence, program: three_rails.txt}
+  - {at: "0:31:30", who: Gulls, submit: rail-fence, program: flag.txt}
+  - {at: "0:44:30", who: Skuas, submit: stopped-clock, program: flag.txt}
+  - {at: "0:58:30", who: Terns, submit: rail-fence, program: flag.txt}
+  - {at: "1:15:30", who: Puffins, submit: blank-ink, program: first_word.txt}
+  - {at: "1:40:30", who: Puffins, submit: blank-ink, program: flag.txt}
+  - {at: "2:05:30", who: Skuas, submit: rail-fence, program: flag.txt}
+  # Its picture leaves out the hands, so the flag cannot be worked out from it.
+  - {at: "2:30:00", manager: change-contest, set: {tasks.stopped-clock.withdrawn: true}}
+  - {at: "2:50:30", who: Gulls, submit: blank-ink, program: flag.txt}
+  - {at: "3:35:30", who: Puffins, submit: rail-fence, program: flag.txt}
+  - {at: "4:12:30", who: Terns, submit: same-key-twice, program: upper_case.txt}
+  - {at: "4:26:30", who: Terns, submit: same-key-twice, program: flag.txt}
+  - {at: "5:01:30", who: Skuas, submit: blank-ink, program: flag.txt}
+  - at: "5:20:00"
+    manager: change-contest
+    set:
+      leaderboards.scoreboard.columns.rail_value: 100
+      leaderboards.scoreboard.columns.ink_value: 400
+      leaderboards.scoreboard.columns.key_value: 475
+  - {at: "5:30:00", manager: end-freeze}
+looks:
+  - {look: Before the withdrawal, at: "2:20:00", leaderboard: scoreboard, as: everyone}
+  - {look: Frozen, at: "4:45:00", leaderboard: scoreboard, as: everyone}
+  - {look: Frozen to Terns, at: "4:45:00", leaderboard: scoreboard, as: Terns}
+  - {look: Final, at: "5:40:00", leaderboard: scoreboard, as: everyone}

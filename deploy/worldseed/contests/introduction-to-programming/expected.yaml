@@ -1,0 +1,144 @@
+working: ['Aisha has four full labs, but the bonus stops at 3 and the final mark at 100.', 'Ben and Dana each drop
+    the lab they never did. Ben is left with two full ones and an 80, Dana with three full ones.']
+refused:
+- {at: 8d 6:00:00, who: Ben, task: expedition-pack, why: closed}
+submissions:
+- who: Aisha
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Ben
+  task: counting-primes
+  number: 1
+  runs: accepted x4, time_limit
+  values: {marks: 80}
+- who: Aisha
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Ben
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Chen
+  task: summary-statistics
+  number: 1
+  runs: accepted x2, wrong_answer x4
+  values: {marks: 30}
+- who: Aisha
+  task: even-split
+  number: 1
+  runs: accepted x2, wrong_answer, accepted, wrong_answer x4
+  values: {marks: 24}
+- who: Ben
+  task: even-split
+  number: 1
+  runs: accepted x8
+  values: {marks: 100}
+- who: Aisha
+  task: even-split
+  number: 2
+  runs: accepted x8
+  values: {marks: 100}
+- who: Chen
+  task: even-split
+  number: 1
+  runs: accepted x2, wrong_answer, accepted, wrong_answer x4
+  values: {marks: 24}
+- who: Aisha
+  task: expedition-pack
+  number: 1
+  runs: accepted x4
+  values: {marks: 100}
+- who: Chen
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Dana
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Dana
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Chen
+  task: expedition-pack
+  number: 1
+  runs: accepted, wrong_answer, accepted x2
+  values: {marks: 68}
+- who: Chen
+  task: summary-statistics
+  number: 2
+  runs: accepted x5, wrong_answer
+  values: {marks: 80}
+- who: Dana
+  task: even-split
+  number: 1
+  runs: accepted x8
+  values: {marks: 100}
+- who: Aisha
+  task: best-stretch
+  number: 1
+  runs: accepted x2, wrong_answer x3
+  values: {marks: 20}
+- who: Ben
+  task: best-stretch
+  number: 1
+  runs: accepted, time_limit, accepted x2, time_limit
+  values: {marks: 30}
+- who: Chen
+  task: best-stretch
+  number: 1
+  runs: accepted x3, wrong_answer, accepted
+  values: {marks: 20}
+- who: Dana
+  task: best-stretch
+  number: 1
+  runs: accepted, time_limit, accepted x2, time_limit
+  values: {marks: 30}
+- who: Farah
+  task: best-stretch
+  number: 1
+  runs: accepted, time_limit, accepted x2, time_limit
+  values: {marks: 30}
+- who: Aisha
+  task: best-stretch
+  number: 2
+  runs: accepted x5
+  values: {marks: 100}
+leaderboards:
+- look: Labs closed
+  at: 8d 3:00:00
+  leaderboard: class_list
+  as: organisers
+  rows:
+  - {place: 1, who: Aisha, final: 43, letter: F}
+  - {place: 1, who: Dana, final: 43, letter: F}
+  - {place: 3, who: Ben, final: 39.333333, letter: F}
+  - {place: 4, who: Chen, final: 34.066667, letter: F}
+  - {place: 5, who: Emil, final: 0, letter: F}
+  - {place: 5, who: Farah, final: 0, letter: F}
+- look: Final
+  at: 10d 18:00:00
+  leaderboard: class_list
+  as: organisers
+  rows:
+  - {place: 1, who: Aisha, final: 100, letter: A}
+  - {place: 2, who: Dana, final: 68, letter: B}
+  - {place: 3, who: Ben, final: 64.333333, letter: C}
+  - {place: 4, who: Chen, final: 44.066667, letter: F}
+  - {place: 5, who: Farah, final: 15, letter: F}
+  - {place: 6, who: Emil, final: 0, letter: F}
+- look: Final to Chen
+  at: 10d 18:00:00
+  leaderboard: gradebook
+  as: Chen
+  rows:
+  - {place: null, who: Chen, final: 44.066667, letter: F, labs: 82.666667, practical: 20, review: 0, bonus: 1}

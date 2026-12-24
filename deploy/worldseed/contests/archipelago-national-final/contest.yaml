@@ -1,0 +1,46 @@
+name: Archipelago Informatics Olympiad 2026, National Final
+description: |
+  Five hours, two tasks, 100 points each, everyone on their own. Each task is split into subtasks,
+  and a submission earns a subtask's points only when it is right on every one of its tests.
+
+  The two tasks count your submissions differently. On Cable Lengths your score is that of your best
+  single submission. On Night Guard it is the sum over the subtasks of the most any of your
+  submissions got on that subtask, so two half-right programs can add up. Your total is the sum of
+  the two. Equal totals share a rank; time is not used. Late submissions are not taken.
+
+  During the contest you see only your public score, which is what your submissions get on the first
+  subtask: 30 points on Cable Lengths and 25 on Night Guard. All the subtasks and the ranking are
+  shown to everyone as soon as the contest ends.
+
+  Should the jury find a fault in how a task is judged, they correct it and judge every submission
+  to it again, those already made included. The result after that is the one that counts.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  closes: "0:00:00"
+  ways:
+    - invite: {approval: auto}
+tasks:
+  - {id: cable-lengths}
+  - {id: night-guard}
+leaderboards:
+  public_score:
+    title: My public score
+    audience: {who: contestants, rows: own}
+    columns:
+      cable: otherwise(max(cable_lengths.public), 0)
+      guard: otherwise(max(night_guard.public), 0)
+      total: cable + guard
+    sort: [{total: desc}]
+    display: [cable, guard, total]
+  ranking:
+    title: Ranking
+    audience: {who: everyone, rows: all}
+    columns:
+      cable: otherwise(max(cable_lengths.total), 0)
+      guard: "otherwise(best_each(night_guard, total, {s1: desc, s2: desc, s3: desc}), 0)"
+      total: cable + guard
+    sort: [{total: desc}]
+    display: [cable, guard, total]

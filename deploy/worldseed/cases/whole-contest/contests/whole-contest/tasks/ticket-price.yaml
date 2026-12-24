@@ -1,0 +1,24 @@
+name: Ticket Price
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: python
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    tests: {input: [tests/1.in, tests/2.in, tests/3.in, tests/4.in, tests/5.in]}
+  values:
+    marks: 20 * sum(tests.score)
+    grade: marks * max(0, 1 - 1/10 * ceil(seconds_late / 86400))
+  show:
+    always: {values: [marks, grade]}
+    after_release: {runs: [{of: all, fields: [verdict]}]}
+submissions: {max: 20, rate: {count: 5, per: 30}}

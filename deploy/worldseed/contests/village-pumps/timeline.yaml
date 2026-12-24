@@ -1,0 +1,19 @@
+org: fieldwork
+speed: 240
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "1d 9:00:00", who: Ben, submit: village-pumps, program: by_kind.csv}
+  - {at: "2d 14:00:00", who: Emil, submit: village-pumps, program: percentages.csv}
+  - {at: "3d 8:00:00", who: Chen, submit: village-pumps, program: logistic.csv}
+  - {at: "4d 9:00:00", who: Aisha, submit: village-pumps, program: logistic.csv}
+  - {at: "4d 13:00:00", who: Aisha, submit: village-pumps, program: sharpened.csv}
+  - {at: "4d 18:00:00", who: Aisha, submit: village-pumps, program: softened.csv}
+  # The next calendar day, but not yet 24 hours after the first of the three.
+  - {at: "5d 3:00:00", who: Aisha, submit: village-pumps, program: much_sharper.csv}
+  - {at: "6d 10:00:00", who: Emil, submit: village-pumps, program: boosted.csv}
+  - {at: "7d 15:00:00", who: Ben, submit: village-pumps, program: yes_or_no.csv}
+  - {at: "8d 12:00:00", who: Dana, submit: village-pumps, program: softened.csv}
+  - {at: "10d 2:00:00", who: Emil, submit: village-pumps, program: logistic.csv}
+looks:
+  - {look: Public, at: "9d 0:00:00", leaderboard: public_leaderboard, as: everyone}
+  - {look: Final, at: "10d 14:00:00", leaderboard: private_leaderboard, as: everyone}

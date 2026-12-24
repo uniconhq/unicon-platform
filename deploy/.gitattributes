@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# Some test data ends its lines the Windows way on purpose.
+worldseed/problems/** -text
+worldseed/programs/** -text

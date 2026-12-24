@@ -1,14 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { createServer, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { dirname } from 'node:path';
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
+import { refuse } from './answers';
+import { stubContestantApi } from './contestant-api';
+import { stubLive } from './live';
 
 type Schemas = components['schemas'];
 
 /**
- * The entrant submitting from a task page against the dev server with the
+ * The contestant submitting from a task page against the dev server with the
  * API and the object store stubbed, so it needs no backend: the panel shows a
  * drop zone per file input and a choice per enum, a file goes to the store as
  * the slot says, a folder's files by their paths in it, and one submission
@@ -126,6 +127,12 @@ type State = {
   shownInputs: Record<string, unknown>;
   /** Each shown input's files asked for, by the path below the task. */
   filesAsked: string[];
+  /** The server's time, and whether the task still takes submissions then. */
+  now: string;
+  release: Schemas['TaskRelease'];
+  /** The marks the contestant holds on their submissions, or none where nothing counts
+   * them. */
+  marks: Schemas['Marks'] | null;
 };
 
 async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<State> {
@@ -146,6 +153,9 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     runs: [],
     shownInputs: {},
     filesAsked: [],
+    now: '2026-09-29T10:00:00Z',
+    release: OPEN,
+    marks: null,
     ...overrides,
   };
   const json = (route: Route, body: unknown, status = 200) =>
@@ -156,7 +166,7 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     });
 
   await page.route('**/api/v1/time', (route) =>
-    json(route, { now: '2026-09-29T10:00:00Z' } satisfies Schemas['ServerTime']),
+    json(route, { now: state.now } satisfies Schemas['ServerTime']),
   );
   await page.route('**/api/v1/auth/register-url', (route) =>
     json(route, { url: null } satisfies Schemas['RegisterUrl']),
@@ -201,17 +211,17 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
         statement: state.statement,
         submissions: { max: 50, rate: { count: 1, per: 30 } },
         inputs: state.inputs,
-        release: OPEN,
+        release: state.release,
         due: null,
         closes: '2026-09-29T12:00:00Z',
-        marks: null,
+        marks: state.marks?.most ?? null,
         runs: state.runs,
         shown_inputs: state.shownInputs,
       } satisfies Schemas['TaskPage']);
     }
     if (path === '/uploads') {
       state.slots.push(request.postDataJSON() as State['slots'][number]);
-      const number = state.completed.length + 1;
+      const number = state.slots.length;
       const id = `00000000-0000-4000-8000-00000000000${number}`;
       return json(
         route,
@@ -272,6 +282,18 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
         state.graded ? newest.map((made) => ({ ...made, grading: graded })) : newest,
       );
     }
+    const mark = /^\/marks(?:\/(\d+))?$/.exec(path);
+    if (mark !== null && state.marks !== null) {
+      const number = Number(mark[1]);
+      const others = state.marks.numbers.filter((marked) => marked !== number);
+      if (request.method() === 'PUT') {
+        if (others.length >= state.marks.most)
+          return refuse(route, 409, 'mark_limit', 'You may mark two submissions.');
+        state.marks.numbers = [...others, number];
+      }
+      if (request.method() === 'DELETE') state.marks.numbers = others;
+      return json(route, state.marks);
+    }
     const one = /^\/submissions\/(\d+)$/.exec(path);
     if (one !== null) {
       const found = state.submissions.find((entry) => entry.number === Number(one[1]));
@@ -319,32 +341,6 @@ async function stubApi(page: Page, overrides: Partial<State> = {}): Promise<Stat
     return route.fulfill({ status: 404, body: 'not stubbed' });
   });
   return state;
-}
-
-/**
- * The server's live events. A stubbed answer is sent whole and ended, so a
- * server of the test's own holds the stream open.
- */
-async function stubLive(page: Page) {
-  const streams = new Set<ServerResponse>();
-  const server = createServer((request, response) => {
-    response.writeHead(200, { 'content-type': 'text/event-stream' });
-    response.write('retry: 5000\n\n');
-    streams.add(response);
-    request.on('close', () => streams.delete(response));
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  await page.route('**/api/v1/live', (route) =>
-    route.continue({ url: `http://127.0.0.1:${String(port)}/` }),
-  );
-  page.on('close', () => {
-    server.closeAllConnections();
-    server.close();
-  });
-  return (kind: string) => {
-    for (const stream of streams) stream.write(`event: ${kind}\ndata: 1\n\n`);
-  };
 }
 
 const PAGE = '/contests/acme/spring/tasks/sum';
@@ -875,4 +871,145 @@ test('a submit made offline says so, and goes once the browser is online again',
   await expect(page.getByText('Submitted as #1.')).toBeVisible();
   await expect(page.getByText('You are offline.')).toHaveCount(0);
   expect(state.submits).toHaveLength(1);
+});
+
+/** Chooses a solution and sends it, held on its way until the task has closed. */
+async function submitAsItCloses(page: Page, state: State) {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(`**${TASK}/uploads`, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await page.clock.install({ time: new Date(state.now) });
+  await page.goto(PAGE);
+  await expect(page.getByText(/^Closes in/).first()).toBeVisible();
+  await page.getByLabel('Your solution', { exact: true }).setInputFiles({
+    name: 'main.py',
+    mimeType: 'text/x-python',
+    buffer: Buffer.from('print(1)\n'),
+  });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('python');
+  await page.getByRole('button', { name: 'Submit' }).click();
+
+  state.now = '2026-09-29T12:00:01Z';
+  state.release = { released: true, visible: true, open: false, closed: 'closed' };
+  await page.clock.fastForward('02:00:01');
+  await expect(page.getByText(/^Closed: it takes no more/).first()).toBeVisible();
+  arrive();
+}
+
+test('a submission that arrives after the close is refused, and says when it closed', async ({
+  page,
+}) => {
+  const state = await stubApi(page, {
+    refusal: {
+      status: 403,
+      code: 'task_closed',
+      extra: { reason: 'closed', closed_at: '2026-09-29T12:00:00Z' },
+    },
+  });
+  await submitAsItCloses(page, state);
+
+  await expect(page.getByRole('alert')).toContainText(
+    /The task closed at .*, before everything you were sending had arrived\./,
+  );
+  await expect(
+    page.getByRole('status', { name: 'Why you cannot submit' }),
+  ).toContainText('This task has closed for you');
+  await expect(page.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  expect(state.submissions).toHaveLength(0);
+});
+
+test('a submission the server took is said so, though the task closed meanwhile', async ({
+  page,
+}) => {
+  const state = await stubApi(page);
+  await submitAsItCloses(page, state);
+
+  await expect(page.getByText('Submitted as #1.')).toBeVisible();
+  await expect(
+    page.getByRole('table', { name: 'Your submissions' }).getByText('QUEUED'),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Submit' })).toHaveCount(0);
+});
+
+test('a contestant chooses which submissions count, up to the most, until the close', async ({
+  page,
+}) => {
+  const state = await stubApi(page, {
+    marks: {
+      numbers: [],
+      most: 2,
+      closes_at: '2026-09-29T12:00:00Z',
+      frozen: false,
+    },
+    submissions: [1, 2, 3].map((number) => ({
+      number,
+      submitted_at: `2026-09-29T09:3${String(number)}:00Z`,
+      grading: graded,
+    })),
+  });
+  await page.goto(PAGE);
+  const mark = (number: number) =>
+    page.getByRole('checkbox', { name: `Mark #${String(number)}` });
+
+  await mark(1).click();
+  await expect(page.getByText(/^Marked 1 of 2\./)).toBeVisible();
+  await mark(3).click();
+  await expect(page.getByText(/^Marked 2 of 2\./)).toBeVisible();
+  await mark(2).click();
+  await expect(page.getByRole('alert')).toContainText('You may mark two submissions.');
+  await expect(mark(2)).not.toBeChecked();
+
+  await mark(1).click();
+  await expect(mark(1)).not.toBeChecked();
+  await mark(2).click();
+  await expect(mark(2)).toBeChecked();
+  expect(state.marks?.numbers).toEqual([3, 2]);
+
+  if (state.marks !== null) state.marks.frozen = true;
+  await page.reload();
+  await expect(page.getByText('Your marks are final: 2 of 2 marked.')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^Mark #/ })).toHaveCount(0);
+});
+
+test('on a phone a contestant opens a contest, reads a task, submits and sees the result', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const entry = await stubContestantApi(page, true);
+  entry.registered = true;
+  entry.homeReads = 2;
+  const state = await stubApi(page);
+  const tell = await stubLive(page);
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Spring 2026' }).click();
+  await page.getByRole('link', { name: 'Sum of Two' }).click();
+  await expect(page.getByText('Print the sum of two numbers.')).toBeVisible();
+
+  const choosing = page.waitForEvent('filechooser');
+  await page.getByText('Your solution', { exact: true }).click();
+  await (
+    await choosing
+  ).setFiles({
+    name: 'main.py',
+    mimeType: 'text/x-python',
+    buffer: Buffer.from('print(1)\n'),
+  });
+  await page.getByRole('combobox', { name: 'Language' }).selectOption('python');
+  await page.getByRole('button', { name: 'Submit' }).click();
+  await expect(page.getByText('Submitted as #1.')).toBeVisible();
+
+  for (const made of state.submissions) made.grading = graded;
+  tell('grading');
+  await expect(
+    page.getByRole('table', { name: 'Your submissions' }).getByText('GRADED'),
+  ).toBeVisible();
+  await page.getByRole('link', { name: '#1' }).click();
+  const detail = page.getByRole('region', { name: 'Submission 1' });
+  await expect(detail.getByText('wrong_answer').first()).toBeVisible();
+  expect(await widthOf(page)).toBeLessThanOrEqual(390);
 });

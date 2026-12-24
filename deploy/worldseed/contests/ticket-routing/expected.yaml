@@ -1,0 +1,113 @@
+working: ["In the test phase Aisha's latest, by keywords, counts although logistic was sent first. Ben's latest
+    names a team that does not exist, so the one before it counts, level with Chen's same file.", Ben's first 
+    validation file comes before the phase opens and Dana's second after it closed. Emil and Farah never 
+    submit.]
+refused:
+- {at: 0d 22:00:00, who: Ben, task: validation-phase, why: not open yet}
+- {at: 7d 6:00:00, who: Dana, task: validation-phase, why: closed}
+submissions:
+- who: Aisha
+  task: training-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.714286, delay: 1.2}
+- who: Aisha
+  task: validation-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.74, delay: 1}
+- who: Ben
+  task: validation-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.94, delay: 0.12}
+- who: Dana
+  task: validation-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.26, delay: 3.72}
+- who: Aisha
+  task: training-phase
+  number: 2
+  runs: valid
+  values: {file: valid, accuracy: 1, delay: 0}
+- who: Aisha
+  task: validation-phase
+  number: 2
+  runs: valid
+  values: {file: valid, accuracy: 0.98, delay: 0.04}
+- who: Chen
+  task: validation-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.98, delay: 0.04}
+- who: Ben
+  task: test-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.9875, delay: 0.075}
+- who: Aisha
+  task: test-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.9, delay: 0.2}
+- who: Chen
+  task: test-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.9875, delay: 0.075}
+- who: Aisha
+  task: test-phase
+  number: 2
+  runs: valid
+  values: {file: valid, accuracy: 0.7375, delay: 0.925}
+- who: Ben
+  task: test-phase
+  number: 2
+  runs: invalid
+  values: {file: invalid, accuracy: null, delay: null}
+- who: Dana
+  task: test-phase
+  number: 1
+  runs: valid
+  values: {file: valid, accuracy: 0.2, delay: 4}
+leaderboards:
+- look: Aisha's training
+  at: 5d 0:00:00
+  leaderboard: training
+  as: Aisha
+  rows:
+  - {place: null, who: Aisha, accuracy: 1, delay: 0}
+- look: Validation over
+  at: 7d 18:00:00
+  leaderboard: validation
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, accuracy: 0.98, delay: 0.04}
+  - {place: 1, who: Chen, accuracy: 0.98, delay: 0.04}
+  - {place: 3, who: Ben, accuracy: 0.94, delay: 0.12}
+  - {place: 4, who: Dana, accuracy: 0.26, delay: 3.72}
+  - {place: null, who: Emil, accuracy: null, delay: null}
+  - {place: null, who: Farah, accuracy: null, delay: null}
+- look: Test closed
+  at: 10d 6:00:00
+  leaderboard: test
+  as: Aisha
+  rows:
+  - {place: null, who: Aisha, accuracy: null, delay: null}
+  - {place: null, who: Ben, accuracy: null, delay: null}
+  - {place: null, who: Chen, accuracy: null, delay: null}
+  - {place: null, who: Dana, accuracy: null, delay: null}
+  - {place: null, who: Emil, accuracy: null, delay: null}
+  - {place: null, who: Farah, accuracy: null, delay: null}
+- look: Final
+  at: 10d 18:00:00
+  leaderboard: test
+  as: everyone
+  rows:
+  - {place: 1, who: Ben, accuracy: 0.9875, delay: 0.075}
+  - {place: 1, who: Chen, accuracy: 0.9875, delay: 0.075}
+  - {place: 3, who: Aisha, accuracy: 0.7375, delay: 0.925}
+  - {place: 4, who: Dana, accuracy: 0.2, delay: 4}
+  - {place: null, who: Emil, accuracy: null, delay: null}
+  - {place: null, who: Farah, accuracy: null, delay: null}

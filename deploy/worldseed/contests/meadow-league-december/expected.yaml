@@ -1,0 +1,101 @@
+working: ['Kit and Luz end with the same: all of Fence Posts and Night Guard and 4 of the 5 tests of Warehouse Robot,
+    333.33 + 333.33 + 266.67 = 933.33.', "Mei's first Warehouse Robot passes every test, but the last one counts
+    and passes fewer; the right one again comes after the end.", "Ned's last Night Guard does not compile, so the
+    one before it counts.", 'The site has no personal timer, so the four hours are shared.']
+refused:
+- {at: 4:02:00, who: Mei, task: warehouse-robot, why: closed}
+submissions:
+- who: Kit
+  task: fence-posts
+  number: 1
+  runs: accepted x7, time_limit x4
+  values: {points: 200}
+- who: Luz
+  task: fence-posts
+  number: 1
+  runs: accepted x11
+  values: {points: 333.333333}
+- who: Kit
+  task: fence-posts
+  number: 2
+  runs: accepted x11
+  values: {points: 333.333333}
+- who: Luz
+  task: night-guard
+  number: 1
+  runs: accepted x5, time_limit, accepted, time_limit x2
+  values: {points: 208.333333}
+- who: Mei
+  task: warehouse-robot
+  number: 1
+  runs: accepted x6
+  values: {points: 333.333333}
+- who: Ned
+  task: fence-posts
+  number: 1
+  runs: wrong_answer, accepted x3, wrong_answer x7
+  values: {points: 100}
+- who: Kit
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {points: 333.333333}
+- who: Luz
+  task: night-guard
+  number: 2
+  runs: accepted x9
+  values: {points: 333.333333}
+- who: Kit
+  task: warehouse-robot
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2
+  values: {points: 266.666667}
+- who: Luz
+  task: warehouse-robot
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2
+  values: {points: 266.666667}
+- who: Mei
+  task: warehouse-robot
+  number: 2
+  runs: accepted, crashed, accepted, wrong_answer, accepted x2
+  values: {points: 200}
+- who: Ned
+  task: night-guard
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {points: 125}
+- who: Ned
+  task: night-guard
+  number: 2
+  runs: compile_error x9
+  values: {points: 0}
+leaderboards:
+- look: During to Luz
+  at: 2:10:00
+  leaderboard: results
+  as: Luz
+  rows:
+  - {place: null, who: Luz, total: 541.666667, fence: 333.333333, guard: 208.333333, robot: 0}
+- look: During
+  at: 2:10:00
+  leaderboard: results
+  as: organisers
+  rows:
+  - {place: 1, who: Luz, total: 541.666667, fence: 333.333333, guard: 208.333333, robot: 0}
+  - {place: 2, who: Kit, total: 333.333333, fence: 333.333333, guard: 0, robot: 0}
+  - {place: 2, who: Mei, total: 333.333333, fence: 0, guard: 0, robot: 333.333333}
+  - {place: 4, who: Ned, total: 100, fence: 100, guard: 0, robot: 0}
+  - {place: 5, who: Ola, total: 0, fence: 0, guard: 0, robot: 0}
+- look: Final
+  at: 4:25:00
+  leaderboard: results
+  as: everyone
+  rows:
+  - {place: 1, who: Kit, total: 933.333333, fence: 333.333333, guard: 333.333333, robot: 266.666667}
+  - {place: 1, who: Luz, total: 933.333333, fence: 333.333333, guard: 333.333333, robot: 266.666667}
+  - {place: 3, who: Ned, total: 225, fence: 100, guard: 125, robot: 0}
+  - {place: 4, who: Mei, total: 200, fence: 0, guard: 0, robot: 200}
+  - {place: 5, who: Ola, total: 0, fence: 0, guard: 0, robot: 0}
+awards:
+  next division: [Kit, Luz]

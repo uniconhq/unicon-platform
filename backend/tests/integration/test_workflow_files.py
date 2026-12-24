@@ -92,7 +92,7 @@ async def test_an_owner_uploads_saves_replaces_removes_and_versions_files(
     ).status_code == 409
     await sign_in_as(client, acme, 7)
     assert (await client.get(f"{base}/tree")).status_code == 403
-    assert (await client.get(f"{base}/part-uploads/{upload}")).status_code == 404
+    assert (await client.get(f"{base}/part-uploads/{upload}")).status_code == 403
 
 
 async def test_whoever_reads_a_version_lists_and_downloads_the_files_it_was_frozen_with_by_href(

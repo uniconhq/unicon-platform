@@ -2,6 +2,7 @@
 to leave with the package's refusals passed through.
 """
 
+from dataclasses import replace
 from datetime import timedelta
 
 import httpx
@@ -9,7 +10,7 @@ from fastapi import FastAPI
 from forge.api.types import Role, Scope
 from forge.testing import AsUser, FakeAdapters, FakeClock, OrgId, Setup, name_places
 
-from tests.integration.conftest import ORIGIN, sign_in
+from tests.integration.conftest import ORIGIN, sign_in, sign_in_as
 from unicon.api.cookies import SESSION_COOKIE
 
 
@@ -98,6 +99,37 @@ async def test_deactivating_signs_out_and_turns_the_account_off(
     assert done.status_code == 204
     assert fake.users[7].active is False
     assert (await client.get("/api/v1/me")).status_code == 401
+
+
+async def test_an_account_turned_off_at_forgejo_is_refused_like_one_turned_off_here(
+    client: httpx.AsyncClient, acme: FakeAdapters
+) -> None:
+    async def asked() -> tuple[httpx.Response, ...]:
+        """After each is refused, their cookie is as a browser would keep it."""
+        cookies = dict(client.cookies)
+        answers = []
+        for method, path, body in (
+            ("GET", "/api/v1/live", None),
+            ("GET", "/api/v1/orgs/acme", None),
+            ("POST", "/api/v1/orgs", {"name": "bobs", "description": "Bob's"}),
+            ("GET", "/api/v1/me", None),
+        ):
+            client.cookies.update(cookies)
+            answers.append(await client.request(method, path, json=body, headers=ORIGIN))
+        return tuple(answers)
+
+    refused = {"code": "session_expired", "detail": "Your session has ended. Sign in again."}
+    await sign_in_as(client, acme, 7)
+    acme.users[7] = replace(acme.users[7], active=False)
+    there = await asked()
+    acme.users[7] = replace(acme.users[7], active=True)
+    await sign_in_as(client, acme, 7)
+    await client.post("/api/v1/me/deactivate", headers=ORIGIN)
+
+    for answer in there + await asked():
+        assert answer.status_code == 401, answer.text
+        assert {key: answer.json()[key] for key in refused} == refused
+    assert acme.calls_to("create_org") == []
 
 
 async def test_a_delete_refusal_names_the_scopes(

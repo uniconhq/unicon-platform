@@ -1,0 +1,53 @@
+name: Straits Regional Programming Contest 2026
+description: |
+  Teams of three solve problems on one computer for five hours, under the ICPC's rules.
+
+  A submission is right only when it passes every test, and you are told yes or the kind of
+  mistake, never which test. Rank is by problems solved, then by total time: for each problem
+  solved, the minutes from the start to the accepted submission plus 20 for every rejected one
+  before it. Compile errors cost nothing, and neither does a problem you never solve. Teams still
+  level are ranked by who made their last accepted submission earlier, counted in minutes. After
+  that they share the place.
+
+  For each problem the standings show how many submissions were rejected, before the accepted one if
+  there is one, and what the problem added to the total time, which is 0 until it is solved.
+
+  The standings freeze for the last hour. They open at the closing ceremony.
+start: "0:00:00"
+end: "5:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-14d 0:00:00"
+  closes: "-1d 0:00:00"
+  capacity: 60
+  ways:
+    - invite: {approval: auto}
+contestants: {most: 3, fewest: 3}
+freeze: {from: "4:00:00", until: organisers}
+tasks:
+  - {id: balloons}
+  - {id: vending-machine}
+  - {id: warehouse-robot}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      a_win: first(balloons, balloons.solved == 1)
+      a_tries: count(balloons, balloons.compiled == 1 and balloons.solved == 0 and otherwise(balloons.attempt < a_win.attempt, 1))
+      a_minute: if(a_win, floor(a_win.seconds / 60), 0)
+      a_time: if(a_win, a_minute + 20 * a_tries, 0)
+      b_win: first(vending_machine, vending_machine.solved == 1)
+      b_tries: count(vending_machine, vending_machine.compiled == 1 and vending_machine.solved == 0 and otherwise(vending_machine.attempt < b_win.attempt, 1))
+      b_minute: if(b_win, floor(b_win.seconds / 60), 0)
+      b_time: if(b_win, b_minute + 20 * b_tries, 0)
+      c_win: first(warehouse_robot, warehouse_robot.solved == 1)
+      c_tries: count(warehouse_robot, warehouse_robot.compiled == 1 and warehouse_robot.solved == 0 and otherwise(warehouse_robot.attempt < c_win.attempt, 1))
+      c_minute: if(c_win, floor(c_win.seconds / 60), 0)
+      c_time: if(c_win, c_minute + 20 * c_tries, 0)
+      solved: if(a_win, 1, 0) + if(b_win, 1, 0) + if(c_win, 1, 0)
+      penalty: a_time + b_time + c_time
+      last_solve: max(a_minute, b_minute, c_minute)
+    sort: [{solved: desc}, {penalty: asc}, {last_solve: asc}]
+    display: [solved, penalty, last_solve, a_tries, a_time, b_tries, b_time, c_tries, c_time]

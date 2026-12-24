@@ -1,0 +1,29 @@
+# The contest everybody asks about, to which each state in table.yaml adds its
+# state, visibility and times. `$` marks a word table.yaml looks for.
+name: Who may see what
+description: $the contest's description
+registration:
+  ways:
+    - signup: {name: Approved by hand, approval: manual}
+    - signup: {name: With a code, code: $the code a sign-up asks for, approval: auto}
+contestants: {most: 2}
+leaderboards:
+  everyone:
+    audience: {who: everyone}
+    columns:
+      first_points: otherwise(first(open).points, 0)
+      best_points: "max(open.points, missing: skip)"
+    sort: [{first_points: desc}]
+    display: [first_points, best_points]
+  contestants:
+    audience: {who: contestants}
+    columns: {first_points: "otherwise(first(open).points, 0)"}
+    sort: [{first_points: desc}]
+    display: [first_points]
+  organisers:
+    audience: {who: organisers}
+    columns: {first_points: "otherwise(first(open).points, 0)"}
+    sort: [{first_points: desc}]
+    display: [first_points]
+tasks:
+  - {id: open}

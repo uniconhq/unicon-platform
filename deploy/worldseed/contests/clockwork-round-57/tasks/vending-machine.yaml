@@ -1,0 +1,33 @@
+name: Vending Machine
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [cpp, python, java, kotlin, rust, javascript], default: cpp}}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+    pretest: {input: [samples/1.in, tests/1.in, tests/2.in]}
+  values:
+    first_test: min(sample.score)
+    pretests: min(pretest.score)
+    solved: min(all.score)
+  show:
+    always:
+      values: [first_test, pretests]
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer]}
+        - {of: pretest, fields: [verdict, ended, time_ms]}
+    after_deadline:
+      values: [solved]
+      runs:
+        - {of: all, fields: [verdict, ended]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

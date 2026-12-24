@@ -1,0 +1,144 @@
+org: homework
+speed: 240
+contestants: [Bob, Ada, Nora, Omar, Yuki, Zed, Student 01, Student 02, Student 03, Student 04, Student 05, Student 06, Student 07, Student 08, Student 09, Student 
+    10, Student 11, Student 12, Student 13, Student 14, Student 15, Student 16, Student 17, Student 18, Student 19, Student 20, Student 21, Student 22, Student 
+    23, Student 24, Student 25, Student 26, Student 27, Student 28, Student 29, Student 30, Student 31, Student 32, Student 33, Student 34, Student 35, Student 
+    36, Student 37, Student 38, Student 39, Student 40, Student 41, Student 42, Student 43, Student 44, Student 45, Student 46, Student 47, Student 48, Student 
+    49, Student 50, Student 51, Student 52, Student 53, Student 54, Student 55, Student 56, Student 57, Student 58, Student 59, Student 60, Student 61, Student 
+    62, Student 63, Student 64, Student 65, Student 66, Student 67, Student 68, Student 69, Student 70, Student 71, Student 72, Student 73, Student 74, Student 
+    75, Student 76, Student 77, Student 78, Student 79, Student 80, Student 81, Student 82, Student 83, Student 84, Student 85, Student 86, Student 87, Student 
+    88, Student 89, Student 90, Cleo, Finn, Iris, Lars]
+problems: {ticket-price: ticket-price-misprint}
+programs: {ticket-price: ticket-price}
+events:
+- {at: -0d 0:12:00, who: Ada, submit: ticket-price, program: count_free.py}
+- {at: 0d 0:36:00, who: Student 01, submit: ticket-price, program: count_free.py}
+- {at: 0d 1:48:00, who: Student 02, submit: ticket-price, program: one_free.py}
+- {at: 0d 3:00:00, who: Student 03, submit: ticket-price, program: every_fourth.py}
+- {at: 0d 4:12:00, who: Student 04, submit: ticket-price, program: full_price.py}
+- {at: 0d 5:24:00, who: Student 05, submit: ticket-price, program: count_free.py}
+- {at: 0d 6:36:00, who: Student 06, submit: ticket-price, program: one_free.py}
+- {at: 0d 7:48:00, who: Student 07, submit: ticket-price, program: every_fourth.py}
+- {at: 0d 9:00:00, who: Student 08, submit: ticket-price, program: full_price.py}
+- {at: 0d 10:12:00, who: Student 09, submit: ticket-price, program: count_free.py}
+- {at: 0d 11:24:00, who: Student 10, submit: ticket-price, program: one_free.py}
+- {at: 0d 12:36:00, who: Student 11, submit: ticket-price, program: every_fourth.py}
+- {at: 0d 13:48:00, who: Student 12, submit: ticket-price, program: full_price.py}
+- {at: 0d 15:00:00, who: Student 13, submit: ticket-price, program: count_free.py}
+- {at: 0d 16:12:00, who: Student 14, submit: ticket-price, program: one_free.py}
+- {at: 0d 17:24:00, who: Student 15, submit: ticket-price, program: every_fourth.py}
+- {at: 0d 18:36:00, who: Student 16, submit: ticket-price, program: full_price.py}
+- {at: 0d 19:48:00, who: Student 17, submit: ticket-price, program: count_free.py}
+- {at: 0d 21:00:00, who: Student 18, submit: ticket-price, program: one_free.py}
+- {at: 0d 22:12:00, who: Student 19, submit: ticket-price, program: every_fourth.py}
+- {at: 0d 23:24:00, who: Student 20, submit: ticket-price, program: full_price.py}
+- {at: 1d 0:36:00, who: Student 21, submit: ticket-price, program: count_free.py}
+- {at: 1d 1:48:00, who: Student 22, submit: ticket-price, program: one_free.py}
+- {at: 1d 3:00:00, who: Student 23, submit: ticket-price, program: every_fourth.py}
+- {at: 1d 4:12:00, who: Student 24, submit: ticket-price, program: full_price.py}
+- {at: 1d 5:24:00, who: Student 25, submit: ticket-price, program: count_free.py}
+- {at: 1d 6:36:00, who: Student 26, submit: ticket-price, program: one_free.py}
+- {at: 1d 7:48:00, who: Student 27, submit: ticket-price, program: every_fourth.py}
+- {at: 1d 9:00:00, who: Student 28, submit: ticket-price, program: full_price.py}
+- {at: 1d 10:12:00, who: Student 29, submit: ticket-price, program: count_free.py}
+- {at: 1d 11:24:00, who: Student 30, submit: ticket-price, program: one_free.py}
+- {at: 1d 12:36:00, who: Student 31, submit: ticket-price, program: every_fourth.py}
+- {at: 1d 13:48:00, who: Student 32, submit: ticket-price, program: full_price.py}
+- {at: 1d 15:00:00, who: Student 33, submit: ticket-price, program: count_free.py}
+- {at: 1d 16:12:00, who: Student 34, submit: ticket-price, program: one_free.py}
+- {at: 1d 17:24:00, who: Student 35, submit: ticket-price, program: every_fourth.py}
+- {at: 1d 18:36:00, who: Student 36, submit: ticket-price, program: full_price.py}
+- {at: 1d 19:48:00, who: Student 37, submit: ticket-price, program: count_free.py}
+- {at: 1d 21:00:00, who: Student 38, submit: ticket-price, program: one_free.py}
+- {at: 1d 22:12:00, who: Student 39, submit: ticket-price, program: every_fourth.py}
+- {at: 1d 23:24:00, who: Student 40, submit: ticket-price, program: full_price.py}
+- {at: 2d 0:36:00, who: Student 41, submit: ticket-price, program: count_free.py}
+- {at: 2d 1:48:00, who: Student 42, submit: ticket-price, program: one_free.py}
+- {at: 2d 3:00:00, who: Student 43, submit: ticket-price, program: every_fourth.py}
+- {at: 2d 4:12:00, who: Student 44, submit: ticket-price, program: full_price.py}
+- {at: 2d 5:24:00, who: Student 45, submit: ticket-price, program: count_free.py}
+- {at: 2d 6:36:00, who: Student 46, submit: ticket-price, program: one_free.py}
+- {at: 2d 7:48:00, who: Student 47, submit: ticket-price, program: every_fourth.py}
+- {at: 2d 9:00:00, who: Student 48, submit: ticket-price, program: full_price.py}
+- {at: 2d 10:12:00, who: Student 49, submit: ticket-price, program: count_free.py}
+- {at: 2d 11:24:00, who: Student 50, submit: ticket-price, program: one_free.py}
+- {at: 2d 12:36:00, who: Student 51, submit: ticket-price, program: every_fourth.py}
+- {at: 2d 13:48:00, who: Student 52, submit: ticket-price, program: full_price.py}
+- {at: 2d 15:00:00, who: Student 53, submit: ticket-price, program: count_free.py}
+- {at: 2d 16:12:00, who: Student 54, submit: ticket-price, program: one_free.py}
+- {at: 2d 17:24:00, who: Student 55, submit: ticket-price, program: every_fourth.py}
+- {at: 2d 18:36:00, who: Student 56, submit: ticket-price, program: full_price.py}
+- {at: 2d 19:48:00, who: Student 57, submit: ticket-price, program: count_free.py}
+- {at: 2d 21:00:00, who: Student 58, submit: ticket-price, program: one_free.py}
+- {at: 2d 22:12:00, who: Student 59, submit: ticket-price, program: every_fourth.py}
+- {at: 2d 23:24:00, who: Student 60, submit: ticket-price, program: full_price.py}
+- at: 3d 0:30:00
+  manager: extend
+  who: Bob
+  tasks: [ticket-price]
+  by: 2d 0:00:00
+- {at: 3d 0:36:00, who: Student 61, submit: ticket-price, program: count_free.py}
+- {at: 3d 1:48:00, who: Student 62, submit: ticket-price, program: one_free.py}
+- {at: 3d 3:00:00, who: Student 63, submit: ticket-price, program: every_fourth.py}
+- {at: 3d 4:12:00, who: Student 64, submit: ticket-price, program: full_price.py}
+- {at: 3d 5:24:00, who: Student 65, submit: ticket-price, program: count_free.py}
+- {at: 3d 6:36:00, who: Student 66, submit: ticket-price, program: one_free.py}
+- {at: 3d 7:48:00, who: Student 67, submit: ticket-price, program: every_fourth.py}
+- {at: 3d 9:00:00, who: Student 68, submit: ticket-price, program: full_price.py}
+- {at: 3d 10:12:00, who: Student 69, submit: ticket-price, program: count_free.py}
+- {at: 3d 11:24:00, who: Student 70, submit: ticket-price, program: one_free.py}
+- {at: 3d 12:36:00, who: Student 71, submit: ticket-price, program: every_fourth.py}
+- {at: 3d 13:48:00, who: Student 72, submit: ticket-price, program: full_price.py}
+- {at: 3d 15:00:00, who: Student 73, submit: ticket-price, program: count_free.py}
+- {at: 3d 16:12:00, who: Student 74, submit: ticket-price, program: one_free.py}
+- {at: 3d 17:24:00, who: Student 75, submit: ticket-price, program: every_fourth.py}
+- {at: 3d 18:36:00, who: Student 76, submit: ticket-price, program: full_price.py}
+- {at: 3d 19:48:00, who: Student 77, submit: ticket-price, program: count_free.py}
+- {at: 3d 21:00:00, who: Student 78, submit: ticket-price, program: one_free.py}
+- {at: 3d 22:12:00, who: Student 79, submit: ticket-price, program: every_fourth.py}
+- {at: 3d 23:24:00, who: Student 80, submit: ticket-price, program: full_price.py}
+- at: 4d 0:30:00
+  manager: change-contest
+  set: {tasks.ticket-price.due: 8d 0:00:00}
+- {at: 4d 0:36:00, who: Student 81, submit: ticket-price, program: count_free.py}
+- {at: 4d 1:48:00, who: Student 82, submit: ticket-price, program: one_free.py}
+- {at: 4d 3:00:00, who: Student 83, submit: ticket-price, program: every_fourth.py}
+- {at: 4d 4:12:00, who: Student 84, submit: ticket-price, program: full_price.py}
+- {at: 4d 5:24:00, who: Student 85, submit: ticket-price, program: count_free.py}
+- {at: 4d 6:36:00, who: Student 86, submit: ticket-price, program: one_free.py}
+- {at: 4d 7:48:00, who: Student 87, submit: ticket-price, program: every_fourth.py}
+- {at: 4d 9:00:00, who: Student 88, submit: ticket-price, program: full_price.py}
+- {at: 4d 10:12:00, who: Student 89, submit: ticket-price, program: count_free.py}
+- {at: 4d 11:24:00, who: Student 90, submit: ticket-price, program: one_free.py}
+- {at: 4d 12:36:00, who: Student 01, submit: ticket-price, program: every_fourth.py}
+- {at: 4d 13:48:00, who: Student 10, submit: ticket-price, program: full_price.py}
+- {at: 4d 15:00:00, who: Student 19, submit: ticket-price, program: count_free.py}
+- {at: 4d 16:12:00, who: Student 28, submit: ticket-price, program: one_free.py}
+- {at: 4d 17:24:00, who: Student 37, submit: ticket-price, program: every_fourth.py}
+- {at: 4d 18:36:00, who: Student 46, submit: ticket-price, program: full_price.py}
+- {at: 4d 19:48:00, who: Student 55, submit: ticket-price, program: count_free.py}
+- {at: 4d 21:00:00, who: Student 64, submit: ticket-price, program: one_free.py}
+- {at: 4d 22:12:00, who: Student 73, submit: ticket-price, program: every_fourth.py}
+- {at: 4d 23:24:00, who: Student 82, submit: ticket-price, program: full_price.py}
+- {at: 5d 2:00:00, who: Student 02, submit: ticket-price, program: count_free.py}
+- {at: 5d 3:12:00, who: Student 03, submit: ticket-price, program: count_free.py}
+- {at: 5d 4:24:00, who: Student 04, submit: ticket-price, program: count_free.py}
+- {at: 5d 5:36:00, who: Student 05, submit: ticket-price, program: count_free.py}
+- {at: 5d 6:48:00, who: Student 06, submit: ticket-price, program: count_free.py}
+- {at: 5d 8:00:00, who: Student 07, submit: ticket-price, program: count_free.py}
+- {at: 5d 9:12:00, who: Student 08, submit: ticket-price, program: count_free.py}
+- {at: 5d 10:24:00, who: Ada, submit: ticket-price, program: count_free.py}
+- {at: 6d 0:00:00, manager: change-task, task: ticket-price, problem: ticket-price}
+- {at: 7d 23:48:00, who: Nora, submit: ticket-price, program: count_free.py}
+- {at: 8d 0:12:00, who: Omar, submit: ticket-price, program: count_free.py}
+- {at: 8d 12:00:00, who: Bob, submit: ticket-price, program: one_free.py}
+- {at: 9d 6:00:00, who: Yuki, submit: ticket-price, program: count_free.py}
+- {at: 9d 23:48:00, who: Zed, submit: ticket-price, program: count_free.py}
+- {at: 10d 0:12:00, who: Omar, submit: ticket-price, program: count_free.py}
+- {at: 10d 12:00:00, who: Bob, submit: ticket-price, program: count_free.py}
+- {at: 12d 0:12:00, who: Bob, submit: ticket-price, program: count_free.py}
+- {at: 12d 6:00:00, manager: release, task: ticket-price}
+- {at: 12d 12:00:00, manager: end-freeze}
+- at: 12d 18:00:00
+  manager: change-contest
+  set: {state: archived}

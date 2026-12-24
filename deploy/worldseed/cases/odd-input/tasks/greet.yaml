@@ -1,0 +1,16 @@
+name: Say Hello
+workflow: testbench/two-values@v1
+inputs:
+  code: {contestant: {label: Your program}}
+  language: python
+runs:
+  - {input: tests/1.in}
+scoring:
+  values:
+    number: max(all.number)
+  show:
+    always:
+      values: [number]
+      runs:
+        - {of: all, fields: [said, number]}
+submissions: {max: 100, rate: {count: 10, per: 30}}

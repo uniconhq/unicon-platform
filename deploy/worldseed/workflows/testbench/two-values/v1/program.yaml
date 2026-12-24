@@ -1,0 +1,3 @@
+values:
+  said: {type: text, optional: true}
+  number: {type: number, better: higher, optional: true}

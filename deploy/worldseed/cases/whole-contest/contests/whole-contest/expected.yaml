@@ -1,0 +1,1552 @@
+refused:
+- {at: -0d 0:12:00, who: Ada, task: ticket-price, why: not open yet}
+- {at: 10d 0:12:00, who: Omar, task: ticket-price, why: closed}
+- {at: 12d 0:12:00, who: Bob, task: ticket-price, why: closed}
+submissions:
+- who: Student 01
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 02
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 03
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 04
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 05
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 06
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 07
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 08
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 09
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 10
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 11
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 12
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 13
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 14
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 15
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 16
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 17
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 18
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 19
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 20
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 21
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 22
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 23
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 24
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 25
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 26
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 27
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 28
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 29
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 30
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 31
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 32
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 33
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 34
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 35
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 36
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 37
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 38
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 39
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 40
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 41
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 42
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 43
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 44
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 45
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 46
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 47
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 48
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 49
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 50
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 51
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 52
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 53
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 54
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 55
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 56
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 57
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 58
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 59
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 60
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 61
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 62
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 63
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 64
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 65
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 66
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 67
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 68
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 69
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 70
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 71
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 72
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 73
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 74
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 75
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 76
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 77
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 78
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 79
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 80
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 81
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 82
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 83
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 84
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 85
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 86
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 87
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 88
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 89
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 90
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 01
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 10
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 19
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 28
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 37
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 46
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 55
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 64
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Student 73
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 82
+  task: ticket-price
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x4
+  values: {marks: 20, grade: 20}
+- who: Student 02
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 03
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 04
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 05
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 06
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 07
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Student 08
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Ada
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Nora
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 100}
+- who: Omar
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 90}
+- who: Bob
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {marks: 40, grade: 40}
+- who: Yuki
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 80}
+- who: Zed
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {marks: 100, grade: 80}
+- who: Bob
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {marks: 100, grade: 90}
+leaderboards:
+- look: Frozen
+  at: 5d 12:00:00
+  leaderboard: marks
+  as: everyone
+  rows:
+  - {place: 1, who: Student 01, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 80, day: 0, frozen: 1}
+  - {place: 1, who: Student 09, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 80, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 80, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 80, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 80, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 80, day: 4, frozen: null}
+  - {place: 26, who: Student 02, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 03, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 06, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 07, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 11, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 15, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 35, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 23, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 27, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 31, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 35, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 39, grade: 40, day: 1, frozen: null}
+  - {place: 45, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 43, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 47, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 51, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 59, grade: 40, day: 2, frozen: null}
+  - {place: 54, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 63, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 67, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 71, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 75, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 79, grade: 40, day: 3, frozen: null}
+  - {place: 64, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 83, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 87, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 71, who: Student 04, grade: 20, day: 0, frozen: 1}
+  - {place: 71, who: Student 08, grade: 20, day: 0, frozen: 1}
+  - {place: 71, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 71, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 71, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 76, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 80, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 85, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 89, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 89, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 91, who: Bob, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Ada, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Nora, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Omar, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Yuki, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Zed, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Frozen to Student 02
+  at: 5d 12:00:00
+  leaderboard: marks
+  as: Student 02
+  rows:
+  - {place: 1, who: Student 01, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 80, day: 0, frozen: 1}
+  - {place: 1, who: Student 09, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 80, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 80, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 80, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 80, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 80, day: 4, frozen: null}
+  - {place: 26, who: Student 02, grade: 80, day: 5, frozen: null}
+  - {place: 27, who: Student 03, grade: 40, day: 0, frozen: 1}
+  - {place: 27, who: Student 06, grade: 40, day: 0, frozen: 1}
+  - {place: 27, who: Student 07, grade: 40, day: 0, frozen: 1}
+  - {place: 27, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 27, who: Student 11, grade: 40, day: 0, frozen: null}
+  - {place: 27, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 27, who: Student 15, grade: 40, day: 0, frozen: null}
+  - {place: 27, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 35, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 23, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 27, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 31, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 35, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 35, who: Student 39, grade: 40, day: 1, frozen: null}
+  - {place: 45, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 43, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 47, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 51, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 45, who: Student 59, grade: 40, day: 2, frozen: null}
+  - {place: 54, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 63, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 67, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 71, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 75, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 54, who: Student 79, grade: 40, day: 3, frozen: null}
+  - {place: 64, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 83, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 87, grade: 40, day: 4, frozen: null}
+  - {place: 64, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 71, who: Student 04, grade: 20, day: 0, frozen: 1}
+  - {place: 71, who: Student 08, grade: 20, day: 0, frozen: 1}
+  - {place: 71, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 71, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 71, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 76, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 76, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 80, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 80, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 85, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 85, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 89, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 89, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 91, who: Bob, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Ada, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Nora, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Omar, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Yuki, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Zed, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Frozen to nobody
+  at: 5d 12:00:00
+  leaderboard: marks
+  as: organisers
+  rows:
+  - {place: 1, who: Student 01, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 09, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 80, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 80, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 80, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 80, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 80, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 80, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 80, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 80, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 80, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 80, day: 4, frozen: null}
+  - {place: 26, who: Ada, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 02, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 03, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 04, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 06, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 07, grade: 80, day: 5, frozen: null}
+  - {place: 26, who: Student 08, grade: 80, day: 5, frozen: null}
+  - {place: 33, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 11, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 15, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 23, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 27, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 31, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 35, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 38, who: Student 39, grade: 40, day: 1, frozen: null}
+  - {place: 48, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 43, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 47, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 51, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 48, who: Student 59, grade: 40, day: 2, frozen: null}
+  - {place: 57, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 63, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 67, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 71, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 75, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 57, who: Student 79, grade: 40, day: 3, frozen: null}
+  - {place: 67, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 83, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 87, grade: 40, day: 4, frozen: null}
+  - {place: 67, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 74, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 74, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 74, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 77, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 77, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 77, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 77, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 81, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 81, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 81, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 81, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 81, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 86, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 86, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 86, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 86, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 90, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 90, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 92, who: Bob, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Nora, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Omar, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Yuki, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Zed, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Graded again
+  at: 6d 6:00:00
+  leaderboard: marks
+  as: organisers
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Ada, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 02, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 03, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 04, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 06, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 07, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 08, grade: 100, day: 5, frozen: null}
+  - {place: 33, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 33, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 36, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 56, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 56, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 56, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 56, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 61, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 70, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 70, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 79, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 79, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 88, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 88, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 88, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 88, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 92, who: Bob, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Nora, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Omar, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Yuki, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Zed, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 92, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Graded again, frozen
+  at: 6d 6:00:00
+  leaderboard: marks
+  as: everyone
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: 1}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Student 02, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 06, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 31, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 03, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 04, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 07, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 08, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 60, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 69, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 78, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 87, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 91, who: Bob, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Ada, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Nora, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Omar, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Yuki, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Zed, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Closed
+  at: 11d 0:00:00
+  leaderboard: marks
+  as: organisers
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Ada, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 02, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 03, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 04, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 06, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 07, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 08, grade: 100, day: 5, frozen: null}
+  - {place: 33, who: Nora, grade: 100, day: 7, frozen: null}
+  - {place: 34, who: Omar, grade: 90, day: 8, frozen: null}
+  - {place: 35, who: Bob, grade: 90, day: 10, frozen: null}
+  - {place: 36, who: Yuki, grade: 80, day: 9, frozen: null}
+  - {place: 36, who: Zed, grade: 80, day: 9, frozen: null}
+  - {place: 38, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 41, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 46, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 51, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 56, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 61, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 66, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 75, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 84, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 93, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 97, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Closed, frozen
+  at: 11d 0:00:00
+  leaderboard: marks
+  as: everyone
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: 1}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Student 02, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 06, grade: 40, day: 0, frozen: 1}
+  - {place: 26, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 26, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 31, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 31, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 36, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 36, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 41, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 41, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 46, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 46, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 51, who: Student 03, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 04, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 07, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 08, grade: 20, day: 0, frozen: 1}
+  - {place: 51, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 51, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 60, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 60, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 69, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 69, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 78, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 78, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 87, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 87, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 91, who: Bob, grade: 0, day: 0, frozen: 2}
+  - {place: 91, who: Ada, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Nora, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Omar, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Yuki, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Zed, grade: 0, day: 0, frozen: 1}
+  - {place: 91, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 91, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Final
+  at: 12d 14:00:00
+  leaderboard: marks
+  as: everyone
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Ada, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 02, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 03, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 04, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 06, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 07, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 08, grade: 100, day: 5, frozen: null}
+  - {place: 33, who: Nora, grade: 100, day: 7, frozen: null}
+  - {place: 34, who: Omar, grade: 90, day: 8, frozen: null}
+  - {place: 35, who: Bob, grade: 90, day: 10, frozen: null}
+  - {place: 36, who: Yuki, grade: 80, day: 9, frozen: null}
+  - {place: 36, who: Zed, grade: 80, day: 9, frozen: null}
+  - {place: 38, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 41, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 46, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 51, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 56, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 61, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 66, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 75, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 84, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 93, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 97, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Lars, grade: 0, day: 0, frozen: null}
+- look: Archived
+  at: 12d 20:00:00
+  leaderboard: marks
+  as: everyone
+  rows:
+  - {place: 1, who: Student 01, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 05, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 09, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 13, grade: 100, day: 0, frozen: null}
+  - {place: 1, who: Student 17, grade: 100, day: 0, frozen: null}
+  - {place: 6, who: Student 21, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 25, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 29, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 33, grade: 100, day: 1, frozen: null}
+  - {place: 6, who: Student 37, grade: 100, day: 1, frozen: null}
+  - {place: 11, who: Student 41, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 45, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 49, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 53, grade: 100, day: 2, frozen: null}
+  - {place: 11, who: Student 57, grade: 100, day: 2, frozen: null}
+  - {place: 16, who: Student 61, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 65, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 69, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 73, grade: 100, day: 3, frozen: null}
+  - {place: 16, who: Student 77, grade: 100, day: 3, frozen: null}
+  - {place: 21, who: Student 19, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 55, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 81, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 85, grade: 100, day: 4, frozen: null}
+  - {place: 21, who: Student 89, grade: 100, day: 4, frozen: null}
+  - {place: 26, who: Ada, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 02, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 03, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 04, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 06, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 07, grade: 100, day: 5, frozen: null}
+  - {place: 26, who: Student 08, grade: 100, day: 5, frozen: null}
+  - {place: 33, who: Nora, grade: 100, day: 7, frozen: null}
+  - {place: 34, who: Omar, grade: 90, day: 8, frozen: null}
+  - {place: 35, who: Bob, grade: 90, day: 10, frozen: null}
+  - {place: 36, who: Yuki, grade: 80, day: 9, frozen: null}
+  - {place: 36, who: Zed, grade: 80, day: 9, frozen: null}
+  - {place: 38, who: Student 10, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 14, grade: 40, day: 0, frozen: null}
+  - {place: 38, who: Student 18, grade: 40, day: 0, frozen: null}
+  - {place: 41, who: Student 22, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 26, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 30, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 34, grade: 40, day: 1, frozen: null}
+  - {place: 41, who: Student 38, grade: 40, day: 1, frozen: null}
+  - {place: 46, who: Student 42, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 46, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 50, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 54, grade: 40, day: 2, frozen: null}
+  - {place: 46, who: Student 58, grade: 40, day: 2, frozen: null}
+  - {place: 51, who: Student 62, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 66, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 70, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 74, grade: 40, day: 3, frozen: null}
+  - {place: 51, who: Student 78, grade: 40, day: 3, frozen: null}
+  - {place: 56, who: Student 28, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 64, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 82, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 86, grade: 40, day: 4, frozen: null}
+  - {place: 56, who: Student 90, grade: 40, day: 4, frozen: null}
+  - {place: 61, who: Student 11, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 12, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 15, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 16, grade: 20, day: 0, frozen: null}
+  - {place: 61, who: Student 20, grade: 20, day: 0, frozen: null}
+  - {place: 66, who: Student 23, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 24, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 27, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 31, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 32, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 35, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 36, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 39, grade: 20, day: 1, frozen: null}
+  - {place: 66, who: Student 40, grade: 20, day: 1, frozen: null}
+  - {place: 75, who: Student 43, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 44, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 47, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 48, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 51, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 52, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 56, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 59, grade: 20, day: 2, frozen: null}
+  - {place: 75, who: Student 60, grade: 20, day: 2, frozen: null}
+  - {place: 84, who: Student 63, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 67, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 68, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 71, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 72, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 75, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 76, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 79, grade: 20, day: 3, frozen: null}
+  - {place: 84, who: Student 80, grade: 20, day: 3, frozen: null}
+  - {place: 93, who: Student 83, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 84, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 87, grade: 20, day: 4, frozen: null}
+  - {place: 93, who: Student 88, grade: 20, day: 4, frozen: null}
+  - {place: 97, who: Cleo, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Finn, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Iris, grade: 0, day: 0, frozen: null}
+  - {place: 97, who: Lars, grade: 0, day: 0, frozen: null}
+pages:
+- at: 11d 0:00:00
+  who: Bob
+  task: ticket-price
+  number: 2
+  values: {marks: 100, grade: 90}
+  runs: []
+- at: 12d 8:00:00
+  who: Bob
+  task: ticket-price
+  number: 2
+  values: {marks: 100, grade: 90}
+  runs:
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+- at: 12d 20:00:00
+  who: Bob
+  task: ticket-price
+  number: 2
+  values: {marks: 100, grade: 90}
+  runs:
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}
+  - {verdict: accepted}

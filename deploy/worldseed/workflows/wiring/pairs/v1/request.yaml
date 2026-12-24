@@ -1,0 +1,48 @@
+description: >-
+  Two pairs of linked programs in one workflow. The second pair starts from
+  what the first left.
+inputs:
+  word: {type: file, title: Word}
+
+steps:
+  - id: say
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.programs/ }}"]
+      entry: say.py
+      language: python
+      memory_limit: 64
+      data:
+        word: ${{ inputs.word }}
+  - id: turn
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.programs/ }}"]
+      entry: turn.py
+      language: python
+      memory_limit: 64
+  - id: read
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.programs/ }}"]
+      entry: read.py
+      language: python
+      memory_limit: 64
+      data:
+        turned: ${{ steps.turn.output }}
+  - id: shout
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.programs/ }}"]
+      entry: shout.py
+      language: python
+      cpu_time_limit: 3
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+
+links:
+  - say -> turn
+  - read -> shout
+
+outputs:
+  said: {from: "${{ steps.shout.said }}", title: At the end}

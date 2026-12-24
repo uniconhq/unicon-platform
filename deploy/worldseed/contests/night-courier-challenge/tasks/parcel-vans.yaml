@@ -1,0 +1,32 @@
+name: Parcel Vans
+workflow: optilab/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your loadings
+      max_size: 100KB
+      parts:
+        - {title: Small depot}
+        - {title: Medium depot}
+        - {title: Large depot}
+  checker: checker/
+runs:
+  - {input: depots/small.txt, answer: depots/small.note.txt, submitted: 1}
+  - {input: depots/medium.txt, answer: depots/medium.note.txt, submitted: 2}
+  - {input: depots/large.txt, answer: depots/large.note.txt, submitted: 3}
+scoring:
+  groups:
+    small_depot: {input: depots/small.txt}
+    medium_depot: {input: depots/medium.txt}
+    large_depot: {input: depots/large.txt}
+  values:
+    # A depot left out of an upload has no value.
+    small: otherwise(first(small_depot).value, 0)
+    medium: otherwise(first(medium_depot).value, 0)
+    large: otherwise(first(large_depot).value, 0)
+  show:
+    always:
+      values: [small, medium, large]
+      runs:
+        - {of: all, fields: [input, verdict, value]}
+submissions: {max: 200, rate: {count: 1, per: 30}}

@@ -1,0 +1,26 @@
+org: openchallenge
+speed: 240
+problems: {training-phase: ticket-routing, validation-phase: ticket-routing, test-phase: ticket-routing}
+contestants: [Aisha, Ben, Chen, Dana, Emil, Farah]
+events:
+  - {at: "0d 18:00:00", who: Aisha, submit: training-phase, program: train_keywords.csv}
+  - {at: "0d 22:00:00", who: Ben, submit: validation-phase, program: validation_bayes.csv}
+  - {at: "1d 15:00:00", who: Aisha, submit: validation-phase, program: validation_keywords.csv}
+  - {at: "2d 11:00:00", who: Ben, submit: validation-phase, program: validation_bayes.csv}
+  - {at: "2d 20:00:00", who: Dana, submit: validation-phase, program: validation_always_network.csv}
+  - {at: "3d 12:00:00", who: Aisha, submit: training-phase, program: train_logistic.csv}
+  - {at: "4d 9:00:00", who: Aisha, submit: validation-phase, program: validation_logistic.csv}
+  - {at: "5d 14:00:00", who: Chen, submit: validation-phase, program: validation_logistic.csv}
+  - {at: "6d 13:00:00", who: Ben, submit: test-phase, program: test_bayes.csv}
+  - {at: "7d 6:00:00", who: Dana, submit: validation-phase, program: validation_keywords.csv}
+  - {at: "8d 10:00:00", who: Aisha, submit: test-phase, program: test_logistic.csv}
+  - {at: "8d 16:00:00", who: Chen, submit: test-phase, program: test_bayes.csv}
+  - {at: "9d 9:00:00", who: Aisha, submit: test-phase, program: test_keywords.csv}
+  - {at: "9d 14:00:00", who: Ben, submit: test-phase, program: test_extra_team.csv}
+  - {at: "9d 19:00:00", who: Dana, submit: test-phase, program: test_always_network.csv}
+  - {at: "10d 12:00:00", manager: release, task: test-phase}
+looks:
+  - {look: Aisha's training, at: "5d 0:00:00", leaderboard: training, as: Aisha}
+  - {look: Validation over, at: "7d 18:00:00", leaderboard: validation, as: everyone}
+  - {look: Test closed, at: "10d 6:00:00", leaderboard: test, as: Aisha}
+  - {look: Final, at: "10d 18:00:00", leaderboard: test, as: everyone}

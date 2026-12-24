@@ -1,0 +1,24 @@
+description: >-
+  Runs a program in any language on one input and keeps the text and the
+  number it leaves in /box/out, either of which it may leave out.
+inputs:
+  code: {type: folder, title: Program}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, ipynb, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Input, help: What the program reads at /data/input.}
+
+steps:
+  - id: program
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      data:
+        input: ${{ inputs.input }}
+      memory_limit: 128
+      manifest: ${{ workflow.program.yaml }}
+
+outputs:
+  ended: {from: "${{ steps.program.ended }}", title: How it ended}
+  said: {from: "${{ steps.program.said }}", title: Text}
+  number: {from: "${{ steps.program.number }}", title: Number}
+  wrong: {from: "${{ steps.program.values_error }}", title: Why its values were not read}

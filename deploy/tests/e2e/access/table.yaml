@@ -1,0 +1,796 @@
+# Who may see and do what: every route of the backend, what each kind of person
+# is answered there, and what they read. test_access.py asks a running site.
+#
+# A route is asked under a door. In each state a door names who is let in;
+# everyone else is refused, in the way the door says:
+#   not there   as if the contest did not exist, or, for someone who sees the
+#               contest, as if the last thing in the address did not
+#   forbidden   the refusal of an organiser's route
+#   nothing     an empty list
+# A visitor is asked to sign in at all but the doors with `visitors: refused`.
+# A refused download is the proxy's own 404 to everybody, whatever the reason.
+# Let in means only that: who hands nothing in is let in to their submissions,
+# and finds none. A change is sent with a body no route takes, or about
+# something that is not there, so that whoever is let in changes nothing.
+
+people:
+  visitor: {}
+  stranger: {}
+  contestant of another contest: {}
+  admin of another org: {}
+  administrator at Forgejo: {}
+  waiting: {}
+  rejected: {}
+  removed: {}   # approved until the contest runs, then handed in and was removed
+  bob: {}
+  bob's teammate: {}
+  carol: {}
+  org observer: {role: observer, at: org}
+  org manager: {role: manager, at: org}
+  org admin: {role: admin, at: org}
+  contest observer: {role: observer, at: contest}
+  contest manager: {role: manager, at: contest}
+  contest admin: {role: admin, at: contest}
+  task observer: {role: observer, at: task}
+  task manager: {role: manager, at: task}
+  task admin: {role: admin, at: task}
+
+# Beside `everyone`, `signed in`, `nobody` and each person by name.
+groups:
+  contestants: [bob, bob's teammate, carol]
+  contest's organisers:
+    [org observer, org manager, org admin, contest observer, contest manager, contest admin]
+  organisers:
+    [org observer, org manager, org admin, contest observer, contest manager, contest admin,
+     task observer, task manager, task admin]
+
+# One contest taken through each of these in turn.
+states:
+  draft: {state: draft, visibility: everyone, start: later}
+  hidden, before: {state: published, visibility: hidden, start: later}
+  signed-in, before: {state: published, visibility: signed-in, start: later}
+  public, before: {state: published, visibility: everyone, start: later}
+  hidden, running: {state: published, visibility: hidden, start: past}
+  signed-in, running: {state: published, visibility: signed-in, start: past}
+  public, running: {state: published, visibility: everyone, start: past}
+  frozen: {state: published, visibility: everyone, start: past, freeze: true}
+  ended: {state: published, visibility: everyone, start: past, freeze: true, end: past}
+  released: {state: published, visibility: everyone, start: past, freeze: true, end: past}
+  archived: {state: archived, visibility: everyone, start: past, freeze: true, end: past}
+  archived, hidden: {state: archived, visibility: hidden, start: past, freeze: true, end: past}
+
+doors:
+  # What the contest and its tasks show
+
+  the contest:
+    refused: not there
+    opens:
+      draft: organisers
+      hidden, before: waiting + contestants + removed + organisers
+      signed-in, before: signed in
+      public, before: signed in
+      hidden, running: waiting + contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: contestants + organisers
+      archived, hidden: contestants + organisers
+    ask:
+      - getContestHome GET {contest}/home
+      - listContestAnnouncements GET {contest}/home/announcements
+      - listMyQuestions GET {contest}/questions
+      - askQuestion POST {contest}/questions
+      - followUpQuestion POST {contest}/questions/999/comments
+      - registerContestant POST {contest}/contestants
+
+  the contest, signed out:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: everyone
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: everyone
+      frozen: everyone
+      ended: everyone
+      released: everyone
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - getPublicContest GET /api/v1/public/contests/{names}
+
+  a task's statement:
+    refused: not there
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - getTaskPage GET {task}/page
+      - listTaskAnnouncements GET {task}/page/announcements
+
+  a task's statement, signed out:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: everyone
+      frozen: everyone
+      ended: everyone
+      released: everyone
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - getPublicStatement GET /api/v1/public/contests/{names}/tasks/open
+
+  the files a task always shows:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: contestants + organisers
+      signed-in, running: signed in
+      public, running: everyone
+      frozen: everyone
+      ended: everyone
+      released: everyone
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - listTaskShownInputFiles GET {task}/inputs/guide
+      - listTaskRunInputFiles GET {task}/runs/sample/1/inputs/input
+      - downloadTaskShownInput GET {files}/inputs/guide
+      - downloadTaskRunInput GET {files}/runs/sample/1/inputs/input
+
+  a picture in a statement:   # organisers read it while the statement is written
+    refused: not there
+    visitors: refused
+    opens:
+      draft: organisers
+      hidden, before: organisers
+      signed-in, before: organisers
+      public, before: organisers
+      hidden, running: contestants + organisers
+      signed-in, running: signed in
+      public, running: everyone
+      frozen: everyone
+      ended: everyone
+      released: everyone
+      archived: organisers
+      archived, hidden: organisers
+    ask:
+      - getTaskPublicFile GET {task}/public/lamp.txt
+
+  the inputs shown after the deadline:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: nobody
+      frozen: nobody
+      ended: everyone
+      released: everyone
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - listTaskRunInputFiles GET {task}/runs/after/1/inputs/input
+      - downloadTaskRunInput GET {files}/runs/after/1/inputs/input
+
+  the inputs shown once results are released:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: nobody
+      frozen: nobody
+      ended: nobody
+      released: everyone
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - listTaskRunInputFiles GET {task}/runs/released/1/inputs/input
+      - downloadTaskRunInput GET {files}/runs/released/1/inputs/input
+
+  the inputs never shown:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: nobody
+      frozen: nobody
+      ended: nobody
+      released: nobody
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - listTaskRunInputFiles GET {task}/runs/never/1/inputs/input
+      - listTaskRunInputFiles GET {task}/runs/all/4/inputs/input
+      - downloadTaskRunInput GET {files}/runs/never/1/inputs/input
+      - downloadTaskRunInput GET {files}/runs/all/4/inputs/input
+
+  a task released at the contest's end:
+    refused: not there
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: nobody
+      frozen: nobody
+      ended: signed in
+      released: signed in
+      archived: nobody
+      archived, hidden: nobody
+    ask:
+      - getTaskPage GET {contest}/tasks/later/page
+
+  # What a contestant does and gets
+
+  one's own place in the contest:   # kept whatever became of it
+    refused: not there
+    opens:
+      draft: waiting + rejected + removed + contestants + organisers
+      hidden, before: waiting + rejected + removed + contestants + organisers
+      signed-in, before: signed in
+      public, before: signed in
+      hidden, running: waiting + rejected + removed + contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: waiting + rejected + removed + contestants + organisers
+      archived, hidden: waiting + rejected + removed + contestants + organisers
+    ask:
+      - getMyEntry GET {contest}/contestants/mine
+      - withdrawMyContestantsInvite DELETE {contest}/contestants/mine/invites/{absent}
+
+  changing one's own team:   # asked once every team is locked, so none changes
+    refused: not there
+    opens:
+      hidden, running: waiting + rejected + removed + contestants + organisers
+      signed-in, running: signed in
+      ended: signed in
+      archived: waiting + rejected + removed + contestants + organisers
+    ask:
+      - leaveMyContestant POST {contest}/contestants/mine/leave
+      - 'renameMyContestant PUT {contest}/contestants/mine/name {"name": "Another name"}'
+      - 'inviteIntoMyContestant POST {contest}/contestants/mine/invites {"username": "{absent}"}'
+
+  one's own submissions:
+    refused: not there
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: contestants + organisers
+      archived, hidden: contestants + organisers
+    ask:
+      - listMySubmissions GET {task}/submissions
+      - createSubmission POST {task}/submissions
+      - getMySubmission GET {task}/submissions/1
+      - getMySubmission GET {task}/submissions/2
+      - listMySubmissionFiles GET {task}/submissions/1/files
+      - readMySubmissionText GET {task}/submissions/1/text?name=log
+      - requestUploadSlot POST {task}/uploads
+      - completeUpload POST {task}/uploads/{absent}/complete
+      - getMyMarks GET {task}/marks
+      - markSubmission PUT {task}/marks/999
+      - unmarkSubmission DELETE {task}/marks/999
+
+  the files of one's own first submission:
+    refused: not there
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: contestants
+      signed-in, running: contestants
+      public, running: contestants
+      frozen: contestants
+      ended: contestants
+      released: contestants
+      archived: contestants
+      archived, hidden: contestants
+    ask:
+      - downloadMySubmissionFile GET {files}/1/files/paper/paper.txt
+
+  the inputs in one's own first result:
+    refused: not there
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: nobody
+      hidden, running: contestants
+      signed-in, running: contestants
+      public, running: contestants
+      frozen: contestants
+      ended: contestants
+      released: contestants
+      archived: contestants
+      archived, hidden: contestants
+    ask:
+      - listMySubmissionRunInputFiles GET {task}/submissions/1/runs/sample/1/inputs/input
+      - downloadMySubmissionRunInput GET {files}/1/runs/sample/1/inputs/input
+
+  # Leaderboards
+
+  the list of leaderboards:
+    refused: not there
+    opens:
+      draft: organisers
+      hidden, before: waiting + contestants + removed + organisers
+      signed-in, before: signed in
+      public, before: signed in
+      hidden, running: waiting + contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: signed in           # for the leaderboard everyone sees
+      archived, hidden: contestants + organisers
+    ask:
+      - listLeaderboards GET {contest}/leaderboards
+
+  the leaderboard everyone sees:
+    refused: not there
+    opens:
+      draft: organisers
+      hidden, before: contestants + removed + organisers
+      signed-in, before: signed in
+      public, before: signed in
+      hidden, running: contestants + organisers
+      signed-in, running: signed in
+      public, running: signed in
+      frozen: signed in
+      ended: signed in
+      released: signed in
+      archived: signed in
+      archived, hidden: contestants + organisers
+    ask:
+      - getLeaderboard GET {contest}/leaderboards/everyone
+
+  the leaderboard everyone sees, signed out:
+    refused: not there
+    visitors: refused
+    opens:
+      draft: nobody
+      hidden, before: nobody
+      signed-in, before: nobody
+      public, before: everyone
+      hidden, running: nobody
+      signed-in, running: nobody
+      public, running: everyone
+      frozen: everyone
+      ended: everyone
+      released: everyone
+      archived: everyone
+      archived, hidden: nobody
+    ask:
+      - listPublicLeaderboards GET /api/v1/public/contests/{names}/leaderboards
+      - getPublicLeaderboard GET /api/v1/public/contests/{names}/leaderboards/everyone
+
+  the contestants' leaderboard:
+    refused: not there
+    opens:
+      draft: contest's organisers
+      hidden, before: contestants + removed + contest's organisers
+      signed-in, before: contestants + removed + contest's organisers
+      public, before: contestants + removed + contest's organisers
+      hidden, running: contestants + contest's organisers
+      signed-in, running: contestants + contest's organisers
+      public, running: contestants + contest's organisers
+      frozen: contestants + contest's organisers
+      ended: contestants + contest's organisers
+      released: contestants + contest's organisers
+      archived: contestants + contest's organisers
+      archived, hidden: contestants + contest's organisers
+    ask:
+      - getLeaderboard GET {contest}/leaderboards/contestants
+
+  the organisers' leaderboard:
+    refused: not there
+    opens:
+      draft: contest's organisers
+      hidden, before: contest's organisers
+      signed-in, before: contest's organisers
+      public, before: contest's organisers
+      hidden, running: contest's organisers
+      signed-in, running: contest's organisers
+      public, running: contest's organisers
+      frozen: contest's organisers
+      ended: contest's organisers
+      released: contest's organisers
+      archived: contest's organisers
+      archived, hidden: contest's organisers
+    ask:
+      - getLeaderboard GET {contest}/leaderboards/organisers
+
+  # Routes that ask only who somebody is
+
+  anyone:
+    refused: not there
+    visitors: refused
+    opens: {"public, running": everyone}
+    ask:
+      - getHealth GET /healthz
+      - getReadiness GET /readyz
+      - getServerTime GET /api/v1/time
+      - startLogin GET /api/v1/auth/login
+      - completeLogin GET /api/v1/auth/callback?error=access_denied
+      - getRegisterUrl GET /api/v1/auth/register-url
+      - getForgejoUrl GET /api/v1/auth/forgejo-url
+      - listBlocks GET /api/v1/blocks
+      - listPublicContests GET /api/v1/public/contests
+
+  anyone signed in:
+    refused: not there
+    opens: {"public, running": signed in}
+    ask:
+      - getMe GET /api/v1/me
+      - listMySessions GET /api/v1/me/sessions
+      - revokeMySession DELETE /api/v1/me/sessions/{absent}
+      - listMyContests GET /api/v1/contests
+      - listMyInvites GET /api/v1/me/invites
+      - openMyInvite POST /api/v1/me/invites/open
+      - acceptMyInvite POST /api/v1/me/invites/{absent}/accept
+      - declineMyInvite POST /api/v1/me/invites/{absent}/decline
+      - getRoleAbilities GET /api/v1/roles/abilities
+      - listPrimitives GET /api/v1/primitives
+      - checkFormula POST /api/v1/formulas/check
+      - createOrg POST /api/v1/orgs
+      - listWorkflows GET /api/v1/workflows
+      - searchWorkflows GET /api/v1/workflow-search?q=access
+      - createWorkflow POST /api/v1/workflows
+      - checkWorkflow POST /api/v1/workflows/check
+      - copyWorkflow POST /api/v1/workflow-copies
+      - getWorkflow GET {workflow}
+      - getWorkflowVersion GET {workflow}/versions/v1
+      - getWorkflowBox GET {workflow}/versions/v1/box
+      - listWorkflowVersionFiles GET {workflow}/versions/v1/tree
+      - downloadWorkflowVersion GET /-/downloads{workflow_name}/versions/v1/score/score.py
+
+  lists of what one organises:
+    refused: nothing
+    opens: {"public, running": organisers}
+    ask:
+      - listContests GET {org}/contests
+      - listTasks GET {contest}/tasks
+      - listTaskStandings GET {contest}/organise/tasks
+
+  any role at the org or in it:
+    refused: forbidden
+    opens: {"public, running": organisers}
+    ask:
+      - getOrg GET {org}
+      - listQuestionInbox GET {org}/questions
+
+  any role at the contest or in it:
+    refused: forbidden
+    opens: {"public, running": organisers}
+    ask:
+      - listContestGradings GET {contest}/gradings
+      - getContestQueueDepth GET {contest}/gradings/queue
+      - listContestRegrades GET {contest}/gradings/regrades
+
+  the drafts of an org's workflows:
+    refused: forbidden
+    opens: {"public, running": org manager + org admin}
+    ask:
+      - getWorkflowDraft GET {workflow}/draft
+      - 'saveWorkflow PUT {workflow}/draft {"request": {}, "token": "{absent}"}'
+      - listWorkflowFiles GET {workflow}/tree
+      - getWorkflowFile GET {workflow}/files/score/score.py
+      - 'createWorkflowVersion POST {workflow}/versions {"version": "v1"}'
+      - 'yankWorkflowVersion POST {workflow}/versions/v999/yank {"reason": "None."}'
+      - unyankWorkflowVersion DELETE {workflow}/versions/v999/yank
+      - 'startWorkflowPartUpload POST {workflow}/part-uploads
+        {"path": "../out", "size": 1, "sha256": "{digest}"}'
+      - listWorkflowPartUploads GET {workflow}/part-uploads
+      - readWorkflowPartUpload GET {workflow}/part-uploads/{absent}
+      - 'signWorkflowUploadParts POST {workflow}/part-uploads/{absent}/sign {"numbers": [1]}'
+      - 'finishWorkflowPartUpload POST {workflow}/part-uploads/{absent}/finish
+        {"parts": [{"number": 1, "etag": "none"}]}'
+      - abortWorkflowPartUpload DELETE {workflow}/part-uploads/{absent}
+
+  the drafts of an org's workflows, downloaded:
+    refused: not there
+    opens: {"public, running": org manager + org admin}
+    ask:
+      - downloadWorkflowDraft GET /-/downloads{workflow_name}/draft/score/score.py
+
+# An organiser's routes: the role each needs, counting one held at a broader
+# place, and everybody else is `forbidden`. A role does not depend on the
+# contest's state, so they are asked once, while it is public and running.
+roles:
+  observer of the org:
+    - listOrgRoles GET {org}/roles
+    - listOrgInvites GET {org}/invites
+  manager of the org:
+    - createContest POST {org}/contests
+    - grantOrgRole POST {org}/roles
+    - revokeOrgRole DELETE {org}/roles/999999999
+    - createOrgInvite POST {org}/invites
+    - sendOrgInviteAgain POST {org}/invites/{absent}/send-again
+    - withdrawOrgInvite POST {org}/invites/{absent}/withdraw
+  admin of the org:
+    - updateOrg PATCH {org}
+    - listMachines GET {org}/machines
+    - addMachine POST {org}/machines
+    - removeMachine DELETE {org}/machines/999999999
+  observer of the contest:
+    - getContest GET {contest}
+    - readContestSettings GET {contest}/settings
+    - listContestTree GET {contest}/tree
+    - readContestFile GET {contest}/files/contest.yaml
+    - readTaskFile GET {contest}/tasks/later/files/statement.md
+    - getTaskRequest GET {contest}/tasks/later/request
+    - listContestHistory GET {contest}/history
+    - listContestRoles GET {contest}/roles
+    - listContestInvites GET {contest}/invites
+    - listContestants GET {contest}/organise/contestants
+    - listContestQuestions GET {contest}/organise/questions
+    - manageContestAnnouncements GET {contest}/announcements
+    - getFreeze GET {contest}/freeze
+  manager of the contest:
+    - writeContestSettings PUT {contest}/settings
+    - writeContestFile PUT {contest}/files/notes.md
+    - rollBackContestFile POST {contest}/files/notes.md/rollback
+    - grantContestRole POST {contest}/roles
+    - revokeContestRole DELETE {contest}/roles/999999999
+    - createContestInvite POST {contest}/invites
+    - sendContestInviteAgain POST {contest}/invites/{absent}/send-again
+    - withdrawContestInvite POST {contest}/invites/{absent}/withdraw
+    - createTask POST {contest}/tasks
+    - listUnlistedTasks GET {contest}/organise/tasks/unlisted
+    - takeOutTask POST {task}/take-out
+    - putBackTask POST {task}/put-back      # it is not out, so nothing changes
+    - endFreeze POST {contest}/freeze/end
+    # A task's manager may too, but only this task has nothing to grade again.
+    - rejudgeTask POST {contest}/tasks/later/rejudge
+    - approveContestant POST {contest}/organise/contestants/{absent}/approve
+    - rejectContestant POST {contest}/organise/contestants/{absent}/reject
+    - reopenContestant POST {contest}/organise/contestants/{absent}/reopen
+    - removeContestant POST {contest}/organise/contestants/{absent}/remove
+    - extendContestant PUT {contest}/organise/contestants/{absent}/extension
+    - renameContestant PUT {contest}/organise/contestants/{absent}/name
+    - deleteContestant DELETE {contest}/organise/contestants/{absent}
+    - removeContestantMember DELETE {contest}/organise/contestants/{absent}/members/999999999
+    - moveContestantMember POST {contest}/organise/contestants/{absent}/members/999999999/move
+    - replyToQuestion POST {contest}/organise/questions/{asker}/999/replies
+    - markQuestionAnswered PUT {contest}/organise/questions/{asker}/999/answered
+    - unmarkQuestionAnswered DELETE {contest}/organise/questions/{asker}/999/answered
+    - answerQuestionPublicly POST {contest}/organise/questions/{asker}/999/announcement
+    - postContestAnnouncement POST {contest}/announcements
+    - editContestAnnouncement PATCH {contest}/announcements/999
+    - closeContestAnnouncement POST {contest}/announcements/999/close
+    - reopenContestAnnouncement POST {contest}/announcements/999/reopen
+  observer of the task:
+    - getTask GET {task}
+    - getTaskRequest GET {task}/request
+    - getTaskWorkflowForm GET {task}/workflow-form
+    - listTaskTree GET {task}/tree
+    - readTaskFile GET {task}/files/runs/never.txt
+    - readTaskFile GET {task}/files/runs/after.txt
+    - readTaskFile GET {task}/files/runs/released.txt
+    - downloadTaskFile GET {files}/versions/{version}/runs/never.txt
+    - listTaskHistory GET {task}/history
+    - listTaskPublications GET {task}/publications
+    - listTaskRoles GET {task}/roles
+    - listTaskInvites GET {task}/invites
+    - manageTaskAnnouncements GET {task}/announcements
+    - previewTaskShow POST {task}/show-preview
+    - readTaskShowHidden POST {task}/show-hidden
+    - listGradings GET {task}/gradings
+    - getTaskQueueDepth GET {task}/gradings/queue
+    - readGradingQueue GET {task}/organise/queue
+    - getOrganisedSubmission GET {task}/organise/submissions/1?contestant={contestant}
+    - listOrganisedSubmissionFiles GET {task}/organise/submissions/1/files?contestant={contestant}
+    - readOrganisedSubmissionText GET {task}/organise/submissions/1/texts/out/log?contestant={contestant}
+    - getOrganisedSubmission GET {task}/organise/submissions/1?contestant={carol}
+    - getOrganisedSubmission GET {task}/organise/submissions/1?contestant={removed}
+    - downloadContestantFile GET {files}/contestants/{contestant}/1/files/paper/paper.txt
+    - downloadContestantFile GET {files}/contestants/{carol}/1/files/paper/paper.txt
+    - downloadContestantFile GET {files}/contestants/{removed}/1/files/paper/paper.txt
+  manager of the task:
+    - saveTask POST {task}/save
+    - restoreTask POST {task}/restore
+    - readTaskPreparation GET {task}/preparation
+    - grantTaskRole POST {task}/roles
+    - revokeTaskRole DELETE {task}/roles/999999999
+    - createTaskInvite POST {task}/invites
+    - sendTaskInviteAgain POST {task}/invites/{absent}/send-again
+    - withdrawTaskInvite POST {task}/invites/{absent}/withdraw
+    - postTaskAnnouncement POST {task}/announcements
+    - editTaskAnnouncement PATCH {task}/announcements/999
+    - closeTaskAnnouncement POST {task}/announcements/999/close
+    - reopenTaskAnnouncement POST {task}/announcements/999/reopen
+    - startTaskPartUpload POST {task}/organise/part-uploads
+    - listTaskPartUploads GET {task}/organise/part-uploads
+    - readTaskPartUpload GET {task}/organise/part-uploads/{absent}
+    - signTaskUploadParts POST {task}/organise/part-uploads/{absent}/sign
+    - finishTaskPartUpload POST {task}/organise/part-uploads/{absent}/finish
+    - abortTaskPartUpload DELETE {task}/organise/part-uploads/{absent}
+    - cancelGrading POST {task}/gradings/{absent}/cancel
+    - retryGrading POST {task}/gradings/{absent}/retry
+    - scoreGradingAgain POST {task}/gradings/{absent}/score-again
+    - enterMark POST {task}/organise/submissions/1/entries?contestant={contestant}
+    - releaseTaskResults POST {task}/results/release
+    - hideTaskResults POST {task}/results/hide
+    - readRunRegrade GET {task}/regrades/{absent}
+    - dismissRegrade POST {task}/regrades/{absent}/dismiss
+
+# Asked as the visitor alone, who is asked to sign in: each ends the caller's
+# own session or account, or answers for as long as it is listened to.
+visitor alone:
+  - logout POST /api/v1/auth/logout
+  - revokeAllMySessions DELETE /api/v1/me/sessions
+  - deactivateMe POST /api/v1/me/deactivate
+  - deleteMe DELETE /api/v1/me
+  - streamLiveUpdates GET /api/v1/live
+
+# Not there for anyone from outside: the proxy keeps them to the site itself.
+site alone:
+  - receiveForgejoEvent POST /api/v1/events/forgejo
+  - upload_door GET /-/uploads/door
+
+# Things written into the contest, each a word found nowhere else, and who
+# reads it. Every answer to everybody is searched for every one of them. It is
+# read by whoever is let in at one of its `doors`, by those it names under
+# `opens`, and at the organisers' routes by whoever observes the place `kept`.
+# Before the state `since` it is not written yet.
+words:
+  the contest's description: {doors: [the contest, "the contest, signed out"], kept: contest}
+  the code a sign-up asks for: {doors: [], kept: contest}
+  an announcement: {doors: [the contest], kept: contest}
+  a closed announcement: {doors: [], kept: contest}
+  the task's title:
+    {doors: [a task's statement, "a task's statement, signed out"], kept: task}
+  the statement: {doors: [a task's statement, "a task's statement, signed out"], kept: task}
+  the guide: {doors: [the files a task always shows], kept: task}
+  the sample's input:
+    {doors: [the files a task always shows, the inputs in one's own first result], kept: task}
+  the lamp: {doors: [a picture in a statement], kept: task}
+  the input shown after the deadline:
+    {doors: [the inputs shown after the deadline], kept: task}
+  the input shown once results are released:
+    {doors: [the inputs shown once results are released], kept: task}
+  the input never shown: {doors: [], kept: task}
+  the later task's title:
+    doors: [a task released at the contest's end]
+    opens: {ended: everyone, released: everyone}   # on the public page's list of tasks
+    kept: contest
+  the later task's statement: {doors: [a task released at the contest's end], kept: contest}
+  bob's question:
+    opens: &bobs
+      hidden, running: bob + bob's teammate
+      signed-in, running: bob + bob's teammate
+      public, running: bob + bob's teammate
+      frozen: bob + bob's teammate
+      ended: bob + bob's teammate
+      released: bob + bob's teammate
+      archived: bob + bob's teammate
+      archived, hidden: bob + bob's teammate
+    kept: contest
+  the answer to bob: {opens: *bobs, kept: contest}
+  bob's paper: {opens: *bobs, kept: task}
+  carol's paper:
+    opens:
+      hidden, running: carol
+      signed-in, running: carol
+      public, running: carol
+      frozen: carol
+      ended: carol
+      released: carol
+      archived: carol
+      archived, hidden: carol
+    kept: task
+  the removed person's paper: {doors: [], kept: task}
+
+  # Every paper handed in names a number, and what it gets is that number and one,
+  # two and three more, each shown at another moment. So each number says whose
+  # result it is, and which part of it.
+  bob's first points:
+    number: 471138
+    since: hidden, running
+    doors: [the leaderboard everyone sees, "the leaderboard everyone sees, signed out"]
+    kept: task
+  bob's first points, after the deadline:
+    number: 471139
+    opens:
+      ended: bob + bob's teammate
+      released: bob + bob's teammate
+      archived: bob + bob's teammate
+      archived, hidden: bob + bob's teammate
+    kept: task
+  bob's first points, once released:
+    number: 471140
+    opens:
+      released: bob + bob's teammate
+      archived: bob + bob's teammate
+      archived, hidden: bob + bob's teammate
+    kept: task
+  bob's first points, never shown: {number: 471141, doors: [], kept: task}
+  carol's points:
+    number: 255914
+    since: hidden, running
+    doors: [the leaderboard everyone sees, "the leaderboard everyone sees, signed out"]
+    kept: task
+  the removed person's points: {number: 690427, doors: [], kept: task}
+  # The freeze is ended by hand in the state `released`.
+  bob's points under the freeze:
+    number: 836250
+    opens:
+      frozen: bob + bob's teammate + contest's organisers
+      ended: bob + bob's teammate + contest's organisers
+      released: everyone
+      archived: everyone
+      archived, hidden: contestants + organisers
+
+# Forgejo as the proxy lets a browser and git reach it, signed out, and what
+# they are answered, whatever repository is named.
+forgejo:
+  GET /user/login: 200
+  GET /user/settings/account: 303
+  GET /some/repo: 404
+  GET /some/repo/raw/branch/main/contest.yaml: 404
+  GET /some/repo.git/info/refs?service=git-upload-pack: 401
+  GET /some/repo.git/info/refs?service=git-receive-pack: 404
+  POST /some/repo.git/git-upload-pack: 401
+  POST /some/repo.git/git-receive-pack: 404
+  POST /some/repo.git/info/lfs/objects/batch: 404
+  GET /api/v1/repos/some/repo: 404
+  GET /api/v1/users/search: 404
+  GET /user/settings/applications: 404
+  GET /user/settings/account/delete: 404
+  GET /admin: 404
+  GET /explore/repos: 404

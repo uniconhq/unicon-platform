@@ -1,0 +1,12 @@
+name: A Folder Handed On
+workflow: wiring/through@v1
+inputs:
+  pages: {contestant: {label: Pages, max_size: 10KB}}
+  letter: letter.txt
+scoring:
+  values:
+    done: if(seconds >= 0, 1, 0)
+  show:
+    always:
+      values: [done]
+      outputs: [said]

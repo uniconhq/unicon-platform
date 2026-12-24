@@ -1,0 +1,66 @@
+name: Seventy-Two Hours 2026
+description: |
+  A programming contest of 72 hours for teams of any size up to ten, in any language, on your own
+  computers. There are two subjects with three problems each. Parcel Vans has the small, medium and
+  large depot, where more pay is better; Small Circuits has majority, adder and two of four, where a
+  smaller circuit is better. On each problem your best valid result counts. You may upload any of
+  the three at a time.
+
+  We rank by a Borda count in two steps. On each problem a team gets one point for every team whose
+  result is strictly worse; having no valid result is worse than any result, and a team without one
+  gets no points there. Adding up a subject's three problems ranks the teams on that subject, and
+  there a team gets one point for every team whose sum is strictly lower. Your score is the two
+  subjects' points added. Every registered team is counted, also one that hands in nothing.
+  Equal scores share a place.
+
+  The lightning round is the first 24 hours, scored in the same way from the results up to then,
+  with a winner of its own. We work out both by hand and type them in: the lightning round's points
+  onto a team's first submission to a subject, and the final points onto its latest.
+
+  The live leaderboard shows every team's best results, in no order. It is frozen for the last two hours
+  until the prizes are given; it then shows only how many submissions a team has made since. There
+  is also a judges' prize, for whichever team we like best.
+start: "0:00:00"
+end: "3d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-30d 0:00:00"
+  ways:
+    - signup: {name: Everyone, approval: auto}
+contestants: {most: 10, fewest: 1, locks: first_submission}
+freeze: {from: "2d 22:00:00", until: organisers}
+tasks:
+  - {id: parcel-vans}
+  - {id: small-circuits}
+leaderboards:
+  live:
+    title: Live results
+    audience: {who: everyone, rows: all}
+    columns:
+      small: "max(parcel_vans.small, missing: skip)"
+      medium: "max(parcel_vans.medium, missing: skip)"
+      large: "max(parcel_vans.large, missing: skip)"
+      majority: "min(small_circuits.majority, missing: skip)"
+      adder: "min(small_circuits.adder, missing: skip)"
+      two_of_four: "min(small_circuits.two_of_four, missing: skip)"
+    sort: []
+    display: [small, medium, large, majority, adder, two_of_four]
+  lightning:
+    title: Lightning round
+    audience: {who: everyone, rows: all}
+    columns:
+      vans: otherwise(first(parcel_vans).lightning_points, 0)
+      circuits: otherwise(first(small_circuits).lightning_points, 0)
+      score: vans + circuits
+    sort: [{score: desc}]
+    display: [score, vans, circuits]
+  final:
+    title: Final ranking
+    audience: {who: everyone, rows: all}
+    columns:
+      vans: otherwise(latest(parcel_vans).final_points, 0)
+      circuits: otherwise(latest(small_circuits).final_points, 0)
+      score: vans + circuits
+    sort: [{score: desc}]
+    display: [score, vans, circuits]

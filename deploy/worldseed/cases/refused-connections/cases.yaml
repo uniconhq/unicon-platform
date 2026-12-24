@@ -1,0 +1,62 @@
+org: wiring
+problems: {scalars: wiring, one-page: wiring, levels: wiring, parts: wiring, calls-out: wiring}
+# Each case takes a workflow or a task that is allowed and changes one thing. Making the version, or saving the
+# task, must then be refused at `at`, in words that hold each of `says`. Nothing runs.
+cases:
+  # A value of the wrong type
+  - {case: Text where a number is taken, workflow: wiring/scalars@v1, set: {steps.tune.with.memory_limit: "${{ inputs.greeting }}"}, refused: {at: steps.tune.with.memory_limit, says: [number]}}
+  - {case: A yes or no where a number is taken, workflow: wiring/scalars@v1, set: {steps.tune.with.memory_limit: "${{ inputs.ready }}"}, refused: {at: steps.tune.with.memory_limit, says: [number]}}
+  - {case: A number where a choice is taken, workflow: wiring/scalars@v1, set: {steps.tune.with.language: "${{ inputs.page }}"}, refused: {at: steps.tune.with.language}}
+  - {case: Text where a choice is taken, workflow: wiring/scalars@v1, set: {steps.tune.with.language: "${{ inputs.greeting }}"}, refused: {at: steps.tune.with.language}}
+  - {case: A file where text is taken, workflow: wiring/files@v1, set: {steps.read.with.entry: "${{ inputs.letter }}"}, refused: {at: steps.read.with.entry, says: [text]}}
+  - {case: A folder where one file is taken, workflow: wiring/files@v1, set: {steps.read.with.manifest: "${{ inputs.library }}"}, refused: {at: steps.read.with.manifest, says: [file]}}
+  - {case: A step's outcome where text is taken, workflow: wiring/steps@v1, set: {steps.by-text.with.entry: "${{ steps.plan.cook }}"}, refused: {at: steps.by-text.with.entry, says: [text]}}
+  - {case: A step's number where a limit is set, workflow: wiring/steps@v1, set: {steps.by-files.with.memory_limit: "${{ steps.plan.table }}"}, refused: {at: steps.by-files.with.memory_limit, says: [limit]}}
+  # A word the other side does not know
+  - {case: A choice with a language there is not, workflow: wiring/scalars@v1, set: {inputs.language.options: [python, ruby, go]}, refused: {at: steps.tune.with.language, says: [go]}}
+  - {case: A step's outcome with words that are no language, workflow: wiring/outer@v1, set: {steps.read.with.language: "${{ steps.plain.mark }}"}, refused: {at: steps.read.with.language, says: [stamped]}}
+  - {case: A language there is not, workflow: wiring/steps@v1, set: {steps.plan.with.language: cobol}, refused: {at: steps.plan.with.language, says: [python]}}
+  - {case: A choice the workflow does not offer, task: scalars, set: {inputs.which: {contestant: {options: [east.py]}}}, refused: {at: inputs.which, says: [east.py]}}
+  # Something that is not there, or not yet
+  - {case: A step that comes later, workflow: wiring/steps@v1, set: {steps.plan.with.data.order: "${{ steps.by-files.output }}"}, refused: {at: steps.plan.with.data.order, says: [by-files]}}
+  - {case: A step reading itself, workflow: wiring/steps@v1, set: {steps.plan.with.entry: "${{ steps.plan.dish }}"}, refused: {at: steps.plan.with.entry, says: [plan]}}
+  - {case: A step there is not, workflow: wiring/steps@v1, set: {steps.by-text.with.entry: "${{ steps.planner.dish }}"}, refused: {at: steps.by-text.with.entry, says: [planner]}}
+  - {case: A value the step does not give, workflow: wiring/steps@v1, set: {steps.by-text.with.entry: "${{ steps.plan.starter }}"}, refused: {at: steps.by-text.with.entry, says: [starter]}}
+  - {case: An input there is not, workflow: wiring/steps@v1, set: {steps.by-text.with.entry: "${{ inputs.menu }}"}, refused: {at: steps.by-text.with.entry, says: [menu]}}
+  - {case: A folder the workflow does not hold, workflow: wiring/files@v1, set: {steps.read.with.program: ["${{ workflow.writer/ }}"]}, refused: {at: steps.read.with.program, says: [writer]}}
+  - {case: How a step ended by its reserved name, workflow: wiring/steps@v1, set: {outputs.done: "${{ steps.plan.outcome }}"}, refused: {at: outputs.done, says: [outcome]}}
+  - {case: A setting the step does not have, workflow: wiring/scalars@v1, set: {steps.tune.with.speed: 3}, refused: {at: steps.tune, says: [speed]}}
+  - {case: A setting the step needs left out, workflow: wiring/start@v1, set: {steps.greet.with: {program: ["${{ workflow.greetings/ }}"], entry: "${{ inputs.file }}", memory_limit: 64}}, refused: {at: steps.greet, says: [language]}}
+  # Something that may be missing where it is needed
+  - {case: An optional input where one is needed, workflow: wiring/core@v1, set: {inputs.room: {type: number, optional: true}, steps.copy.with.memory_limit: "${{ inputs.room }}"}, refused: {at: steps.copy.with.memory_limit, says: [optional]}}
+  - {case: An optional file among a program's data, workflow: wiring/files@v1, set: {inputs.letter.optional: true}, refused: {at: steps.read.with.data.letter, says: [missing]}}
+  - {case: A value a step may leave out where a called workflow needs one, workflow: wiring/steps@v1, set: {steps.by-maybe: {id: by-maybe, use: wiring/start@v1, with: {file: "${{ steps.plan.sweet }}"}}}, refused: {at: steps.by-maybe.with.file, says: [missing]}}
+  # Written the wrong way
+  - {case: A reference inside other text, workflow: wiring/scalars@v1, set: {steps.text-page.with.entry: "old-${{ inputs.greeting }}"}, refused: {at: steps.text-page.with.entry, says: ["by itself"]}}
+  - {case: A list where one value is taken, workflow: wiring/scalars@v1, set: {steps.text-page.with.entry: ["${{ inputs.greeting }}"]}, refused: {at: steps.text-page.with.entry, says: [value]}}
+  - {case: One value where a list is taken, workflow: wiring/files@v1, set: {steps.read.with.program: "${{ inputs.library }}"}, refused: {at: steps.read.with.program, says: [list]}}
+  - {case: A program's list of values made by another step, workflow: wiring/table@v1, set: {steps.report.with.manifest: "${{ steps.right.facts }}"}, refused: {at: steps.report.with.manifest, says: [step]}}
+  # Workflows inside workflows
+  - {case: A workflow's own file given to one it calls, workflow: wiring/outer@v1, set: {steps.plain.with.page: "${{ workflow.read/read.py }}"}, refused: {at: steps.plain.with.page, says: ["only its own files"]}}
+  - {case: A called workflow not given what it needs, workflow: wiring/outer@v1, set: {steps.letters.with: {times: 2}}, refused: {at: steps.letters.with, says: [page]}}
+  - {case: A value the called workflow does not give, workflow: wiring/outer@v1, set: {outputs.letters: "${{ steps.letters.width }}"}, refused: {at: outputs.letters, says: [length]}}
+  - {case: A workflow that uses itself, workflow: wiring/core@v1, set: {steps.copy: {id: copy, use: wiring/core@v1, with: {page: "${{ inputs.page }}", times: 1}}, outputs: {length: "${{ steps.copy.length }}"}}, refused: {at: steps.copy.use, says: ["hold itself"]}, only_on_site: the site reads which workflows call which}
+  - {case: Two workflows that use each other, workflow: wiring/core@v1, set: {steps.copy: {id: copy, use: wiring/middle@v1, with: {page: "${{ inputs.page }}"}}, outputs: {length: "${{ steps.copy.length }}"}}, refused: {at: steps.copy.use, says: ["hold itself"]}, only_on_site: the site reads which workflows call which}
+  # Linked programs
+  - {case: A program linked to itself, workflow: wiring/relay@v1, set: {links: [first -> middle, middle -> last, last -> last]}, refused: {at: links}}
+  - {case: Two programs linked twice, workflow: wiring/relay@v1, set: {links: [first -> middle, middle -> first, middle -> last]}, refused: {at: links, says: ["<->"]}}
+  - {case: A link to a step there is not, workflow: wiring/relay@v1, set: {links: [first -> middle, middle -> end]}, refused: {at: links, says: [end]}}
+  - {case: A link to a called workflow, workflow: wiring/outer@v1, set: {links: [plain -> read]}, refused: {at: links, says: [plain]}}
+  - {case: A linked program that reads its partner's files, workflow: wiring/relay@v1, set: {steps.last.with.data: {said: "${{ steps.middle.output }}"}}, refused: {at: steps.last.with.data, says: [middle]}}
+  - {case: A program that stops the others with none linked, workflow: wiring/scalars@v1, set: {steps.tune.with.stops_others: true}, refused: {at: steps.tune.with.stops_others, says: [link]}}
+  # What a task gives its workflow
+  - {case: A contestant setting a limit, task: one-page, set: {inputs.times: contestant}, refused: {at: inputs.times, says: [raises a limit]}}
+  - {case: A word for a number, task: scalars, set: {inputs.page: two}, refused: {at: inputs.page, says: [number]}}
+  - {case: Nothing for the contestant to give, task: one-page, set: {inputs.page: letter.txt}, refused: {at: inputs}}
+  - {case: A language that changes from run to run, task: scalars, set: {runs: [{language: python, room: 64}, {language: ruby, room: 64}], scoring.show.always.inputs: [page]}, without: [inputs.language], refused: {at: workflow, says: [differs by run]}}
+  - {case: Two runs the same, task: scalars, set: {runs: [{room: 64}, {room: 64}]}, refused: {at: runs, says: [same]}}
+  - {case: Runs that give different inputs, task: scalars, set: {runs: [{room: 64, greeting: morning.py}, {room: 96}]}, without: [inputs.greeting], refused: {at: runs, says: [greeting]}}
+  - {case: One input set for the task and for each run, task: scalars, set: {inputs.room: 64}, refused: {at: runs, says: [room]}}
+  - {case: A part no run uses, task: parts, set: {runs: [{input: levels/1.in, answer: levels/1.ans, submitted: 1}]}, refused: {at: inputs.submitted, says: ["2"]}}
+  # The internet. This one is saved and graded, and its program finds nothing to reach.
+  - {case: A program that calls out to the internet, task: calls-out, program: calls_out.py, expect: {compiled: true, runs: accepted, values: {score: 1}}, only_on_site: this computer has no box around a program}

@@ -1,0 +1,86 @@
+working: ["Noor is refused before the window opens, uploads a wrong output in it, and is refused a second upload.
+    Their Wall Painting and Owen's arrive in minute 92, so they share second with 70.", Lior's Wall Painting 
+    has one wrong case of sixty and earns nothing. Paz comes a minute and a half after the window closed and 
+    has no upload at all., "Until the judges release the results, whoever has uploaded a full output reads '-',
+    and there are no places.", 'The site has no personal window, so the six minutes are the same for everyone.']
+refused:
+- {at: 0:58:30, who: Noor, task: snack-budget, why: not open yet}
+- {at: 1:05:30, who: Noor, task: snack-budget, why: no submissions left}
+- {at: 1:37:30, who: Paz, task: wall-painting, why: closed}
+submissions:
+- who: Lior
+  task: snack-budget-practice
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Mira
+  task: snack-budget-practice
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Mira
+  task: snack-budget-practice
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Lior
+  task: snack-budget
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Mira
+  task: snack-budget
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Noor
+  task: snack-budget
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Owen
+  task: wall-painting-practice
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Owen
+  task: wall-painting
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Noor
+  task: wall-painting
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Lior
+  task: wall-painting
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Mira
+  task: wall-painting
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+leaderboards:
+- look: Before the results
+  at: 1:50:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: null, who: Lior, snacks: null, walls: null, points: null, time: null}
+  - {place: null, who: Mira, snacks: null, walls: null, points: null, time: null}
+  - {place: null, who: Noor, snacks: null, walls: null, points: null, time: null}
+  - {place: null, who: Owen, snacks: 0, walls: null, points: null, time: null}
+  - {place: null, who: Paz, snacks: 0, walls: 0, points: 0, time: 0}
+- look: Final
+  at: 2:15:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Mira, snacks: 30, walls: 70, points: 100, time: 94}
+  - {place: 2, who: Noor, snacks: 0, walls: 70, points: 70, time: 92}
+  - {place: 2, who: Owen, snacks: 0, walls: 70, points: 70, time: 92}
+  - {place: 4, who: Lior, snacks: 30, walls: 0, points: 30, time: 62}
+  - {place: 5, who: Paz, snacks: 0, walls: 0, points: 0, time: 0}

@@ -1,0 +1,24 @@
+description: >-
+  Compares a contestant's output with the task's answer file, word by word.
+  New in v2: two numbers match when they are within 0.000001 of each other,
+  so 0.33333333 and 0.3333333333 are the same answer.
+inputs:
+  output: {type: folder, title: Contestant's output, help: The solution's outbox; what it printed is stdout.}
+  answer: {type: file, title: Answer file}
+
+steps:
+  - id: compare
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.compare/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 5
+      memory_limit: 256
+      data:
+        output: ${{ inputs.output }}
+        answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.compare.verdict }}", title: Verdict}
+  score: {from: "${{ steps.compare.score }}", title: Score}

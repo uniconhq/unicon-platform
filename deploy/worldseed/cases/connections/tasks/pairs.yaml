@@ -1,0 +1,11 @@
+name: Two Pairs
+workflow: wiring/pairs@v1
+inputs:
+  word: {contestant: {label: Word, max_size: 1KB}}
+scoring:
+  values:
+    done: if(seconds >= 0, 1, 0)
+  show:
+    always:
+      values: [done]
+      outputs: [said]

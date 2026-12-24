@@ -1,0 +1,25 @@
+org: mlarena
+speed: 4
+contestants:
+  - {name: Team Baobab, members: [aruzhan, bogdan, camila]}
+  - {name: Team Condor, members: [dawit, eirik]}
+  - {name: Team Dhole, members: [fatou, goran, hyun, ilse]}
+  - {name: Team Egret, members: [jomo, kaisa]}
+  - {name: Team Fjord, members: [lars, mina, nour]}
+events:
+  - {at: "0:30:00", who: Team Baobab, submit: three-little-games, program: harvest_only.py}
+  - {at: "0:50:00", who: Team Condor, submit: three-little-games, program: straight_north.cpp}
+  - {at: "1:10:00", who: Team Dhole, submit: three-little-games, program: plans_all_three.py}
+  - {at: "1:40:00", who: Team Condor, submit: three-little-games, program: no_crates_yet.py}
+  - {at: "2:05:00", who: Team Baobab, submit: three-little-games, program: plans_all_three.py}
+  - {at: "2:25:00", who: Team Egret, submit: three-little-games, program: no_crates_yet.py}
+  - {at: "2:50:00", who: Team Dhole, submit: three-little-games, program: harvest_only.py}
+  - {at: "3:01:00", who: Team Condor, submit: three-little-games, program: plans_all_three.py}
+  - {at: "3:20:00", manager: enter, who: Team Baobab, task: three-little-games, number: 2, value: robot, mark: 22}
+  - {at: "3:21:00", manager: enter, who: Team Dhole, task: three-little-games, number: 2, value: robot, mark: 35}
+  - {at: "3:22:00", manager: enter, who: Team Egret, task: three-little-games, number: 1, value: robot, mark: 31.5}
+  # Raised from 24: the robot had started with a flat battery.
+  - {at: "3:50:00", manager: enter, who: Team Condor, task: three-little-games, number: 2, value: robot, mark: 31.5}
+looks:
+  - {look: Simulator, at: "3:10:00", leaderboard: trophies, as: everyone}
+  - {look: Final, at: "4:00:00", leaderboard: trophies, as: everyone}

@@ -1,0 +1,8 @@
+name: Three in a Ring
+workflow: wiring/ring@v1
+inputs:
+  rounds: {contestant: {label: Rounds, max_size: 1KB}}
+scoring:
+  values:
+    total: max(all.total)
+  show: {always: {values: [total]}}

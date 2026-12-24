@@ -1,0 +1,12 @@
+name: Two Files, One Program
+workflow: layers/together@v1
+inputs:
+  code: {contestant: {label: Your solution.py, max_size: 64KB}}
+environment:
+  python: {packages: [packaging==26.*]}
+scoring:
+  values:
+    harness_has: max(all.harness_has)
+    contestant_has: max(all.contestant_has)
+  show: {after_deadline: {values: [harness_has, contestant_has], outputs: [ended]}}
+submissions: {max: 100, rate: {count: 10, per: 30}}

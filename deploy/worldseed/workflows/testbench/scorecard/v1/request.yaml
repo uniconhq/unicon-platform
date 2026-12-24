@@ -1,0 +1,24 @@
+description: >-
+  Gives a submission exactly the marks its card says, one line for each test,
+  so that a contest's rules can be tried on marks chosen beforehand. A test
+  with no line on the card ends in a crash.
+inputs:
+  card: {type: file, title: Card, help: "A line for each test: its number, its score from 0 to 1, and its loss."}
+  test: {type: file, title: Test, help: The test's number.}
+
+steps:
+  - id: read
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.read/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        card: ${{ inputs.card }}
+        test: ${{ inputs.test }}
+
+outputs:
+  score: {from: "${{ steps.read.score }}", title: Score}
+  loss: {from: "${{ steps.read.loss }}", title: Loss}
+  ended: {from: "${{ steps.read.ended }}", title: How it ended}

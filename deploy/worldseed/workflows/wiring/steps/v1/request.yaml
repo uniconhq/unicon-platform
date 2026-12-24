@@ -1,0 +1,67 @@
+description: >-
+  The first step reads an order and leaves files and values. Each later step
+  takes one of them: its files, its text, its number, its word, and a value it
+  may leave out.
+inputs:
+  order: {type: file, title: Order}
+
+steps:
+  - id: plan
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.plan/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.plan.yaml }}
+      data:
+        order: ${{ inputs.order }}
+  - id: by-files
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.count/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.said.yaml }}
+      data:
+        made: ${{ steps.plan.output }}
+  - id: by-text
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.kitchen/ }}"]
+      language: python
+      entry: ${{ steps.plan.dish }}
+      memory_limit: 64
+      manifest: ${{ workflow.said.yaml }}
+  - id: by-number
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.table/ }}"]
+      language: python
+      entry: ${{ steps.plan.table }}
+      memory_limit: 64
+      manifest: ${{ workflow.said.yaml }}
+  - id: by-word
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.cooks/ }}"]
+      language: ${{ steps.plan.cook }}
+      memory_limit: 64
+      manifest: ${{ workflow.said.yaml }}
+  - id: by-maybe
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.sweet/ }}"]
+      language: python
+      entry: ${{ steps.plan.sweet }}
+      memory_limit: 64
+      manifest: ${{ workflow.said.yaml }}
+
+outputs:
+  files: {from: "${{ steps.by-files.said }}", title: From its files}
+  text: {from: "${{ steps.by-text.said }}", title: From its text}
+  number: {from: "${{ steps.by-number.said }}", title: From its number}
+  word: {from: "${{ steps.by-word.said }}", title: From its word}
+  maybe: {from: "${{ steps.by-maybe.said }}", title: From the value it may leave out}
+  sweet: {from: "${{ steps.plan.sweet }}", title: The value it may leave out}
+  table: {from: "${{ steps.plan.table }}", title: Table}
+  cook: {from: "${{ steps.plan.cook }}", title: Cook}

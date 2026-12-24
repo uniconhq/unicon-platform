@@ -1,0 +1,74 @@
+working: ["Branch and Bound's table has no room for more than 100 roofs, so provisional 2 and final 4 cost twice
+    the largest gap there; before that the program ran out of time on everything.", Slack Variables replaced 
+    the shortest tours by longer ones and is ranked on those.]
+refused:
+- {at: 20d 6:00:00, who: Tabu, task: drone-tour, why: closed}
+submissions:
+- who: Polyhedra
+  task: drone-tour
+  number: 1
+  runs: valid x6
+  values: {gap_on_b: 0}
+- who: Tabu
+  task: drone-tour
+  number: 1
+  runs: valid x6
+  values: {gap_on_b: 3.308145}
+- who: Local Search Party
+  task: drone-tour
+  number: 1
+  runs: valid x6
+  values: {gap_on_b: -0.102874}
+- who: Branch and Bound
+  task: drone-tour
+  number: 1
+  runs: time_limit x6
+  values: {gap_on_b: 6.616289}
+- who: Slack Variables
+  task: drone-tour
+  number: 1
+  runs: valid x6
+  values: {gap_on_b: -0.102874}
+- who: Polyhedra
+  task: drone-tour
+  number: 2
+  runs: valid x6
+  values: {gap_on_b: -0.102874}
+- who: Branch and Bound
+  task: drone-tour
+  number: 2
+  runs: valid, crashed, valid x3, crashed
+  values: {gap_on_b: 4.708357}
+- who: Tabu
+  task: drone-tour
+  number: 2
+  runs: valid x6
+  values: {gap_on_b: 0.131074}
+- who: Slack Variables
+  task: drone-tour
+  number: 2
+  runs: valid x6
+  values: {gap_on_b: 0}
+leaderboards:
+- look: Half way
+  at: 10d 0:00:00
+  leaderboard: set_b
+  as: everyone
+  rows:
+  - {place: 1, who: Local Search Party, gap: -0.102874, programs: 1}
+  - {place: 2, who: Polyhedra, gap: 0, programs: 1}
+  - {place: 3, who: Tabu, gap: 3.308145, programs: 1}
+  - {place: 4, who: Branch and Bound, gap: 6.616289, programs: 1}
+  - {place: null, who: Cutting Planes, gap: null, programs: 0}
+  - {place: null, who: Slack Variables, gap: null, programs: 0}
+- look: Final
+  at: 21d 12:00:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Local Search Party, gap: 0}
+  - {place: 1, who: Polyhedra, gap: 0}
+  - {place: 3, who: Slack Variables, gap: 0.117434}
+  - {place: 4, who: Branch and Bound, gap: 0.213632}
+  - {place: 5, who: Tabu, gap: 0.299482}
+  - {place: null, who: Cutting Planes, gap: null}

@@ -1,0 +1,37 @@
+name: Programming Basics, Module 2
+description: |
+  The homework of the second module: two problems, each marked out of 100 by its tests.
+
+  Your latest submission counts, even when an earlier one scored more. Homework is due seven
+  days after the module opens and closes three days later. Homework you never hand in gets 0. You have two grace days for the whole module, used
+  up by the homework in the order below; homework you never hand in uses none. After those, each day started late takes 10 marks off that
+  homework, never below 0. A submission's days late are counted from your own due date, so an
+  approved extension moves it, and moves the closing by as much.
+
+  The module mark is the average of the two homeworks.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Enrolled students, domains: ["*.straits.edu"], approval: auto}
+    - signup: {name: Joined late, code: basics-m2, approval: manual}
+tasks:
+  - {id: summary-statistics, due: "7d 0:00:00", closes: "10d 0:00:00"}
+  - {id: counting-primes, due: "7d 0:00:00", closes: "10d 0:00:00"}
+leaderboards:
+  gradebook:
+    title: Gradebook
+    audience: {who: contestants, rows: own}
+    columns:
+      stats_days: otherwise(ceil(latest(summary_statistics).seconds_late / 86400), 0)
+      stats_grace: min(stats_days, 2)
+      stats: max(0, otherwise(latest(summary_statistics).marks, 0) - 10 * (stats_days - stats_grace))
+      primes_days: otherwise(ceil(latest(counting_primes).seconds_late / 86400), 0)
+      primes_grace: min(primes_days, 2 - stats_grace)
+      primes: max(0, otherwise(latest(counting_primes).marks, 0) - 10 * (primes_days - primes_grace))
+      grace_left: 2 - stats_grace - primes_grace
+      module: (stats + primes) / 2
+    sort: [{module: desc}]
+    display: [stats, primes, grace_left, {module: {decimals: 1}}]

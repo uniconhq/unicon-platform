@@ -1,0 +1,84 @@
+working: ["Ben's second statistics program is worse and is the one that counts. Ben's primes are 2 days late, both
+    covered by grace.", "Chen's statistics are 2 days late and use both grace days, so primes, 3 days late, lose
+    30.", "Chen's second try at primes and Dana's are after the homework closed; Dana's extension moves the close
+    by a day, so Dana's is taken, 3 days after Dana's own due date."]
+refused:
+- {at: 10d 6:00:00, who: Chen, task: counting-primes, why: closed}
+submissions:
+- who: Aisha
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Ben
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Aisha
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Dana
+  task: counting-primes
+  number: 1
+  runs: accepted x4, time_limit
+  values: {marks: 80}
+- who: Ben
+  task: summary-statistics
+  number: 2
+  runs: accepted x2, wrong_answer x4
+  values: {marks: 30}
+- who: Dana
+  task: summary-statistics
+  number: 1
+  runs: accepted x5, wrong_answer
+  values: {marks: 80}
+- who: Chen
+  task: summary-statistics
+  number: 1
+  runs: accepted x6
+  values: {marks: 100}
+- who: Ben
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Chen
+  task: counting-primes
+  number: 1
+  runs: accepted x5
+  values: {marks: 100}
+- who: Dana
+  task: counting-primes
+  number: 2
+  runs: accepted x5
+  values: {marks: 100}
+leaderboards:
+- look: Due
+  at: 7d 6:00:00
+  leaderboard: gradebook
+  as: organisers
+  rows:
+  - {place: 1, who: Aisha, stats: 100, primes: 100, grace_left: 2, module: 100}
+  - {place: 2, who: Dana, stats: 0, primes: 80, grace_left: 2, module: 40}
+  - {place: 3, who: Ben, stats: 30, primes: 0, grace_left: 2, module: 15}
+  - {place: 4, who: Chen, stats: 0, primes: 0, grace_left: 2, module: 0}
+  - {place: 4, who: Emil, stats: 0, primes: 0, grace_left: 2, module: 0}
+- look: Final
+  at: 11d 6:00:00
+  leaderboard: gradebook
+  as: organisers
+  rows:
+  - {place: 1, who: Aisha, stats: 100, primes: 100, grace_left: 2, module: 100}
+  - {place: 2, who: Chen, stats: 100, primes: 70, grace_left: 0, module: 85}
+  - {place: 2, who: Dana, stats: 80, primes: 90, grace_left: 0, module: 85}
+  - {place: 4, who: Ben, stats: 30, primes: 100, grace_left: 0, module: 65}
+  - {place: 5, who: Emil, stats: 0, primes: 0, grace_left: 2, module: 0}
+- look: Final to Ben
+  at: 11d 6:00:00
+  leaderboard: gradebook
+  as: Ben
+  rows:
+  - {place: null, who: Ben, stats: 30, primes: 100, grace_left: 0, module: 65}

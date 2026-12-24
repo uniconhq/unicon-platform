@@ -1,0 +1,99 @@
+working: ['Umar and Vera solve all four, each the last one on the fourteenth day between 18:00 and 19:00, hour 13
+    x 24 + 18 = 330, so they share first. Wrong answers on the way cost nothing.', "Vera's wrong answer to Twin
+    Primes after the right one changes nothing. Wen's right one comes after the set closed, so Wen stays at two.",
+  "Xenia hands in the words 'about 607927', which is not the number.", 'A typed answer cannot reach the program
+    that checks it, so each answer is a small file.']
+refused:
+- {at: 14d 01:30:00, who: Wen, task: twin-primes, why: closed}
+submissions:
+- who: Vera
+  task: digits-of-a-power
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Umar
+  task: twin-primes
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Umar
+  task: twin-primes
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Vera
+  task: twin-primes
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Umar
+  task: digits-of-a-power
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Umar
+  task: digits-of-a-power
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Wen
+  task: coin-ways
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Vera
+  task: coin-ways
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Umar
+  task: coin-ways
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Xenia
+  task: square-free
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Wen
+  task: digits-of-a-power
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Umar
+  task: square-free
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Vera
+  task: square-free
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Vera
+  task: twin-primes
+  number: 2
+  runs: wrong_answer
+  values: {solved: 0}
+leaderboards:
+- look: Halfway
+  at: 7d 00:00:00
+  leaderboard: members
+  as: Vera
+  rows:
+  - {place: 1, who: Vera, solved: 2, last_hour: 90, power: 1, twins: 1, coins: 0, squares: 0}
+  - {place: 2, who: Umar, solved: 2, last_hour: 127, power: 1, twins: 1, coins: 0, squares: 0}
+  - {place: 3, who: Wen, solved: 1, last_hour: 139, power: 0, twins: 0, coins: 1, squares: 0}
+  - {place: 4, who: Xenia, solved: 0, last_hour: 0, power: 0, twins: 0, coins: 0, squares: 0}
+  - {place: 4, who: Yusuf, solved: 0, last_hour: 0, power: 0, twins: 0, coins: 0, squares: 0}
+- look: Final
+  at: 14d 06:00:00
+  leaderboard: members
+  as: Xenia
+  rows:
+  - {place: 1, who: Umar, solved: 4, last_hour: 330, power: 1, twins: 1, coins: 1, squares: 1}
+  - {place: 1, who: Vera, solved: 4, last_hour: 330, power: 1, twins: 1, coins: 1, squares: 1}
+  - {place: 3, who: Wen, solved: 2, last_hour: 303, power: 1, twins: 0, coins: 1, squares: 0}
+  - {place: 4, who: Xenia, solved: 0, last_hour: 0, power: 0, twins: 0, coins: 0, squares: 0}
+  - {place: 4, who: Yusuf, solved: 0, last_hour: 0, power: 0, twins: 0, coins: 0, squares: 0}

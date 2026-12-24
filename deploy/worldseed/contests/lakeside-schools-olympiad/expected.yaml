@@ -1,0 +1,76 @@
+working: ["Jonas's two best-stretch programs got 20 and 30 on different subtasks. Only the better one counts, so
+    30, where the rules since 2017 would give 50."]
+refused:
+- {at: 5:01:00, who: Mateo, task: best-stretch, why: closed}
+submissions:
+- who: Jonas
+  task: best-stretch
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Kirsi
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Mateo
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Jonas
+  task: best-stretch
+  number: 2
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {s1: 0, s2: 1, s3: 0, total: 30}
+- who: Kirsi
+  task: expedition-pack
+  number: 1
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+- who: Leila
+  task: expedition-pack
+  number: 1
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {s1: 0.2, s2: 1, total: 68}
+- who: Kirsi
+  task: expedition-pack
+  number: 2
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {s1: 0.2, s2: 1, total: 68}
+- who: Leila
+  task: expedition-pack
+  number: 2
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+- who: Leila
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Jonas
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {s1: 1, s2: 1, total: 100}
+leaderboards:
+- look: Halfway
+  at: 2:20:00
+  leaderboard: ranking
+  as: everyone
+  rows:
+  - {place: 1, who: Kirsi, stretch: 100, pack: 68, total: 168}
+  - {place: 2, who: Leila, stretch: 0, pack: 68, total: 68}
+  - {place: 3, who: Jonas, stretch: 30, pack: 0, total: 30}
+  - {place: 4, who: Mateo, stretch: 20, pack: 0, total: 20}
+  - {place: 5, who: Nadia, stretch: 0, pack: 0, total: 0}
+- look: Final
+  at: 5:15:00
+  leaderboard: ranking
+  as: everyone
+  rows:
+  - {place: 1, who: Kirsi, stretch: 100, pack: 68, total: 168}
+  - {place: 1, who: Leila, stretch: 100, pack: 68, total: 168}
+  - {place: 3, who: Jonas, stretch: 30, pack: 100, total: 130}
+  - {place: 4, who: Mateo, stretch: 20, pack: 0, total: 20}
+  - {place: 5, who: Nadia, stretch: 0, pack: 0, total: 0}

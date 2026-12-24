@@ -1,0 +1,25 @@
+org: optilab
+speed: 480
+contestants:
+  - {name: Polyhedra, members: [anna, bo]}
+  - {name: Local Search Party, members: [carl, dora, enzo]}
+  - {name: Branch and Bound, members: [fay]}
+  - {name: Tabu, members: [gil, hilde]}
+  - {name: Slack Variables, members: [ivo, jin]}
+  - {name: Cutting Planes, members: [kai]}
+events:
+  - {at: "2d 0:00:00", who: Polyhedra, submit: drone-tour, program: nearest_next.py}
+  - {at: "4d 0:00:00", who: Tabu, submit: drone-tour, program: as_listed.py}
+  - {at: "6d 0:00:00", who: Local Search Party, submit: drone-tour, program: untangled.rs}
+  - {at: "8d 0:00:00", who: Branch and Bound, submit: drone-tour, program: every_order.py}
+  - {at: "11d 0:00:00", who: Slack Variables, submit: drone-tour, program: untangled.rs}
+  - {at: "13d 0:00:00", who: Polyhedra, submit: drone-tour, program: untangled.rs}
+  - {at: "15d 0:00:00", who: Branch and Bound, submit: drone-tour, program: table_for_a_hundred.cpp}
+  - {at: "17d 0:00:00", who: Tabu, submit: drone-tour, program: up_and_down.cpp}
+  - {at: "19d 0:00:00", who: Slack Variables, submit: drone-tour, program: nearest_next.py}
+  - {at: "20d 6:00:00", who: Tabu, submit: drone-tour, program: untangled.rs}
+  - {at: "20d 12:00:00", manager: change-task, task: drone-tour, set: {scoring.values.gap: 'exec("gaps-final/", python, all)'}}
+  - {at: "21d 0:00:00", manager: release, task: drone-tour}
+looks:
+  - {look: Half way, at: "10d 0:00:00", leaderboard: set_b, as: everyone}
+  - {look: Final, at: "21d 12:00:00", leaderboard: final, as: everyone}

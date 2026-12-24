@@ -1,0 +1,23 @@
+org: nusolympiad
+speed: 5
+contestants: [Aisha, Ben, Chen, Dana, Emil]
+events:
+  - {at: "0:25:00", who: Aisha, submit: best-stretch, program: total.py}
+  - {at: "0:40:00", who: Ben, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:55:00", who: Dana, submit: best-stretch, program: may_be_empty.py}
+  - {at: "1:10:00", who: Aisha, submit: best-stretch, program: every_pair.py}
+  - {at: "1:30:00", who: Ben, submit: expedition-pack, program: most_valuable.py}
+  - {at: "1:50:00", who: Chen, submit: expedition-pack, program: lightest.py}
+  - {at: "2:10:00", who: Ben, submit: expedition-pack, program: lightest.py}
+  - {at: "2:30:00", who: Chen, submit: expedition-pack, program: most_valuable.py}
+  - {at: "2:50:00", who: Dana, submit: expedition-pack, program: everything.py}
+  - {at: "3:15:00", who: Chen, submit: best-stretch, program: one_pass.cpp}
+  - {at: "3:40:00", who: Dana, submit: best-stretch, program: off_the_end.py}
+  - {at: "4:20:00", who: Aisha, submit: expedition-pack, program: best.py}
+  - {at: "4:58:00", who: Dana, submit: expedition-pack, program: most_valuable.py}
+  - {at: "5:01:00", who: Dana, submit: best-stretch, program: one_pass.cpp}
+  - {at: "5:30:00", manager: change-contest, set: {leaderboards.ranking.audience.who: everyone}}
+looks:
+  - {look: Halfway, at: "2:20:00", leaderboard: ranking, as: organisers}
+  - {look: Halfway to Aisha, at: "2:20:00", leaderboard: my_scores, as: Aisha}
+  - {look: Final, at: "5:40:00", leaderboard: ranking, as: everyone}

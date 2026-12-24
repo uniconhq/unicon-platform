@@ -1,0 +1,78 @@
+working: ['Aiman and Desmond each have one mission early and one after day 3, both in full: 1000 + 800.', "Chitra's
+    streak.py was early but got under 50, so no bonus until the tutor makes it 60: 480 + 200."]
+refused:
+- {at: 6d 2:00:00, who: Elle, task: balloons, why: closed}
+submissions:
+- who: Aiman
+  task: signal-lamps
+  number: 1
+  runs: accepted x6, time_limit
+  values: {grade: 85.714286}
+- who: Bee
+  task: signal-lamps
+  number: 1
+  runs: accepted x7
+  values: {grade: 100}
+- who: Bee
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {grade: 100}
+- who: Chitra
+  task: balloons
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {grade: 60}
+- who: Aiman
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {grade: 100}
+- who: Desmond
+  task: signal-lamps
+  number: 1
+  runs: accepted x7
+  values: {grade: 100}
+- who: Aiman
+  task: signal-lamps
+  number: 2
+  runs: accepted x7
+  values: {grade: 100}
+- who: Chitra
+  task: signal-lamps
+  number: 1
+  runs: accepted x7
+  values: {grade: 100}
+- who: Desmond
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {grade: 100}
+- who: Bee
+  task: balloons
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {grade: 40}
+leaderboards:
+- look: Closed
+  at: 6d 6:00:00
+  leaderboard: experience
+  as: Farhan
+  rows:
+  - {place: 1, who: Aiman, exp: 1800, level: 3, badge: Explorer, lamps_exp: 800, party_exp: 1000}
+  - {place: 1, who: Desmond, exp: 1800, level: 3, badge: Explorer, lamps_exp: 1000, party_exp: 800}
+  - {place: 3, who: Bee, exp: 1320, level: 3, badge: Explorer, lamps_exp: 1000, party_exp: 320}
+  - {place: 4, who: Chitra, exp: 1120, level: 2, badge: Explorer, lamps_exp: 800, party_exp: 320}
+  - {place: 5, who: Elle, exp: 0, level: 1, badge: Explorer, lamps_exp: 0, party_exp: 0}
+  - {place: 5, who: Farhan, exp: 0, level: 1, badge: Explorer, lamps_exp: 0, party_exp: 0}
+- look: Final
+  at: 6d 14:00:00
+  leaderboard: experience
+  as: Farhan
+  rows:
+  - {place: 1, who: Aiman, exp: 1800, level: 3, badge: Explorer, lamps_exp: 800, party_exp: 1000}
+  - {place: 1, who: Desmond, exp: 1800, level: 3, badge: Explorer, lamps_exp: 1000, party_exp: 800}
+  - {place: 3, who: Chitra, exp: 1480, level: 3, badge: Explorer, lamps_exp: 800, party_exp: 680}
+  - {place: 4, who: Bee, exp: 1320, level: 3, badge: Explorer, lamps_exp: 1000, party_exp: 320}
+  - {place: 5, who: Elle, exp: 0, level: 1, badge: Explorer, lamps_exp: 0, party_exp: 0}
+  - {place: 5, who: Farhan, exp: 0, level: 1, badge: Explorer, lamps_exp: 0, party_exp: 0}

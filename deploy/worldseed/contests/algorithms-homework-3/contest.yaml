@@ -1,0 +1,37 @@
+name: Algorithms, Homework 3
+description: |
+  One programming problem, out of 100 points: 60 from the automatic tests, 10 for style and 30
+  given by a grader who reads your code.
+
+  The automatic tests are five, 12 points each. You see the results of tests 1 and 3 at once. Tests
+  2 and 4 are shown after the late deadline, and test 5 when the grades are published. The example
+  is run too and is worth nothing. Style is worth 10 points times the share of three checks that
+  hold: no line longer than 88 characters, no tabs, and a comment or docstring at the top.
+
+  Your latest submission is the one graded. It is due after five days, and taken until two days
+  after that; each day started late takes 10 points off the tests and style together, never below
+  0. The grader's points are not reduced. Until the grader has given them they count as 0.
+
+  You see your grade once the grades are published. Beside it stand the points for tests and style
+  before anything is taken off, the days late, and the grader's points.
+start: "0:00:00"
+end: "7d 0:00:00"
+state: published
+visibility: signed-in
+registration:
+  ways:
+    - signup: {name: Course, domains: [cs.larkfield.edu, larkfield.edu], approval: auto}
+tasks:
+  - {id: best-stretch, due: "5d 0:00:00"}
+leaderboards:
+  grades:
+    title: Grades
+    audience: {who: contestants, rows: own}
+    columns:
+      graded: latest(best_stretch)
+      automatic: otherwise(graded.automatic, 0)
+      days_late: otherwise(ceil(graded.seconds_late / 86400), 0)
+      by_hand: otherwise(graded.by_hand, 0)
+      grade: max(0, automatic - 10 * days_late) + by_hand
+    sort: [{grade: desc}]
+    display: [{grade: {decimals: 1}}, {automatic: {decimals: 1}}, days_late, by_hand]

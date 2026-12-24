@@ -1,0 +1,20 @@
+name: Shown at the Close
+workflow: testbench/scorecard@v1
+inputs:
+  card: {contestant: {label: Your card, max_size: 1KB}}
+runs:
+  - {test: tests/1.txt}
+  - {test: tests/2.txt}
+  - {test: tests/3.txt}
+  - {test: tests/4.txt}
+scoring:
+  groups:
+    easy: {test: [tests/1.txt, tests/2.txt]}
+    hard: {test: [tests/3.txt, tests/4.txt]}
+  values:
+    easy_marks: 20 * sum(easy.score)
+    hard_marks: 30 * sum(hard.score)
+    total: easy_marks + hard_marks
+  show:
+    after_deadline: {values: [easy_marks, hard_marks, total], runs: [{of: all, fields: [test, score]}]}
+submissions: {max: 20, rate: {count: 5, per: 30}}

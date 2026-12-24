@@ -1,0 +1,126 @@
+working: ['Unicon has no value that falls as others solve, so the scoreboard counts 500 for a solve until a manager
+    types the final values in.', "Rail Fence has 4 solves: 500 - 25 x 16 = 100. Blank Ink has 2: 400. Same Key Twice
+    has 1: 475. Skuas' flag for Blank Ink comes after the end and is no solve.", 'Gulls and Puffins both end on
+    100 + 400 = 500; Gulls had both by minute 170, Puffins by minute 215. Terns have 100 + 475 = 575 and pass them.',
+  'Stopped Clock is withdrawn half way, so Skuas lose what they had for it and its column goes.']
+refused:
+- {at: 5:01:30, who: Skuas, task: blank-ink, why: closed}
+submissions:
+- who: Gulls
+  task: rail-fence
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Gulls
+  task: rail-fence
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Skuas
+  task: stopped-clock
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Terns
+  task: rail-fence
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Puffins
+  task: blank-ink
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Puffins
+  task: blank-ink
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Skuas
+  task: rail-fence
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Gulls
+  task: blank-ink
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Puffins
+  task: rail-fence
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Terns
+  task: same-key-twice
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Terns
+  task: same-key-twice
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+leaderboards:
+- look: Before the withdrawal
+  at: 2:20:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Skuas, points: 1000, last_solve: 125, rail_points: 500, ink_points: 0, key_points: 0, 
+      clock_points: 500, frozen: null}
+  - {place: 2, who: Gulls, points: 500, last_solve: 31, rail_points: 500, ink_points: 0, key_points: 0, 
+      clock_points: 0, frozen: null}
+  - {place: 3, who: Terns, points: 500, last_solve: 58, rail_points: 500, ink_points: 0, key_points: 0, 
+      clock_points: 0, frozen: null}
+  - {place: 4, who: Puffins, points: 500, last_solve: 100, rail_points: 0, ink_points: 500, key_points: 0, 
+      clock_points: 0, frozen: null}
+  - {place: 5, who: Fulmars, points: 0, last_solve: 0, rail_points: 0, ink_points: 0, key_points: 0, 
+      clock_points: 0, frozen: null}
+- look: Frozen
+  at: 4:45:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Gulls, points: 1000, last_solve: 170, rail_points: 500, ink_points: 500, key_points: 0, 
+      frozen: null}
+  - {place: 2, who: Puffins, points: 1000, last_solve: 215, rail_points: 500, ink_points: 500, key_points: 0, 
+      frozen: null}
+  - {place: 3, who: Terns, points: 500, last_solve: 58, rail_points: 500, ink_points: 0, key_points: 0, frozen: 
+      2}
+  - {place: 4, who: Skuas, points: 500, last_solve: 125, rail_points: 500, ink_points: 0, key_points: 0, 
+      frozen: null}
+  - {place: 5, who: Fulmars, points: 0, last_solve: 0, rail_points: 0, ink_points: 0, key_points: 0, frozen: 
+      null}
+- look: Frozen to Terns
+  at: 4:45:00
+  leaderboard: scoreboard
+  as: Terns
+  rows:
+  - {place: 1, who: Gulls, points: 1000, last_solve: 170, rail_points: 500, ink_points: 500, key_points: 0, 
+      frozen: null}
+  - {place: 2, who: Puffins, points: 1000, last_solve: 215, rail_points: 500, ink_points: 500, key_points: 0, 
+      frozen: null}
+  - {place: 3, who: Terns, points: 1000, last_solve: 266, rail_points: 500, ink_points: 0, key_points: 500, 
+      frozen: null}
+  - {place: 4, who: Skuas, points: 500, last_solve: 125, rail_points: 500, ink_points: 0, key_points: 0, 
+      frozen: null}
+  - {place: 5, who: Fulmars, points: 0, last_solve: 0, rail_points: 0, ink_points: 0, key_points: 0, frozen: 
+      null}
+- look: Final
+  at: 5:40:00
+  leaderboard: scoreboard
+  as: everyone
+  rows:
+  - {place: 1, who: Terns, points: 575, last_solve: 266, rail_points: 100, ink_points: 0, key_points: 475, 
+      frozen: null}
+  - {place: 2, who: Gulls, points: 500, last_solve: 170, rail_points: 100, ink_points: 400, key_points: 0, 
+      frozen: null}
+  - {place: 3, who: Puffins, points: 500, last_solve: 215, rail_points: 100, ink_points: 400, key_points: 0, 
+      frozen: null}
+  - {place: 4, who: Skuas, points: 100, last_solve: 125, rail_points: 100, ink_points: 0, key_points: 0, 
+      frozen: null}
+  - {place: 5, who: Fulmars, points: 0, last_solve: 0, rail_points: 0, ink_points: 0, key_points: 0, frozen: 
+      null}
+awards:
+  first to solve: {rail-fence: Gulls, blank-ink: Puffins, same-key-twice: Terns}

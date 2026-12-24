@@ -12,7 +12,9 @@ export function Header() {
       </Link>
       <Breadcrumb />
       <div className={classes.spacer} />
-      <AccountMenu />
+      <div className={classes.account}>
+        <AccountMenu />
+      </div>
     </header>
   );
 }

@@ -1,0 +1,8 @@
+name: Eight in a Line
+workflow: wiring/eight@v1
+inputs:
+  start: {contestant: {label: Starting number, max_size: 1KB}}
+scoring:
+  values:
+    sum: max(all.sum)
+  show: {always: {values: [sum]}}

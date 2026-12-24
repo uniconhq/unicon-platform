@@ -1,0 +1,649 @@
+working: ["Cy has half an hour more for one task, so that task's results stay hidden from everybody until 2:30,
+    while the others are shown at 2:00.", 'While the column that orders a leaderboard is hidden, nobody has a place,
+    and a leaderboard of the first two shows the first two names.', "`pages` is what Ada's own page of the latest
+    submission shows at each moment, and nothing else may be there."]
+refused:
+- {at: 2:18:30, who: Cy, task: at-the-close, why: closed}
+submissions:
+- who: Ada
+  task: at-once
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Ada
+  task: at-the-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Ada
+  task: on-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Ada
+  task: samples-then-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Ada
+  task: samples-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Ada
+  task: close-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 5, hard_marks: 0, total: 5}
+- who: Bo
+  task: at-once
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Bo
+  task: at-the-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Bo
+  task: on-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Bo
+  task: samples-then-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Bo
+  task: samples-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Bo
+  task: close-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 45, total: 85}
+- who: Cy
+  task: at-once
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Cy
+  task: at-the-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Cy
+  task: on-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Cy
+  task: samples-then-close
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Cy
+  task: samples-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Cy
+  task: close-then-release
+  number: 1
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 0, total: 40}
+- who: Ada
+  task: at-once
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Ada
+  task: at-the-close
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Ada
+  task: on-release
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Ada
+  task: samples-then-close
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Ada
+  task: samples-then-release
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Ada
+  task: close-then-release
+  number: 2
+  runs: finished x4
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+- who: Cy
+  task: at-once
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: at-the-close
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: on-release
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: samples-then-close
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: samples-then-release
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: close-then-release
+  number: 2
+  runs: finished x3, crashed
+  values: {easy_marks: 40, hard_marks: 30, total: 70}
+- who: Cy
+  task: samples-then-close
+  number: 3
+  runs: finished x4
+  values: {easy_marks: 40, hard_marks: 60, total: 100}
+leaderboards:
+- look: totals, open
+  at: 1:40:00
+  leaderboard: totals
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 2, who: Ada, once: 70, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 2, who: Cy, once: 70, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: samples, open
+  at: 1:40:00
+  leaderboard: samples
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 40, closed: null, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 1, who: Cy, once: 40, closed: null, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 3, who: Ada, once: 10, closed: null, released: null, rest_at_close: 10, rest_on_release: 10, 
+      marks_at_close: null}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: top_two, open
+  at: 1:40:00
+  leaderboard: top_two
+  as: everyone
+  rows:
+  - {place: null, who: Ada, closed: null}
+  - {place: null, who: Bo, closed: null}
+- look: mine, open
+  at: 1:40:00
+  leaderboard: mine
+  as: Ada
+  rows:
+  - {place: null, who: Ada, released: null, marks_at_close: null, both: null}
+- look: totals, closed, but for Cy's extra time
+  at: 2:20:00
+  leaderboard: totals
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: 85, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: 85}
+  - {place: 2, who: Ada, once: 70, closed: 70, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 2, who: Cy, once: 70, closed: 70, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: samples, closed, but for Cy's extra time
+  at: 2:20:00
+  leaderboard: samples
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 40, closed: 40, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 1, who: Cy, once: 40, closed: 40, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 3, who: Ada, once: 10, closed: 10, released: null, rest_at_close: 10, rest_on_release: 10, 
+      marks_at_close: null}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: top_two, closed, but for Cy's extra time
+  at: 2:20:00
+  leaderboard: top_two
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, closed: 85}
+  - {place: 2, who: Ada, closed: 70}
+  - {place: 2, who: Cy, closed: 70}
+- look: mine, closed, but for Cy's extra time
+  at: 2:20:00
+  leaderboard: mine
+  as: Ada
+  rows:
+  - {place: null, who: Ada, released: null, marks_at_close: 70, both: null}
+- look: totals, closed
+  at: 2:40:00
+  leaderboard: totals
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: 85, released: null, rest_at_close: 85, rest_on_release: null, 
+      marks_at_close: 85}
+  - {place: 2, who: Ada, once: 70, closed: 70, released: null, rest_at_close: 70, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 2, who: Cy, once: 70, closed: 70, released: null, rest_at_close: 100, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: samples, closed
+  at: 2:40:00
+  leaderboard: samples
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 40, closed: 40, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 1, who: Cy, once: 40, closed: 40, released: null, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: null}
+  - {place: 3, who: Ada, once: 10, closed: 10, released: null, rest_at_close: 10, rest_on_release: 10, 
+      marks_at_close: null}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: top_two, closed
+  at: 2:40:00
+  leaderboard: top_two
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, closed: 85}
+  - {place: 2, who: Ada, closed: 70}
+  - {place: 2, who: Cy, closed: 70}
+- look: mine, closed
+  at: 2:40:00
+  leaderboard: mine
+  as: Ada
+  rows:
+  - {place: null, who: Ada, released: null, marks_at_close: 70, both: null}
+- look: totals, two tasks released
+  at: 3:00:00
+  leaderboard: totals
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: 85, released: 85, rest_at_close: 85, rest_on_release: null, 
+      marks_at_close: 85}
+  - {place: 2, who: Ada, once: 70, closed: 70, released: 70, rest_at_close: 70, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 2, who: Cy, once: 70, closed: 70, released: 70, rest_at_close: 100, rest_on_release: null, 
+      marks_at_close: 70}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: samples, two tasks released
+  at: 3:00:00
+  leaderboard: samples
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 40, closed: 40, released: 40, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: 40}
+  - {place: 1, who: Cy, once: 40, closed: 40, released: 40, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: 40}
+  - {place: 3, who: Ada, once: 10, closed: 10, released: 10, rest_at_close: 10, rest_on_release: 10, 
+      marks_at_close: 10}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: top_two, two tasks released
+  at: 3:00:00
+  leaderboard: top_two
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, closed: 85}
+  - {place: 2, who: Ada, closed: 70}
+  - {place: 2, who: Cy, closed: 70}
+- look: mine, two tasks released
+  at: 3:00:00
+  leaderboard: mine
+  as: Ada
+  rows:
+  - {place: null, who: Ada, released: 70, marks_at_close: 70, both: 140}
+- look: totals, all released
+  at: 3:20:00
+  leaderboard: totals
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: 85, released: 85, rest_at_close: 85, rest_on_release: 85, 
+      marks_at_close: 85}
+  - {place: 2, who: Ada, once: 70, closed: 70, released: 70, rest_at_close: 70, rest_on_release: 70, 
+      marks_at_close: 70}
+  - {place: 2, who: Cy, once: 70, closed: 70, released: 70, rest_at_close: 100, rest_on_release: 70, 
+      marks_at_close: 70}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: samples, all released
+  at: 3:20:00
+  leaderboard: samples
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, once: 40, closed: 40, released: 40, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: 40}
+  - {place: 1, who: Cy, once: 40, closed: 40, released: 40, rest_at_close: 40, rest_on_release: 40, 
+      marks_at_close: 40}
+  - {place: 3, who: Ada, once: 10, closed: 10, released: 10, rest_at_close: 10, rest_on_release: 10, 
+      marks_at_close: 10}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: top_two, all released
+  at: 3:20:00
+  leaderboard: top_two
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, closed: 85}
+  - {place: 2, who: Ada, closed: 70}
+  - {place: 2, who: Cy, closed: 70}
+- look: mine, all released
+  at: 3:20:00
+  leaderboard: mine
+  as: Ada
+  rows:
+  - {place: null, who: Ada, released: 70, marks_at_close: 70, both: 140}
+- look: totals, open, to Ada
+  at: 1:40:00
+  leaderboard: totals
+  as: Ada
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 2, who: Ada, once: 70, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 2, who: Cy, once: 70, closed: null, released: null, rest_at_close: null, rest_on_release: null, 
+      marks_at_close: null}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+- look: totals, open, to the organisers
+  at: 1:40:00
+  leaderboard: totals
+  as: organisers
+  rows:
+  - {place: 1, who: Bo, once: 85, closed: 85, released: 85, rest_at_close: 85, rest_on_release: 85, 
+      marks_at_close: 85}
+  - {place: 2, who: Ada, once: 70, closed: 70, released: 70, rest_at_close: 70, rest_on_release: 70, 
+      marks_at_close: 70}
+  - {place: 2, who: Cy, once: 70, closed: 70, released: 70, rest_at_close: 70, rest_on_release: 70, 
+      marks_at_close: 70}
+  - {place: 4, who: Di, once: 0, closed: 0, released: 0, rest_at_close: 0, rest_on_release: 0, marks_at_close: 
+      0}
+pages:
+- at: 1:40:00
+  who: Ada
+  task: at-once
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 1:40:00
+  who: Ada
+  task: at-the-close
+  number: 2
+  values: {}
+  runs: []
+- at: 1:40:00
+  who: Ada
+  task: on-release
+  number: 2
+  values: {}
+  runs: []
+- at: 1:40:00
+  who: Ada
+  task: samples-then-close
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 1:40:00
+  who: Ada
+  task: samples-then-release
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 1:40:00
+  who: Ada
+  task: close-then-release
+  number: 2
+  values: {}
+  runs: []
+- at: 2:20:00
+  who: Ada
+  task: at-once
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 2:20:00
+  who: Ada
+  task: at-the-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5}
+  - {test: tests/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 2:20:00
+  who: Ada
+  task: on-release
+  number: 2
+  values: {}
+  runs: []
+- at: 2:20:00
+  who: Ada
+  task: samples-then-close
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 2:20:00
+  who: Ada
+  task: samples-then-release
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 2:20:00
+  who: Ada
+  task: close-then-release
+  number: 2
+  values: {total: 70}
+  runs: []
+- at: 2:40:00
+  who: Ada
+  task: at-once
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 2:40:00
+  who: Ada
+  task: at-the-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5}
+  - {test: tests/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 2:40:00
+  who: Ada
+  task: on-release
+  number: 2
+  values: {}
+  runs: []
+- at: 2:40:00
+  who: Ada
+  task: samples-then-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {score: 1.0}
+  - {score: 1.0}
+- at: 2:40:00
+  who: Ada
+  task: samples-then-release
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 2:40:00
+  who: Ada
+  task: close-then-release
+  number: 2
+  values: {total: 70}
+  runs: []
+- at: 3:00:00
+  who: Ada
+  task: at-once
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 3:00:00
+  who: Ada
+  task: at-the-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5}
+  - {test: tests/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 3:00:00
+  who: Ada
+  task: on-release
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {score: 0.5}
+  - {score: 0.0}
+  - {score: 1.0}
+  - {score: 1.0}
+- at: 3:00:00
+  who: Ada
+  task: samples-then-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {score: 1.0}
+  - {score: 1.0}
+- at: 3:00:00
+  who: Ada
+  task: samples-then-release
+  number: 2
+  values: {easy_marks: 10}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+- at: 3:00:00
+  who: Ada
+  task: close-then-release
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5, loss: 5.0, ended: finished}
+  - {test: tests/2.txt, score: 0.0, loss: 4.0, ended: finished}
+  - {test: tests/3.txt, score: 1.0, loss: 1.0, ended: finished}
+  - {test: tests/4.txt, score: 1.0, loss: 2.0, ended: finished}
+- at: 3:20:00
+  who: Ada
+  task: at-once
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 3:20:00
+  who: Ada
+  task: at-the-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5}
+  - {test: tests/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 3:20:00
+  who: Ada
+  task: on-release
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {score: 0.5}
+  - {score: 0.0}
+  - {score: 1.0}
+  - {score: 1.0}
+- at: 3:20:00
+  who: Ada
+  task: samples-then-close
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {score: 1.0}
+  - {score: 1.0}
+- at: 3:20:00
+  who: Ada
+  task: samples-then-release
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: public/1.txt, score: 0.5}
+  - {test: public/2.txt, score: 0.0}
+  - {test: tests/3.txt, score: 1.0}
+  - {test: tests/4.txt, score: 1.0}
+- at: 3:20:00
+  who: Ada
+  task: close-then-release
+  number: 2
+  values: {easy_marks: 10, hard_marks: 60, total: 70}
+  runs:
+  - {test: tests/1.txt, score: 0.5, loss: 5.0, ended: finished}
+  - {test: tests/2.txt, score: 0.0, loss: 4.0, ended: finished}
+  - {test: tests/3.txt, score: 1.0, loss: 1.0, ended: finished}
+  - {test: tests/4.txt, score: 1.0, loss: 2.0, ended: finished}

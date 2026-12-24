@@ -1,0 +1,39 @@
+name: Platform Engineer Assessment
+description: |
+  Ninety minutes, two tasks, everyone alone. We look at whether a solution is correct and, apart
+  from that, whether it is fast enough on large input.
+
+  Your latest submission to a task is the one we assess; earlier ones are drafts. While the test
+  runs you only see how a submission does on the example, which does not count.
+
+  A task's score is the percentage of its assessed cases that pass, all worth the same. Some cases
+  test correctness on moderate input and some performance on large input; we also look at the
+  percentage of each kind on its own, averaged over the two tasks as it came from the tests, but only
+  the task's score goes into the total.
+
+  The total is weighted: Best Stretch counts for 40 per cent and Night Guard for 60. A reviewer may
+  change a task's score afterwards. Equal totals share a place. Results are only for the
+  hiring team until they release them, and then you see your own.
+start: "0:00:00"
+end: "1:30:00"
+state: published
+visibility: signed-in
+registration:
+  capacity: 40
+  ways:
+    - signup: {name: Applicants, code: platform-dec, email_pattern: '.+@.+\..+', approval: auto}
+tasks:
+  - {id: best-stretch}
+  - {id: night-guard}
+leaderboards:
+  report:
+    title: Report
+    audience: {who: organisers, rows: all}
+    columns:
+      stretch: otherwise(latest(best_stretch).score, 0)
+      guard: otherwise(latest(night_guard).score, 0)
+      correctness: (otherwise(latest(best_stretch).correctness, 0) + otherwise(latest(night_guard).correctness, 0)) / 2
+      performance: (otherwise(latest(best_stretch).performance, 0) + otherwise(latest(night_guard).performance, 0)) / 2
+      total: 2/5 * stretch + 3/5 * guard
+    sort: [{total: desc}]
+    display: [{total: {decimals: 1}}, {stretch: {decimals: 1}}, {guard: {decimals: 1}}, {correctness: {decimals: 1}}, {performance: {decimals: 1}}]

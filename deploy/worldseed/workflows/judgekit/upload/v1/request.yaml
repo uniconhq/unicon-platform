@@ -1,0 +1,22 @@
+description: >-
+  Judges a file the contestant hands in, with no program of theirs to run. The
+  task's checker finds it as the one file in /data/output, beside the test's
+  input and answer, and gives a verdict and a score from 0 to 1.
+inputs:
+  submitted: {type: file, title: Your answer}
+  input: {type: file, title: Test input}
+  answer: {type: file, title: Answer file}
+  checker: {type: folder, title: Checker, help: A Python folder with check.py at its top.}
+
+steps:
+  - id: score-output
+    use: judgekit/check@v1
+    with:
+      checker: ${{ inputs.checker }}
+      input: ${{ inputs.input }}
+      output: ${{ inputs.submitted }}
+      answer: ${{ inputs.answer }}
+
+outputs:
+  verdict: {from: "${{ steps.score-output.verdict }}", title: Verdict}
+  score: {from: "${{ steps.score-output.score }}", title: Score}

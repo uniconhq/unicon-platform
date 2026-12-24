@@ -1,0 +1,17 @@
+description: Copies a page through wiring/core@v1, in the style named when one is.
+inputs:
+  page: {type: file, title: Page}
+  style: {type: text, optional: true, title: Style}
+
+steps:
+  - id: core
+    use: wiring/core@v1
+    with:
+      page: ${{ inputs.page }}
+      style: ${{ inputs.style }}
+      times: 3
+
+outputs:
+  copy: ${{ steps.core.copy }}
+  length: ${{ steps.core.length }}
+  mark: ${{ steps.core.mark }}

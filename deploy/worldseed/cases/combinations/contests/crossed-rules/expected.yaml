@@ -1,0 +1,499 @@
+working: ['While the results are frozen, a cell that read a mark by the reader or by the contestant is hidden from
+    everyone else. One that found no submission to read has nothing to hide, and shows its 0. A column that orders
+    a leaderboard is among them on two leaderboards, which then show no places.', "Cy's last card has no line for
+    the fourth test. Its score counts as 0. A loss has no worst number, so that submission's private loss is missing,
+    and so is every cell that would have to count it.", "Ada's third card is worse than the second, so the best,
+    the latest, the one marked and the best of each part all differ."]
+refused: []
+submissions:
+- who: Ada
+  task: sum-of-tests
+  number: 1
+  runs: finished x4
+  values: {first_half: 0.25, second_half: 0, total: 6.25}
+- who: Ada
+  task: subtasks
+  number: 1
+  runs: finished x4
+  values: {st1: 0, st2: 0, total: 0}
+- who: Ada
+  task: weighted
+  number: 1
+  runs: finished x4
+  values: {low: 2.5, high: 0, total: 2.5}
+- who: Ada
+  task: by-program
+  number: 1
+  runs: finished x4
+  values: {middle: 0, total: 0}
+- who: Ada
+  task: by-reader
+  number: 1
+  runs: finished x4
+  values: {tests: 2.5, style: 30, total: 32.5}
+- who: Ada
+  task: losses
+  number: 1
+  runs: finished x4
+  values: {public: 9, private: 9, both: 18}
+- who: Bo
+  task: sum-of-tests
+  number: 1
+  runs: finished x4
+  values: {first_half: 2, second_half: 1.5, total: 87.5}
+- who: Bo
+  task: subtasks
+  number: 1
+  runs: finished x4
+  values: {st1: 1, st2: 0.5, total: 70}
+- who: Bo
+  task: weighted
+  number: 1
+  runs: finished x4
+  values: {low: 30, high: 50, total: 80}
+- who: Bo
+  task: by-program
+  number: 1
+  runs: finished x4
+  values: {middle: 1, total: 100}
+- who: Bo
+  task: by-reader
+  number: 1
+  runs: finished x4
+  values: {tests: 35, style: null, total: 35}
+- who: Bo
+  task: losses
+  number: 1
+  runs: finished x4
+  values: {public: 3, private: 4, both: 7}
+- who: Cy
+  task: sum-of-tests
+  number: 1
+  runs: finished x4
+  values: {first_half: 2, second_half: 0, total: 50}
+- who: Cy
+  task: subtasks
+  number: 1
+  runs: finished x4
+  values: {st1: 1, st2: 0, total: 40}
+- who: Cy
+  task: weighted
+  number: 1
+  runs: finished x4
+  values: {low: 30, high: 0, total: 30}
+- who: Cy
+  task: by-program
+  number: 1
+  runs: finished x4
+  values: {middle: 0.5, total: 50}
+- who: Cy
+  task: by-reader
+  number: 1
+  runs: finished x4
+  values: {tests: 20, style: null, total: 20}
+- who: Cy
+  task: losses
+  number: 1
+  runs: finished x4
+  values: {public: 2, private: 8, both: 10}
+- who: Ada
+  task: sum-of-tests
+  number: 2
+  runs: finished x4
+  values: {first_half: 0.5, second_half: 2, total: 62.5}
+- who: Ada
+  task: subtasks
+  number: 2
+  runs: finished x4
+  values: {st1: 0, st2: 1, total: 60}
+- who: Ada
+  task: weighted
+  number: 2
+  runs: finished x4
+  values: {low: 5, high: 70, total: 75}
+- who: Ada
+  task: by-program
+  number: 2
+  runs: finished x4
+  values: {middle: 0.75, total: 75}
+- who: Ada
+  task: by-reader
+  number: 2
+  runs: finished x4
+  values: {tests: 25, style: null, total: 25}
+- who: Ada
+  task: losses
+  number: 2
+  runs: finished x4
+  values: {public: 5, private: 2, both: 7}
+- who: Cy
+  task: sum-of-tests
+  number: 2
+  runs: finished x4
+  values: {first_half: 0.5, second_half: 2, total: 62.5}
+- who: Cy
+  task: subtasks
+  number: 2
+  runs: finished x4
+  values: {st1: 0, st2: 1, total: 60}
+- who: Cy
+  task: weighted
+  number: 2
+  runs: finished x4
+  values: {low: 5, high: 70, total: 75}
+- who: Cy
+  task: by-program
+  number: 2
+  runs: finished x4
+  values: {middle: 0.75, total: 75}
+- who: Cy
+  task: by-reader
+  number: 2
+  runs: finished x4
+  values: {tests: 25, style: null, total: 25}
+- who: Cy
+  task: losses
+  number: 2
+  runs: finished x4
+  values: {public: 5, private: 2, both: 7}
+- who: Di
+  task: sum-of-tests
+  number: 1
+  runs: finished x4
+  values: {first_half: 2, second_half: 2, total: 100}
+- who: Di
+  task: subtasks
+  number: 1
+  runs: finished x4
+  values: {st1: 1, st2: 1, total: 100}
+- who: Di
+  task: weighted
+  number: 1
+  runs: finished x4
+  values: {low: 30, high: 70, total: 100}
+- who: Di
+  task: by-program
+  number: 1
+  runs: finished x4
+  values: {middle: 1, total: 100}
+- who: Di
+  task: by-reader
+  number: 1
+  runs: finished x4
+  values: {tests: 40, style: null, total: 40}
+- who: Ada
+  task: sum-of-tests
+  number: 3
+  runs: finished x4
+  values: {first_half: 2, second_half: 0, total: 50}
+- who: Di
+  task: losses
+  number: 1
+  runs: finished x4
+  values: {public: 1, private: 1, both: 2}
+- who: Ada
+  task: subtasks
+  number: 3
+  runs: finished x4
+  values: {st1: 1, st2: 0, total: 40}
+- who: Ada
+  task: weighted
+  number: 3
+  runs: finished x4
+  values: {low: 30, high: 0, total: 30}
+- who: Ada
+  task: by-program
+  number: 3
+  runs: finished x4
+  values: {middle: 0.5, total: 50}
+- who: Ada
+  task: by-reader
+  number: 3
+  runs: finished x4
+  values: {tests: 20, style: 10, total: 30}
+- who: Ada
+  task: losses
+  number: 3
+  runs: finished x4
+  values: {public: 2, private: 8, both: 10}
+- who: Bo
+  task: sum-of-tests
+  number: 2
+  runs: finished x4
+  values: {first_half: 1, second_half: 1, total: 50}
+- who: Bo
+  task: subtasks
+  number: 2
+  runs: finished x4
+  values: {st1: 0.5, st2: 0.5, total: 50}
+- who: Bo
+  task: weighted
+  number: 2
+  runs: finished x4
+  values: {low: 15, high: 35, total: 50}
+- who: Bo
+  task: by-program
+  number: 2
+  runs: finished x4
+  values: {middle: 0.5, total: 50}
+- who: Bo
+  task: by-reader
+  number: 2
+  runs: finished x4
+  values: {tests: 20, style: 55, total: 75}
+- who: Bo
+  task: losses
+  number: 2
+  runs: finished x4
+  values: {public: 3, private: 3, both: 6}
+- who: Cy
+  task: sum-of-tests
+  number: 3
+  runs: finished x3, crashed
+  values: {first_half: 2, second_half: 1, total: 75}
+- who: Cy
+  task: subtasks
+  number: 3
+  runs: finished x3, crashed
+  values: {st1: 1, st2: 0, total: 40}
+- who: Cy
+  task: weighted
+  number: 3
+  runs: finished x3, crashed
+  values: {low: 30, high: 30, total: 60}
+- who: Cy
+  task: by-program
+  number: 3
+  runs: finished x3, crashed
+  values: {middle: 1, total: 100}
+- who: Cy
+  task: by-reader
+  number: 3
+  runs: finished x3, crashed
+  values: {tests: 30, style: 0, total: 30}
+- who: Cy
+  task: losses
+  number: 3
+  runs: finished x3, crashed
+  values: {public: 1, private: null, both: null}
+leaderboards:
+- look: best, frozen
+  at: 2:10:00
+  leaderboard: best
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, frozen: 6, sums: 87.5, parts: 70, weights: 80, median: 100, reader: null, loss: 4, 
+      all_four: 337.5}
+  - {place: 2, who: Ada, frozen: 6, sums: 62.5, parts: 60, weights: 75, median: 75, reader: null, loss: 2, 
+      all_four: 272.5}
+  - {place: 2, who: Cy, frozen: 6, sums: 62.5, parts: 60, weights: 75, median: 75, reader: null, loss: 8, 
+      all_four: 272.5}
+  - {place: 4, who: Di, frozen: 6, sums: 0, parts: 0, weights: 0, median: 0, reader: 0, loss: null, all_four: 
+      0}
+  - {place: 4, who: Eve, frozen: null, sums: 0, parts: 0, weights: 0, median: 0, reader: 0, loss: null, 
+      all_four: 0}
+- look: best, final
+  at: 2:40:00
+  leaderboard: best
+  as: everyone
+  rows:
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, median: 100, reader: 40, loss: 1, 
+      all_four: 400}
+  - {place: 2, who: Bo, frozen: null, sums: 87.5, parts: 70, weights: 80, median: 100, reader: 35, loss: 4, 
+      all_four: 337.5}
+  - {place: 3, who: Cy, frozen: null, sums: 75, parts: 60, weights: 75, median: 100, reader: 30, loss: null, 
+      all_four: 310}
+  - {place: 4, who: Ada, frozen: null, sums: 62.5, parts: 60, weights: 75, median: 75, reader: 25, loss: 8, 
+      all_four: 272.5}
+  - {place: 5, who: Eve, frozen: null, sums: 0, parts: 0, weights: 0, median: 0, reader: 0, loss: null, 
+      all_four: 0}
+- look: newest, frozen
+  at: 2:10:00
+  leaderboard: newest
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, frozen: 6, sums: 87.5, parts: 70, weights: 80, median: 100, reader: null, loss: 4, 
+      all_four: 337.5}
+  - {place: 2, who: Ada, frozen: 6, sums: 62.5, parts: 60, weights: 75, median: 75, reader: null, loss: 2, 
+      all_four: 272.5}
+  - {place: 2, who: Cy, frozen: 6, sums: 62.5, parts: 60, weights: 75, median: 75, reader: null, loss: 2, 
+      all_four: 272.5}
+  - {place: null, who: Di, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, loss: 
+      null, all_four: null}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: newest, final
+  at: 2:40:00
+  leaderboard: newest
+  as: everyone
+  rows:
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, median: 100, reader: 40, loss: 1, 
+      all_four: 400}
+  - {place: 2, who: Cy, frozen: null, sums: 75, parts: 40, weights: 60, median: 100, reader: 30, loss: null, 
+      all_four: 275}
+  - {place: 3, who: Bo, frozen: null, sums: 50, parts: 50, weights: 50, median: 50, reader: 75, loss: 3, 
+      all_four: 200}
+  - {place: 4, who: Ada, frozen: null, sums: 50, parts: 40, weights: 30, median: 50, reader: 30, loss: 8, 
+      all_four: 170}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: chosen, frozen
+  at: 2:10:00
+  leaderboard: chosen
+  as: everyone
+  rows:
+  - {place: null, who: Ada, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+  - {place: null, who: Bo, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, loss: 
+      null, all_four: null}
+  - {place: null, who: Cy, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, loss: 
+      null, all_four: null}
+  - {place: null, who: Di, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, loss: 
+      null, all_four: null}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: chosen, final
+  at: 2:40:00
+  leaderboard: chosen
+  as: everyone
+  rows:
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, median: 100, reader: 40, loss: 1, 
+      all_four: 400}
+  - {place: 2, who: Ada, frozen: null, sums: 62.5, parts: 60, weights: 75, median: 75, reader: 25, loss: 2, 
+      all_four: 272.5}
+  - {place: 3, who: Cy, frozen: null, sums: 50, parts: 40, weights: 60, median: 100, reader: 30, loss: null, 
+      all_four: 250}
+  - {place: 4, who: Bo, frozen: null, sums: 50, parts: 50, weights: 50, median: 50, reader: 75, loss: 3, 
+      all_four: 200}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: average, frozen
+  at: 2:10:00
+  leaderboard: average
+  as: everyone
+  rows:
+  - {place: 1, who: Bo, frozen: 6, sums: 87.5, parts: 70, weights: 80, median: 100, reader: null, loss: 4, 
+      all_four: 337.5}
+  - {place: 2, who: Cy, frozen: 6, sums: 56.25, parts: 50, weights: 52.5, median: 62.5, reader: null, loss: 5, 
+      all_four: 221.25}
+  - {place: 3, who: Ada, frozen: 6, sums: 34.375, parts: 30, weights: 38.75, median: 37.5, reader: null, loss: 
+      5.5, all_four: 140.625}
+  - {place: null, who: Di, frozen: 6, sums: null, parts: null, weights: null, median: null, reader: null, loss: 
+      null, all_four: null}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: average, final
+  at: 2:40:00
+  leaderboard: average
+  as: everyone
+  rows:
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, median: 100, reader: 40, loss: 1, 
+      all_four: 400}
+  - {place: 2, who: Bo, frozen: null, sums: 68.75, parts: 60, weights: 65, median: 75, reader: 55, loss: 3.5, 
+      all_four: 268.75}
+  - {place: 3, who: Cy, frozen: null, sums: 62.5, parts: 46.666667, weights: 55, median: 75, reader: 25, loss: 
+      null, all_four: 239.166667}
+  - {place: 4, who: Ada, frozen: null, sums: 39.583333, parts: 33.333333, weights: 35.833333, median: 
+      41.666667, reader: 29.166667, loss: 6.333333, all_four: 150.416667}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}
+- look: first_right, frozen
+  at: 2:10:00
+  leaderboard: first_right
+  as: everyone
+  rows:
+  - {place: 1, who: Cy, frozen: 6, sums_time: 80, parts_time: 81, weights_time: 82, median_time: 83, 
+      reader_time: 84, loss_time: 35, solved: 6, penalty: 445}
+  - {place: 2, who: Bo, frozen: 6, sums_time: 20, parts_time: 21, weights_time: 22, median_time: 23, 
+      reader_time: 24, loss_time: 0, solved: 5, penalty: 110}
+  - {place: 3, who: Ada, frozen: 6, sums_time: 60, parts_time: 61, weights_time: 62, median_time: 63, 
+      reader_time: 64, loss_time: 0, solved: 5, penalty: 310}
+  - {place: 4, who: Di, frozen: 6, sums_time: 0, parts_time: 0, weights_time: 0, median_time: 0, reader_time: 
+      0, loss_time: 0, solved: 0, penalty: 0}
+  - {place: 4, who: Eve, frozen: null, sums_time: 0, parts_time: 0, weights_time: 0, median_time: 0, 
+      reader_time: 0, loss_time: 0, solved: 0, penalty: 0}
+- look: first_right, final
+  at: 2:40:00
+  leaderboard: first_right
+  as: everyone
+  rows:
+  - {place: 1, who: Cy, frozen: null, sums_time: 80, parts_time: 81, weights_time: 82, median_time: 83, 
+      reader_time: 84, loss_time: 35, solved: 6, penalty: 445}
+  - {place: 2, who: Ada, frozen: null, sums_time: 60, parts_time: 61, weights_time: 62, median_time: 63, 
+      reader_time: 64, loss_time: 145, solved: 6, penalty: 455}
+  - {place: 3, who: Di, frozen: null, sums_time: 95, parts_time: 96, weights_time: 97, median_time: 98, 
+      reader_time: 99, loss_time: 100, solved: 6, penalty: 585}
+  - {place: 4, who: Bo, frozen: null, sums_time: 20, parts_time: 21, weights_time: 22, median_time: 23, 
+      reader_time: 24, loss_time: 0, solved: 5, penalty: 110}
+  - {place: 5, who: Eve, frozen: null, sums_time: 0, parts_time: 0, weights_time: 0, median_time: 0, 
+      reader_time: 0, loss_time: 0, solved: 0, penalty: 0}
+- look: joined, frozen
+  at: 2:10:00
+  leaderboard: joined
+  as: everyone
+  rows:
+  - {place: 1, who: Cy, frozen: 4, sums: 100, parts: 100, weights: 100, loss: 4, three: 300}
+  - {place: 2, who: Bo, frozen: 4, sums: 87.5, parts: 70, weights: 80, loss: 7, three: 237.5}
+  - {place: 3, who: Ada, frozen: 4, sums: 62.5, parts: 60, weights: 75, loss: 7, three: 197.5}
+  - {place: null, who: Di, frozen: 4, sums: null, parts: null, weights: null, loss: null, three: null}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, loss: null, three: null}
+- look: joined, final
+  at: 2:40:00
+  leaderboard: joined
+  as: everyone
+  rows:
+  - {place: 1, who: Ada, frozen: null, sums: 100, parts: 100, weights: 100, loss: 4, three: 300}
+  - {place: 1, who: Cy, frozen: null, sums: 100, parts: 100, weights: 100, loss: null, three: 300}
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, loss: 2, three: 300}
+  - {place: 4, who: Bo, frozen: null, sums: 87.5, parts: 70, weights: 80, loss: 6, three: 237.5}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, loss: null, three: null}
+- look: best_three, frozen
+  at: 2:10:00
+  leaderboard: best_three
+  as: everyone
+  rows:
+  - {place: null, who: Ada, frozen: 5, without_reader: 212.5, three: null}
+  - {place: null, who: Bo, frozen: 5, without_reader: 267.5, three: null}
+  - {place: null, who: Cy, frozen: 5, without_reader: 212.5, three: null}
+  - {place: null, who: Di, frozen: 5, without_reader: 0, three: 0}
+  - {place: null, who: Eve, frozen: null, without_reader: 0, three: 0}
+- look: best_three, final
+  at: 2:40:00
+  leaderboard: best_three
+  as: everyone
+  rows:
+  - {place: 1, who: Di, frozen: null, without_reader: 300, three: 300}
+  - {place: 2, who: Bo, frozen: null, without_reader: 267.5, three: 267.5}
+  - {place: 3, who: Cy, frozen: null, without_reader: 250, three: 250}
+  - {place: 4, who: Ada, frozen: null, without_reader: 212.5, three: 212.5}
+  - {place: 5, who: Eve, frozen: null, without_reader: 0, three: 0}
+- look: best, frozen, to Ada
+  at: 2:10:00
+  leaderboard: best
+  as: Ada
+  rows:
+  - {place: 1, who: Bo, frozen: 6, sums: 87.5, parts: 70, weights: 80, median: 100, reader: null, loss: 4, 
+      all_four: 337.5}
+  - {place: 2, who: Ada, frozen: null, sums: 62.5, parts: 60, weights: 75, median: 75, reader: 25, loss: 8, 
+      all_four: 272.5}
+  - {place: 2, who: Cy, frozen: 6, sums: 62.5, parts: 60, weights: 75, median: 75, reader: null, loss: 8, 
+      all_four: 272.5}
+  - {place: 4, who: Di, frozen: 6, sums: 0, parts: 0, weights: 0, median: 0, reader: 0, loss: null, all_four: 
+      0}
+  - {place: 4, who: Eve, frozen: null, sums: 0, parts: 0, weights: 0, median: 0, reader: 0, loss: null, 
+      all_four: 0}
+- look: chosen, frozen, to the organisers
+  at: 2:10:00
+  leaderboard: chosen
+  as: organisers
+  rows:
+  - {place: 1, who: Di, frozen: null, sums: 100, parts: 100, weights: 100, median: 100, reader: 40, loss: 1, 
+      all_four: 400}
+  - {place: 2, who: Ada, frozen: null, sums: 62.5, parts: 60, weights: 75, median: 75, reader: 25, loss: 2, 
+      all_four: 272.5}
+  - {place: 3, who: Cy, frozen: null, sums: 50, parts: 40, weights: 60, median: 100, reader: 30, loss: null, 
+      all_four: 250}
+  - {place: 4, who: Bo, frozen: null, sums: 50, parts: 50, weights: 50, median: 50, reader: 20, loss: 3, 
+      all_four: 200}
+  - {place: null, who: Eve, frozen: null, sums: null, parts: null, weights: null, median: null, reader: null, 
+      loss: null, all_four: null}

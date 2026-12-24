@@ -1,0 +1,14 @@
+name: Blank Ink
+workflow: judgekit/upload@v1
+inputs:
+  submitted: {contestant: {label: A file with the flag, max_size: 1KB}}
+  input: public/log.txt
+  answer: answer/flag.txt
+  checker: checker/
+scoring:
+  values:
+    solved: max(all.score)
+  show:
+    always:
+      values: [solved]
+submissions: {max: 30, rate: {count: 5, per: 60}}

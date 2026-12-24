@@ -1,0 +1,33 @@
+name: Best Stretch
+workflow: judgekit/classic@v2
+inputs:
+  code: {contestant: {label: Solution, max_size: 256KB}}
+  language: {contestant: {options: [python, cpp, java, r], default: python}}
+  time_limit: 2
+  memory_limit: 512
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    example: {input: samples/1.in}
+    correct_cases: {input: [tests/1.in, tests/3.in, tests/4.in]}
+    large_cases: {input: [tests/2.in, tests/5.in]}
+  values:
+    correctness: 100 * sum(correct_cases.score) / count(correct_cases)
+    performance: 100 * sum(large_cases.score) / count(large_cases)
+    passed: sum(correct_cases.score) + sum(large_cases.score)
+    changed_score: entered(0, 100)
+    score: otherwise(changed_score, 100 * passed / (count(correct_cases) + count(large_cases)))
+  show:
+    always:
+      outputs: [log, compiled]
+      runs:
+        - {of: example, fields: [input, answer, verdict, ended]}
+    after_release:
+      values: [correctness, performance, score]
+submissions: {max: 50, rate: {count: 2, per: 60}}

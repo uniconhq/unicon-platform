@@ -1,0 +1,33 @@
+name: Small Circuits
+workflow: optilab/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your circuits
+      max_size: 16KB
+      parts:
+        - {title: Majority, max_size: 16KB}
+        - {title: Adder, max_size: 16KB}
+        - {title: Two of four, max_size: 8KB}
+  checker: checker/
+runs:
+  - {input: public/majority.txt, answer: public/majority.txt, submitted: 1}
+  - {input: public/adder.txt, answer: public/adder.txt, submitted: 2}
+  - {input: public/two-of-four.txt, answer: public/two-of-four.txt, submitted: 3}
+scoring:
+  groups:
+    majority_part: {submitted: 1}
+    adder_part: {submitted: 2}
+    two_of_four_part: {submitted: 3}
+  values:
+    majority: min(majority_part.cost)
+    adder: min(adder_part.cost)
+    two_of_four: min(two_of_four_part.cost)
+    lightning_points: entered(0, 100)
+    final_points: entered(0, 100)
+  show:
+    always:
+      values: [majority, adder, two_of_four, lightning_points, final_points]
+      runs:
+        - {of: all, fields: [verdict]}
+submissions: {max: 500, rate: {count: 2, per: 60}}

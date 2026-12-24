@@ -1,0 +1,75 @@
+name: Clockwork Round 57
+description: |
+  Two hours, three problems, everyone on their own. During the round a submission is run on a few
+  tests only, the pretests, the first of which is the example in the statement. All the tests are
+  run too, but their result is shown only when the round is over.
+
+  Bus Gaps starts at 500 points, Signal Lamps at 1000 and Vending Machine at 1500, and the points
+  fall as time goes by. On each problem the submission that counts is your last one that passed all
+  the pretests. With x the problem's starting points, t the whole minutes from the start to that
+  submission, rounded down, and w your wrong attempts, it is worth
+
+      x - (120 * x * t / 30000, rounded down) - 50 * w, but never less than 30% of x.
+
+  So Bus Gaps loses 2 points a minute, Signal Lamps 4 and Vending Machine 6. A wrong attempt is any
+  submission to the problem before the one that counts, also one that itself passed the pretests,
+  except those that did not compile or did not pass the first test. During the round the standings
+  show these points as they are. In the final standings a problem gives them only when the
+  submission that counts passes every test, and 0 otherwise.
+
+  Hacking: after the round contestants send the judges inputs that break someone else's program. The
+  site has no room for hacking of its own, so the judges do it by hand in the ten minutes after the
+  end. They add each input that broke a program to the problem's tests, run every submission again on
+  all of them, and write down each contestant's hacking points as one number: 100 for each program
+  broken, less 50 for each input that broke nothing. They enter it on the contestant's first
+  submission to Bus Gaps, and it is added to the final points. Whoever has no entry has 0, and
+  without a submission to Bus Gaps nobody can hack.
+
+  Rank is by points, and equal points share a place.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-7d 0:00:00"
+  closes: "0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: bus-gaps}
+  - {id: signal-lamps}
+  - {id: vending-machine}
+leaderboards:
+  live:
+    title: Standings on pretests
+    audience: {who: everyone, rows: all}
+    columns:
+      a_last: latest(bus_gaps, bus_gaps.pretests == 1)
+      a_wrong: "if(a_last, count(bus_gaps, bus_gaps.first_test == 1 and bus_gaps.attempt < a_last.attempt), 0)"
+      a: "if(a_last, max(150, 500 - floor(60000 * floor(a_last.seconds / 60) / 30000) - 50 * a_wrong), 0)"
+      b_last: latest(signal_lamps, signal_lamps.pretests == 1)
+      b_wrong: "if(b_last, count(signal_lamps, signal_lamps.first_test == 1 and signal_lamps.attempt < b_last.attempt), 0)"
+      b: "if(b_last, max(300, 1000 - floor(120000 * floor(b_last.seconds / 60) / 30000) - 50 * b_wrong), 0)"
+      c_last: latest(vending_machine, vending_machine.pretests == 1)
+      c_wrong: "if(c_last, count(vending_machine, vending_machine.first_test == 1 and vending_machine.attempt < c_last.attempt), 0)"
+      c: "if(c_last, max(450, 1500 - floor(180000 * floor(c_last.seconds / 60) / 30000) - 50 * c_wrong), 0)"
+      points: a + b + c
+    sort: [{points: desc}]
+    display: [points, a, b, c]
+  final:
+    title: Final standings
+    audience: {who: everyone, rows: all}
+    columns:
+      a_last: latest(bus_gaps, bus_gaps.pretests == 1)
+      a_wrong: "if(a_last, count(bus_gaps, bus_gaps.first_test == 1 and bus_gaps.attempt < a_last.attempt), 0)"
+      a: "if(a_last, if(a_last.solved == 1, max(150, 500 - floor(60000 * floor(a_last.seconds / 60) / 30000) - 50 * a_wrong), 0), 0)"
+      b_last: latest(signal_lamps, signal_lamps.pretests == 1)
+      b_wrong: "if(b_last, count(signal_lamps, signal_lamps.first_test == 1 and signal_lamps.attempt < b_last.attempt), 0)"
+      b: "if(b_last, if(b_last.solved == 1, max(300, 1000 - floor(120000 * floor(b_last.seconds / 60) / 30000) - 50 * b_wrong), 0), 0)"
+      c_last: latest(vending_machine, vending_machine.pretests == 1)
+      c_wrong: "if(c_last, count(vending_machine, vending_machine.first_test == 1 and vending_machine.attempt < c_last.attempt), 0)"
+      c: "if(c_last, if(c_last.solved == 1, max(450, 1500 - floor(180000 * floor(c_last.seconds / 60) / 30000) - 50 * c_wrong), 0), 0)"
+      hacks: otherwise(first(bus_gaps).hacks, 0)
+      points: a + b + c + hacks
+    sort: [{points: desc}]
+    display: [points, a, b, c, hacks]

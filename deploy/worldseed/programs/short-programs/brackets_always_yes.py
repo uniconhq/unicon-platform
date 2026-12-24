@@ -1,0 +1,3 @@
+lines = open('/data/input').read().split()[1:]
+for line in lines:
+    print('yes')

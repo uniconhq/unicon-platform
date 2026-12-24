@@ -1,0 +1,20 @@
+org: evalworks
+speed: 96
+contestants:
+  - {name: Kestrel 7B, members: [aisha, ben]}
+  - {name: Marlin 13B, members: [chen]}
+  - {name: Osprey Mini, members: [dana]}
+  - {name: Tern Base, members: [emil, farah]}
+  - {name: Wren Large, members: [gita]}
+events:
+  - {at: "0d 9:00:00", who: Marlin 13B, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_not_defined.py, 3: digit_sum_minus_crashes.py, 4: digit_sum_remainder_nine.py, 5: run_lengths_groupby.py, 6: run_lengths_no_ones.py, 7: run_lengths_counts_all.py, 8: run_lengths_right.py, 9: brackets_stack.py, 10: brackets_counts_only.py, 11: brackets_always_yes.py, 12: brackets_pop_empty.py}}
+  - {at: "0d 20:00:00", who: Kestrel 7B, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_abs.py, 3: digit_sum_right.py, 4: digit_sum_abs.py, 5: run_lengths_right.py, 6: run_lengths_groupby.py, 7: run_lengths_groupby.py, 8: run_lengths_right.py, 9: brackets_counts_only.py, 10: brackets_always_yes.py, 11: brackets_pop_empty.py, 12: brackets_counts_only.py}}
+  - {at: "1d 12:00:00", who: Osprey Mini, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_minus_crashes.py, 3: digit_sum_minus_crashes.py, 4: digit_sum_not_defined.py, 5: run_lengths_groupby.py, 6: run_lengths_no_ones.py, 7: run_lengths_one_digit.py, 8: run_lengths_counts_all.py}}
+  - {at: "2d 6:00:00", who: Tern Base, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_abs.py, 3: digit_sum_right.py, 4: digit_sum_abs.py, 5: run_lengths_groupby.py, 6: run_lengths_counts_all.py, 7: run_lengths_no_ones.py, 8: run_lengths_one_digit.py, 9: brackets_replace.py, 10: brackets_always_yes.py, 11: brackets_counts_only.py, 12: brackets_pop_empty.py}}
+  - {at: "2d 18:00:00", who: Marlin 13B, submit: short-programs, parts: {1: digit_sum_abs.py, 2: digit_sum_right.py, 3: digit_sum_remainder_nine.py, 4: digit_sum_minus_crashes.py, 5: run_lengths_right.py, 6: run_lengths_counts_all.py, 7: run_lengths_groupby.py, 8: run_lengths_no_ones.py, 9: brackets_replace.py, 10: brackets_stack.py, 11: brackets_always_yes.py, 12: brackets_pop_empty.py}}
+  - {at: "3d 8:00:00", who: Kestrel 7B, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_right.py, 3: digit_sum_only_last.py, 4: digit_sum_minus_crashes.py, 5: run_lengths_one_digit.py, 6: run_lengths_no_ones.py, 7: run_lengths_one_digit.py, 8: run_lengths_counts_all.py, 9: brackets_stack.py, 10: brackets_stack.py, 11: brackets_pop_empty.py, 12: brackets_counts_only.py}}
+  - {at: "3d 15:00:00", who: Osprey Mini, submit: short-programs, parts: {1: digit_sum_minus_crashes.py, 2: digit_sum_right.py, 3: digit_sum_abs.py, 4: digit_sum_minus_crashes.py, 5: run_lengths_groupby.py, 6: run_lengths_right.py, 7: run_lengths_counts_all.py, 8: run_lengths_no_ones.py, 9: brackets_stack.py, 10: brackets_replace.py, 11: brackets_counts_only.py, 12: brackets_pop_empty.py}}
+  - {at: "4d 1:00:00", who: Osprey Mini, submit: short-programs, parts: {1: digit_sum_right.py, 2: digit_sum_abs.py, 3: digit_sum_right.py, 4: digit_sum_abs.py, 5: run_lengths_right.py, 6: run_lengths_groupby.py, 7: run_lengths_groupby.py, 8: run_lengths_right.py, 9: brackets_stack.py, 10: brackets_replace.py, 11: brackets_stack.py, 12: brackets_replace.py}}
+looks:
+  - {look: Second day, at: "1d 20:00:00", leaderboard: results, as: everyone}
+  - {look: Final, at: "4d 6:00:00", leaderboard: results, as: everyone}

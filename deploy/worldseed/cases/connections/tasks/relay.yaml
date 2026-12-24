@@ -1,0 +1,13 @@
+name: Three in a Line
+workflow: wiring/relay@v1
+inputs:
+  code: {contestant: {label: Middle program, max_size: 64KB}}
+  language: {contestant: {options: [python, javascript, ruby, java]}}
+  input: numbers.txt
+scoring:
+  values:
+    sum: max(all.sum)
+  show:
+    after_deadline:
+      values: [sum]
+      outputs: [compiled, lines, ended]

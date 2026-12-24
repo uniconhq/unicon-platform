@@ -1,0 +1,14 @@
+name: Wall Painting
+workflow: judgekit/upload@v1
+inputs:
+  submitted: {contestant: {label: What your program printed, max_size: 1MB}}
+  checker: checker/
+  input: public/input.txt
+  answer: answer.txt
+scoring:
+  values:
+    solved: min(all.score)
+  show:
+    after_release:
+      values: [solved]
+submissions: {max: 1, rate: {count: 1, per: 30}}

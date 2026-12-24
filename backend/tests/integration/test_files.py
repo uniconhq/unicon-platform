@@ -236,4 +236,4 @@ async def test_a_path_that_leaves_the_place_is_refused_before_forgejo_is_asked(
         assert refused.status_code == 422
         assert refused.json()["code"] == "invalid_path"
         assert refused.json()["path"] == "../other.task/task.yaml"
-    assert [call.operation for call in sum_task.calls if call.operation != "roles_of"] == []
+    assert {call.operation for call in sum_task.calls} == {"find_user", "roles_of"}

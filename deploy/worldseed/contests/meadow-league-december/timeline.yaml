@@ -1,0 +1,23 @@
+org: meadow
+speed: 4
+contestants: [Kit, Luz, Mei, Ned, Ola]
+events:
+  - {at: "0:30:00", who: Kit, submit: fence-posts, program: next_uncovered.c}
+  - {at: "0:45:00", who: Luz, submit: fence-posts, program: sort_first.c}
+  - {at: "1:00:00", who: Kit, submit: fence-posts, program: sort_first.c}
+  - {at: "1:20:00", who: Luz, submit: night-guard, program: every_start.py}
+  - {at: "1:40:00", who: Mei, submit: warehouse-robot, program: walk.py}
+  - {at: "2:00:00", who: Ned, submit: fence-posts, program: as_listed.py}
+  - {at: "2:30:00", who: Kit, submit: night-guard, program: two_ends.cpp}
+  - {at: "2:50:00", who: Luz, submit: night-guard, program: two_ends.py}
+  - {at: "3:00:00", who: Kit, submit: warehouse-robot, program: right_and_down.py}
+  - {at: "3:10:00", who: Luz, submit: warehouse-robot, program: right_and_down.py}
+  - {at: "3:20:00", who: Mei, submit: warehouse-robot, program: one_column.py}
+  - {at: "3:30:00", who: Ned, submit: night-guard, program: from_the_start.py}
+  - {at: "3:45:00", who: Ned, submit: night-guard, program: missing_bracket.cpp}
+  - {at: "4:02:00", who: Mei, submit: warehouse-robot, program: walk.py}
+  - {at: "4:15:00", manager: change-contest, set: {leaderboards.results.audience: {who: everyone, rows: all}}}
+looks:
+  - {look: During to Luz, at: "2:10:00", leaderboard: results, as: Luz}
+  - {look: During, at: "2:10:00", leaderboard: results, as: organisers}
+  - {look: Final, at: "4:25:00", leaderboard: results, as: everyone}

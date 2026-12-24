@@ -1,0 +1,46 @@
+# Every limit the cases try, as Unicon has it today. A size is in bytes, and `from` is where the number is written.
+# Change a number here and build the cases again: make.py reads nothing else.
+
+# Workflows
+nested_workflows: {value: 4, from: forge/domain/workflows.py MAX_DEPTH, says: "below the workflow a task names, so five in all"}
+workflow_versions: {value: 32, from: forge/domain/workflow_definition.py MAX_USES, says: "different workflows and versions in one, those inside it and exec among them"}
+linked_programs: {value: 8, from: forge/domain/workflow_definition.py MAX_PROGRAMS}
+
+# A task
+runs: {value: 1000, from: forge/domain/run_task/records.py MOST_RUNS}
+value: {value: 130048, from: forge/domain/ci_files/jobs.py VALUE_MAX, says: "one value given to a step, 127 KiB"}
+packages: {value: 100, from: forge/domain/environment/__init__.py MOST_PACKAGES, says: for one language}
+scoring_values: {value: 200, from: forge/domain/blocks/check.py MOST_VALUES}
+scoring_groups: {value: 200, from: forge/domain/blocks/check.py MOST_GROUPS}
+program_value_name: {value: 34, from: forge/domain/blocks/check.py MOST_EXEC_NAME, says: characters}
+part_title: {value: 60, from: forge/domain/definitions/parsing.py TITLE_MOST, says: characters}
+largest_file: {value: 2147483648, from: forge/domain/definitions/task.py FILE_CEILING, says: "the most a task may let one file be, 2 GB"}
+default_file: {value: 10485760, from: forge/domain/definitions/task.py DEFAULT_MAX_SIZE, says: "a file's limit when the task names none, 10 MB"}
+
+# How long a grading may take, all its limits added up. The rest are what goes into that sum, in seconds.
+grading: {value: 1500, from: forge/domain/grading.py WALL_CEILING}
+grading_margin: {value: 60, from: forge/domain/grading.py BASE_WALL}
+step_margin: {value: 15, from: forge/domain/grading.py STEP_OVERHEAD}
+exec_once: {value: 40, from: primitive-exec/primitive.yaml once_time_ms, says: "compiling, once for each step"}
+exec_shortest: {value: 7, from: primitive-exec/primitive.yaml limits.time_ms, says: "the least one run of one step is counted as, however low its time limit"}
+exec_beside: {value: 3, from: primitive-exec/primitive.yaml limits_from.time_ms, says: "added to twice the time limit"}
+
+# A contest
+leaderboards: {value: 20, from: forge/domain/blocks/leaderboard_shape_check.py MOST_LEADERBOARDS}
+columns: {value: 100, from: forge/domain/blocks/leaderboard_shape_check.py MOST_COLUMNS}
+column_name: {value: 40, from: forge/domain/definitions/leaderboard_settings.py COLUMN_LONGEST, says: characters}
+decimals: {value: 10, from: forge/domain/definitions/leaderboard_settings.py}
+marks: {value: 10, from: forge/domain/definitions/contest.py, says: submissions one person may mark}
+task_id: {value: 24, from: forge/domain/names.py CONTEST_OR_TASK_MAX, says: characters}
+
+# What a contestant sends
+typed_text: {value: 65536, from: forge/domain/submissions.py TEXT_MAX}
+file_name: {value: 255, from: forge/domain/content.py NAME_MAX, says: bytes}
+contestant_name: {value: 60, from: forge/domain/contestants.py NAME_MAX, says: characters}
+
+# What a program leaves
+output: {value: 33554432, from: primitive-exec/src/exec/shared.py OUTPUT_LIMIT, says: "printed and left in files, together"}
+output_files: {value: 1000, from: primitive-exec/src/exec/shared.py OUTBOX_FILES}
+written_value: {value: 65536, from: primitive-exec/src/exec/report.py VALUE_LIMIT}
+compile_log: {value: 65536, from: primitive-exec/src/exec/compile/shared.py LOG_LIMIT}
+compiled_program: {value: 33554432, from: primitive-exec/src/exec/compile/shared.py, says: "the largest program a compiler may write"}

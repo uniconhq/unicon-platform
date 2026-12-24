@@ -1,0 +1,48 @@
+name: Long Haul Match 31
+description: |
+  Three days, one problem that has no perfect answer, everyone on their own. Your program plans the
+  tour of Drone Tour, and shorter is better.
+
+  Only your last submission that compiles counts, even when an earlier one did better.
+
+  While the match runs the provisional standings show the average length of your two provisional
+  tours, and the shortest average is first. If your program gives no proper tour on either of the two
+  tests you have no average, no place, and are listed last.
+
+  When the match is over, six other tests that nobody has seen decide the final standings. On each
+  the shortest tour is worth 100 points, and yours is worth 100 times the shortest length divided by
+  yours, or 0 when you have no proper tour. Your final score is the average of the six. Someone who
+  submitted nothing that compiles has 0.
+
+  The shortest tour of a test is the shortest that any contestant's submission that counts found on
+  it. The site scores each contestant alone and cannot look for it, so the organisers read the six
+  shortest lengths after the end and type them in, and the site scores everybody again. The final
+  standings are shown when they release the results.
+
+  The highest score is first, and the same score shares a place.
+start: "0:00:00"
+end: "3d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-10d 0:00:00"
+  closes: "2d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: drone-tour}
+leaderboards:
+  provisional:
+    title: Provisional standings
+    audience: {who: everyone, rows: all}
+    columns:
+      average: latest(drone_tour, drone_tour.compiled == 1).provisional
+    sort: [{average: asc}]
+    display: [{average: {decimals: 1}}]
+  final:
+    title: Final standings
+    audience: {who: everyone, rows: all}
+    columns:
+      score: otherwise(latest(drone_tour, drone_tour.compiled == 1).final, 0)
+    sort: [{score: desc}]
+    display: [{score: {decimals: 3}}]

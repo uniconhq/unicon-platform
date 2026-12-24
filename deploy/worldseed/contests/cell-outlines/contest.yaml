@@ -1,0 +1,39 @@
+name: Cell Outlines Benchmark
+description: |
+  Mark the cells in three microscope pictures. A file is scored by three metrics, overlap (higher
+  is better), count_error and area_error (lower is better), and the result is the average of your
+  ranks in the three, so nobody can win on one of them alone.
+
+  Your latest valid submission counts, even when an earlier one was better. An invalid file uses
+  up one of your 15 submissions and changes nothing else. The leaderboard shows the three metrics
+  of your latest valid submission at all times.
+
+  The average rank is worked out by the organisers once the benchmark has closed, since it
+  depends on everyone's final submission, and typed in by hand. For each metric, everyone with a
+  valid submission is ranked from 1, best first; equal numbers share the better rank and the
+  next rank is left out (1, 1, 3). Your average rank is the sum of your three ranks divided by 3,
+  rounded to two decimals. Until it is typed in, the column is empty and nobody has a place.
+
+  The lowest average rank wins. Equal average ranks share a place. Someone with no valid
+  submission has no average rank and is listed last, without a place.
+start: "0:00:00"
+end: "7d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: cell-outlines}
+leaderboards:
+  results:
+    title: Results
+    audience: {who: everyone, rows: all}
+    columns:
+      last: 'latest(cell_outlines, where: cell_outlines.file == "valid")'
+      average_rank: last.average_rank
+      overlap: last.overlap
+      count_error: last.count_error
+      area_error: last.area_error
+    sort: [{average_rank: asc}]
+    display: [{average_rank: {decimals: 2}}, {overlap: {decimals: 3}}, {count_error: {decimals: 2}}, {area_error: {decimals: 3}}]

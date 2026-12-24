@@ -1,0 +1,4 @@
+values:
+  reward: {better: higher}
+  won: {better: higher, at_least: 0, at_most: 1}
+  steps: {better: lower, at_least: 0}

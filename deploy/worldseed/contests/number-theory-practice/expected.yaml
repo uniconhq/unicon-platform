@@ -1,0 +1,130 @@
+working: ['Ada has full marks on day 3, so 110; the fourth variant later adds nothing. Bela has them on day 5, so
+    100.', 'Cyrus has 2 points on day 5, a third, and 6 on day 7, which counts as 80.', 'Dafna uses up the three
+    tries at the quiz, so the fourth is refused although it is right.']
+refused:
+- {at: 6d 12:00:00, who: Dafna, task: last-digits, why: no submissions left}
+submissions:
+- who: Ada
+  task: twin-primes
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Ada
+  task: twin-primes
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Ada
+  task: square-free
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Ada
+  task: coin-ways
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Bela
+  task: twin-primes
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Bela
+  task: square-free
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Bela
+  task: square-free
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Bela
+  task: digits-of-a-power
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Cyrus
+  task: coin-ways
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Bela
+  task: last-digits
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Cyrus
+  task: twin-primes
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Bela
+  task: last-digits
+  number: 2
+  runs: accepted
+  values: {solved: 1}
+- who: Cyrus
+  task: digits-of-a-power
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Ada
+  task: last-digits
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Dafna
+  task: last-digits
+  number: 1
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Dafna
+  task: last-digits
+  number: 2
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Dafna
+  task: last-digits
+  number: 3
+  runs: wrong_answer
+  values: {solved: 0}
+- who: Ada
+  task: digits-of-a-power
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+- who: Cyrus
+  task: last-digits
+  number: 1
+  runs: accepted
+  values: {solved: 1}
+leaderboards:
+- look: Third day over
+  at: 3d 6:00:00
+  leaderboard: results
+  as: organisers
+  rows:
+  - {place: 1, who: Ada, total: 55, points: 6, practice: 110, quiz: 0}
+  - {place: 2, who: Bela, total: 16.666667, points: 2, practice: 33.333333, quiz: 0}
+  - {place: 3, who: Cyrus, total: 0, points: 0, practice: 0, quiz: 0}
+  - {place: 3, who: Dafna, total: 0, points: 0, practice: 0, quiz: 0}
+  - {place: 3, who: Emre, total: 0, points: 0, practice: 0, quiz: 0}
+  - {place: 3, who: Fleur, total: 0, points: 0, practice: 0, quiz: 0}
+- look: Final
+  at: 7d 6:00:00
+  leaderboard: results
+  as: organisers
+  rows:
+  - {place: 1, who: Ada, total: 105, points: 6, practice: 110, quiz: 10}
+  - {place: 2, who: Cyrus, total: 90.0, points: 6, practice: 80, quiz: 10}
+  - {place: 3, who: Bela, total: 85, points: 6, practice: 100, quiz: 7}
+  - {place: 4, who: Dafna, total: 0, points: 0, practice: 0, quiz: 0}
+  - {place: 4, who: Emre, total: 0, points: 0, practice: 0, quiz: 0}
+  - {place: 4, who: Fleur, total: 0, points: 0, practice: 0, quiz: 0}
+- look: Final to Bela
+  at: 7d 6:00:00
+  leaderboard: results
+  as: Bela
+  rows:
+  - {place: null, who: Bela, total: 85, points: 6, practice: 100, quiz: 7}

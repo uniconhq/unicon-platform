@@ -2,12 +2,8 @@
 grading machine. Each run is one attack: it must end with a word
 `expected.json` gives it.
 
-A machine's own settings decide some attacks: Docker Desktop's VM lets an
-unprivileged process make a BPF map, which the grading machine's self-test
-refuses. `UNICON_E2E_ESCAPE_ALLOW` adds such checks to `allowed`, comma
-separated, so a run on a machine the self-test would refuse says what else
-escaped. The test needs a grading machine with exec's shape, which the
-stack's dev runner is not, so it is skipped unless `UNICON_E2E_ESCAPE` or
+The test needs a grading machine with exec's shape, which the stack's dev
+runner is not, so it is skipped unless `UNICON_E2E_ESCAPE` or
 `UNICON_E2E_STANDARD` is set, besides `UNICON_E2E_URL`.
 """
 
@@ -56,12 +52,6 @@ def task_files(org: str) -> tuple[str, dict[str, str]]:
         if path.is_file() and "__pycache__" not in path.parts
     }
     request = files.pop("request.yaml").replace("escape-org/", f"{org}/")
-    added = [
-        name
-        for name in os.environ.get("UNICON_E2E_ESCAPE_ALLOW", "").split(",")
-        if name
-    ]
-    files["check/allowed"] += "".join(f"{name}\n" for name in added)
     files["statement.md"] = "# Escape\n\nEvery attack is refused.\n"
     return request, files
 
@@ -70,7 +60,7 @@ def test_every_attack_from_a_box_is_refused(browser: Browser) -> None:
     suffix = secrets.token_hex(3)
     org = f"esc{suffix}"
     organiser = Caller(browser, f"escorg{suffix}")
-    entrant = Caller(browser, f"escent{suffix}")
+    contestant = Caller(browser, f"escent{suffix}")
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/escape"
@@ -88,11 +78,11 @@ def test_every_attack_from_a_box_is_refused(browser: Browser) -> None:
     open_once_published(
         organiser, contest, contest_yaml("Escape", "escape", "published")
     )
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
     code = (ESCAPE / "escape.c").read_bytes()
-    number = submit(entrant, task, "escape.c", code)
-    grading = graded(entrant, task, number)
+    number = submit(contestant, task, "escape.c", code)
+    grading = graded(contestant, task, number)
 
     expected = json.loads((ESCAPE / "expected.json").read_text())
     ended: dict[str, str] = {}

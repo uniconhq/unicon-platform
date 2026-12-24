@@ -1,0 +1,3 @@
+values:
+  score: {type: number, better: higher, at_least: 0, at_most: 1}
+  loss: {type: number, better: lower}

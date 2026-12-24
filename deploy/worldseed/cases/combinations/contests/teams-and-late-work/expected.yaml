@@ -1,0 +1,168 @@
+working: ['Late minutes are counted in tens begun, so half a minute late already costs one step.', "Extra time moves
+    only Ibis's due time and close, and only on the three tasks named; its latest-counts at 2:00:40 is refused as
+    everyone's is.", 'Once latest-counts is due at 1:30, what Heron and Jay sent soon after 1:00 is no longer late,
+    and their marks go up.']
+refused:
+- {at: 0:34:30, who: Kite, task: four-in-all, why: no submissions left}
+- {at: 0:35:30, who: Kite, task: four-in-all, why: no submissions left}
+- {at: 2:00:30, who: Kite, task: latest-counts, why: closed}
+- {at: 2:00:40, who: Ibis, task: latest-counts, why: closed}
+- {at: 2:30:30, who: Ibis, task: four-in-all, why: closed}
+submissions:
+- who: Heron
+  task: tenth-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 50, grade: 50}
+- who: Heron
+  task: ten-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 50}
+- who: Heron
+  task: latest-counts
+  number: 1
+  runs: finished x4
+  values: {total: 100, grade: 100}
+- who: Heron
+  task: late-is-nothing
+  number: 1
+  runs: finished x4
+  values: {total: 50}
+- who: Kite
+  task: four-in-all
+  number: 1
+  runs: finished x4
+  values: {total: 5, grade: 5}
+- who: Kite
+  task: four-in-all
+  number: 2
+  runs: finished x4
+  values: {total: 40, grade: 40}
+- who: Kite
+  task: four-in-all
+  number: 3
+  runs: finished x4
+  values: {total: 50, grade: 50}
+- who: Kite
+  task: four-in-all
+  number: 4
+  runs: finished x4
+  values: {total: 70, grade: 70}
+- who: Jay
+  task: tenth-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 85, grade: 85}
+- who: Jay
+  task: ten-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 85}
+- who: Jay
+  task: latest-counts
+  number: 1
+  runs: finished x4
+  values: {total: 85, grade: 85}
+- who: Jay
+  task: late-is-nothing
+  number: 1
+  runs: finished x4
+  values: {total: 100}
+- who: Heron
+  task: tenth-each-step
+  number: 2
+  runs: finished x4
+  values: {total: 100, grade: 90}
+- who: Heron
+  task: ten-each-step
+  number: 2
+  runs: finished x4
+  values: {total: 100}
+- who: Heron
+  task: latest-counts
+  number: 2
+  runs: finished x4
+  values: {total: 50, grade: 50}
+- who: Heron
+  task: late-is-nothing
+  number: 2
+  runs: finished x4
+  values: {total: 100}
+- who: Ibis
+  task: tenth-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 100, grade: 100}
+- who: Ibis
+  task: ten-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 100}
+- who: Ibis
+  task: latest-counts
+  number: 1
+  runs: finished x4
+  values: {total: 100, grade: 90}
+- who: Ibis
+  task: late-is-nothing
+  number: 1
+  runs: finished x4
+  values: {total: 100}
+- who: Kite
+  task: tenth-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 100, grade: 50}
+- who: Kite
+  task: ten-each-step
+  number: 1
+  runs: finished x4
+  values: {total: 100}
+- who: Ibis
+  task: four-in-all
+  number: 1
+  runs: finished x4
+  values: {total: 85, grade: 51}
+- who: Ibis
+  task: four-in-all
+  number: 2
+  runs: finished x4
+  values: {total: 100, grade: 40}
+leaderboards:
+- look: Before one task is due later
+  at: 1:16:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Heron, sum_of_all: 260, tenths: 90, tens: 80, newest: 40, in_time: 50, four: 0}
+  - {place: 2, who: Jay, sum_of_all: 236.5, tenths: 85, tens: 75, newest: 76.5, in_time: 0, four: 0}
+  - {place: 3, who: Kite, sum_of_all: 70, tenths: 0, tens: 0, newest: 0, in_time: 0, four: 70}
+  - {place: 4, who: Ibis, sum_of_all: 0, tenths: 0, tens: 0, newest: 0, in_time: 0, four: 0}
+- look: After it is due later
+  at: 1:24:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Heron, sum_of_all: 270, tenths: 90, tens: 80, newest: 50, in_time: 50, four: 0}
+  - {place: 2, who: Jay, sum_of_all: 245, tenths: 85, tens: 75, newest: 85, in_time: 0, four: 0}
+  - {place: 3, who: Kite, sum_of_all: 70, tenths: 0, tens: 0, newest: 0, in_time: 0, four: 70}
+  - {place: 4, who: Ibis, sum_of_all: 0, tenths: 0, tens: 0, newest: 0, in_time: 0, four: 0}
+- look: Closed for all but Ibis
+  at: 2:10:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Ibis, sum_of_all: 331, tenths: 100, tens: 90, newest: 90, in_time: 0, four: 51}
+  - {place: 2, who: Heron, sum_of_all: 270, tenths: 90, tens: 80, newest: 50, in_time: 50, four: 0}
+  - {place: 3, who: Jay, sum_of_all: 245, tenths: 85, tens: 75, newest: 85, in_time: 0, four: 0}
+  - {place: 4, who: Kite, sum_of_all: 160, tenths: 50, tens: 40, newest: 0, in_time: 0, four: 70}
+- look: Closed for all
+  at: 2:40:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Ibis, sum_of_all: 331, tenths: 100, tens: 90, newest: 90, in_time: 0, four: 51}
+  - {place: 2, who: Heron, sum_of_all: 270, tenths: 90, tens: 80, newest: 50, in_time: 50, four: 0}
+  - {place: 3, who: Jay, sum_of_all: 245, tenths: 85, tens: 75, newest: 85, in_time: 0, four: 0}
+  - {place: 4, who: Kite, sum_of_all: 160, tenths: 50, tens: 40, newest: 0, in_time: 0, four: 70}

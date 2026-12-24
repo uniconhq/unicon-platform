@@ -1,0 +1,22 @@
+org: shortcode
+speed: 72
+contestants: [Gus, Hedda, Imre, Jana, Kester, Lotte]
+events:
+  - {at: "0d 2:30:00", who: Gus, submit: shelf-labels, program: letters.rb}
+  - {at: "0d 5:30:00", who: Hedda, submit: bus-gaps, program: short.rb}
+  - {at: "0d 9:30:00", who: Gus, submit: shelf-labels, program: next_label.rb}
+  - {at: "0d 14:20:00", who: Imre, submit: shelf-labels, program: star.py}
+  - {at: "0d 14:40:00", who: Jana, submit: shelf-labels, program: star.py}
+  - {at: "0d 22:30:00", who: Hedda, submit: shelf-labels, program: next_label.rb}
+  - {at: "1d 4:30:00", who: Imre, submit: bus-gaps, program: walrus.py}
+  - {at: "1d 10:30:00", who: Kester, submit: bus-gaps, program: sorted.cpp}
+  - {at: "1d 15:30:00", who: Imre, submit: bus-gaps, program: one_loop.py}
+  - {at: "1d 20:30:00", who: Gus, submit: shelf-labels, program: letters.rs}
+  - {at: "2d 3:30:00", who: Kester, submit: bus-gaps, program: short.rb}
+  - {at: "2d 9:30:00", who: Jana, submit: bus-gaps, program: three_lines.py}
+  - {at: "3d 0:30:00", who: Jana, submit: bus-gaps, program: short.rb}
+looks:
+  - {look: First day, at: "1d 0:00:00", leaderboard: shelf_leaderboard, as: everyone}
+  - {look: Final shelf labels, at: "3d 2:00:00", leaderboard: shelf_leaderboard, as: everyone}
+  - {look: Final bus gaps, at: "3d 2:00:00", leaderboard: bus_leaderboard, as: everyone}
+  - {look: Late bus gaps, at: "3d 2:00:00", leaderboard: late_leaderboard, as: everyone}

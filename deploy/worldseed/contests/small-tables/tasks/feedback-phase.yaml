@@ -1,0 +1,24 @@
+name: Feedback Phase
+workflow: mlarena/rerun@v1
+inputs:
+  code: {contestant: {label: Your notebook or script, max_size: 1MB}}
+  language: {contestant: {label: Kind, options: [ipynb, python], default: python}}
+  checker: checker/
+  time_limit: 10
+  memory_limit: 1024
+runs:
+  - {train: feedback/wheat/train.csv, test: feedback/wheat/test.csv, answer: feedback/wheat/labels.csv}
+  - {train: feedback/circuits/train.csv, test: feedback/circuits/test.csv, answer: feedback/circuits/labels.csv}
+  - {train: feedback/scaled/train.csv, test: feedback/scaled/test.csv, answer: feedback/scaled/labels.csv}
+scoring:
+  values:
+    score: "sum(all.value, missing: 0) / count(all)"
+  show:
+    always:
+      values: [score]
+      runs:
+        - {of: all, fields: [ended, verdict, value]}
+submissions: {max: 10, rate: {count: 1, per: 60}}
+environment:
+  python:
+    packages: ["numpy==2.5.5", "pandas==3.1.2", "scikit-learn==1.10.0"]

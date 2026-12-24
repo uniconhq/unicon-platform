@@ -1,0 +1,23 @@
+org: optilab
+speed: 4
+contestants:
+  - {name: Lanterns, members: [aisha, ben]}
+  - {name: Moonrakers, members: [chen, dana, eli]}
+  - {name: Night Owls, members: [farah, gita, hugo, ines]}
+  - {name: Paper Planes, members: [jon, kaya]}
+  - {name: Quiet Riders, members: [liam, mina]}
+events:
+  - {at: "0:40:00", who: Lanterns, submit: parcel-vans, parts: {1: small_best_paid.txt, 2: medium_best_paid.txt, 3: large_best_paid.txt}}
+  - {at: "1:10:00", who: Night Owls, submit: parcel-vans, parts: {1: small_in_order.txt, 2: medium_by_the_kilo.txt}}
+  - {at: "1:30:00", who: Moonrakers, submit: parcel-vans, parts: {3: large_by_the_kilo.txt}}
+  - {at: "2:00:00", who: Paper Planes, submit: parcel-vans, parts: {1: small_overloaded.txt}}
+  - {at: "2:50:00", who: Lanterns, submit: parcel-vans, parts: {3: large_in_order.txt}}
+  - {at: "3:10:00", who: Moonrakers, submit: parcel-vans, parts: {1: small_best_paid.txt, 2: medium_by_the_kilo.txt}}
+  - {at: "3:20:00", who: Paper Planes, submit: parcel-vans, parts: {2: medium_in_order.txt}}
+  - {at: "3:40:00", who: Night Owls, submit: parcel-vans, parts: {1: small_best_paid.txt, 2: medium_in_order.txt, 3: large_by_the_kilo.txt}}
+  - {at: "4:02:00", who: Lanterns, submit: parcel-vans, parts: {3: large_by_the_kilo.txt}}
+looks:
+  - {look: During, at: "2:30:00", leaderboard: standings, as: everyone}
+  - {look: Frozen, at: "3:55:00", leaderboard: standings, as: everyone}
+  - {look: Frozen to Moonrakers, at: "3:55:00", leaderboard: standings, as: Moonrakers}
+  - {look: Final, at: "4:25:00", leaderboard: standings, as: everyone}

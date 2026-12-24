@@ -1,0 +1,35 @@
+name: "Mission 7: Balloons"
+workflow: judgekit/detect@v1
+inputs:
+  code: {contestant: {label: Python or C++ code, max_size: 256KB}}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+scoring:
+  groups:
+    public_tests: {input: [samples/1.in]}
+    private_tests: {input: [tests/1.in, tests/2.in]}
+    evaluation_tests: {input: [tests/3.in, tests/4.in]}
+  values:
+    public_passed: sum(public_tests.score)
+    private_failed: count(private_tests, otherwise(private_tests.score, 0) < 1)
+    all_passed: sum(all.score)
+    tutor_grade: entered(0, 100)
+    grade: otherwise(tutor_grade, 100 * all_passed / count(all))
+  show:
+    always:
+      values: [public_passed, private_failed]
+      outputs: [log]
+      runs:
+        - {of: public_tests, fields: [input, answer, verdict, ended]}
+        - {of: private_tests, fields: [verdict]}
+    after_deadline:
+      values: [grade]
+      runs:
+        - {of: evaluation_tests, fields: [verdict, ended]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

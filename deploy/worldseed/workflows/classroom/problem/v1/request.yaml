@@ -1,0 +1,41 @@
+description: >-
+  One test of a homework problem: how tidy the student's code is, then what
+  the task's checker makes of its output.
+inputs:
+  code: {type: file, title: Solution}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Test input, help: What the solution reads at /data/input.}
+  answer: {type: file, title: Answer file}
+  checker: {type: folder, title: Checker}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: tidy
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.style/ }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      cpu_time_limit: 5
+      memory_limit: 128
+      data:
+        code: ${{ inputs.code }}
+  - id: judge
+    use: judgekit/special@v1
+    with:
+      code: ${{ inputs.code }}
+      language: ${{ inputs.language }}
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      checker: ${{ inputs.checker }}
+      time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+
+outputs:
+  style: {from: "${{ steps.tidy.style }}", title: Style}
+  verdict: {from: "${{ steps.judge.verdict }}", title: Verdict}
+  score: {from: "${{ steps.judge.score }}", title: Score}
+  ended: {from: "${{ steps.judge.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.judge.time_ms }}", title: Run time, unit: ms}
+  log: {from: "${{ steps.judge.log }}", title: Compile log}

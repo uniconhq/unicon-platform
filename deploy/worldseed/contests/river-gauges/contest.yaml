@@ -1,0 +1,50 @@
+name: River Gauges Challenge
+description: |
+  Write a program that fills in the missing readings of a river gauge. There are two rounds, each
+  open for five days, and we run your program on our machines in both.
+
+  The practice round has three series and up to 20 submissions. Its results come back at once,
+  and its leaderboard is open to everyone. The final round starts when the practice round closes.
+  It has four other series, at most 3 submissions each, and its results stay hidden until it
+  closes: until then its leaderboard shows no share or error for anyone who has submitted to it, and
+  no places for anybody.
+
+  Every submission has a share (the primary score, higher is better) and an error (the secondary
+  score, lower is better), as the statement says. On each round's leaderboard your submission
+  with the highest share counts, the earliest of them when several are equal, and its error goes
+  with it. Rank is by share, then by error; people equal in both share a place.
+
+  The final round decides the challenge. To qualify you need a share of at least 0.3 in some
+  submission of the practice round. Anyone may still submit to the final round, but those who did
+  not qualify are ranked after everyone who did. Within each of the two groups, someone who
+  submitted nothing to the final round comes last, with share 0 and error 50.
+start: "0:00:00"
+end: "10d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  ways:
+    - signup: {name: Everyone, approval: auto}
+tasks:
+  - {id: practice-round, closes: "5d 0:00:00"}
+  - {id: final-round, release_at: "5d 0:00:00", closes: "10d 0:00:00"}
+leaderboards:
+  practice:
+    title: Practice round
+    audience: {who: everyone, rows: all}
+    columns:
+      best: "highest(practice_round, by: practice_round.share)"
+      share: otherwise(best.share, 0)
+      error: otherwise(best.error, 50)
+    sort: [{share: desc}, {error: asc}]
+    display: [{share: {decimals: 3}}, {error: {decimals: 3}}]
+  final:
+    title: Final round
+    audience: {who: everyone, rows: all}
+    columns:
+      qualified: if(otherwise(max(practice_round.share), 0) >= 0.3, 1, 0)
+      best: "highest(final_round, by: final_round.share)"
+      share: otherwise(best.share, 0)
+      error: otherwise(best.error, 50)
+    sort: [{qualified: desc}, {share: desc}, {error: asc}]
+    display: [qualified, {share: {decimals: 3}}, {error: {decimals: 3}}]

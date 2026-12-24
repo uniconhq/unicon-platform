@@ -1,0 +1,104 @@
+working: ['Haru and Ivo both solve A, B and C, the last in minute 38 with one wrong submission before a right one:
+    600 points and 38 + 5 = 43 minutes, so they share first.', "Haru's wrong try at D costs nothing, as D is never
+    solved. Kiko's compile error and the wrong submission after the right one cost nothing either: 100 points in
+    58 minutes.", "Jun has 100 + 400 in minute 50 with one wrong submission: 55. Kiko's right B comes after the
+    end.", 'The site counts seconds; the time here is in whole minutes, so that two people can tie.']
+refused:
+- {at: 1:41:30, who: Kiko, task: shelf-labels, why: closed}
+submissions:
+- who: Haru
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Ivo
+  task: ticket-price
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Jun
+  task: ticket-price
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {solved: 0}
+- who: Jun
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Haru
+  task: shelf-labels
+  number: 1
+  runs: accepted x7
+  values: {solved: 1}
+- who: Ivo
+  task: shelf-labels
+  number: 1
+  runs: accepted x5, wrong_answer x2
+  values: {solved: 0}
+- who: Ivo
+  task: shelf-labels
+  number: 2
+  runs: accepted x7
+  values: {solved: 1}
+- who: Haru
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {solved: 0}
+- who: Ivo
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Haru
+  task: vending-machine
+  number: 2
+  runs: accepted x5
+  values: {solved: 1}
+- who: Jun
+  task: warehouse-robot
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Kiko
+  task: ticket-price
+  number: 1
+  runs: compile_error x6
+  values: {solved: 0}
+- who: Kiko
+  task: ticket-price
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Kiko
+  task: ticket-price
+  number: 3
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {solved: 0}
+- who: Haru
+  task: warehouse-robot
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2
+  values: {solved: 0}
+leaderboards:
+- look: During
+  at: 0:45:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Haru, points: 600, time: 43, wrong: 1, a: 100, b: 200, c: 300, d: 0}
+  - {place: 1, who: Ivo, points: 600, time: 43, wrong: 1, a: 100, b: 200, c: 300, d: 0}
+  - {place: 3, who: Jun, points: 100, time: 15, wrong: 1, a: 100, b: 0, c: 0, d: 0}
+  - {place: 4, who: Kiko, points: 0, time: 0, wrong: 0, a: 0, b: 0, c: 0, d: 0}
+  - {place: 4, who: Lena, points: 0, time: 0, wrong: 0, a: 0, b: 0, c: 0, d: 0}
+- look: Final
+  at: 1:45:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Haru, points: 600, time: 43, wrong: 1, a: 100, b: 200, c: 300, d: 0}
+  - {place: 1, who: Ivo, points: 600, time: 43, wrong: 1, a: 100, b: 200, c: 300, d: 0}
+  - {place: 3, who: Jun, points: 500, time: 55, wrong: 1, a: 100, b: 0, c: 0, d: 400}
+  - {place: 4, who: Kiko, points: 100, time: 58, wrong: 0, a: 100, b: 0, c: 0, d: 0}
+  - {place: 5, who: Lena, points: 0, time: 0, wrong: 0, a: 0, b: 0, c: 0, d: 0}

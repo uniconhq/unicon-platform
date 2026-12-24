@@ -1,0 +1,59 @@
+description: >-
+  A dealer deals cards, then two players each talk to a judge, who stops them
+  both when the game is over. The contestant plays on the right, and need not know
+  when to stop. The last step reads how everyone ended.
+inputs:
+  code: {type: file, title: Player}
+  seed: {type: file, title: Deal}
+
+steps:
+  - id: deal
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.deal/ }}"]
+      language: python
+      memory_limit: 64
+      data:
+        seed: ${{ inputs.seed }}
+  - id: left
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.left/ }}"]
+      language: python
+      memory_limit: 64
+  - id: judge
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.judge/ }}"]
+      language: python
+      cpu_time_limit: 3
+      memory_limit: 64
+      manifest: ${{ workflow.judge.yaml }}
+      stops_others: true
+      data:
+        cards: ${{ steps.deal.output }}
+  - id: right
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: python
+      memory_limit: 64
+  - id: report
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.report/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.report.yaml }}
+      data:
+        right: ${{ steps.right.facts }}
+        judge: ${{ steps.judge.output }}
+
+links:
+  - left <-> judge
+  - judge <-> right
+
+outputs:
+  won: {from: "${{ steps.judge.won }}", title: Rounds the contestant won}
+  stopped_by: {from: "${{ steps.right.stopped_by }}", title: Who stopped the contestant}
+  told: {from: "${{ steps.report.told }}", title: What the last step read}

@@ -1,0 +1,20 @@
+org: coding-academy
+speed: 150
+contestants: [Aiman, Bee, Chitra, Desmond, Elle, Farhan]
+events:
+  - {at: "1d 2:00:00", who: Aiman, submit: signal-lamps, program: pull_each.py}
+  - {at: "1d 10:00:00", who: Bee, submit: signal-lamps, program: changes.py}
+  - {at: "1d 20:00:00", who: Bee, submit: balloons, program: count.py}
+  - {at: "2d 6:00:00", who: Chitra, submit: balloons, program: streak.py}
+  - {at: "2d 14:00:00", who: Aiman, submit: balloons, program: count.cpp}
+  - {at: "2d 20:00:00", who: Desmond, submit: signal-lamps, program: changes.cpp}
+  - {at: "3d 6:00:00", who: Aiman, submit: signal-lamps, program: changes.py}
+  - {at: "4d 4:00:00", who: Chitra, submit: signal-lamps, program: changes.cpp}
+  - {at: "4d 18:00:00", who: Desmond, submit: balloons, program: count.py}
+  - {at: "5d 10:00:00", who: Bee, submit: balloons, program: streak.py}
+  - {at: "6d 2:00:00", who: Elle, submit: balloons, program: count.py}
+  # The idea was right and only one line wrong.
+  - {at: "6d 8:00:00", manager: enter, who: Chitra, task: balloons, number: 1, value: tutor_grade, mark: 60}
+looks:
+  - {look: Closed, at: "6d 6:00:00", leaderboard: experience, as: Farhan}
+  - {look: Final, at: "6d 14:00:00", leaderboard: experience, as: Farhan}

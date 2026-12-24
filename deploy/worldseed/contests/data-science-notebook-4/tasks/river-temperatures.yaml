@@ -1,0 +1,29 @@
+name: River Temperatures
+workflow: classroom/notebook@v1
+inputs:
+  notebook: {contestant: {label: Your notebook, max_size: 5MB}}
+runs:
+  - {test: tests/means_whole_days.py}
+  - {test: tests/means_part_day.py}
+  - {test: tests/spell_example.py}
+  - {test: tests/spell_edges.py}
+scoring:
+  groups:
+    question_1: {test: [tests/means_whole_days.py, tests/means_part_day.py]}
+    question_2: {test: [tests/spell_example.py, tests/spell_edges.py]}
+    shown_tests: {test: [tests/means_whole_days.py, tests/spell_example.py]}
+    hidden_tests: {test: [tests/means_part_day.py, tests/spell_edges.py]}
+  values:
+    means: 2 * sum(question_1.score)
+    spell: 3 * min(question_2.score)
+    tests: means + spell
+    written: entered(0, 3)
+  show:
+    always:
+      runs:
+        - {of: shown_tests, fields: [verdict, ended]}
+    after_release:
+      values: [means, spell, tests, written]
+      runs:
+        - {of: hidden_tests, fields: [verdict, ended]}
+submissions: {max: 100, rate: {count: 1, per: 30}}

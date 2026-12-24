@@ -1,0 +1,33 @@
+name: Parcel Vans
+workflow: optilab/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your loadings
+      max_size: 100KB
+      parts:
+        - {title: Small depot}
+        - {title: Medium depot}
+        - {title: Large depot}
+  checker: checker/
+runs:
+  - {input: depots/small.txt, answer: depots/small.note.txt, submitted: 1}
+  - {input: depots/medium.txt, answer: depots/medium.note.txt, submitted: 2}
+  - {input: depots/large.txt, answer: depots/large.note.txt, submitted: 3}
+scoring:
+  groups:
+    small_depot: {input: depots/small.txt}
+    medium_depot: {input: depots/medium.txt}
+    large_depot: {input: depots/large.txt}
+  values:
+    small: "max(small_depot.value, where: small_depot.verdict == \"valid\")"
+    medium: "max(medium_depot.value, where: medium_depot.verdict == \"valid\")"
+    large: "max(large_depot.value, where: large_depot.verdict == \"valid\")"
+    lightning_points: entered(0, 100)
+    final_points: entered(0, 100)
+  show:
+    always:
+      values: [small, medium, large, lightning_points, final_points]
+      runs:
+        - {of: all, fields: [verdict]}
+submissions: {max: 500, rate: {count: 2, per: 60}}

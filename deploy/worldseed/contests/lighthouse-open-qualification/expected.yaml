@@ -1,0 +1,92 @@
+working: ["Nadia's 50 points are complete in minute 70 with one try that failed the visible set, 70 + 4 = 74. Priya's
+    are complete in minute 74 with none, so they share first.", "Otis's first Mirror Numbers passes both sets, but
+    the later one passes only the visible set and is the one that may earn the hidden points: 7, and the first sets
+    the time.", "Nadia's two submissions that passed the visible set show in the final time: during the round minute
+    40 counts, at the end minute 70.", "Quinn's only submission in time fails the visible set, and the right one
+    is late."]
+refused:
+- {at: 3:01:30, who: Quinn, task: gift-pairs, why: closed}
+submissions:
+- who: Nadia
+  task: mirror-numbers
+  number: 1
+  runs: wrong_answer x3
+  values: {visible: 0, hidden: 0}
+- who: Nadia
+  task: mirror-numbers
+  number: 2
+  runs: accepted x2, time_limit
+  values: {visible: 7, hidden: 0}
+- who: Otis
+  task: mirror-numbers
+  number: 1
+  runs: accepted x3
+  values: {visible: 7, hidden: 13}
+- who: Priya
+  task: gift-pairs
+  number: 1
+  runs: accepted x3
+  values: {visible: 10, hidden: 20}
+- who: Nadia
+  task: gift-pairs
+  number: 1
+  runs: accepted x3
+  values: {visible: 10, hidden: 20}
+- who: Otis
+  task: mirror-numbers
+  number: 2
+  runs: accepted x2, time_limit
+  values: {visible: 7, hidden: 0}
+- who: Otis
+  task: gift-pairs
+  number: 1
+  runs: accepted x2, time_limit
+  values: {visible: 10, hidden: 0}
+- who: Nadia
+  task: mirror-numbers
+  number: 3
+  runs: accepted x3
+  values: {visible: 7, hidden: 13}
+- who: Priya
+  task: mirror-numbers
+  number: 1
+  runs: accepted x3
+  values: {visible: 7, hidden: 13}
+- who: Quinn
+  task: gift-pairs
+  number: 1
+  runs: wrong_answer x3
+  values: {visible: 0, hidden: 0}
+- who: Rafael
+  task: gift-pairs
+  number: 1
+  runs: accepted x2, time_limit
+  values: {visible: 10, hidden: 0}
+- who: Rafael
+  task: mirror-numbers
+  number: 1
+  runs: accepted x2, time_limit
+  values: {visible: 7, hidden: 0}
+leaderboards:
+- look: During
+  at: 1:30:00
+  leaderboard: visible_sets
+  as: everyone
+  rows:
+  - {place: 1, who: Nadia, points: 17, time: 44, wrong: 1, m: 7, g: 10}
+  - {place: 2, who: Otis, points: 17, time: 65, wrong: 0, m: 7, g: 10}
+  - {place: 3, who: Priya, points: 17, time: 74, wrong: 0, m: 7, g: 10}
+  - {place: 4, who: Quinn, points: 0, time: 0, wrong: 0, m: 0, g: 0}
+  - {place: 4, who: Rafael, points: 0, time: 0, wrong: 0, m: 0, g: 0}
+  - {place: 4, who: Sana, points: 0, time: 0, wrong: 0, m: 0, g: 0}
+- look: Final
+  at: 3:10:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Nadia, points: 50, time: 74, wrong: 1, m: 20, g: 30}
+  - {place: 1, who: Priya, points: 50, time: 74, wrong: 0, m: 20, g: 30}
+  - {place: 3, who: Otis, points: 17, time: 65, wrong: 0, m: 7, g: 10}
+  - {place: 4, who: Rafael, points: 17, time: 175, wrong: 0, m: 7, g: 10}
+  - {place: 5, who: Quinn, points: 0, time: 0, wrong: 0, m: 0, g: 0}
+  - {place: 5, who: Sana, points: 0, time: 0, wrong: 0, m: 0, g: 0}

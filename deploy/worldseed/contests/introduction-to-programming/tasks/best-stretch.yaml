@@ -1,0 +1,25 @@
+name: "Practical: Best Stretch"
+workflow: classroom/homework@v1
+inputs:
+  code: {contestant: {label: Your program, max_size: 64KB}}
+  checker: checker/
+runs:
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    no_losses: {input: [tests/1.in, tests/2.in]}
+    short: {input: [tests/1.in, tests/3.in, tests/4.in]}
+  values:
+    marks: 20 * min(no_losses.score) + 30 * min(short.score) + 50 * min(all.score)
+    review: entered(0, 1)
+  show:
+    always:
+      values: [marks]
+      outputs: [style]
+    after_release:
+      values: [review]
+submissions: {max: 10, rate: {count: 1, per: 30}}

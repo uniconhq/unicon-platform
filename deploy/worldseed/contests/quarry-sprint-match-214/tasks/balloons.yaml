@@ -1,0 +1,29 @@
+name: Balloons
+workflow: judgekit/classic@v1
+inputs:
+  code: {contestant: {label: Your solution, max_size: 128KB}}
+  language: {contestant: {options: [cpp, java, csharp, python, ruby], default: cpp}}
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+scoring:
+  groups:
+    sample: {input: samples/1.in}
+  values:
+    solved: min(all.score)
+    challenges: "entered(at_least: -500, at_most: 2000)"
+  show:
+    always:
+      outputs: [log, compiled]
+      runs:
+        - {of: sample, fields: [input, answer]}
+    after_deadline:
+      values: [solved, challenges]
+      runs:
+        - {of: all, fields: [input, answer, verdict, ended]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

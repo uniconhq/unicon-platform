@@ -1,0 +1,47 @@
+org: testbench
+problems: {three-layers: layers, together: layers, same-expression: layers, digits: layers}
+# Every program has the packages of whoever wrote it: the contestant's, the task's checker and anything built with the
+# contestant's code have the task's, and a workflow's own program has that workflow's. The three contests in contests/
+# try the rules of scoring, leaderboards, showing results, teams and late work; pairs.yaml lists what covers what.
+cases:
+  # A workflow in a workflow, each with packages of its own
+  - case: Three versions of one package in one grading
+    task: three-layers
+    program: version.py
+    language: python
+    expect: {compiled: true, runs: accepted, values: {score: 1, outer_has: 25, outer_finds: 0, inner_has: 24, inner_finds: 0}}
+    only_on_site: it needs three versions of one package at once
+  - case: A program that wants what only its workflow asked for
+    task: three-layers
+    program: borrows.py
+    language: python
+    expect: {compiled: true, runs: crashed, values: {score: 0, outer_has: 25, inner_has: 24}}
+    only_on_site: it needs three versions of one package at once
+  - case: A Ruby program between two Python programs with packages
+    task: three-layers
+    without: [environment]
+    program: version.rb
+    language: ruby
+    expect: {compiled: true, runs: accepted, values: {score: 1, outer_has: 25, outer_finds: 0, inner_has: 24, inner_finds: 0}}
+    only_on_site: it needs two versions of one package at once
+  - case: A harness built with the contestant's file has the task's packages
+    task: together
+    program: solution.py
+    expect: {compiled: true, runs: finished, values: {harness_has: 26, contestant_has: 26}}
+    only_on_site: it needs two versions of one package at once
+  # The task's checker, three workflows down, has the task's packages
+  - {case: "A checker with sympy judges a C++ program, right", task: same-expression, program: expands.cpp, language: cpp, expect: {compiled: true, runs: accepted, values: {score: 1}}}
+  - {case: "A checker with sympy judges a C++ program, wrong", task: same-expression, program: slips.cpp, language: cpp, expect: {compiled: true, runs: wrong_answer, values: {score: 0}}}
+  - {case: "A checker with sympy judges a C++ program with Boost", task: same-expression, set: {environment: {python: {packages: [sympy]}, cpp: {conda: [libboost-headers]}}}, program: expands_with_boost.cpp, language: cpp, expect: {compiled: true, runs: accepted, values: {score: 1}}}
+  - {case: "A C++ program with Boost, which the task did not ask for", task: same-expression, program: expands_with_boost.cpp, language: cpp, expect: {compiled: false, runs: compile_error, values: {score: 0}}, only_on_site: this computer has no Boost either way}
+  # One task, a library for each language, and a value's program with numpy. The second test's answer is wrong on purpose.
+  # R's gmp is built for R 4.5 and not yet for 4.6, so asking for it brings the older R.
+  - {case: "numpy in Python, beside other languages' libraries", task: digits, program: digits.py, language: python, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: 0.5}}}
+  - {case: "numpy in a notebook, beside other languages' libraries", task: digits, program: digits.ipynb, language: ipynb, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: 0.5}}}
+  - {case: "gmp in R, beside other languages' libraries", task: digits, program: digits.R, language: r, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: 0.5}}}
+  - {case: "Guava in Java, beside other languages' libraries", task: digits, program: Digits.java, language: java, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: 0.5}}}
+  - {case: "Guava in Kotlin, beside other languages' libraries", task: digits, program: digits.kt, language: kotlin, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: 0.5}}}
+  # The value then has no number, and the rest of the score stands.
+  - {case: "A value's program with numpy, which nobody asked for", task: digits, without: [environment.python], program: digits_plain.py, language: python, expect: {compiled: true, runs: "accepted, wrong_answer", values: {score: 1, spread: null}}, only_on_site: this computer has numpy either way}
+  # A pair that cannot be
+  - {case: Someone's best submission by a mark a manager enters, contest: crossed-rules, tasks: [sum-of-tests, subtasks, weighted, by-program, by-reader, losses], set: {leaderboards.best.columns.reader: "otherwise(max(by_reader.total), 0)"}, refused: {at: leaderboards.best.columns, says: [manager]}}

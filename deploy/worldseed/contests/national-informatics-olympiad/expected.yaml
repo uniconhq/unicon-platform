@@ -1,0 +1,99 @@
+working: ["Aisha's total.py is right only when no day lost money (20) and every_pair.py only when n is small (30),
+    so best-stretch is 50 although neither submission got more than 30.", 'Ben and Chen send the same programs in
+    the other order, so they share a rank.', 'At most half of the contestants get a medal, gold to silver to bronze
+    1:2:3; of five, one gold and one silver, and the tie on silver gives both one.']
+refused:
+- {at: 5:01:00, who: Dana, task: best-stretch, why: closed}
+submissions:
+- who: Aisha
+  task: best-stretch
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x3
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Ben
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Dana
+  task: best-stretch
+  number: 1
+  runs: accepted x4, wrong_answer, accepted
+  values: {s1: 1, s2: 0, s3: 0, total: 20}
+- who: Aisha
+  task: best-stretch
+  number: 2
+  runs: accepted x2, time_limit, accepted x2, time_limit
+  values: {s1: 0, s2: 1, s3: 0, total: 30}
+- who: Ben
+  task: expedition-pack
+  number: 1
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+- who: Chen
+  task: expedition-pack
+  number: 1
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {s1: 0.2, s2: 1, total: 68}
+- who: Ben
+  task: expedition-pack
+  number: 2
+  runs: accepted x2, wrong_answer, accepted x2
+  values: {s1: 0.2, s2: 1, total: 68}
+- who: Chen
+  task: expedition-pack
+  number: 2
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+- who: Dana
+  task: expedition-pack
+  number: 1
+  runs: wrong_answer x5
+  values: {s1: 0, s2: 0, total: 0}
+- who: Chen
+  task: best-stretch
+  number: 1
+  runs: accepted x6
+  values: {s1: 1, s2: 1, s3: 1, total: 100}
+- who: Dana
+  task: best-stretch
+  number: 2
+  runs: crashed x6
+  values: {s1: 0, s2: 0, s3: 0, total: 0}
+- who: Aisha
+  task: expedition-pack
+  number: 1
+  runs: accepted x5
+  values: {s1: 1, s2: 1, total: 100}
+- who: Dana
+  task: expedition-pack
+  number: 2
+  runs: wrong_answer x2, accepted, wrong_answer x2
+  values: {s1: 0.75, s2: 0.54, total: 62.4}
+leaderboards:
+- look: Halfway
+  at: 2:20:00
+  leaderboard: ranking
+  as: organisers
+  rows:
+  - {place: 1, who: Ben, stretch: 100, pack: 90, total: 190}
+  - {place: 2, who: Chen, stretch: 0, pack: 68, total: 68}
+  - {place: 3, who: Aisha, stretch: 50, pack: 0, total: 50}
+  - {place: 4, who: Dana, stretch: 20, pack: 0, total: 20}
+  - {place: 5, who: Emil, stretch: 0, pack: 0, total: 0}
+- look: Halfway to Aisha
+  at: 2:20:00
+  leaderboard: my_scores
+  as: Aisha
+  rows:
+  - {place: null, who: Aisha, stretch: 50, pack: 0, total: 50}
+- look: Final
+  at: 5:40:00
+  leaderboard: ranking
+  as: everyone
+  rows:
+  - {place: 1, who: Ben, stretch: 100, pack: 90, total: 190}
+  - {place: 1, who: Chen, stretch: 100, pack: 90, total: 190}
+  - {place: 3, who: Aisha, stretch: 50, pack: 100, total: 150}
+  - {place: 4, who: Dana, stretch: 20, pack: 62.4, total: 82.4}
+  - {place: 5, who: Emil, stretch: 0, pack: 0, total: 0}

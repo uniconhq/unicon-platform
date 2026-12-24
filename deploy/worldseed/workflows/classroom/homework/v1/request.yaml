@@ -1,0 +1,27 @@
+description: >-
+  Every module's homework runs the same way: Python, 2 seconds and 256 MB,
+  through classroom/problem@v1.
+inputs:
+  code: {type: file, title: Solution}
+  input: {type: file, title: Test input}
+  answer: {type: file, title: Answer file}
+  checker: {type: folder, title: Checker}
+
+steps:
+  - id: problem
+    use: classroom/problem@v1
+    with:
+      code: ${{ inputs.code }}
+      language: python
+      input: ${{ inputs.input }}
+      answer: ${{ inputs.answer }}
+      checker: ${{ inputs.checker }}
+      time_limit: 2
+      memory_limit: 256
+
+outputs:
+  style: {from: "${{ steps.problem.style }}", title: Style}
+  verdict: {from: "${{ steps.problem.verdict }}", title: Verdict}
+  score: {from: "${{ steps.problem.score }}", title: Score}
+  ended: {from: "${{ steps.problem.ended }}", title: How it ended}
+  log: {from: "${{ steps.problem.log }}", title: Compile log}

@@ -1,0 +1,75 @@
+working: ["Unicon has no best over all contestants, so a manager types it in after the close: Ben's Majority with 12
+    gates beats ours with 18. Nobody beats 10 for Adder or 11 for Two of four, and Emil's better set comes after
+    the close.", "Before that Ben's Majority scores 100 x 18 / 12 = 150. After it Chen's, with 18 gates, falls from
+    100 to 66.67.", "Ben's Adder uses OR where it needs exclusive or, so it is wrong and scores 0; Ben left Two
+    of four out.", "Dana gets Chen's three circuits in two submissions, the second with a worse Majority, so both
+    total (66.67 + 76.92 + 100) / 3 = 81.20.", 'Aisha keeps Adder with 10 gates and Two of four from the first submission,
+    and Majority with 25 from the second: (48 + 100 + 47.83) / 3 = 65.28.']
+refused:
+- {at: 6d 2:00:00, who: Emil, task: small-circuits, why: closed}
+submissions:
+- who: Emil
+  task: small-circuits
+  number: 1
+  runs: valid x3
+  values: {majority_size: 53, adder_size: 46, two_of_four_size: 21, majority_points: 22.641509, adder_points: 
+      21.73913, two_of_four_points: 52.380952, total: 32.253864}
+- who: Aisha
+  task: small-circuits
+  number: 1
+  runs: valid x3
+  values: {majority_size: 53, adder_size: 10, two_of_four_size: 23, majority_points: 22.641509, adder_points: 
+      100, two_of_four_points: 47.826087, total: 56.822532}
+- who: Chen
+  task: small-circuits
+  number: 1
+  runs: valid x3
+  values: {majority_size: 18, adder_size: 13, two_of_four_size: 11, majority_points: 66.666667, adder_points: 
+      76.923077, two_of_four_points: 100, total: 81.196581}
+- who: Dana
+  task: small-circuits
+  number: 1
+  runs: valid, skipped, valid
+  values: {majority_size: 18, adder_size: null, two_of_four_size: 11, majority_points: 66.666667, adder_points: 
+      0, two_of_four_points: 100, total: 55.555556}
+- who: Ben
+  task: small-circuits
+  number: 1
+  runs: valid, invalid, skipped
+  values: {majority_size: 12, adder_size: null, two_of_four_size: null, majority_points: 100, adder_points: 0, 
+      two_of_four_points: 0, total: 33.333333}
+- who: Aisha
+  task: small-circuits
+  number: 2
+  runs: valid x2, skipped
+  values: {majority_size: 25, adder_size: 13, two_of_four_size: null, majority_points: 48, adder_points: 
+      76.923077, two_of_four_points: 0, total: 41.641026}
+- who: Dana
+  task: small-circuits
+  number: 2
+  runs: valid x2, skipped
+  values: {majority_size: 25, adder_size: 13, two_of_four_size: null, majority_points: 48, adder_points: 
+      76.923077, two_of_four_points: 0, total: 41.641026}
+leaderboards:
+- look: Fourth day
+  at: 4d 0:00:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Chen, total: 92.307692, majority: 100, adder: 76.923077, two_of_four: 100}
+  - {place: 2, who: Dana, total: 66.666667, majority: 100, adder: 0, two_of_four: 100}
+  - {place: 3, who: Aisha, total: 60.596117, majority: 33.962264, adder: 100, two_of_four: 47.826087}
+  - {place: 4, who: Ben, total: 50, majority: 150, adder: 0, two_of_four: 0}
+  - {place: 5, who: Emil, total: 36.027449, majority: 33.962264, adder: 21.73913, two_of_four: 52.380952}
+  - {place: 6, who: Farah, total: 0, majority: 0, adder: 0, two_of_four: 0}
+- look: Final
+  at: 6d 14:00:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Chen, total: 81.196581, majority: 66.666667, adder: 76.923077, two_of_four: 100}
+  - {place: 1, who: Dana, total: 81.196581, majority: 66.666667, adder: 76.923077, two_of_four: 100}
+  - {place: 3, who: Aisha, total: 65.275362, majority: 48, adder: 100, two_of_four: 47.826087}
+  - {place: 4, who: Ben, total: 33.333333, majority: 100, adder: 0, two_of_four: 0}
+  - {place: 5, who: Emil, total: 32.253864, majority: 22.641509, adder: 21.73913, two_of_four: 52.380952}
+  - {place: 6, who: Farah, total: 0, majority: 0, adder: 0, two_of_four: 0}

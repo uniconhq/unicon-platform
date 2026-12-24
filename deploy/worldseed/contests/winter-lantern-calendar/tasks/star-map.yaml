@@ -1,0 +1,27 @@
+name: Star Map
+workflow: judgekit/upload@v1
+inputs:
+  submitted:
+    contestant:
+      label: Your answers
+      max_size: 1KB
+      parts:
+        - {title: Part one}
+        - {title: Part two}
+  checker: checker/
+  input: public/input.txt
+runs:
+  - {answer: answers/one.txt, submitted: 1}
+  - {answer: answers/two.txt, submitted: 2}
+scoring:
+  groups:
+    part_one: {submitted: 1}
+    part_two: {submitted: 2}
+  values:
+    # A part not sent has no score.
+    one: otherwise(first(part_one).score, 0)
+    two: otherwise(first(part_two).score, 0)
+  show:
+    always:
+      values: [one, two]
+submissions: {max: 50, rate: {count: 1, per: 30}}

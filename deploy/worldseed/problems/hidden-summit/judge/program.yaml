@@ -1,0 +1,2 @@
+values:
+  verdict: {type: outcome, outcomes: {accepted: green, wrong_answer: red}}

@@ -1,0 +1,41 @@
+name: Best Stretch
+workflow: classroom/problem@v1
+inputs:
+  code: {contestant: {label: Your source file, max_size: 1MB}}
+  language: {contestant: {options: [python, java, cpp], default: java}}
+  checker: checker/
+  time_limit: 2
+  memory_limit: 768
+runs:
+  - {input: samples/1.in, answer: samples/1.ans}
+  - {input: tests/1.in, answer: tests/1.ans}
+  - {input: tests/2.in, answer: tests/2.ans}
+  - {input: tests/3.in, answer: tests/3.ans}
+  - {input: tests/4.in, answer: tests/4.ans}
+  - {input: tests/5.in, answer: tests/5.ans}
+scoring:
+  groups:
+    example: {input: samples/1.in}
+    seen_at_once: {input: [tests/1.in, tests/3.in]}
+    seen_after_closing: {input: [tests/2.in, tests/4.in]}
+    seen_with_grades: {input: tests/5.in}
+  values:
+    style_points: 10 * max(example.style)
+    test_points: 12 * (sum(seen_at_once.score) + sum(seen_after_closing.score) + sum(seen_with_grades.score))
+    automatic: style_points + test_points
+    by_hand: entered(0, 30)
+  show:
+    always:
+      values: [style_points]
+      outputs: [log]
+      runs:
+        - {of: example, fields: [input, answer, verdict]}
+        - {of: seen_at_once, fields: [verdict, ended]}
+    after_deadline:
+      runs:
+        - {of: seen_after_closing, fields: [verdict, ended]}
+    after_release:
+      values: [test_points, automatic, by_hand]
+      runs:
+        - {of: seen_with_grades, fields: [verdict, ended]}
+submissions: {max: 100, rate: {count: 1, per: 30}}

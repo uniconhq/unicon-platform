@@ -1,0 +1,46 @@
+name: Frostbite Cup 2026, Round 1
+description: |
+  Two hours, two problems, everyone on their own. No program is handed in: you run your own on your
+  own computer and upload what it printed. Snack Budget is worth 30 points and Wall Painting 70.
+
+  Each problem has two pages. The practice page is open for the whole round: it has the problem, a
+  small input and its right output, and tells you at once whether your upload is right, as often as
+  you like. It is worth nothing. The problem's own page has the full input and is open for six
+  minutes only, in which you download the input, run your program and upload the output. You may
+  upload once, and the output is right only when every case in it is: all of the points or none.
+
+  The six minutes are the same for everybody, since the site cannot start a clock of your own when
+  you open the input. Snack Budget is open from 1:00 to 1:06 after the start, and Wall Painting from
+  1:30 to 1:36. Uploads outside those minutes and second uploads are refused.
+
+  Nobody learns whether a full output was right until the round is over and the judges release the
+  results. Until then the scoreboard has a dash for everyone who has uploaded a full output, and 0 for
+  everyone who has not. Rank is then by points, and equal points by time: the minute of your last right upload to
+  a full input, counted from the start and rounded down, the earlier the better. Without a right
+  upload the time is 0. The same points and time share a place.
+start: "0:00:00"
+end: "2:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-14d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: snack-budget-practice}
+  - {id: wall-painting-practice}
+  - {id: snack-budget, release_at: "1:00:00", closes: "1:06:00"}
+  - {id: wall-painting, release_at: "1:30:00", closes: "1:36:00"}
+leaderboards:
+  scoreboard:
+    title: Scoreboard
+    audience: {who: everyone, rows: all}
+    columns:
+      snacks_win: first(snack_budget, snack_budget.solved == 1)
+      snacks: if(snacks_win, 30, 0)
+      walls_win: first(wall_painting, wall_painting.solved == 1)
+      walls: if(walls_win, 70, 0)
+      points: snacks + walls
+      time: max(if(snacks_win, floor(snacks_win.seconds / 60), 0), if(walls_win, floor(walls_win.seconds / 60), 0))
+    sort: [{points: desc}, {time: asc}]
+    display: [points, time, snacks, walls]

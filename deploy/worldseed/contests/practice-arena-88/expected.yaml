@@ -1,0 +1,104 @@
+working: ['Zane leads the round with three solved in 6 + 20 + 70 = 96 minutes. The added input breaks their Square
+    Plaza, and with no other they keep two in 6 + 70 = 76.', "Chloe's first Square Plaza breaks too, and the second,
+    which nobody needed during the round, now counts with 10 minutes for the first: 100 + 10 = 110 instead of 90.",
+  "Boris: 15 + 10 for one wrong try, and 51, is 76, level with Zane at the end. Boris's Hidden Summit is late.",
+  'The site has no open hacking, so the judges add the test themselves and it judges every submission again.']
+refused:
+- {at: 2:01:30, who: Boris, task: hidden-summit, why: closed}
+submissions:
+- who: Zane
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Amara
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Boris
+  task: balloons
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {solved: 0}
+- who: Boris
+  task: balloons
+  number: 2
+  runs: accepted x5
+  values: {solved: 1}
+- who: Zane
+  task: square-plaza
+  number: 1
+  runs: accepted x4, wrong_answer
+  values: {solved: 0}
+- who: Amara
+  task: square-plaza
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Amara
+  task: hidden-summit
+  number: 1
+  runs: accepted x4, wrong_answer x2
+  values: {solved: 0}
+- who: Boris
+  task: square-plaza
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+- who: Amara
+  task: hidden-summit
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Zane
+  task: hidden-summit
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Chloe
+  task: square-plaza
+  number: 1
+  runs: accepted x4, wrong_answer
+  values: {solved: 0}
+- who: Chloe
+  task: square-plaza
+  number: 2
+  runs: accepted x5
+  values: {solved: 1}
+- who: Chloe
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1}
+leaderboards:
+- look: End of the round
+  at: 2:05:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Zane, solved: 3, penalty: 96, a_tries: 0, a_time: 6, b_tries: 0, b_time: 20, c_tries: 0, 
+      c_time: 70}
+  - {place: 2, who: Amara, solved: 3, penalty: 102, a_tries: 0, a_time: 7, b_tries: 0, b_time: 25, c_tries: 1, 
+      c_time: 70}
+  - {place: 3, who: Boris, solved: 2, penalty: 76, a_tries: 1, a_time: 25, b_tries: 0, b_time: 51, c_tries: 0, 
+      c_time: 0}
+  - {place: 4, who: Chloe, solved: 2, penalty: 195, a_tries: 0, a_time: 105, b_tries: 0, b_time: 90, c_tries: 
+      0, c_time: 0}
+  - {place: 5, who: Dario, solved: 0, penalty: 0, a_tries: 0, a_time: 0, b_tries: 0, b_time: 0, c_tries: 0, 
+      c_time: 0}
+- look: Final
+  at: 2:35:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Amara, solved: 3, penalty: 102, a_tries: 0, a_time: 7, b_tries: 0, b_time: 25, c_tries: 1, 
+      c_time: 70}
+  - {place: 2, who: Boris, solved: 2, penalty: 76, a_tries: 1, a_time: 25, b_tries: 0, b_time: 51, c_tries: 0, 
+      c_time: 0}
+  - {place: 2, who: Zane, solved: 2, penalty: 76, a_tries: 0, a_time: 6, b_tries: 0, b_time: 0, c_tries: 0, 
+      c_time: 70}
+  - {place: 4, who: Chloe, solved: 2, penalty: 215, a_tries: 0, a_time: 105, b_tries: 1, b_time: 110, c_tries: 
+      0, c_time: 0}
+  - {place: 5, who: Dario, solved: 0, penalty: 0, a_tries: 0, a_time: 0, b_tries: 0, b_time: 0, c_tries: 0, 
+      c_time: 0}

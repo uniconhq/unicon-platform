@@ -1,0 +1,76 @@
+working: ["Aisha's best in public is logistic.csv, but softened.csv is best in private and counts, level with Dana's
+    same file.", "Aisha's fourth comes 18 hours after the first of the three before it, so it is refused although
+    it is another day.", Ben's later yes-or-no file is far worse and changes nothing. Emil's first file gives 
+    percentages and is invalid; the last is after the end.]
+refused:
+- {at: 5d 3:00:00, who: Aisha, task: village-pumps, why: too soon}
+- {at: 10d 2:00:00, who: Emil, task: village-pumps, why: closed}
+submissions:
+- who: Ben
+  task: village-pumps
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 0.656724, private: 0.669757}
+- who: Emil
+  task: village-pumps
+  number: 1
+  runs: invalid x2
+  values: {file: invalid, public: null, private: null}
+- who: Chen
+  task: village-pumps
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 0.595682, private: 0.679057}
+- who: Aisha
+  task: village-pumps
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 0.595682, private: 0.679057}
+- who: Aisha
+  task: village-pumps
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 0.609157, private: 0.723461}
+- who: Aisha
+  task: village-pumps
+  number: 3
+  runs: valid x2
+  values: {file: valid, public: 0.6012, private: 0.661134}
+- who: Emil
+  task: village-pumps
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 0.797065, private: 0.913526}
+- who: Ben
+  task: village-pumps
+  number: 2
+  runs: valid x2
+  values: {file: valid, public: 6.21698, private: 5.871593}
+- who: Dana
+  task: village-pumps
+  number: 1
+  runs: valid x2
+  values: {file: valid, public: 0.6012, private: 0.661134}
+leaderboards:
+- look: Public
+  at: 9d 0:00:00
+  leaderboard: public_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, public: 0.595682}
+  - {place: 1, who: Chen, public: 0.595682}
+  - {place: 3, who: Dana, public: 0.6012}
+  - {place: 4, who: Ben, public: 0.656724}
+  - {place: 5, who: Emil, public: 0.797065}
+  - {place: null, who: Farah, public: null}
+- look: Final
+  at: 10d 14:00:00
+  leaderboard: private_leaderboard
+  as: everyone
+  rows:
+  - {place: 1, who: Aisha, private: 0.661134}
+  - {place: 1, who: Dana, private: 0.661134}
+  - {place: 3, who: Ben, private: 0.669757}
+  - {place: 4, who: Chen, private: 0.679057}
+  - {place: 5, who: Emil, private: 0.913526}
+  - {place: null, who: Farah, private: null}

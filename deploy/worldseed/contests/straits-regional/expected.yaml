@@ -1,0 +1,159 @@
+working: ['Kestrel: 12 + (70 + 20 for the greedy try) + 150 = 252. Heron: 20 + 82 + 150 = 252, the compile error
+    free. Same last minute, so they share first.', "Osprey and Magpie both have 2 solved and 130 minutes in the
+    frozen standings; Magpie's last solve, minute 80, is before Osprey's, minute 100.", "Osprey solves the third
+    in minute 299 after one rejected try: 130 + 299 + 20 = 449. Magpie's right answer 30 seconds after the end is
+    refused.", 'Robin solves the first in minute 270 after two rejected tries: 310. Wren never submits and comes
+    last.']
+refused:
+- {at: 5:00:30, who: Magpie, task: warehouse-robot, why: closed}
+submissions:
+- who: Kestrel
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Heron
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Robin
+  task: balloons
+  number: 1
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {solved: 0, reply: wrong answer}
+- who: Osprey
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Kestrel
+  task: vending-machine
+  number: 1
+  runs: accepted, wrong_answer, accepted, wrong_answer x2
+  values: {solved: 0, reply: wrong answer}
+- who: Magpie
+  task: balloons
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Robin
+  task: balloons
+  number: 2
+  runs: time_limit x5
+  values: {solved: 0, reply: time_limit}
+- who: Heron
+  task: vending-machine
+  number: 1
+  runs: compile_error x5
+  values: {solved: 0, reply: compile error}
+- who: Kestrel
+  task: vending-machine
+  number: 2
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Magpie
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Heron
+  task: vending-machine
+  number: 2
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Osprey
+  task: vending-machine
+  number: 1
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Heron
+  task: warehouse-robot
+  number: 1
+  runs: accepted x6
+  values: {solved: 1, reply: correct}
+- who: Kestrel
+  task: warehouse-robot
+  number: 1
+  runs: accepted x6
+  values: {solved: 1, reply: correct}
+- who: Kestrel
+  task: balloons
+  number: 2
+  runs: wrong_answer, accepted x2, wrong_answer x2
+  values: {solved: 0, reply: wrong answer}
+- who: Osprey
+  task: warehouse-robot
+  number: 1
+  runs: accepted x3, wrong_answer, accepted x2
+  values: {solved: 0, reply: wrong answer}
+- who: Robin
+  task: balloons
+  number: 3
+  runs: accepted x5
+  values: {solved: 1, reply: correct}
+- who: Magpie
+  task: warehouse-robot
+  number: 1
+  runs: accepted, crashed, accepted, wrong_answer, accepted x2
+  values: {solved: 0, reply: crashed}
+- who: Osprey
+  task: warehouse-robot
+  number: 2
+  runs: accepted x6
+  values: {solved: 1, reply: correct}
+leaderboards:
+- look: During
+  at: 3:00:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Heron, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 20, b_tries: 0, 
+      b_time: 82, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 1, who: Kestrel, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 12, b_tries: 1, 
+      b_time: 90, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 3, who: Magpie, solved: 2, penalty: 130, last_solve: 80, a_tries: 0, a_time: 50, b_tries: 0, 
+      b_time: 80, c_tries: 0, c_time: 0, frozen: null}
+  - {place: 4, who: Osprey, solved: 2, penalty: 130, last_solve: 100, a_tries: 0, a_time: 30, b_tries: 0, 
+      b_time: 100, c_tries: 0, c_time: 0, frozen: null}
+  - {place: 5, who: Robin, solved: 0, penalty: 0, last_solve: 0, a_tries: 2, a_time: 0, b_tries: 0, b_time: 0, 
+      c_tries: 0, c_time: 0, frozen: null}
+  - {place: 5, who: Wren, solved: 0, penalty: 0, last_solve: 0, a_tries: 0, a_time: 0, b_tries: 0, b_time: 0, 
+      c_tries: 0, c_time: 0, frozen: null}
+- look: Frozen
+  at: 5:10:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Heron, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 20, b_tries: 0, 
+      b_time: 82, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 1, who: Kestrel, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 12, b_tries: 1, 
+      b_time: 90, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 3, who: Magpie, solved: 2, penalty: 130, last_solve: 80, a_tries: 0, a_time: 50, b_tries: 0, 
+      b_time: 80, c_tries: 0, c_time: 0, frozen: 1}
+  - {place: 4, who: Osprey, solved: 2, penalty: 130, last_solve: 100, a_tries: 0, a_time: 30, b_tries: 0, 
+      b_time: 100, c_tries: 0, c_time: 0, frozen: 2}
+  - {place: 5, who: Robin, solved: 0, penalty: 0, last_solve: 0, a_tries: 2, a_time: 0, b_tries: 0, b_time: 0, 
+      c_tries: 0, c_time: 0, frozen: 1}
+  - {place: 5, who: Wren, solved: 0, penalty: 0, last_solve: 0, a_tries: 0, a_time: 0, b_tries: 0, b_time: 0, 
+      c_tries: 0, c_time: 0, frozen: null}
+- look: Final
+  at: 5:40:00
+  leaderboard: standings
+  as: everyone
+  rows:
+  - {place: 1, who: Heron, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 20, b_tries: 0, 
+      b_time: 82, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 1, who: Kestrel, solved: 3, penalty: 252, last_solve: 150, a_tries: 0, a_time: 12, b_tries: 1, 
+      b_time: 90, c_tries: 0, c_time: 150, frozen: null}
+  - {place: 3, who: Osprey, solved: 3, penalty: 449, last_solve: 299, a_tries: 0, a_time: 30, b_tries: 0, 
+      b_time: 100, c_tries: 1, c_time: 319, frozen: null}
+  - {place: 4, who: Magpie, solved: 2, penalty: 130, last_solve: 80, a_tries: 0, a_time: 50, b_tries: 0, 
+      b_time: 80, c_tries: 1, c_time: 0, frozen: null}
+  - {place: 5, who: Robin, solved: 1, penalty: 310, last_solve: 270, a_tries: 2, a_time: 310, b_tries: 0, 
+      b_time: 0, c_tries: 0, c_time: 0, frozen: null}
+  - {place: 6, who: Wren, solved: 0, penalty: 0, last_solve: 0, a_tries: 0, a_time: 0, b_tries: 0, b_time: 0, 
+      c_tries: 0, c_time: 0, frozen: null}
+awards:
+  gold: [Heron, Kestrel]
+  first to solve: {balloons: Kestrel, vending-machine: Kestrel, warehouse-robot: Heron}

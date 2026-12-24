@@ -1,0 +1,48 @@
+org: testbench
+speed: 4
+contestants:
+  - {name: Heron, members: [aisha, ben]}
+  - {name: Ibis, members: [chen, dana, eli]}
+  - {name: Jay, members: [farah]}
+  - {name: Kite, members: [gita, hugo]}
+problems: {tenth-each-step: scorecards, ten-each-step: scorecards, latest-counts: scorecards, late-is-nothing: scorecards, four-in-all: scorecards}
+# `member` is who sends it. The rest of the team sees it, and it uses up one of the team's.
+events:
+  - {at: "0:20:30", who: Heron, member: aisha, submit: tenth-each-step, program: half.txt}
+  - {at: "0:21:30", who: Heron, member: ben, submit: ten-each-step, program: half.txt}
+  - {at: "0:22:30", who: Heron, member: aisha, submit: latest-counts, program: full.txt}
+  - {at: "0:23:30", who: Heron, member: ben, submit: late-is-nothing, program: half.txt}
+  - {at: "0:30:30", who: Kite, member: gita, submit: four-in-all, program: little.txt}
+  - {at: "0:31:30", who: Kite, member: hugo, submit: four-in-all, program: easy_only.txt}
+  - {at: "0:32:30", who: Kite, member: gita, submit: four-in-all, program: half.txt}
+  - {at: "0:33:30", who: Kite, member: hugo, submit: four-in-all, program: hard_only.txt}
+  # The fifth is refused to either of them.
+  - {at: "0:34:30", who: Kite, member: gita, submit: four-in-all, program: full.txt}
+  - {at: "0:35:30", who: Kite, member: hugo, submit: four-in-all, program: full.txt}
+  - {at: "0:50:00", manager: extend, who: Ibis, tasks: [tenth-each-step, ten-each-step, four-in-all], by: "0:30:00"}
+  - {at: "0:59:30", who: Jay, member: farah, submit: tenth-each-step, program: most.txt}
+  - {at: "1:00:30", who: Jay, member: farah, submit: ten-each-step, program: most.txt}
+  - {at: "1:01:30", who: Jay, member: farah, submit: latest-counts, program: most.txt}
+  - {at: "1:02:30", who: Jay, member: farah, submit: late-is-nothing, program: full.txt}
+  - {at: "1:09:30", who: Heron, member: ben, submit: tenth-each-step, program: full.txt}
+  - {at: "1:10:30", who: Heron, member: aisha, submit: ten-each-step, program: full.txt}
+  - {at: "1:11:30", who: Heron, member: aisha, submit: latest-counts, program: half.txt}
+  - {at: "1:12:30", who: Heron, member: ben, submit: late-is-nothing, program: full.txt}
+  # Everyone gets half an hour more for one task, after two teams were late with it.
+  - {at: "1:20:00", manager: change-contest, set: {tasks.latest-counts.due: "1:30:00"}}
+  - {at: "1:29:30", who: Ibis, member: chen, submit: tenth-each-step, program: full.txt}
+  - {at: "1:30:30", who: Ibis, member: dana, submit: ten-each-step, program: full.txt}
+  - {at: "1:31:30", who: Ibis, member: eli, submit: latest-counts, program: full.txt}
+  - {at: "1:32:30", who: Ibis, member: eli, submit: late-is-nothing, program: full.txt}
+  - {at: "1:45:30", who: Kite, member: hugo, submit: tenth-each-step, program: full.txt}
+  - {at: "1:59:30", who: Kite, member: gita, submit: ten-each-step, program: full.txt}
+  - {at: "2:00:30", who: Kite, member: gita, submit: latest-counts, program: full.txt}
+  - {at: "2:00:40", who: Ibis, member: dana, submit: latest-counts, program: full.txt}
+  - {at: "2:01:30", who: Ibis, member: dana, submit: four-in-all, program: most.txt}
+  - {at: "2:29:30", who: Ibis, member: chen, submit: four-in-all, program: full.txt}
+  - {at: "2:30:30", who: Ibis, member: chen, submit: four-in-all, program: full.txt}
+looks:
+  - {look: Before one task is due later, at: "1:16:00", leaderboard: standings, as: everyone}
+  - {look: After it is due later, at: "1:24:00", leaderboard: standings, as: everyone}
+  - {look: Closed for all but Ibis, at: "2:10:00", leaderboard: standings, as: everyone}
+  - {look: Closed for all, at: "2:40:00", leaderboard: standings, as: everyone}

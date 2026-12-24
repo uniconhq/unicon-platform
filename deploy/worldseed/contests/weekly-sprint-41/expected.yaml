@@ -1,0 +1,122 @@
+working: ["Mateo's last right answer is in minute 26 after one wrong submission, 26 + 5 = 31; Rui's is in minute
+    31 with none. Both have 8 points, so they share third and the top three has four rows.", 'Nia: 14 points, the
+    last in minute 88, with one wrong submission to Bracket Repair and one too slow on Toll Road: 98. The one that
+    did not compile is free.', "Pilar's crash costs 5 minutes, 44 + 5 = 49, and Pilar's right brackets come after
+    the end. Pilar sees their own row below the top three."]
+refused:
+- {at: 1:31:30, who: Pilar, task: bracket-repair, why: closed}
+submissions:
+- who: Nia
+  task: longest-climb
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Mateo
+  task: longest-climb
+  number: 1
+  runs: accepted, wrong_answer, accepted x3, wrong_answer
+  values: {solved: 0}
+- who: Mateo
+  task: longest-climb
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Rui
+  task: longest-climb
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Nia
+  task: bracket-repair
+  number: 1
+  runs: accepted x2, wrong_answer x4
+  values: {solved: 0}
+- who: Mateo
+  task: bracket-repair
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Nia
+  task: bracket-repair
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Rui
+  task: bracket-repair
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Omar
+  task: toll-road
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Pilar
+  task: longest-climb
+  number: 1
+  runs: crashed x6
+  values: {solved: 0}
+- who: Pilar
+  task: longest-climb
+  number: 2
+  runs: accepted x6
+  values: {solved: 1}
+- who: Nia
+  task: toll-road
+  number: 1
+  runs: accepted x4, time_limit, accepted
+  values: {solved: 0}
+- who: Omar
+  task: longest-climb
+  number: 1
+  runs: accepted x6
+  values: {solved: 1}
+- who: Nia
+  task: toll-road
+  number: 2
+  runs: compile_error x6
+  values: {solved: 0}
+- who: Nia
+  task: toll-road
+  number: 3
+  runs: accepted x6
+  values: {solved: 1}
+leaderboards:
+- look: During
+  at: 0:50:00
+  leaderboard: top_three
+  as: everyone
+  rows:
+  - {place: 1, who: Mateo, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 1, who: Nia, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 1, who: Rui, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+- look: Final
+  at: 1:35:00
+  leaderboard: top_three
+  as: everyone
+  rows:
+  - {place: 1, who: Nia, points: 14, finish: 98, climb: 3, bracket: 5, toll: 6}
+  - {place: 2, who: Omar, points: 9, finish: 70, climb: 3, bracket: 0, toll: 6}
+  - {place: 3, who: Mateo, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 3, who: Rui, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+- look: Final to Pilar
+  at: 1:35:00
+  leaderboard: top_three
+  as: Pilar
+  rows:
+  - {place: 1, who: Nia, points: 14, finish: 98, climb: 3, bracket: 5, toll: 6}
+  - {place: 2, who: Omar, points: 9, finish: 70, climb: 3, bracket: 0, toll: 6}
+  - {place: 3, who: Mateo, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 3, who: Rui, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 5, who: Pilar, points: 3, finish: 49, climb: 3, bracket: 0, toll: 0}
+- look: Final to the hosts
+  at: 1:35:00
+  leaderboard: top_three
+  as: organisers
+  rows:
+  - {place: 1, who: Nia, points: 14, finish: 98, climb: 3, bracket: 5, toll: 6}
+  - {place: 2, who: Omar, points: 9, finish: 70, climb: 3, bracket: 0, toll: 6}
+  - {place: 3, who: Mateo, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 3, who: Rui, points: 8, finish: 31, climb: 3, bracket: 5, toll: 0}
+  - {place: 5, who: Pilar, points: 3, finish: 49, climb: 3, bracket: 0, toll: 0}
+  - {place: 6, who: Sven, points: 0, finish: 0, climb: 0, bracket: 0, toll: 0}

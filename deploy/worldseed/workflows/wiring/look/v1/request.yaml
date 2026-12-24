@@ -1,0 +1,19 @@
+description: Says what stands in each of two folders.
+inputs:
+  first: {type: folder, title: First folder}
+  second: {type: folder, title: Second folder}
+
+steps:
+  - id: look
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.look/ }}"]
+      language: python
+      memory_limit: 64
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        first: ${{ inputs.first }}
+        second: ${{ inputs.second }}
+
+outputs:
+  said: ${{ steps.look.said }}

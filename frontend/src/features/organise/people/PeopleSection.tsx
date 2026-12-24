@@ -52,7 +52,10 @@ function RoleAbilities({ kind }: { kind: RolePlace['kind'] }) {
                 <h3 className={classes.role}>{ROLE_LABEL[role]}</h3>
                 <ul className={classes.abilities}>
                   {below !== null && (
-                    <li>Everything a {ROLE_LABEL[below].toLowerCase()} can do, and:</li>
+                    <li>
+                      Everything {below === 'manager' ? 'a' : 'an'}{' '}
+                      {ROLE_LABEL[below].toLowerCase()} can do, and:
+                    </li>
                   )}
                   {adds.map((line) => (
                     <li key={line}>{line}</li>

@@ -1,0 +1,12 @@
+name: One Page
+workflow: wiring/core@v1
+inputs:
+  page: {contestant: {label: Page, max_size: 10KB}}
+  times: 2
+scoring:
+  values:
+    words: max(all.length)
+  show:
+    always:
+      values: [words]
+      outputs: [mark]

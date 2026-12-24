@@ -1,0 +1,63 @@
+working: ["Ivo's last notebook has a cell that fails, which costs nothing, and a shorter written answer, which does:
+    7 and 0.5 where the first had 7 and might have had 3.", "Juno's notebook never stops, so no test runs, and Juno's
+    right one comes two hours late."]
+refused:
+- {at: 7d 2:00:00, who: Juno, task: river-temperatures, why: closed}
+submissions:
+- who: Hana
+  task: river-temperatures
+  number: 1
+  runs: passed, failed, passed x2
+  values: {means: 2, spell: 3}
+- who: Ivo
+  task: river-temperatures
+  number: 1
+  runs: passed x4
+  values: {means: 4, spell: 3}
+- who: Hana
+  task: river-temperatures
+  number: 2
+  runs: passed x4
+  values: {means: 4, spell: 3}
+- who: Juno
+  task: river-temperatures
+  number: 1
+  runs: time_limit x4
+  values: {means: 0, spell: 0}
+- who: Kamal
+  task: river-temperatures
+  number: 1
+  runs: passed x3, failed
+  values: {means: 4, spell: 0}
+- who: Ivo
+  task: river-temperatures
+  number: 2
+  runs: passed x4
+  values: {means: 4, spell: 3}
+leaderboards:
+- look: Tests only
+  at: 7d 3:00:00
+  leaderboard: grades
+  as: organisers
+  rows:
+  - {place: 1, who: Hana, grade: 14, tests: 7, written: 0}
+  - {place: 1, who: Ivo, grade: 14, tests: 7, written: 0}
+  - {place: 3, who: Kamal, grade: 8, tests: 4, written: 0}
+  - {place: 4, who: Juno, grade: 0, tests: 0, written: 0}
+  - {place: 4, who: Lena, grade: 0, tests: 0, written: 0}
+- look: Returned
+  at: 7d 14:00:00
+  leaderboard: grades
+  as: organisers
+  rows:
+  - {place: 1, who: Hana, grade: 20, tests: 7, written: 3}
+  - {place: 2, who: Ivo, grade: 15, tests: 7, written: 0.5}
+  - {place: 3, who: Kamal, grade: 14, tests: 4, written: 3}
+  - {place: 4, who: Juno, grade: 1, tests: 0, written: 0.5}
+  - {place: 5, who: Lena, grade: 0, tests: 0, written: 0}
+- look: Returned to Ivo
+  at: 7d 14:00:00
+  leaderboard: grades
+  as: Ivo
+  rows:
+  - {place: null, who: Ivo, grade: 15, tests: 7, written: 0.5}

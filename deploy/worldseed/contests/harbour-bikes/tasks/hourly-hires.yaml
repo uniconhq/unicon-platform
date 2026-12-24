@@ -1,0 +1,23 @@
+name: Hourly Hires
+workflow: optilab/upload@v1
+inputs:
+  submitted: {contestant: {label: Your predictions, max_size: 64KB}}
+  input: public/test.csv
+  checker: checker/
+runs:
+  - {answer: answers/public.csv}
+  - {answer: answers/private.csv}
+scoring:
+  groups:
+    public_hours: {answer: answers/public.csv}
+    private_hours: {answer: answers/private.csv}
+  values:
+    file: first(public_hours).verdict
+    public: max(public_hours.cost)
+    private: max(private_hours.cost)
+  show:
+    always:
+      values: [file, public]
+    after_deadline:
+      values: [private]
+submissions: {max: 40, rate: {count: 2, per: 60}}

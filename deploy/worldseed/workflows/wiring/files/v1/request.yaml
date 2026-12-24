@@ -1,0 +1,27 @@
+description: >-
+  Builds one program from a contestant's file, a folder of the task's and a
+  folder of this workflow, and lets it read files and folders of all three.
+inputs:
+  part: {type: file, title: Your part, help: A Python file that defines say().}
+  library: {type: folder, title: Task's library}
+  letter: {type: file, title: A file of the task}
+  shelf: {type: folder, title: A folder of the task}
+
+steps:
+  - id: read
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.reader/ }}", "${{ inputs.library }}", "${{ inputs.part }}"]
+      language: python
+      entry: read.py
+      memory_limit: 128
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        letter: ${{ inputs.letter }}
+        shelf: ${{ inputs.shelf }}
+        part: ${{ inputs.part }}
+        notice: ${{ workflow.notices/today.txt }}
+        notices: ${{ workflow.notices/ }}
+
+outputs:
+  said: {from: "${{ steps.read.said }}", title: What the program found}

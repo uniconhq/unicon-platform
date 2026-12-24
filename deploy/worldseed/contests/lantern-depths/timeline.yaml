@@ -1,0 +1,27 @@
+org: mlarena
+speed: 216
+problems: {development: lantern-depths, test: lantern-depths}
+contestants:
+  - {name: Torchbearers, members: [aisha, ben]}
+  - {name: Deep Six, members: [chen, dana, emil]}
+  - {name: Rat Catchers, members: [farah]}
+  - {name: Candlelight, members: [gita, hugo]}
+  - {name: Lost Party, members: [ines]}
+events:
+  - {at: "0d 18:00:00", who: Candlelight, submit: development, program: always_east.py}
+  - {at: "1d 12:00:00", who: Torchbearers, submit: development, program: straight_down.py}
+  - {at: "2d 15:00:00", who: Deep Six, submit: development, program: ponders.py}
+  - {at: "3d 13:00:00", who: Rat Catchers, submit: development, program: two_floors.py}
+  - {at: "4d 10:00:00", who: Torchbearers, submit: development, program: treasure_first.py}
+  - {at: "4d 20:00:00", who: Deep Six, submit: development, program: round_the_traps.py}
+  - {at: "6d 9:00:00", who: Rat Catchers, submit: test, program: two_floors.py}
+  - {at: "6d 16:00:00", who: Torchbearers, submit: test, program: treasure_first.py}
+  - {at: "7d 8:00:00", who: Deep Six, submit: test, program: round_the_traps.py}
+  - {at: "7d 15:00:00", who: Candlelight, submit: test, program: ponders.py}
+  - {at: "8d 6:00:00", who: Torchbearers, submit: test, program: straight_down.py}
+  - {at: "8d 12:00:00", who: Candlelight, submit: test, program: round_the_traps.py}
+  - {at: "9d 3:00:00", who: Candlelight, submit: test, program: treasure_first.py}
+looks:
+  - {look: Development over, at: "5d 18:00:00", leaderboard: development_leaderboard, as: everyone}
+  - {look: Test open, at: "8d 20:00:00", leaderboard: test_leaderboard, as: Candlelight}
+  - {look: Final, at: "9d 12:00:00", leaderboard: test_leaderboard, as: everyone}

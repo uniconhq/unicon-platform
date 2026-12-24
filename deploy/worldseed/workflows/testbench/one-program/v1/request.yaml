@@ -1,0 +1,26 @@
+description: >-
+  Runs a program in any language on one input and says how it ended. Nothing
+  reads what it printed.
+inputs:
+  code: {type: folder, title: Program}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, ipynb, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  input: {type: file, title: Input, help: What the program reads at /data/input.}
+  time_limit: {type: number, title: Time limit, unit: seconds}
+  memory_limit: {type: number, title: Memory limit, unit: MB}
+
+steps:
+  - id: program
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      data:
+        input: ${{ inputs.input }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+
+outputs:
+  ended: {from: "${{ steps.program.ended }}", title: How it ended}
+  time_ms: {from: "${{ steps.program.time_ms }}", title: Run time, unit: ms}
+  memory_kb: {from: "${{ steps.program.memory_kb }}", title: Memory used, unit: KB}
+  log: {from: "${{ steps.program.log }}", title: Compile log}

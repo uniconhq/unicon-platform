@@ -1,0 +1,41 @@
+org: lambda-guild
+speed: 72
+contestants:
+  - {name: Alpaca Lambda, members: [aino, bilal, cora]}
+  - {name: Bearly Typed, members: [dmitri, elsa]}
+  - {name: Crane Fold, members: [femi]}
+  - {name: Duck Typists, members: [greta, hiro, ivan, june]}
+  - {name: Eel Eval, members: [karim, liv]}
+events:
+  - {at: "0d 5:00:00", who: Alpaca Lambda, submit: parcel-vans, parts: {1: small_best_paid.txt, 2: medium_best_paid.txt, 3: large_best_paid.txt}}
+  - {at: "0d 8:00:00", who: Bearly Typed, submit: parcel-vans, parts: {1: small_in_order.txt, 2: medium_by_the_kilo.txt}}
+  - {at: "0d 12:00:00", who: Alpaca Lambda, submit: small-circuits, parts: {1: majority_counting.aag, 2: adder_separate_carry.aag, 3: two-of-four_halves.aag}}
+  - {at: "0d 15:00:00", who: Crane Fold, submit: parcel-vans, parts: {1: small_overloaded.txt, 3: large_in_order.txt}}
+  - {at: "0d 20:00:00", who: Bearly Typed, submit: small-circuits, parts: {1: majority_shared.aag}}
+  - {at: "1d 2:00:00", manager: enter, who: Alpaca Lambda, task: parcel-vans, number: 1, value: lightning_points, mark: 4}
+  - {at: "1d 2:20:00", manager: enter, who: Bearly Typed, task: parcel-vans, number: 1, value: lightning_points, mark: 3}
+  - {at: "1d 2:40:00", manager: enter, who: Crane Fold, task: parcel-vans, number: 1, value: lightning_points, mark: 2}
+  - {at: "1d 3:00:00", manager: enter, who: Alpaca Lambda, task: small-circuits, number: 1, value: lightning_points, mark: 4}
+  - {at: "1d 3:20:00", manager: enter, who: Bearly Typed, task: small-circuits, number: 1, value: lightning_points, mark: 3}
+  - {at: "1d 8:00:00", who: Duck Typists, submit: small-circuits, parts: {1: majority_every_row.aag, 2: adder_every_row.aag, 3: two-of-four_every_row.aag}}
+  - {at: "1d 14:00:00", who: Alpaca Lambda, submit: parcel-vans, parts: {2: medium_in_order.txt, 3: large_by_the_kilo.txt}}
+  - {at: "1d 22:00:00", who: Bearly Typed, submit: parcel-vans, parts: {1: small_best_paid.txt, 3: large_by_the_kilo.txt}}
+  - {at: "2d 6:00:00", who: Bearly Typed, submit: small-circuits, parts: {2: adder_ripple.aag, 3: two-of-four_pairs.aag}}
+  - {at: "2d 12:00:00", who: Duck Typists, submit: parcel-vans, parts: {1: small_best_paid.txt, 2: medium_in_order.txt}}
+  - {at: "2d 18:00:00", who: Crane Fold, submit: small-circuits, parts: {1: majority_triples.aag}}
+  - {at: "2d 23:00:00", who: Crane Fold, submit: small-circuits, parts: {1: majority_shared.aag, 2: adder_ripple.aag}}
+  - {at: "3d 0:30:00", who: Duck Typists, submit: small-circuits, parts: {3: two-of-four_halves.aag}}
+  - {at: "3d 2:00:00", manager: enter, who: Alpaca Lambda, task: parcel-vans, number: 2, value: final_points, mark: 3}
+  - {at: "3d 2:15:00", manager: enter, who: Alpaca Lambda, task: small-circuits, number: 1, value: final_points, mark: 3}
+  - {at: "3d 2:30:00", manager: enter, who: Bearly Typed, task: parcel-vans, number: 2, value: final_points, mark: 4}
+  - {at: "3d 2:45:00", manager: enter, who: Bearly Typed, task: small-circuits, number: 2, value: final_points, mark: 3}
+  - {at: "3d 3:00:00", manager: enter, who: Crane Fold, task: parcel-vans, number: 1, value: final_points, mark: 1}
+  - {at: "3d 3:15:00", manager: enter, who: Crane Fold, task: small-circuits, number: 2, value: final_points, mark: 2}
+  - {at: "3d 3:30:00", manager: enter, who: Duck Typists, task: parcel-vans, number: 1, value: final_points, mark: 2}
+  - {at: "3d 3:45:00", manager: enter, who: Duck Typists, task: small-circuits, number: 1, value: final_points, mark: 1}
+  - {at: "3d 4:00:00", manager: end-freeze}
+looks:
+  - {look: Lightning round, at: "1d 5:00:00", leaderboard: lightning, as: everyone}
+  - {look: Frozen, at: "2d 23:30:00", leaderboard: live, as: everyone}
+  - {look: Results open, at: "3d 6:00:00", leaderboard: live, as: everyone}
+  - {look: Final, at: "3d 6:00:00", leaderboard: final, as: everyone}

@@ -1,0 +1,52 @@
+name: Bayside Beginner Contest 112
+description: |
+  100 minutes, four problems, everyone on their own. Problem A is worth 100 points, B 200, C 300
+  and D 400. A submission that is right on every test earns all of a problem's points, and anything
+  else earns none. You are told at once whether it was right.
+
+  Rank is by points, then by time. Your time is the minute of your last first-right submission,
+  counted in whole minutes from the start and rounded down, plus 5 minutes for every wrong
+  submission you made to a problem before you got it right. Wrong submissions to a problem you
+  never solve cost nothing, and neither do those after the first right one or those that do not
+  compile. Someone with no points has a time of 0. The same points and time share a place.
+
+  The standings are live and open to all.
+start: "0:00:00"
+end: "1:40:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-7d 0:00:00"
+  ways:
+    - signup: {name: Anyone, approval: auto}
+tasks:
+  - {id: ticket-price}
+  - {id: shelf-labels}
+  - {id: vending-machine}
+  - {id: warehouse-robot}
+leaderboards:
+  standings:
+    title: Standings
+    audience: {who: everyone, rows: all}
+    columns:
+      a_win: first(ticket_price, ticket_price.solved == 1)
+      a: if(a_win, 100, 0)
+      a_tries: "if(a_win, count(ticket_price, ticket_price.compiled == 1 and ticket_price.solved == 0 and ticket_price.attempt < a_win.attempt), 0)"
+      a_minute: if(a_win, floor(a_win.seconds / 60), 0)
+      b_win: first(shelf_labels, shelf_labels.solved == 1)
+      b: if(b_win, 200, 0)
+      b_tries: "if(b_win, count(shelf_labels, shelf_labels.compiled == 1 and shelf_labels.solved == 0 and shelf_labels.attempt < b_win.attempt), 0)"
+      b_minute: if(b_win, floor(b_win.seconds / 60), 0)
+      c_win: first(vending_machine, vending_machine.solved == 1)
+      c: if(c_win, 300, 0)
+      c_tries: "if(c_win, count(vending_machine, vending_machine.compiled == 1 and vending_machine.solved == 0 and vending_machine.attempt < c_win.attempt), 0)"
+      c_minute: if(c_win, floor(c_win.seconds / 60), 0)
+      d_win: first(warehouse_robot, warehouse_robot.solved == 1)
+      d: if(d_win, 400, 0)
+      d_tries: "if(d_win, count(warehouse_robot, warehouse_robot.compiled == 1 and warehouse_robot.solved == 0 and warehouse_robot.attempt < d_win.attempt), 0)"
+      d_minute: if(d_win, floor(d_win.seconds / 60), 0)
+      points: a + b + c + d
+      wrong: a_tries + b_tries + c_tries + d_tries
+      time: max(a_minute, b_minute, c_minute, d_minute) + 5 * wrong
+    sort: [{points: desc}, {time: asc}]
+    display: [points, time, wrong, a, b, c, d]

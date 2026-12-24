@@ -1,0 +1,74 @@
+working: ['The shortest tours found on the six final tests: [4692, 6376, 8434, 12498, 14840, 17820]. The site cannot
+    compare contestants inside a score, so the organisers type them in after the end.', "Jia's first program numbers
+    the roofs from 0, so it has no proper tour, no average and no place midway. Kaan never submits.", 'Idris replaces
+    a fair tour by the roofs as they are listed, and the worse one counts. The better one again is an hour late.',
+  "Hana's program that tries every order finishes no test, and the one after it is Goran's method: they share first."]
+refused:
+- {at: 3d 01:00:00, who: Idris, task: drone-tour, why: closed}
+submissions:
+- who: Goran
+  task: drone-tour
+  number: 1
+  runs: valid x8
+  values: {provisional: 47513, final: 21.629425}
+- who: Hana
+  task: drone-tour
+  number: 1
+  runs: valid x8
+  values: {provisional: 9517, final: 88.367606}
+- who: Idris
+  task: drone-tour
+  number: 1
+  runs: valid x8
+  values: {provisional: 10034, final: 78.635061}
+- who: Goran
+  task: drone-tour
+  number: 2
+  runs: valid x8
+  values: {provisional: 8308, final: 100}
+- who: Jia
+  task: drone-tour
+  number: 1
+  runs: invalid x8
+  values: {provisional: null, final: 0}
+- who: Hana
+  task: drone-tour
+  number: 2
+  runs: time_limit x8
+  values: {provisional: null, final: 0}
+- who: Hana
+  task: drone-tour
+  number: 3
+  runs: valid x8
+  values: {provisional: 8308, final: 100}
+- who: Idris
+  task: drone-tour
+  number: 2
+  runs: valid x8
+  values: {provisional: 47513, final: 21.629425}
+- who: Jia
+  task: drone-tour
+  number: 2
+  runs: valid x8
+  values: {provisional: 9517, final: 88.367606}
+leaderboards:
+- look: Midway
+  at: 1d 12:00:00
+  leaderboard: provisional
+  as: everyone
+  rows:
+  - {place: 1, who: Goran, average: 8308}
+  - {place: 2, who: Hana, average: 9517}
+  - {place: 3, who: Idris, average: 10034}
+  - {place: null, who: Jia, average: null}
+  - {place: null, who: Kaan, average: null}
+- look: Final
+  at: 3d 06:00:00
+  leaderboard: final
+  as: everyone
+  rows:
+  - {place: 1, who: Goran, score: 100}
+  - {place: 1, who: Hana, score: 100}
+  - {place: 3, who: Jia, score: 88.367606}
+  - {place: 4, who: Idris, score: 21.629425}
+  - {place: 5, who: Kaan, score: 0}

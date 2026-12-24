@@ -1,0 +1,26 @@
+name: Longest Climb
+workflow: judgekit/harness@v1
+inputs:
+  code: {contestant: {label: Your function, max_size: 64KB}}
+  language: {contestant: {options: [python], default: python}}
+  harness: harness/
+  entry: harness.py
+  time_limit: 2
+  memory_limit: 256
+runs:
+  - {input: tests/1.in}
+  - {input: tests/2.in}
+  - {input: tests/3.in}
+  - {input: tests/4.in}
+  - {input: tests/5.in}
+  - {input: tests/6.in}
+scoring:
+  values:
+    solved: min(all.score)
+  show:
+    always:
+      values: [solved]
+      outputs: [log, compiled]
+      runs:
+        - {of: all, fields: [verdict, ended, time_ms]}
+submissions: {max: 50, rate: {count: 1, per: 30}}

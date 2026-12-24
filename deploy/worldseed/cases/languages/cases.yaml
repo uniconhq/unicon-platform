@@ -1,0 +1,95 @@
+org: testbench
+problems: {dry-spells: dry-spells}
+cases:
+  # C
+  - {case: "C, wrong", task: dry-spells, program: c/forgets_last_spell.c, language: c, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "C, crashes", task: dry-spells, program: c/thousand_days.c, language: c, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "C, too much memory", task: dry-spells, program: c/keeps_every_diary.c, language: c, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "C, compile error", task: dry-spells, program: c/no_semicolon.c, language: c, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # C++
+  - {case: "C++, too much memory", task: dry-spells, program: cpp/keeps_every_diary.cpp, language: cpp, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  # Java
+  - {case: "Java, right", task: dry-spells, program: java/right.java, language: java, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Java, wrong", task: dry-spells, program: java/forgets_last_spell.java, language: java, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "Java, slow", task: dry-spells, program: java/stuck_on_a_dry_day.java, language: java, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "Java, crashes", task: dry-spells, program: java/thousand_days.java, language: java, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "Java, too much memory", task: dry-spells, program: java/keeps_every_diary.java, language: java, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "Java, compile error", task: dry-spells, program: java/text_as_number.java, language: java, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # Kotlin
+  - {case: "Kotlin, right", task: dry-spells, program: kotlin/right.kt, language: kotlin, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Kotlin, wrong", task: dry-spells, program: kotlin/forgets_last_spell.kt, language: kotlin, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "Kotlin, slow", task: dry-spells, program: kotlin/stuck_on_a_dry_day.kt, language: kotlin, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "Kotlin, crashes", task: dry-spells, program: kotlin/thousand_days.kt, language: kotlin, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "Kotlin, too much memory", task: dry-spells, program: kotlin/keeps_every_diary.kt, language: kotlin, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "Kotlin, compile error", task: dry-spells, program: kotlin/text_as_number.kt, language: kotlin, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # Python
+  - {case: "Python, too much memory", task: dry-spells, program: python/keeps_every_diary.py, language: python, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  # Notebook
+  - {case: "Notebook, right", task: dry-spells, program: ipynb/right.ipynb, language: ipynb, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Notebook, wrong", task: dry-spells, program: ipynb/forgets_last_spell.ipynb, language: ipynb, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "Notebook, slow", task: dry-spells, program: ipynb/stuck_on_a_dry_day.ipynb, language: ipynb, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "Notebook, crashes", task: dry-spells, program: ipynb/thousand_days.ipynb, language: ipynb, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "Notebook, too much memory", task: dry-spells, program: ipynb/keeps_every_diary.ipynb, language: ipynb, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "Notebook, compile error", task: dry-spells, program: ipynb/missing_colon.ipynb, language: ipynb, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # JavaScript
+  - {case: "JavaScript, slow", task: dry-spells, program: javascript/stuck_on_a_dry_day.js, language: javascript, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "JavaScript, crashes", task: dry-spells, program: javascript/thousand_days.js, language: javascript, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "JavaScript, too much memory", task: dry-spells, program: javascript/keeps_every_diary.js, language: javascript, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "JavaScript, compile error", task: dry-spells, program: javascript/missing_bracket.js, language: javascript, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # TypeScript
+  - {case: "TypeScript, wrong", task: dry-spells, program: typescript/forgets_last_spell.ts, language: typescript, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "TypeScript, slow", task: dry-spells, program: typescript/stuck_on_a_dry_day.ts, language: typescript, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "TypeScript, crashes", task: dry-spells, program: typescript/thousand_days.ts, language: typescript, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "TypeScript, too much memory", task: dry-spells, program: typescript/keeps_every_diary.ts, language: typescript, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "TypeScript, compile error", task: dry-spells, program: typescript/text_as_number.ts, language: typescript, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # C#
+  - {case: "C#, right", task: dry-spells, program: csharp/right.cs, language: csharp, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "C#, wrong", task: dry-spells, program: csharp/forgets_last_spell.cs, language: csharp, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "C#, slow", task: dry-spells, program: csharp/stuck_on_a_dry_day.cs, language: csharp, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "C#, crashes", task: dry-spells, program: csharp/thousand_days.cs, language: csharp, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "C#, too much memory", task: dry-spells, program: csharp/keeps_every_diary.cs, language: csharp, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "C#, compile error", task: dry-spells, program: csharp/text_as_number.cs, language: csharp, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # Rust
+  - {case: "Rust, wrong", task: dry-spells, program: rust/forgets_last_spell.rs, language: rust, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "Rust, slow", task: dry-spells, program: rust/stuck_on_a_dry_day.rs, language: rust, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "Rust, crashes", task: dry-spells, program: rust/thousand_days.rs, language: rust, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "Rust, too much memory", task: dry-spells, program: rust/keeps_every_diary.rs, language: rust, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  # R
+  - {case: "R, right", task: dry-spells, program: r/right.R, language: r, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "R, wrong", task: dry-spells, program: r/forgets_last_spell.R, language: r, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "R, slow", task: dry-spells, program: r/stuck_on_a_dry_day.R, language: r, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "R, crashes", task: dry-spells, program: r/thousand_days.R, language: r, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "R, too much memory", task: dry-spells, program: r/keeps_every_diary.R, language: r, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  # Ruby
+  - {case: "Ruby, wrong", task: dry-spells, program: ruby/forgets_last_spell.rb, language: ruby, expect: {compiled: true, runs: "accepted x2, wrong_answer, accepted", values: {score: 2/3}}}
+  - {case: "Ruby, slow", task: dry-spells, program: ruby/stuck_on_a_dry_day.rb, language: ruby, expect: {compiled: true, runs: "time_limit, accepted, time_limit x2", values: {score: 1/3}}}
+  - {case: "Ruby, crashes", task: dry-spells, program: ruby/thousand_days.rb, language: ruby, expect: {compiled: true, runs: "accepted x3, crashed", values: {score: 2/3}}}
+  - {case: "Ruby, too much memory", task: dry-spells, program: ruby/keeps_every_diary.rb, language: ruby, expect: {compiled: true, runs: "accepted x3, memory_limit", values: {score: 2/3}}}
+  - {case: "Ruby, compile error", task: dry-spells, program: ruby/missing_end.rb, language: ruby, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+  # Other versions of a language
+  - {case: "Node 24", task: dry-spells, set: {environment: {javascript: {version: "24"}}}, program: javascript/only_on_24.js, language: javascript, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "R 4.5", task: dry-spells, set: {environment: {r: {version: "4.5"}}}, program: r/only_on_4_5.R, language: r, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Rust, edition 2015", task: dry-spells, set: {environment: {rust: {edition: "2015"}}}, program: rust/edition_2015.rs, language: rust, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Rust, edition 2018", task: dry-spells, set: {environment: {rust: {edition: "2018"}}}, program: rust/edition_2018.rs, language: rust, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Rust, edition 2021", task: dry-spells, set: {environment: {rust: {edition: "2021"}}}, program: rust/edition_2021.rs, language: rust, expect: {compiled: true, runs: "accepted x4", values: {score: 1}}}
+  - {case: "Rust, a program of edition 2021 in the newest edition", task: dry-spells, program: rust/edition_2021.rs, language: rust, expect: {compiled: false, runs: "compile_error x4", values: {score: 0}}}
+covered_elsewhere:
+  - {case: "C, right", by: "meadow-league-december: Luz, fence-posts #1"}
+  - {case: "C, slow", by: "meadow-league-december: Kit, fence-posts #1"}
+  - {case: "C++, right", by: "algorithms-homework-3: Quentin, best-stretch #1"}
+  - {case: "C++, wrong", by: "station-sprint: Ben, station-averages #1"}
+  - {case: "C++, slow", by: "weekly-sprint-41: Nia, toll-road #1"}
+  - {case: "C++, crashes", by: "drone-routing-challenge: Branch and Bound, drone-tour #2"}
+  - {case: "C++, compile error", by: "archipelago-national-final: Dewi, night-guard #1"}
+  - {case: "Python, right", by: "archipelago-national-final: Bram, cable-lengths #1"}
+  - {case: "Python, wrong", by: "algorithms-homework-3: Rosa, best-stretch #1"}
+  - {case: "Python, slow", by: "algorithms-homework-3: Priya, best-stretch #1"}
+  - {case: "Python, crashes", by: "ai-olympiad-individual-day: Bogdan, loom-faults #1"}
+  - {case: "Python, compile error", by: "harbour-heuristics-9: Ines, antenna-masts #2"}
+  - {case: "JavaScript, right", by: "backend-developer-screen: Celine, bracket-repair #1"}
+  - {case: "JavaScript, wrong", by: "backend-developer-screen: Amara, bracket-repair #1"}
+  - {case: "TypeScript, right", by: "general-coding-score: Rana, square-plaza #1"}
+  - {case: "Rust, right", by: "backend-developer-screen: Amara, shelf-labels #1"}
+  - {case: "Rust, compile error", by: "bayside-beginner-112: Kiko, ticket-price #1"}
+  - {case: "Ruby, right", by: "backend-developer-screen: Celine, shelf-labels #1"}
+  # R has no compile error: exec compiles nothing for it, so a mistake in its text shows as a crash.

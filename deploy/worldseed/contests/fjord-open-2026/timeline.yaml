@@ -1,0 +1,22 @@
+org: fjord
+speed: 4
+contestants: [Astrid, Bjorn, Carys, Dmitri, Elin]
+events:
+  - {at: "0:20:00", who: Astrid, submit: best-stretch, program: one_pass.cpp}
+  - {at: "0:35:00", who: Bjorn, submit: even-split, program: every_pile.cpp}
+  - {at: "0:50:00", who: Astrid, submit: even-split, program: sums.py}
+  - {at: "1:10:00", who: Carys, submit: even-split, program: heaviest_first.py}
+  - {at: "1:20:00", who: Bjorn, submit: best-stretch, program: may_be_empty.py}
+  - {at: "1:40:00", who: Dmitri, submit: expedition-pack, program: best.py}
+  - {at: "2:00:00", who: Carys, submit: expedition-pack, program: lightest.py}
+  # The checker cannot read the space Bjorn's program leaves after the last number.
+  - {at: "2:20:00", manager: change-task, task: even-split, problem: even-split-fixed}
+  - {at: "2:50:00", who: Dmitri, submit: even-split, program: sums.py}
+  - {at: "3:10:00", who: Bjorn, submit: expedition-pack, program: most_valuable.py}
+  - {at: "3:30:00", who: Carys, submit: best-stretch, program: total.py}
+  - {at: "3:50:00", who: Astrid, submit: best-stretch, program: total.py}
+  - {at: "4:02:00", who: Carys, submit: even-split, program: sums.py}
+looks:
+  - {look: Before the repair, at: "2:10:00", leaderboard: scoreboard, as: everyone}
+  - {look: After the repair, at: "2:35:00", leaderboard: scoreboard, as: everyone}
+  - {look: Final, at: "4:15:00", leaderboard: scoreboard, as: everyone}

@@ -1,0 +1,106 @@
+working: ['Bram prints every digit Python has and Alia nine, so the first version finds their right cable lengths
+    wrong. The correction takes both from 0 to 100, and Bram from second to first.', 'Alia and Citra each add up
+    a program right only on short nights (25) and one right only when no minute is quieter than the last (30): 55,
+    though no single submission got more than 30.', "On Cable Lengths Dewi's second program is worse and the first,
+    30, stays. Dewi's Night Guard does not compile, and the right one comes two minutes after the end."]
+refused:
+- {at: 5:02:00, who: Dewi, task: night-guard, why: closed}
+submissions:
+- who: Alia
+  task: night-guard
+  number: 1
+  runs: accepted x5, time_limit, accepted, time_limit x2
+  values: {s1: 1, s2: 0, s3: 0, public: 25, total: 25}
+- who: Bram
+  task: cable-lengths
+  number: 1
+  runs: accepted x8
+  values: {s1: 1, s2: 1, s3: 1, public: 30, total: 100}
+- who: Citra
+  task: cable-lengths
+  number: 1
+  runs: accepted x8
+  values: {s1: 1, s2: 1, s3: 1, public: 30, total: 100}
+- who: Dewi
+  task: cable-lengths
+  number: 1
+  runs: wrong_answer x3, accepted x2, wrong_answer x3
+  values: {s1: 0, s2: 1, s3: 0, public: 0, total: 30}
+- who: Bram
+  task: night-guard
+  number: 1
+  runs: accepted x9
+  values: {s1: 1, s2: 1, s3: 1, public: 25, total: 100}
+- who: Alia
+  task: night-guard
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {s1: 0, s2: 1, s3: 0, public: 0, total: 30}
+- who: Citra
+  task: night-guard
+  number: 1
+  runs: accepted x5, time_limit, accepted, time_limit x2
+  values: {s1: 1, s2: 0, s3: 0, public: 25, total: 25}
+- who: Alia
+  task: cable-lengths
+  number: 1
+  runs: accepted x8
+  values: {s1: 1, s2: 1, s3: 1, public: 30, total: 100}
+- who: Citra
+  task: night-guard
+  number: 2
+  runs: wrong_answer, accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {s1: 0, s2: 1, s3: 0, public: 0, total: 30}
+- who: Dewi
+  task: cable-lengths
+  number: 2
+  runs: accepted, wrong_answer x2, accepted x2, wrong_answer x3
+  values: {s1: 0, s2: 1, s3: 0, public: 0, total: 30}
+- who: Dewi
+  task: night-guard
+  number: 1
+  runs: compile_error x9
+  values: {s1: 0, s2: 0, s3: 0, public: 0, total: 0}
+leaderboards:
+- look: Before the correction
+  at: 2:50:00
+  leaderboard: ranking
+  as: organisers
+  rows:
+  - {place: 1, who: Citra, cable: 100, guard: 25, total: 125}
+  - {place: 2, who: Bram, cable: 0, guard: 100, total: 100}
+  - {place: 3, who: Alia, cable: 0, guard: 55, total: 55}
+  - {place: 4, who: Dewi, cable: 30, guard: 0, total: 30}
+  - {place: 5, who: Eka, cable: 0, guard: 0, total: 0}
+- look: Before the correction to Alia
+  at: 2:50:00
+  leaderboard: public_score
+  as: Alia
+  rows:
+  - {place: null, who: Alia, cable: 0, guard: 25, total: 25}
+- look: After the correction
+  at: 3:15:00
+  leaderboard: ranking
+  as: organisers
+  rows:
+  - {place: 1, who: Bram, cable: 100, guard: 100, total: 200}
+  - {place: 2, who: Alia, cable: 100, guard: 55, total: 155}
+  - {place: 3, who: Citra, cable: 100, guard: 25, total: 125}
+  - {place: 4, who: Dewi, cable: 30, guard: 0, total: 30}
+  - {place: 5, who: Eka, cable: 0, guard: 0, total: 0}
+- look: After the correction to Alia
+  at: 3:15:00
+  leaderboard: public_score
+  as: Alia
+  rows:
+  - {place: null, who: Alia, cable: 30, guard: 25, total: 55}
+- look: Final
+  at: 5:15:00
+  leaderboard: ranking
+  as: everyone
+  rows:
+  - {place: 1, who: Bram, cable: 100, guard: 100, total: 200}
+  - {place: 2, who: Alia, cable: 100, guard: 55, total: 155}
+  - {place: 2, who: Citra, cable: 100, guard: 55, total: 155}
+  - {place: 4, who: Dewi, cable: 30, guard: 0, total: 30}
+  - {place: 5, who: Eka, cable: 0, guard: 0, total: 0}

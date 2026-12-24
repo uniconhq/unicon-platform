@@ -1,0 +1,41 @@
+description: >-
+  Plays one episode: the contestant's agent and the task's environment run side
+  by side and talk a line at a time. The environment gives the reward, whether
+  the agent won and how many steps it took.
+inputs:
+  code: {type: file, title: Agent, help: Reads what it sees from /pipes/from_environment and writes its moves to /pipes/to_environment.}
+  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
+  environment: {type: folder, title: Environment, help: "A Python folder with environment.py at its top. It must finish cleanly whatever the agent does."}
+  level: {type: file, title: Level, help: "What the environment alone reads, at /data/level."}
+  time_limit: {type: number, title: Agent's time limit, unit: seconds}
+  memory_limit: {type: number, title: Agent's memory limit, unit: MB}
+  environment_time_limit: {type: number, title: Environment's time limit, unit: seconds, help: More than the agent's.}
+
+steps:
+  - id: agent
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.code }}"]
+      language: ${{ inputs.language }}
+      cpu_time_limit: ${{ inputs.time_limit }}
+      memory_limit: ${{ inputs.memory_limit }}
+  - id: environment
+    use: unicon/exec
+    with:
+      program: ["${{ inputs.environment }}"]
+      language: python
+      manifest: ${{ workflow.program.yaml }}
+      data:
+        level: ${{ inputs.level }}
+      cpu_time_limit: ${{ inputs.environment_time_limit }}
+      memory_limit: 256
+
+links:
+  - agent <-> environment
+
+outputs:
+  reward: {from: "${{ steps.environment.reward }}", title: Reward}
+  won: {from: "${{ steps.environment.won }}", title: Won}
+  steps: {from: "${{ steps.environment.steps }}", title: Steps}
+  ended: {from: "${{ steps.agent.ended }}", title: How the agent ended}
+  log: {from: "${{ steps.agent.log }}", title: Compile log}

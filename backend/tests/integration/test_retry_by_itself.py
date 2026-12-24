@@ -1,7 +1,9 @@
 """A grading that ends in `system_error` is tried again once by itself, over
-HTTP: the sweep that settles a stuck one starts the retry, and the
+HTTP: the sweep a minute after the failure starts the retry, and the
 organiser's list of the task's gradings marks the new attempt `automatic`.
 """
+
+from datetime import timedelta
 
 import httpx
 import pytest
@@ -14,7 +16,7 @@ from forge.testing import (
     settings_for_tests,
 )
 
-from tests.integration.conftest import ORIGIN, TASK, sign_in_as, stuck, upload
+from tests.integration.conftest import ORIGIN, TASK, sign_in_as, stuck, swept, upload
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 
@@ -46,6 +48,7 @@ async def test_the_sweep_retries_a_stuck_grading_and_the_list_says_the_platform_
     )
     assert submitted.status_code == 201, submitted.text
     await stuck(client, clock)
+    await swept(client, clock, timedelta(minutes=1))
 
     read = await client.get(f"{TASK}/submissions/1")
     await sign_in_as(client, entered, 7)

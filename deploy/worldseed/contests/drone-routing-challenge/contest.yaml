@@ -1,0 +1,46 @@
+name: Drone Routing Challenge 2026
+description: |
+  An industrial challenge for research teams of up to six. You hand in a program that plans a
+  drone's tour, and we run it for at most three seconds on each instance. Shorter is better.
+
+  Set B is public: provisional instances 1 and 2. Set X, the final instances 1 to 4, stays hidden
+  until the ranking is out. The latest program a team hands in is the one ranked, on all six.
+
+  On an instance a program's gap is (its length - the shortest) / the shortest, where the shortest
+  is the shortest valid tour any team's ranked program found there. A program with no valid tour on
+  an instance, because it failed or ran out of time, has twice the largest gap of any valid tour the
+  ranked programs found on it. The final score is the average of the six gaps, lower is better.
+  Teams with the same score share a place, and a team with no program is listed last, without one.
+
+  During the challenge the leaderboard shows the same average over set B only, for your latest
+  program, against lengths of our own: 4866 and 14168 as the shortest, 14150 and 80876 as the
+  longest. The score can therefore be below 0 for a while. After the end we put in the lengths of
+  the ranked programs and publish the final ranking.
+start: "0:00:00"
+end: "20d 0:00:00"
+state: published
+visibility: everyone
+registration:
+  opens: "-60d 0:00:00"
+  closes: "10d 0:00:00"
+  ways:
+    - signup: {name: Research teams, approval: manual}
+contestants: {most: 6, fewest: 1}
+tasks:
+  - {id: drone-tour}
+leaderboards:
+  set_b:
+    title: Set B, during the challenge
+    audience: {who: everyone, rows: all}
+    columns:
+      gap: latest(drone_tour).gap_on_b
+      programs: count(drone_tour)
+    sort: [{gap: asc}]
+    display: [{gap: {decimals: 4}}, programs]
+  final:
+    title: Final ranking, sets B and X
+    audience: {who: everyone, rows: all}
+    columns:
+      gap: latest(drone_tour).gap
+    sort: [{gap: asc}]
+    display: [{gap: {decimals: 4}}]
