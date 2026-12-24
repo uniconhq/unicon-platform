@@ -1,42 +1,18 @@
-name: CI
+name: backend
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_call:
+    inputs:
+      exec:
+        description: The branch of primitive-exec whose code the tests read
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  # The backend installs forge from the checkout beside it (`../forge` in
-  # pyproject.toml, and the build context `forge` of the image), so each job
-  # that installs it checks forge out there, and the tests read exec's
-  # declaration from primitive-exec beside it: on a pull request each at its
-  # branch of the same name when it has one, so a change made across them is
-  # tried together before any of it merges; otherwise at main.
-  refs:
-    runs-on: ubuntu-latest
-    outputs:
-      forge: ${{ steps.refs.outputs.forge }}
-      primitive-exec: ${{ steps.refs.outputs.primitive-exec }}
-    steps:
-      - name: each repo's branch of the same name, or main
-        id: refs
-        env:
-          BRANCH: ${{ github.head_ref }}
-        run: |
-          for repo in forge primitive-exec; do
-            ref=main
-            if [ -n "$BRANCH" ] && git ls-remote --exit-code --heads "https://github.com/uniconhq/$repo" "$BRANCH" > /dev/null; then
-              ref=$BRANCH
-            fi
-            echo "$repo at $ref"
-            echo "$repo=$ref" >> "$GITHUB_OUTPUT"
-          done
-
   checks:
-    needs: [refs]
     runs-on: ubuntu-latest
 
     services:
@@ -58,23 +34,18 @@ jobs:
 
     defaults:
       run:
-        working-directory: backend
+        working-directory: unicon-platform/backend
 
     steps:
+      # The tests read exec's code from its checkout beside this repo's.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: backend
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: uniconhq/forge
-          ref: ${{ needs.refs.outputs.forge }}
-          path: forge
+          path: unicon-platform
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: uniconhq/primitive-exec
-          ref: ${{ needs.refs.outputs.primitive-exec }}
+          ref: ${{ inputs.exec }}
           path: primitive-exec
           persist-credentials: false
 
@@ -82,9 +53,9 @@ jobs:
         with:
           version: 0.12.13
           enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+          cache-dependency-glob: unicon-platform/backend/uv.lock
 
-      - run: uv sync --frozen
+      - run: uv sync --locked
 
       - run: uv run ruff format --check .
       - run: uv run ruff check .
@@ -111,41 +82,40 @@ jobs:
           uv run unicon openapi
           git diff --exit-code openapi.json
 
-  image:
-    needs: [refs]
+  # Forgejo's own checker on the files the backend builds for it.
+  forgejo-files:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: backend
           persist-credentials: false
+      - name: forgejo-runner validate
+        working-directory: backend
+        run: |
+          find tests/fixtures/ci_files -path '*/.forgejo/workflows/*.yml' -print0 | sort -z |
+            xargs -0 -I{} docker run --rm -v "$PWD:/repo" -w /repo --entrypoint forgejo-runner \
+              code.forgejo.org/forgejo/runner:13.2.1@sha256:568cea8c15ddc01fc8f330124892f572af7db37fa28344a2c1914405793bf61d \
+              validate --workflow --path {}
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: uniconhq/forge
-          ref: ${{ needs.refs.outputs.forge }}
-          path: forge
           persist-credentials: false
-      - run: docker build --build-context forge=../forge --tag "unicon-backend:$GITHUB_SHA" .
-        working-directory: backend
+      - run: docker build --tag unicon-backend:ci backend
 
+  # Only a merged change is published; a pull request gets the build above.
   publish:
-    needs: [refs, checks, image]
+    needs: [checks, forgejo-files, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: backend
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: uniconhq/forge
-          ref: ${{ needs.refs.outputs.forge }}
-          path: forge
           persist-credentials: false
 
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
@@ -161,24 +131,7 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: backend
-          build-contexts: forge=forge
           push: true
           tags: |
             ghcr.io/uniconhq/backend:main
             ghcr.io/uniconhq/backend:sha-${{ steps.commit.outputs.short }}
-
-  workflows:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
-        with:
-          version: 0.12.13
-      - name: zizmor
-        run: uvx zizmor@1.31.1 --offline --format github .github/workflows
-      - name: actionlint
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

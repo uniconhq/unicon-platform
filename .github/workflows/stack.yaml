@@ -1,61 +1,17 @@
-name: ci
+name: stack
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  # Run by hand to try the stack on unmerged work: every sibling repo is
-  # checked out at the branch named here, which each of them must have. A
-  # pull request tries each sibling's branch of its own name when there is
-  # one (see the stack job).
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      siblings:
-        description: The branch to check every sibling repo out at
-        default: main
+      exec:
+        description: The branch or the release of primitive-exec it grades with
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
-        with:
-          enable-cache: true
-
-      - run: uv sync --frozen
-
-      - name: ruff
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-
-      - name: mypy
-        run: uv run mypy
-
-      - name: pytest
-        run: uv run pytest
-
-      - name: yamllint
-        run: uv run yamllint .
-
-      # A Standard machine takes no gradings where the site grades with another
-      # exec than the one it holds.
-      - name: images.json names a Standard image that holds the exec it names
-        run: |
-          if jq -e '.images == {}' images.json; then exit 0; fi
-          exec="$(jq -er .images.exec images.json)"
-          standard="$(jq -er .images.standard images.json)"
-          docker buildx imagetools inspect "$standard" --format '{{json .Image}}' |
-            jq -e --arg held "UNICON_EXEC_DIGEST=${exec#*@}" \
-              'all(.["linux/amd64", "linux/arm64"]; .config.Env | index($held))'
-
   # The whole stack from nothing: bootstrap, the app profile, and the two
   # answers a deployment is judged by. Later end-to-end tests run on top of
   # this job rather than starting a stack of their own.
@@ -63,76 +19,36 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # The repos sit beside each other the way they do on a laptop, since
-      # compose.services.dev.yaml builds from the sibling checkouts. Each sibling is
-      # checked out at the branch a hand run names; on a pull request, at the
-      # sibling's branch of the same name when it has one, so a change made
-      # across repos is tried together before any of it merges; otherwise at
-      # main, and exec at the release images.json names, once it names one.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # primitive-exec sits beside this repo as it does on a laptop, since the
+      # exec image is built from there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: deploy
+          path: unicon-platform
           persist-credentials: false
-      - name: sibling branches
-        id: refs
-        env:
-          NAMED: ${{ inputs.siblings }}
-          BRANCH: ${{ github.head_ref }}
-        run: |
-          exec="$(sed -nE 's/.*"exec": "[^"@]*:([^":@/]+)@.*/\1/p' deploy/images.json)"
-          for repo in forge backend frontend primitive-exec; do
-            ref=main
-            if [ "$repo" = primitive-exec ]; then ref=${exec:-main}; fi
-            if [ -n "$NAMED" ]; then
-              ref=$NAMED
-            elif [ -n "$BRANCH" ] && git ls-remote --exit-code --heads "https://github.com/uniconhq/$repo" "$BRANCH" > /dev/null; then
-              ref=$BRANCH
-            fi
-            echo "$repo at $ref"
-            echo "$repo=$ref" >> "$GITHUB_OUTPUT"
-          done
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: uniconhq/forge
-          ref: ${{ steps.refs.outputs['forge'] }}
-          path: forge
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: uniconhq/backend
-          ref: ${{ steps.refs.outputs['backend'] }}
-          path: backend
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          repository: uniconhq/frontend
-          ref: ${{ steps.refs.outputs['frontend'] }}
-          path: frontend
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: uniconhq/primitive-exec
-          ref: ${{ steps.refs.outputs['primitive-exec'] }}
+          ref: ${{ inputs.exec }}
           path: primitive-exec
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
           enable-cache: true
 
-      - run: uv sync --frozen
-        working-directory: deploy
+      - run: uv sync --locked --group dev
+        working-directory: unicon-platform
 
       # The check job skips one of these, for want of exec's checkout.
       - name: the interactive workflow has a verdict for each way exec ends a program
-        working-directory: deploy
+        working-directory: unicon-platform
         run: uv run pytest -rs tests/test_interactive_verdict.py
 
       # The browser the browser test drives, and the system packages it
       # needs, installed in the background while the stack is built and
       # started; the browser test waits for it first.
       - name: start installing the browser
-        working-directory: deploy
+        working-directory: unicon-platform
         run: |
           (
             set +e
@@ -146,31 +62,31 @@ jobs:
       # the cache is reached with, which a run step is otherwise not given.
       # `use: false` leaves Docker's own builder the default, so compose
       # builds the app as it did.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
           use: false
-      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487  # v4.0.0
+      - uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
       # Into a registry on localhost, for a real digest; images.local.json
       # then tells bootstrap which exec to copy into Forgejo. The image's
       # layers are kept in the Actions cache, so a layer whose inputs did
       # not change since an earlier run is not built again.
       - name: build the exec image and the Standard machine's
-        working-directory: deploy
+        working-directory: unicon-platform
         env:
           BUILDER: ${{ steps.buildx.outputs.name }}
         run: uv run scripts/build-images.py --builder "$BUILDER" --gha-cache
 
       - name: bootstrap a fresh stack
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: uv run bootstrap --dev
 
-      # forge's own tests of its Forgejo and storage adapters, which need the
+      # The backend's own tests of its Forgejo and storage adapters, which need the
       # real ones. An empty value would skip the tests that need it, so it
       # fails here.
-      - name: forge's live tests pass against Forgejo and Garage
-        working-directory: forge
+      - name: the backend's live tests pass against Forgejo and Garage
+        working-directory: unicon-platform/backend
         run: |
           value() {
             found="$(cat ../deploy/.env ../deploy/.env.dev.generated | grep "^$1=" | cut -d= -f2-)"
@@ -189,15 +105,15 @@ jobs:
           export UNICON_LIVE_S3_ACCESS_KEY="$access_key"
           export UNICON_LIVE_S3_SECRET_KEY="$secret_key"
           export UNICON_TEST_DATABASE_URL="postgresql+psycopg://postgres:$password@127.0.0.1:55432/postgres"
-          uv sync --frozen
+          uv sync --locked
           uv run pytest -m live -rs tests/live
 
       - name: start the app profile
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: docker compose -f compose.dev.yaml --profile app up -d --build
 
       - name: the backend is ready and the frontend serves its page
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           for _ in $(seq 1 60); do
             if curl -fsS http://localhost:8080/readyz > readyz.json 2>/dev/null; then break; fi
@@ -212,7 +128,7 @@ jobs:
       # The paths tests/deploy/proxy lets through, answered by the real servers, and
       # the security headers on every answer.
       - name: the listed paths answer
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           app="http://localhost:8080"
           forgejo="http://forgejo.localhost:8080"
@@ -261,7 +177,7 @@ jobs:
       # Forgejo shows its sign-up form and the backend offers Create account.
       # The last step closes it and checks both again.
       - name: sign-up is open on both sides
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
           curl -fsS http://localhost:8080/api/v1/auth/register-url | grep -q '"url":"http://forgejo.localhost:8080/user/sign_up"'
@@ -272,7 +188,7 @@ jobs:
       # signed, and the backend an upload and each shape of download from
       # nobody signed in.
       - name: nothing is stored or read without a signature or a session
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           app="http://localhost:8080"
           expect() {
@@ -295,7 +211,7 @@ jobs:
       # is read from compose, and none read fails, since an image renamed past
       # the match would pass with none.
       - name: the dev runners connect
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           token="$(grep '^UNICON_FORGEJO_ADMIN_TOKEN=' .env.dev.generated | cut -d= -f2-)"
           defined='
@@ -323,7 +239,7 @@ jobs:
       # tests/e2e from a browser, which reaches what the checks above, made
       # with no session, cannot.
       - name: submit and grade from the browser
-        working-directory: deploy
+        working-directory: unicon-platform
         env:
           UNICON_E2E_URL: http://localhost:8080
         run: |
@@ -335,7 +251,7 @@ jobs:
       # The gradings, and the attacks, again on a Standard machine, which the
       # tests start in the dev runner's place.
       - name: grade on a Standard machine
-        working-directory: deploy
+        working-directory: unicon-platform
         env:
           UNICON_E2E_URL: http://localhost:8080
           UNICON_E2E_STANDARD: "1"
@@ -344,12 +260,12 @@ jobs:
           tests/e2e/test_memory.py tests/e2e/test_demo_workflows.py
 
       - name: a 500 MB file reaches object storage through Forgejo
-        working-directory: deploy
+        working-directory: unicon-platform
         run: uv run scripts/check-lfs.py --exact
 
       # Nothing is made the second time: no secret, no repository, no runner.
       - name: a second bootstrap changes nothing
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           cp .env .env.first
           cp .env.dev.generated .env.dev.generated.first
@@ -363,7 +279,7 @@ jobs:
       # none held, and the rest are refused with 429; a page load is never
       # held.
       - name: sign-in posts are slowed per address
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           resolve=(--resolve forgejo.localhost:8080:127.0.0.1)
           seq 300 | xargs -P 100 -I{} curl -s -o /dev/null -w '%{http_code}\n' --max-time 4 \
@@ -377,7 +293,7 @@ jobs:
       # The one switch closed: Forgejo refuses sign-up and the landing page
       # no longer offers it, from one line of .env and a bootstrap.
       - name: closing sign-up closes both sides
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           sed -i 's/^UNICON_SIGN_UP_OPEN=.*/UNICON_SIGN_UP_OPEN=false/' .env
           uv run bootstrap --dev
@@ -393,7 +309,7 @@ jobs:
 
       - name: logs
         if: failure()
-        working-directory: deploy
+        working-directory: unicon-platform/deploy
         run: |
           # The backend's reason, such as the import error that kept it from
           # starting, is in its own log, and the other services fill a plain
@@ -406,19 +322,3 @@ jobs:
             | grep -E 'steps\.(faulted|concluded)' || true
           echo "== every service, last 120 lines"
           docker compose -f compose.dev.yaml --profile app logs --no-color | tail -120
-
-  workflows:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4  # v10.1.0
-      - name: zizmor
-        run: uvx zizmor@1.31.1 --offline --format github .github/workflows
-      - name: actionlint
-        run: |
-          docker run --rm -v "$PWD:/repo" -w /repo \
-            rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color

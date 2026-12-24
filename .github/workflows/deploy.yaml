@@ -1,0 +1,47 @@
+name: deploy
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked --group dev
+
+      - name: ruff
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: mypy
+        run: uv run mypy
+
+      - name: pytest
+        run: uv run pytest
+
+      - name: yamllint
+        run: uv run yamllint deploy examples scripts tests
+
+      # A Standard machine takes no gradings where the site grades with another
+      # exec than the one it holds.
+      - name: images.json names a Standard image that holds the exec it names
+        working-directory: deploy
+        run: |
+          if jq -e '.images == {}' images.json; then exit 0; fi
+          exec="$(jq -er .images.exec images.json)"
+          standard="$(jq -er .images.standard images.json)"
+          docker buildx imagetools inspect "$standard" --format '{{json .Image}}' |
+            jq -e --arg held "UNICON_EXEC_DIGEST=${exec#*@}" \
+              'all(.["linux/amd64", "linux/arm64"]; .config.Env | index($held))'

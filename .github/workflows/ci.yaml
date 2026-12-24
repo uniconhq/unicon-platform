@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Run by hand, everything runs whatever changed, with primitive-exec at the
+  # branch named here.
+  workflow_dispatch:
+    inputs:
+      exec:
+        description: The branch of primitive-exec to try
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  # What changed decides what runs. A change here runs everything.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ steps.parts.outputs.backend }}
+      frontend: ${{ steps.parts.outputs.frontend }}
+      deploy: ${{ steps.parts.outputs.deploy }}
+      stack: ${{ steps.parts.outputs.stack }}
+      exec: ${{ steps.exec.outputs.main }}
+      stack-exec: ${{ steps.exec.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: parts
+        with:
+          # A file counts when it matches every line of a part.
+          predicate-quantifier: every
+          # deploy's READMEs count: tests hold them to what the scripts do.
+          filters: |
+            backend:
+              - '{backend,.github}/**'
+              - '!**/*.md'
+            frontend:
+              - '{frontend/**,backend/openapi.json,.editorconfig,.github/**}'
+              - '!**/*.md'
+            deploy:
+              - '{deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.yamllint.yaml,.github/**}'
+            stack:
+              - '{backend/**,frontend/**,deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.github/**}'
+              - '!**/*.md'
+              - '!**/*.test.{ts,tsx}'
+      # On a pull request primitive-exec is taken at its branch of the same
+      # name when it has one, so a change made across both repos is tried
+      # together before either merges. Otherwise it is at main, and for the
+      # stack at the release images.json names, once it names one.
+      - name: the branch of primitive-exec to try
+        id: exec
+        env:
+          NAMED: ${{ inputs.exec }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          ref=""
+          if [ -n "$NAMED" ]; then
+            ref=$NAMED
+          elif [ -n "$BRANCH" ] && git ls-remote --exit-code --heads https://github.com/uniconhq/primitive-exec "$BRANCH" > /dev/null; then
+            ref=$BRANCH
+          fi
+          release="$(sed -nE 's/.*"exec": "[^"@]*:([^":@/]+)@.*/\1/p' deploy/images.json)"
+          echo "main=${ref:-main}" >> "$GITHUB_OUTPUT"
+          echo "release=${ref:-${release:-main}}" >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
+  # zizmor would have these say `$/`, which actionlint 1.7.12 cannot read.
+  backend:
+    needs: [changes]
+    if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/backend.yaml # zizmor: ignore[self-repository]
+    with:
+      exec: ${{ needs.changes.outputs.exec }}
+
+  frontend:
+    needs: [changes]
+    if: needs.changes.outputs.frontend == 'true' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/frontend.yaml # zizmor: ignore[self-repository]
+
+  deploy:
+    needs: [changes]
+    if: needs.changes.outputs.deploy == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/deploy.yaml # zizmor: ignore[self-repository]
+
+  stack:
+    needs: [changes]
+    if: needs.changes.outputs.stack == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/stack.yaml # zizmor: ignore[self-repository]
+    with:
+      exec: ${{ needs.changes.outputs.stack-exec }}
+
+  workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: 0.12.13
+      - name: zizmor
+        run: uvx zizmor@1.31.1 --offline --format github .github/workflows
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -color
+
+  # The one check a branch rule asks for. It always answers: a part that was
+  # skipped, since nothing of it changed, is no failure.
+  ci:
+    needs: [changes, backend, frontend, deploy, stack, workflows]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: nothing failed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          case " $RESULTS " in *" failure "* | *" cancelled "*) exit 1 ;; esac
