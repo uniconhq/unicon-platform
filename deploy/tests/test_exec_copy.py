@@ -32,12 +32,13 @@ def test_jobs_name_the_copy_by_its_digest_on_forgejos_hostname() -> None:
 EARLIER = {
     "UNICON_EXEC_IMAGE": "forgejo.localhost:8080/unicon/primitive-exec@sha256:"
     + "b" * 64,
-    "EXEC_SOURCE_IMAGE": "ghcr.io/uniconhq/primitive-exec:v4.0.0@sha256:" + "b" * 64,
+    "UNICON_EXEC_SOURCE_IMAGE": "ghcr.io/uniconhq/primitive-exec:v4.0.0@sha256:"
+    + "b" * 64,
     "UNICON_STANDARD_IMAGE": "ghcr.io/uniconhq/standard:v4.0.0@sha256:" + "d" * 64,
 }
 NEW = {
     "UNICON_EXEC_IMAGE": f"forgejo.localhost:8080/unicon/primitive-exec@{DIGEST}",
-    "EXEC_SOURCE_IMAGE": RELEASE,
+    "UNICON_EXEC_SOURCE_IMAGE": RELEASE,
     "UNICON_STANDARD_IMAGE": STANDARD,
 }
 
@@ -63,10 +64,9 @@ def test_env_names_a_new_exec_once_its_copy_is_in_forgejo(
 ) -> None:
     """Else a run that stops part-way leaves every grading asking for an
     image Forgejo does not hold."""
-    template = tmp_path / ".env.example"
-    template.write_text(Path(".env.example").read_text())
+    (tmp_path / ".env.example").write_text(Path(".env.example").read_text())
     kept = dict.fromkeys(main.GENERATORS, "kept")
-    envfile.write(tmp_path / ".env", template, kept | previous)
+    envfile.write(tmp_path / ".env.generated", kept | previous)
     manifest = {"images": {"exec": RELEASE, "standard": STANDARD}}
     (tmp_path / "images.json").write_text(json.dumps(manifest))
 
@@ -81,10 +81,10 @@ def test_env_names_a_new_exec_once_its_copy_is_in_forgejo(
     monkeypatch.setattr(Compose, "up", lambda *_, **__: None)
     monkeypatch.setattr(Compose, "is_running", lambda *_: False)
 
-    ended = main.main(["-f", "compose.yaml", "--directory", str(tmp_path)])
+    ended = main.main(["--directory", str(tmp_path)])
 
     assert ended == (0 if copied else 1)
-    now = envfile.load(tmp_path / ".env")
+    now = envfile.load(tmp_path / ".env.generated")
     assert {key: now[key] for key in named} == named
 
 

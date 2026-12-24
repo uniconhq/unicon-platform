@@ -1,10 +1,10 @@
-"""The services in compose.yaml."""
+"""The services in compose.services.yaml."""
 
 from pathlib import Path
 
 from ruamel.yaml import YAML
 
-SERVICES = YAML(typ="safe").load(Path("compose.yaml").read_bytes())["services"]
+SERVICES = YAML(typ="safe").load(Path("compose.services.yaml").read_bytes())["services"]
 
 
 def test_the_backend_is_stopped_only_after_it_finishes_its_work() -> None:
@@ -13,17 +13,18 @@ def test_the_backend_is_stopped_only_after_it_finishes_its_work() -> None:
     assert SERVICES["backend"].get("stop_grace_period") == "20s"
 
 
-def test_the_backend_reads_exec_from_the_image_its_jobs_run_in() -> None:
-    backend = SERVICES["backend"]
-    [mounted] = [each for each in backend["volumes"] if isinstance(each, dict)]
-    assert mounted == {
-        "type": "image",
-        "source": "${EXEC_SOURCE_IMAGE:?set by bootstrap}",
-        "target": "/exec",
-        "image": {"subpath": "usr/local/lib/unicon-exec"},
-    }
-    declared = backend["environment"]["UNICON_EXEC_DECLARATION"]
-    assert declared == f"{mounted['target']}/primitive.yaml"
+def test_the_backend_reads_exec_from_a_copy_that_outlives_a_restart_of_docker() -> None:
+    """Docker loses what is mounted from an image when it restarts."""
+    copy, backend = SERVICES["backend-exec"], SERVICES["backend"]
+    assert copy["image"] == "${UNICON_EXEC_SOURCE_IMAGE:?set by bootstrap}"
+    [volume] = [each.removesuffix(":/exec") for each in copy["volumes"]]
+    assert f"{volume}:/exec:ro" in backend["volumes"]
+    waited = backend["depends_on"]["backend-exec"]["condition"]
+    assert waited == "service_completed_successfully"
+    copied = Path(copy["entrypoint"][1]).name
+    assert backend["environment"]["UNICON_EXEC_DECLARATION"] == f"/exec/{copied}"
+    mounts = [v for each in SERVICES.values() for v in each.get("volumes", [])]
+    assert not [v for v in mounts if isinstance(v, dict) and v["type"] == "image"]
 
 
 def test_no_service_can_fill_the_disk_with_its_log() -> None:

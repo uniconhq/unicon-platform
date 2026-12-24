@@ -18,7 +18,7 @@ from bootstrap.forgejo import Forgejo
 USER_LIST = """ID   Username        Email                         IsActive IsAdmin 2FA
 1    unicon-backend  unicon-backend@unicon.invalid true     true    false
 2    organiser       organiser@unicon.invalid      true     false   false
-3    entrant-demo entrant-demo@example.org   true     false   false
+3    contestant-demo contestant-demo@example.org   true     false   false
 """
 
 
@@ -61,8 +61,8 @@ def test_an_existing_account_is_not_created_again() -> None:
 
 
 def test_the_password_is_re_applied_to_an_existing_account() -> None:
-    """The Forgejo volume can outlive the .env generated with it. Writing the
-    password back is the only way to make .env the truth again."""
+    """The Forgejo volume can outlive the .env.generated made with it. Writing
+    the password back is the only way to make that file the truth again."""
     forgejo, compose = _forgejo(USER_LIST)
 
     forgejo.ensure_user(

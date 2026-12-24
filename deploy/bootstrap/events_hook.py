@@ -3,10 +3,10 @@ events, and the end of every pipeline, to the backend. Without
 `is_system_webhook` the same call makes a default hook, which Forgejo copies
 into every new repository.
 
-Forgejo shows a hook without its secret, so .env keeps a fingerprint of the
+Forgejo shows a hook without its secret, so .env.generated keeps a fingerprint of the
 secret and the events the hook was made with, written only once Forgejo has
 the hook. A run that finds no fingerprint, or another one, makes the hook
-again: so a secret that changed in .env, by hand or in a run that stopped
+again: so a secret that changed there, by hand or in a run that stopped
 before it reached Forgejo, always reaches it, and so do events added here.
 """
 
@@ -39,8 +39,8 @@ def fingerprint(secret: str) -> str:
 
 
 def ensure(forgejo: Forgejo, token: str, secret: str, *, made_for: str) -> bool:
-    """Whether this run made the hook. `made_for` is the fingerprint .env
-    holds of what the hook was last made with."""
+    """Whether this run made the hook. `made_for` is the fingerprint
+    .env.generated holds of what the hook was last made with."""
     found = [
         hook
         for hook in _answer(forgejo.api("GET", HOOKS_PATH, token=token))

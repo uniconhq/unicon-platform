@@ -1,5 +1,5 @@
 """The proxy's own nginx with its real configuration, started once from
-compose.yaml, with a stand-in for every server behind it (`stand_in.py`).
+compose.services.yaml, with a stand-in for every server behind it (`stand_in.py`).
 """
 
 from __future__ import annotations
@@ -146,12 +146,12 @@ class Proxy:
 
 
 def _settings() -> str:
-    """The template's settings, with a word for each secret it leaves empty."""
-    values = envfile.load(DEPLOY / ".env.example")
-    settings = {key: value or "unset" for key, value in values.items()} | {
+    """What the proxy runs on, with a word for all else compose asks for."""
+    required = envfile.required([DEPLOY / "compose.services.yaml"])
+    settings = dict.fromkeys(required, "unset") | {
         "FORGEJO_DOMAIN": SIGN_IN,
         "UNICON_PUBLIC_URL": f"http://{APP}",
-        "UNICON_ARTIFACT_MAX": str(ARTIFACT_MAX),
+        "UNICON_ARTIFACT_MAX_BYTES": str(ARTIFACT_MAX),
         "UNICON_LIVE_STREAMS": str(STREAMS),
         "UNICON_LIVE_STREAMS_PER_ADDRESS": str(STREAMS_PER_ADDRESS),
         "UNICON_TRUSTED_FRONT": FRONT,
@@ -175,7 +175,7 @@ def proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Proxy]:
     settings.write_text(_settings())
     command = (
         f"docker compose -p deploy-test-{os.getpid()} "
-        "-f compose.yaml -f tests/proxy/compose.yaml --env-file"
+        "-f compose.services.yaml -f tests/proxy/compose.yaml --env-file"
     )
     proxy = Proxy([*command.split(), str(settings)])
     try:

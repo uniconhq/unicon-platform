@@ -2,7 +2,7 @@
 API is reached.
 
 Forgejo shows a client secret once. So the only application bootstrap may keep
-is one whose secret .env still holds and whose redirect URI has not moved;
+is one whose secret .env.generated still holds and whose redirect URI has not moved;
 anything else has to be deleted and made again, which invalidates the old one.
 
 The API is driven with curl inside the container, configured over standard

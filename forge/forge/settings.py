@@ -62,7 +62,7 @@ class ForgejoSettings(_NoBlanks):
 
 class S3Settings(_NoBlanks):
     """Where the grading results store is and the key the platform signs in
-    to it with. `endpoint` is the store's internal address. What entrants
+    to it with. `endpoint` is the store's internal address. What contestants
     upload goes into the git host's own store and is none of this.
     """
 
@@ -102,15 +102,15 @@ class Settings(_NoBlanks):
     fake CI. `event_secret` signs the events hook, which deploy makes.
     Grading machines reach the platform at `forgejo_public_url` too,
     Forgejo's own hostname, which also passes what they need, the
-    results link `score.yml`'s `fetch` reads included. `places_ahead` says
-    whether an entrant's place to submit each task is made once it is
+    results link `score.yml`'s `fetch` reads included. `make_repos_ahead` says
+    whether a contestant's place to submit each task is made once it is
     approved and once the task is first published, so the first uploads at a
-    contest's start find them made; off, each is made at the entrant's first
-    upload to the task, and an entrant that never submits costs the git host no
+    contest's start find them made; off, each is made at the contestant's first
+    upload to the task, and a contestant that never submits costs the git host no
     repository. `retry_failed` is on but in tests, where a retry starting in
-    the background would race what a test checks. `artifact_max` is the most
-    bytes one step's artifact may be, zipped or unpacked, since forge holds
-    it on its own disk while it reads it. `exec_image` is exec's image by
+    the background would race what a test checks. `artifact_max_bytes` is the
+    most one step's artifact may be, zipped or unpacked, since forge holds it
+    on its own disk while it reads it. `exec_image` is exec's image by
     digest, which every job of a run names: deploy's copy in Forgejo's own
     registry, on Forgejo's hostname. `UNICON_EXEC_DECLARATION` names that
     exec's `primitive.yaml` (`exec_declaration`), read here once so a process
@@ -118,7 +118,7 @@ class Settings(_NoBlanks):
     Standard machine runs, by digest.
     """
 
-    model_config = SettingsConfigDict(env_prefix="UNICON_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="UNICON_", extra="ignore", populate_by_name=True)
 
     public_url: HttpUrl
     resolve_cache: Path = Path("/tmp/unicon-resolve")
@@ -128,7 +128,7 @@ class Settings(_NoBlanks):
     event_secret: SecretStr
     cookie_secure: bool | None = None
     org_creation_open: bool = True
-    places_ahead: bool = True
+    make_repos_ahead: bool = True
     retry_failed: bool = True
 
     git_host: GitHostKind = "forgejo"
@@ -136,14 +136,20 @@ class Settings(_NoBlanks):
     forgejo: ForgejoSettings | None = None
     s3: S3Settings | None = None
     mail: MailSettings | None = None
-    artifact_max: PositiveInt | None = None
+    artifact_max_bytes: PositiveInt | None = None
     exec_image: str
     standard_image: str
 
-    session_hard_ttl: timedelta = timedelta(days=30)
-    session_idle_ttl: timedelta = timedelta(days=14)
-    sign_in_ttl: timedelta = timedelta(minutes=10)
-    fresh_sign_in_window: timedelta = timedelta(minutes=5)
+    session_hard_ttl: timedelta = Field(
+        timedelta(days=30), validation_alias="UNICON_SESSION_MAX_SECONDS"
+    )
+    session_idle_ttl: timedelta = Field(
+        timedelta(days=14), validation_alias="UNICON_SESSION_IDLE_SECONDS"
+    )
+    sign_in_ttl: timedelta = Field(timedelta(minutes=10), validation_alias="UNICON_SIGN_IN_SECONDS")
+    fresh_sign_in_window: timedelta = Field(
+        timedelta(minutes=5), validation_alias="UNICON_FRESH_SIGN_IN_SECONDS"
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -159,7 +165,7 @@ class Settings(_NoBlanks):
     def _forgejo_needs_its_address_and_ceiling(self) -> Self:
         needed = {
             "UNICON_FORGEJO_PUBLIC_URL": self.forgejo_public_url,
-            "UNICON_ARTIFACT_MAX": self.artifact_max,
+            "UNICON_ARTIFACT_MAX_BYTES": self.artifact_max_bytes,
         }
         missing = [variable for variable, value in needed.items() if value is None]
         if self.git_host == "forgejo" and missing:
@@ -173,8 +179,7 @@ class Settings(_NoBlanks):
 
     @model_validator(mode="after")
     def _idle_within_hard(self) -> Self:
-        if self.session_idle_ttl > self.session_hard_ttl:
-            raise ValueError("UNICON_SESSION_IDLE_TTL is longer than UNICON_SESSION_HARD_TTL")
+        self.session_idle_ttl = min(self.session_idle_ttl, self.session_hard_ttl)
         return self
 
     @field_validator(

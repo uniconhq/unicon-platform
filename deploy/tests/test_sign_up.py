@@ -1,5 +1,5 @@
-"""SIGN_UP_OPEN is the one switch for people making their own accounts, and
-UNICON_SESSION_HARD_TTL the one length of a session: bootstrap derives
+"""UNICON_SIGN_UP_OPEN is the one switch for people making their own accounts, and
+UNICON_SESSION_MAX_SECONDS the one length of a session: bootstrap derives
 Forgejo's settings and the backend's from them, so neither pair can disagree.
 It also refuses a cap on live streams the proxy would not start on.
 """
@@ -14,7 +14,7 @@ DIGEST = "@sha256:" + "0" * 64
 BASE = {
     "UNICON_DB_PASSWORD": "x",
     "FORGEJO_PUBLIC_URL": "https://forgejo.example.org",
-    "UNICON_SESSION_HARD_TTL": "2592000",
+    "UNICON_SESSION_MAX_SECONDS": "2592000",
     "MAIL_SMTP_ADDR": "smtp.example.org",
     "MAIL_FROM": "Unicon <u@example.org>",
 }
@@ -33,7 +33,7 @@ BASE = {
 def test_both_switches_follow_the_one(
     switch: str, development: bool, is_open: bool
 ) -> None:
-    values = {**BASE, "SIGN_UP_OPEN": switch}
+    values = {**BASE, "UNICON_SIGN_UP_OPEN": switch}
 
     main.derive_values(values, development=development)
 
@@ -44,7 +44,7 @@ def test_both_switches_follow_the_one(
 def test_a_derived_switch_set_by_hand_is_overwritten() -> None:
     values = {
         **BASE,
-        "SIGN_UP_OPEN": "false",
+        "UNICON_SIGN_UP_OPEN": "false",
         "UNICON_FORGEJO_REGISTRATION_OPEN": "true",
         "FORGEJO_DISABLE_REGISTRATION": "false",
     }
@@ -56,8 +56,8 @@ def test_a_derived_switch_set_by_hand_is_overwritten() -> None:
 
 
 def test_a_switch_that_is_not_true_or_false_is_refused() -> None:
-    with pytest.raises(ValueError, match="SIGN_UP_OPEN is 'yes'"):
-        main.derive_values({**BASE, "SIGN_UP_OPEN": "yes"}, development=False)
+    with pytest.raises(ValueError, match="UNICON_SIGN_UP_OPEN is 'yes'"):
+        main.derive_values({**BASE, "UNICON_SIGN_UP_OPEN": "yes"}, development=False)
 
 
 @pytest.mark.parametrize(
@@ -65,7 +65,7 @@ def test_a_switch_that_is_not_true_or_false_is_refused() -> None:
     [("2592000", "720"), ("3600", "1"), ("3601", "2"), ("60", "1")],
 )
 def test_the_refresh_token_outlives_the_session(seconds: str, hours: str) -> None:
-    values = {**BASE, "UNICON_SESSION_HARD_TTL": seconds}
+    values = {**BASE, "UNICON_SESSION_MAX_SECONDS": seconds}
 
     main.derive_values(values, development=False)
 
@@ -74,9 +74,9 @@ def test_the_refresh_token_outlives_the_session(seconds: str, hours: str) -> Non
 
 @pytest.mark.parametrize("seconds", ["", "0", "-5", "30d"])
 def test_a_session_length_that_is_not_seconds_is_refused(seconds: str) -> None:
-    with pytest.raises(ValueError, match="UNICON_SESSION_HARD_TTL"):
+    with pytest.raises(ValueError, match="UNICON_SESSION_MAX_SECONDS"):
         main.derive_values(
-            {**BASE, "UNICON_SESSION_HARD_TTL": seconds}, development=False
+            {**BASE, "UNICON_SESSION_MAX_SECONDS": seconds}, development=False
         )
 
 

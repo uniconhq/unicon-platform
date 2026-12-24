@@ -1,6 +1,6 @@
-"""Making places ahead: approving an entrant makes its place at every task
+"""Making places ahead: approving a contestant makes its place at every task
 the contest has published, and a task's first live publication makes it for
-every approved entrant, once.
+every approved contestant, once.
 """
 
 import asyncio
@@ -14,18 +14,19 @@ from sqlalchemy import select, update
 
 from forge.adapters.fakes import FakeAdapters
 from forge.adapters.ids import parse_task, parse_workspace
-from forge.db.tables import EntrantMember, Name
+from forge.db.tables import ContestantMember, Name
 from forge.domain.clock import FakeClock
 from forge.domain.content import Edit
 from forge.domain.errors import Conflict, Unavailable
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope
+from forge.domain.sessions import Session
 from forge.domain.yaml_models import load_mapping
 from forge.runtime.setup import Setup
-from forge.services import entrants, files, release, uploads
-from forge.services.entrants import places
+from forge.services import contestants, files, release, uploads
+from forge.services.contestants import places
 from forge.services.tasks import save as task_save
 from forge.services.turns import Turns
 from forge.settings import Settings
@@ -75,7 +76,7 @@ steps:
 outputs:
   time_ms: ${{ steps.solution.time_ms }}
 """
-"""A workflow whose every step reads the entrant's code, so a task on it has
+"""A workflow whose every step reads the contestant's code, so a task on it has
 no save steps and its publication is live at once."""
 
 
@@ -85,32 +86,32 @@ def settings(migrated_database_url: str) -> Settings:
         database_url=migrated_database_url,
         public_url=APP_URL,
         forgejo_public_url=FORGEJO_URL,
-        places_ahead=True,
+        make_repos_ahead=True,
     )
 
 
 async def _approve(setup: Setup, acme: Acme, user_id: int) -> None:
     person = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
+    contestant = await contestants.register(setup, await release.seen(setup, person, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, entrant.id)
+    await contestants.approve(setup, manager, SPRING, contestant.id)
 
 
-async def _entrant_of(setup: Setup, user_id: int) -> uuid.UUID:
-    """The entrant the user entered alone."""
+async def _contestant_of(setup: Setup, user_id: int) -> uuid.UUID:
+    """The contestant the user entered alone."""
     async with setup.unit_of_work() as ctx:
         found = await ctx.db.scalar(
-            select(EntrantMember.entrant_id).where(EntrantMember.user_id == user_id)
+            select(ContestantMember.contestant_id).where(ContestantMember.user_id == user_id)
         )
     assert found is not None
     return found
 
 
 async def _writers(setup: Setup, fake: FakeAdapters, task: TaskId, user_id: int) -> set[int] | None:
-    """Who may write the place at the task of the entrant the user entered
+    """Who may write the place at the task of the contestant the user entered
     alone, or none when it is not made.
     """
-    owner = EntrantOwner(await _entrant_of(setup, user_id))
+    owner = ContestantOwner(await _contestant_of(setup, user_id))
     ref = parse_workspace(fake.workspaces.workspace_of(SPRING, owner))
     repo = fake.state.repos.get((ref.org, ref.submission_repo(parse_task(task).task)))
     return None if repo is None else set(repo.writers)
@@ -174,7 +175,7 @@ async def test_a_first_live_publication_makes_the_places_though_an_earlier_one_w
     assert _made(acme.fake) == [sum_task]
 
 
-async def test_approving_an_entrant_makes_its_place_at_every_published_task(
+async def test_approving_a_contestant_makes_its_place_at_every_published_task(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
@@ -189,7 +190,7 @@ async def test_approving_an_entrant_makes_its_place_at_every_published_task(
     assert await _writers(setup, acme.fake, unsaved, 8) is None
 
 
-async def test_a_tasks_first_publication_makes_its_place_for_every_approved_entrant(
+async def test_a_tasks_first_publication_makes_its_place_for_every_approved_contestant(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
@@ -216,17 +217,17 @@ async def test_a_contest_that_is_over_gets_no_places_ahead(
     await publish(setup, acme, sum_task)
     await setup.settle()
     person = await signed_in(setup, acme.fake, 8)
-    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
+    contestant = await contestants.register(setup, await release.seen(setup, person, SPRING))
     clock.advance(timedelta(hours=4))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
 
-    await entrants.approve(setup, manager, SPRING, entrant.id)
+    await contestants.approve(setup, manager, SPRING, contestant.id)
     await setup.settle()
 
     assert _made(acme.fake) == []
 
 
-async def test_an_entrant_removed_while_its_place_is_made_ahead_has_the_access_taken_back(
+async def test_a_contestant_removed_while_its_place_is_made_ahead_has_the_access_taken_back(
     setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
@@ -237,7 +238,7 @@ async def test_an_entrant_removed_while_its_place_is_made_ahead_has_the_access_t
 
     async def made_then_removed(*args: Any, **kwargs: Any) -> None:
         await real(*args, **kwargs)
-        await entrants.remove(setup, manager, SPRING, await _entrant_of(setup, 8))
+        await contestants.remove(setup, manager, SPRING, await _contestant_of(setup, 8))
 
     monkeypatch.setattr(acme.fake.workspaces, "open_submission_place", made_then_removed)
 
@@ -345,7 +346,7 @@ async def test_a_draft_contest_gets_no_places_ahead(
     assert _made(acme.fake) == []
 
 
-async def test_an_entrant_the_git_host_refuses_is_passed_over_and_the_rest_are_made(
+async def test_a_contestant_the_git_host_refuses_is_passed_over_and_the_rest_are_made(
     setup: Setup,
     acme: Acme,
     sum_task: TaskId,
@@ -374,7 +375,7 @@ async def test_an_entrant_the_git_host_refuses_is_passed_over_and_the_rest_are_m
     assert logged(caplog, "places.ahead_passed_over")
 
 
-async def test_an_entrant_removed_while_a_new_tasks_place_is_made_has_the_access_taken_back(
+async def test_a_contestant_removed_while_a_new_tasks_place_is_made_has_the_access_taken_back(
     setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
@@ -385,7 +386,7 @@ async def test_an_entrant_removed_while_a_new_tasks_place_is_made_has_the_access
 
     async def made_then_removed(*args: Any, **kwargs: Any) -> None:
         await real(*args, **kwargs)
-        await entrants.remove(setup, manager, SPRING, await _entrant_of(setup, 8))
+        await contestants.remove(setup, manager, SPRING, await _contestant_of(setup, 8))
 
     monkeypatch.setattr(acme.fake.workspaces, "open_submission_place", made_then_removed)
 
@@ -395,7 +396,18 @@ async def test_an_entrant_removed_while_a_new_tasks_place_is_made_has_the_access
     assert await _writers(setup, acme.fake, sum_task, 8) == set()
 
 
-async def test_a_first_upload_to_a_place_made_ahead_is_answered(
+async def _slot(setup: Setup, bob: Session, task: TaskId) -> None:
+    await uploads.slot(
+        setup,
+        await reached(setup, bob, task),
+        input="code",
+        filename="main.py",
+        size=len(SOURCE),
+        sha256=hashlib.sha256(SOURCE).hexdigest(),
+    )
+
+
+async def test_a_first_upload_to_a_place_made_ahead_is_answered_without_making_it_again(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
@@ -405,16 +417,31 @@ async def test_a_first_upload_to_a_place_made_ahead_is_answered(
     await setup.settle()
     assert await _writers(setup, acme.fake, sum_task, 8) == {8}
     bob = await signed_in(setup, acme.fake, 8)
+    acme.fake.reset_calls()
 
-    await uploads.slot(
-        setup,
-        await reached(setup, bob, sum_task),
-        input="code",
-        filename="main.py",
-        size=len(SOURCE),
-        sha256=hashlib.sha256(SOURCE).hexdigest(),
-    )
+    await _slot(setup, bob, sum_task)
 
+    assert await _writers(setup, acme.fake, sum_task, 8) == {8}
+    assert acme.fake.calls_to("open_submission_place") == []
+
+
+async def test_a_place_made_ahead_that_lost_its_member_or_is_gone_is_made_right_by_the_upload(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
+    await publish(setup, acme, sum_task)
+    await setup.settle()
+    await _approve(setup, acme, 8)
+    await setup.settle()
+    bob = await signed_in(setup, acme.fake, 8)
+    (place,) = [name for name in acme.fake.state.repos if name[1].endswith(".sub")]
+
+    acme.fake.state.repos[place].writers.clear()
+    await _slot(setup, bob, sum_task)
+    assert await _writers(setup, acme.fake, sum_task, 8) == {8}
+
+    del acme.fake.state.repos[place]
+    await _slot(setup, bob, sum_task)
     assert await _writers(setup, acme.fake, sum_task, 8) == {8}
 
 

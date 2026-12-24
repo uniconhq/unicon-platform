@@ -1,5 +1,5 @@
 """The image manifest: which one a run reads, the shape it has to have, and
-what bootstrap takes from it for .env.
+what bootstrap takes from it.
 
 Every image is a reference by digest, because a tag can be moved under a
 running stack and a digest cannot; a manifest that names a tag is refused

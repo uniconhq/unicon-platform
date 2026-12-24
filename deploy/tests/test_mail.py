@@ -18,7 +18,7 @@ BASE = {
     "MAIL_FROM": "Unicon <u@example.org>",
     "UNICON_DB_PASSWORD": "x",
     "FORGEJO_PUBLIC_URL": "https://forgejo.example.org",
-    "UNICON_SESSION_HARD_TTL": "2592000",
+    "UNICON_SESSION_MAX_SECONDS": "2592000",
 }
 
 
@@ -51,17 +51,17 @@ def test_mail_is_always_encrypted(port: str, protocol: str) -> None:
 
 def test_open_sign_up_without_a_mail_server_is_refused() -> None:
     with pytest.raises(ValueError, match="MAIL_SMTP_ADDR is empty"):
-        main.derive_values({**BASE, "SIGN_UP_OPEN": "true"}, development=False)
+        main.derive_values({**BASE, "UNICON_SIGN_UP_OPEN": "true"}, development=False)
 
     main.derive_values(
-        {**BASE, "SIGN_UP_OPEN": "true", "MAIL_SMTP_ADDR": "smtp.example.org"},
+        {**BASE, "UNICON_SIGN_UP_OPEN": "true", "MAIL_SMTP_ADDR": "smtp.example.org"},
         development=False,
     )
-    main.derive_values({**BASE, "SIGN_UP_OPEN": "false"}, development=False)
+    main.derive_values({**BASE, "UNICON_SIGN_UP_OPEN": "false"}, development=False)
 
 
 def test_a_development_stack_signs_up_through_mailpit() -> None:
-    values = {**BASE, "SIGN_UP_OPEN": "true"}
+    values = {**BASE, "UNICON_SIGN_UP_OPEN": "true"}
 
     main.derive_values(values, development=True)
 
@@ -69,7 +69,7 @@ def test_a_development_stack_signs_up_through_mailpit() -> None:
 
 
 def test_the_backend_mails_through_the_server_forgejo_does() -> None:
-    compose = YAML(typ="safe").load(Path("compose.yaml").read_bytes())
+    compose = YAML(typ="safe").load(Path("compose.services.yaml").read_bytes())
     backend = compose["services"]["backend"]["environment"]
     forgejo = compose["services"]["forgejo"]["environment"]
 

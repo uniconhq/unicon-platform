@@ -53,8 +53,8 @@ class Forgejo:
     ) -> bool:
         """Returns True if this run created the account.
 
-        An account that already exists has its password set again from .env:
-        the Forgejo volume can outlive the .env that was generated with it, and
+        An account that already exists has its password set again: the Forgejo
+        volume can outlive the .env.generated that was generated with it, and
         Forgejo cannot read a password back.
         """
         if self._user_exists(username):

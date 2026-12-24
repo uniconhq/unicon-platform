@@ -26,7 +26,7 @@ APP = os.environ.get("UNICON_E2E_URL", "").rstrip("/")
 COMPOSE = shlex.split(
     os.environ.get(
         "UNICON_E2E_COMPOSE",
-        "docker compose -f compose.yaml -f compose.dev.yaml --profile app",
+        "docker compose -f compose.dev.yaml --profile app",
     )
 )
 DEPLOY = Path(__file__).resolve().parents[2]
@@ -101,7 +101,7 @@ def save_until(page: Page, save: Locator, done: Locator) -> None:
     expect(done).to_be_visible()
 
 
-def create_account(username: str) -> str:
+def create_account(username: str, email: str | None = None) -> str:
     """A person made with `unicon create-account`; their first password."""
     run = subprocess.run(
         [
@@ -113,7 +113,7 @@ def create_account(username: str) -> str:
             "create-account",
             username,
             "--email",
-            f"{username}@unicon.invalid",
+            email or f"{username}@unicon.invalid",
         ],
         cwd=DEPLOY,
         capture_output=True,
@@ -305,7 +305,7 @@ def task_timeline(
 ) -> None:
     """A task's timeline from the line on its row on the contest's page:
     each of `opens`, `due` and `closes` given set at that time. While the
-    contest runs, a change that moves what entrants see asks first, and this
+    contest runs, a change that moves what contestants see asks first, and this
     says yes.
     """
     open_page(page, f"{APP}/orgs/{org}/contests/{contest}")
@@ -340,9 +340,9 @@ def register(page: Page, org: str, contest: str) -> None:
 
 
 def approve(organiser: Page, org: str, contest: str, who: str) -> None:
-    open_page(organiser, f"{APP}/orgs/{org}/contests/{contest}/entrants")
+    open_page(organiser, f"{APP}/orgs/{org}/contests/{contest}/contestants")
     row = (
-        organiser.get_by_role("table", name="Entrants")
+        organiser.get_by_role("table", name="Contestants")
         .get_by_role("row")
         .filter(
             has=organiser.get_by_role(
@@ -379,12 +379,12 @@ def submit(page: Page, number: int, source: str) -> None:
 
 
 FINAL = re.compile(r"GRADED|GRADING DELAYED|CANCELLED|OVER THE LIMIT")
-"""The statuses the entrant's list ends on: the run model gives a
+"""The statuses the contestant's list ends on: the run model gives a
 submission no verdict of its own, so the list says where its grading stands."""
 
 
 def status_of(page: Page, number: int) -> str:
-    """The status the entrant's list shows for submission `number`, once
+    """The status the contestant's list shows for submission `number`, once
     its grading has ended.
     """
     row = (

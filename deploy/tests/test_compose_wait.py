@@ -39,7 +39,7 @@ def test_garages_health_is_that_its_node_answers() -> None:
     """A fresh node has no layout until bootstrap gives it one, and
     `garage health` fails until then, so `up --wait` would never return.
     """
-    text = (Path(__file__).resolve().parents[1] / "compose.yaml").read_text()
+    text = (Path(__file__).resolve().parents[1] / "compose.services.yaml").read_text()
     garage = text[text.index("\n  garage:") : text.index("\n  proxy:")]
 
     assert '"/garage", "status"' in garage

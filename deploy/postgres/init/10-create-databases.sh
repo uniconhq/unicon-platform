@@ -6,7 +6,8 @@
 # directly.
 #
 # The Postgres entrypoint runs this once, on the first start of an empty data
-# directory; bootstrap re-applies the role passwords from .env on every run.
+# directory; bootstrap re-applies the role passwords from .env.generated on every
+# run.
 set -eu
 
 create_database() {

@@ -34,7 +34,7 @@ import pytest
 
 from forge.adapters.fakes import FakeAdapters
 from forge.db.migrations import upgrade_to_head
-from forge.db.tables import Entrant, EntrantMember, Grading, Name, metadata
+from forge.db.tables import Contestant, ContestantMember, Grading, Name, metadata
 from forge.domain import exact_json
 from forge.domain.ci_files.jobs import PORT_ENV, TYPES_ENV
 from forge.domain.ci_files.main_file import MAIN_FILE, MainFacts, Use, read_request
@@ -82,7 +82,7 @@ TEST_VALUES: dict[str, Any] = {
     "forgejo_public_url": "http://localhost:3300",
     "exec_image": EXEC_IMAGE,
     "standard_image": STANDARD_IMAGE,
-    "places_ahead": False,
+    "make_repos_ahead": False,
     "retry_failed": False,
 }
 
@@ -161,8 +161,8 @@ async def seed_classic(fake: FakeAdapters) -> None:
 CLASSIC_TASK = """\
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Your solution}}
-  language: {entrant: {label: Language, options: [python]}}
+  code: {contestant: {label: Your solution}}
+  language: {contestant: {label: Language, options: [python]}}
   time_limit: 2
   memory_limit: 256
 runs:
@@ -183,7 +183,7 @@ scoring:
 
 
 def classic_task(name: str) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """A task titled `name` that runs the entrant's Python with
+    """A task titled `name` that runs the contestant's Python with
     `unicon/classic@v6` on one test, `1.in`, `1 2`, whose answer, `1.ans`,
     is `3`, scored by its runs' mean score and shown at once, each run
     with its verdict and score; and its files, those two and a placeholder
@@ -224,7 +224,7 @@ def logged(caplog: pytest.LogCaptureFixture, event: str) -> list[dict[str, Any]]
     ]
 
 
-async def register_entrant(
+async def register_contestant(
     setup: Setup,
     contest: ContestId,
     *user_ids: int,
@@ -232,12 +232,12 @@ async def register_entrant(
     status: str = "approved",
     time_extension: timedelta = timedelta(0),
 ) -> uuid.UUID:
-    """Put the users in one new entrant of the contest, named `name`, with
+    """Put the users in one new contestant of the contest, named `name`, with
     `status` and its time extension, committed at once, each come in by a
     sign-up that approves straight away; its id.
     """
     async with setup.unit_of_work() as ctx:
-        entrant = Entrant(
+        contestant = Contestant(
             id=uuid.uuid4(),
             contest_id=contest,
             name=name,
@@ -246,11 +246,11 @@ async def register_entrant(
             registered_by_user_id=user_ids[0] if user_ids else None,
             time_extension_seconds=int(time_extension.total_seconds()),
         )
-        ctx.db.add(entrant)
+        ctx.db.add(contestant)
         for user_id in user_ids:
             ctx.db.add(
-                EntrantMember(
-                    entrant_id=entrant.id,
+                ContestantMember(
+                    contestant_id=contestant.id,
                     contest_id=contest,
                     user_id=user_id,
                     status="member",
@@ -260,13 +260,13 @@ async def register_entrant(
                     approval="auto",
                 )
             )
-        return entrant.id
+        return contestant.id
 
 
 @dataclass(frozen=True, slots=True)
 class MachineStep:
     """One step of a run: its id, the runs it does, none for a step done
-    once, and whether it compiles the entrant's code."""
+    once, and whether it compiles the contestant's code."""
 
     step: str
     runs: tuple[str, ...] | None

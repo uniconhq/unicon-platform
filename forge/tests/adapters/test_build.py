@@ -19,7 +19,7 @@ async def test_forgejo_grades_with_forgejo_actions() -> None:
     settings = settings_for_tests(
         git_host="forgejo",
         forgejo_public_url="http://forgejo.test",
-        artifact_max=1024**3,
+        artifact_max_bytes=1024**3,
         forgejo=ForgejoSettings(
             internal_url="http://forgejo:3000",
             admin_token="admin",

@@ -104,7 +104,7 @@ class Garage:
         )
 
     def ensure_key(self, name: str) -> tuple[AccessKey, bool]:
-        """Garage lets an existing secret be read back, so a lost .env costs
+        """Garage lets an existing secret be read back, so a lost one costs
         nothing here: the same key is recovered rather than replaced."""
         for existing in self._call("ListKeys"):
             if existing["name"] == name:

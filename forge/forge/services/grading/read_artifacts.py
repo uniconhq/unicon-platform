@@ -116,7 +116,7 @@ async def _step(
     ctx: Context, row: Grading, step: str, held: Expected, artifact: Artifact, room: int
 ) -> StepRead:
     """`NotFound` when its artifact is gone, `Fault` when it does not read."""
-    ceiling = ctx.settings.artifact_max
+    ceiling = ctx.settings.artifact_max_bytes
     cap = zip_cap(held.output_mb, 1 if held.runs is None else len(held.runs), ceiling)
     if artifact.expired:
         raise NotFound("the artifact expired")

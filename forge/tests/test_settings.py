@@ -4,6 +4,7 @@ chosen, and cookies are secure whenever the platform is served over https.
 """
 
 import re
+from datetime import timedelta
 
 import pytest
 from pydantic import ValidationError
@@ -28,7 +29,7 @@ COMPLETE = {
     "UNICON_S3_ENDPOINT": "http://garage:3900",
     "UNICON_S3_ACCESS_KEY": "GK-test",
     "UNICON_S3_SECRET_KEY": "s3-secret",
-    "UNICON_ARTIFACT_MAX": "2147483648",
+    "UNICON_ARTIFACT_MAX_BYTES": "2147483648",
     "UNICON_EXEC_IMAGE": "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64,
     "UNICON_STANDARD_IMAGE": "ghcr.io/uniconhq/standard@sha256:" + "0" * 64,
 }
@@ -59,6 +60,33 @@ def test_a_complete_environment_loads(environment: None) -> None:
     assert settings.forgejo.admin_token.get_secret_value() == "admin-token"
     assert settings.forgejo.platform_account == "unicon-backend"
     assert settings.forgejo.registration_open is False
+
+
+def test_each_length_of_time_is_given_in_seconds(
+    environment: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("UNICON_SESSION_MAX_SECONDS", "7200")
+    monkeypatch.setenv("UNICON_SESSION_IDLE_SECONDS", "3600")
+    monkeypatch.setenv("UNICON_SIGN_IN_SECONDS", "60")
+    monkeypatch.setenv("UNICON_FRESH_SIGN_IN_SECONDS", "30")
+
+    settings = load_settings()
+
+    assert settings.session_hard_ttl == timedelta(hours=2)
+    assert settings.session_idle_ttl == timedelta(hours=1)
+    assert settings.sign_in_ttl == timedelta(minutes=1)
+    assert settings.fresh_sign_in_window == timedelta(seconds=30)
+
+
+def test_a_session_shorter_than_the_idle_time_sets_that_too(
+    environment: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deployment sets the longest a session lives, and not the idle time."""
+    monkeypatch.setenv("UNICON_SESSION_MAX_SECONDS", "3600")
+
+    settings = load_settings()
+
+    assert settings.session_idle_ttl == settings.session_hard_ttl == timedelta(hours=1)
 
 
 def test_a_missing_variable_stops_the_process_naming_it(

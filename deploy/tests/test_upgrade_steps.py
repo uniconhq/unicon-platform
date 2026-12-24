@@ -1,6 +1,6 @@
 """The README's upgrade steps, run as they are written, with stand-ins for
-docker and uv: bootstrap comes before compose reads `.env`, since an older
-one lacks what the new compose.yaml needs, and nothing runs after a step that
+docker and uv: bootstrap comes before compose reads `.env.generated`, since
+an older one lacks what the new services need, and nothing runs after a step that
 fails."""
 
 from __future__ import annotations

@@ -10,7 +10,7 @@ load = YAML(typ="safe").load
 
 
 def test_the_backend_has_a_persistent_resolver_folder() -> None:
-    compose = load(Path("compose.yaml").read_bytes())
+    compose = load(Path("compose.services.yaml").read_bytes())
     services = compose["services"]
     expected = "/var/cache/unicon/resolve"
     assert "resolve-cache" in compose["volumes"]
@@ -22,11 +22,11 @@ def test_the_backend_has_a_persistent_resolver_folder() -> None:
 def test_the_seed_names_cpp_sixteen_and_java_twenty_five() -> None:
     spring = load(task_request(contests.SPRING, "sum-of-two"))
     assert spring["environment"] == {"cpp": {"version": "16"}}
-    assert spring["inputs"]["language"]["entrant"]["options"] == ["python", "cpp"]
+    assert spring["inputs"]["language"]["contestant"]["options"] == ["python", "cpp"]
     relay = load(task_request(contests.RELAY, "java-sum"))
     assert "java-sum" in contests.RELAY_TASKS
     assert relay["environment"] == {"java": {"version": "25"}}
-    assert relay["inputs"]["language"]["entrant"]["options"] == ["java"]
+    assert relay["inputs"]["language"]["contestant"]["options"] == ["java"]
     assert (
         Path("devseed/programs/summer-relay-2026/java-sum") / "bob-1.java"
     ).is_file()
@@ -70,4 +70,4 @@ def test_the_seed_takes_python_packages_from_conda_forge() -> None:
 def test_each_seeded_program_is_in_a_language_its_task_offers() -> None:
     for _, contest, task, program in submissions():
         offered = load(task_request(contest, task))["inputs"]["language"]
-        assert LANGUAGES[program.suffix] in offered["entrant"]["options"], program
+        assert LANGUAGES[program.suffix] in offered["contestant"]["options"], program

@@ -84,7 +84,7 @@ async def test_an_artifact_downloads_while_big_uploads_hold_every_connection_the
         settings_for_tests(
             git_host="forgejo",
             forgejo_public_url="http://forgejo.test",
-            artifact_max=1024**3,
+            artifact_max_bytes=1024**3,
             forgejo=ForgejoSettings(
                 internal_url=f"http://127.0.0.1:{port}",
                 admin_token="admin",

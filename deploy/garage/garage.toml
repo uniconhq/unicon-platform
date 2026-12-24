@@ -2,9 +2,9 @@
 # object. One node, one replica: a second replica on the same disk buys
 # nothing.
 #
-# rpc_secret and the admin token come from deploy/.env, because this file is
-# committed. A fresh node answers nothing until a cluster layout is applied,
-# which bootstrap does.
+# rpc_secret and the admin token come from deploy/.env.generated, because this
+# file is committed. A fresh node answers nothing until a cluster layout is
+# applied, which bootstrap does.
 
 replication_factor = 1
 consistency_mode = "consistent"

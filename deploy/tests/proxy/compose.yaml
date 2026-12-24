@@ -1,4 +1,4 @@
-# The proxy as compose.yaml runs it, with one container standing in for every
+# The proxy as compose.services.yaml runs it, with one container standing in for every
 # server behind it.
 services:
   proxy:

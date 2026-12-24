@@ -1,7 +1,7 @@
 """The events hook, which sends every repository's issue events and the end
 of every pipeline to the backend: bootstrap makes it as a system hook, and
-makes it again whenever the fingerprint .env keeps is not the one of the
-secret in .env and the events the hook is for.
+makes it again whenever the fingerprint kept is not the one of the
+secret now and the events the hook is for.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def test_the_hook_is_made_once_as_a_system_hook() -> None:
 
 
 def test_a_secret_the_hook_was_not_made_with_replaces_the_hook() -> None:
-    """As after a run that wrote a new secret to .env and stopped before it
+    """As after a run that wrote a new secret and stopped before it
     reached Forgejo: the next run finds the hook with the old secret."""
     fake = FakeForgejo()
     main.make_events_hook(fake, _values("old"), Summary())
