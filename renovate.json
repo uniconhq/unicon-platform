@@ -18,6 +18,11 @@
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "matchManagers": ["dockerfile", "docker-compose"],
       "groupName": "docker images"
+    },
+    {
+      "description": "Our own images: the app's from main, and the stack's local builds",
+      "matchPackageNames": ["ghcr.io/uniconhq/**", "unicon/**"],
+      "enabled": false
     }
   ]
 }

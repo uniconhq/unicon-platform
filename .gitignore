@@ -1,0 +1,38 @@
+# The settings the operator chooses, and what bootstrap writes beside them:
+# every other secret a site runs on.
+.env*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.import_linter_cache/
+.coverage
+build/
+
+# Node
+node_modules/
+*.tsbuildinfo
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+dist/
+.DS_Store
+
+# Written by deploy/scripts/build-images.py: this machine's own images, by
+# digest in the registry on localhost.
+/deploy/images.local.json
+# There while deploy/scripts/backup.py has the site paused.
+/deploy/.paused-by-backup
+# Since a failed backup was mailed, until one works again.
+/deploy/.backup-failure-mailed
+# The cases at each limit, some of them gigabytes, as worldseed/limits.py
+# builds them.
+/deploy/worldseed/made/

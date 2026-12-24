@@ -1,0 +1,11 @@
+* text=auto eol=lf
+*.png binary
+*.zip binary
+# Some test data ends its lines the Windows way on purpose.
+/deploy/worldseed/problems/** -text
+/deploy/worldseed/programs/** -text
+# Written by a command, so GitHub folds their diffs.
+uv.lock linguist-generated=true
+pnpm-lock.yaml linguist-generated=true
+/backend/openapi.json linguist-generated=true
+/frontend/src/api/schema.d.ts linguist-generated=true
