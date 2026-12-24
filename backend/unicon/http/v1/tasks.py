@@ -9,11 +9,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import contests, publications, results, submissions, tasks
-from unicon.api.access import Organiser
-from unicon.api.publications import Draft, Preparing, Published
-from unicon.api.types import ConflictToken, Edit, Role, ScopeKind, VersionId
-from unicon.api.types import Named as NamedRecord
+from unicon.domain import publication_record, roles
+from unicon.domain.content import ConflictToken, Edit
+from unicon.domain.ids import VersionId
+from unicon.domain.names import Named as NamedRecord
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.guard import PREFIX, TaskAtPath, listing, require
 from unicon.http.schemas.contests import (
     CreateTask,
@@ -44,6 +44,12 @@ from unicon.http.schemas.submissions import (
     ShowPreviewRequest,
 )
 from unicon.http.v1.contest_home import PICTURES
+from unicon.services import submissions, tasks
+from unicon.services.access import Organiser
+from unicon.services.publications import task_files
+from unicon.services.results import releases
+from unicon.services.tasks import save, withdrawing, workflow_form
+from unicon.services.tasks.save import Draft, Preparing, Published, prepare
 
 CREATED = status.HTTP_201_CREATED
 CONTEST = PREFIX[ScopeKind.CONTEST]
@@ -66,7 +72,7 @@ TaskManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.TASK)
 )
 async def create_task(organiser: ContestManager, body: CreateTask) -> NamedRecord:
     return await tasks.create(
-        organiser, contests.contest_id_of(organiser.scope), body.name, title=body.title
+        organiser, roles.contest_id_of(organiser.scope), body.name, title=body.title
     )
 
 
@@ -80,7 +86,7 @@ async def list_tasks(organiser: ContestHolder) -> tuple[tasks.ListedTask, ...]:
     """The tasks the caller holds a role at or above, by name."""
     if organiser is None:
         return ()
-    return await tasks.list_tasks(organiser, contests.contest_id_of(organiser.scope))
+    return await tasks.list_tasks(organiser, roles.contest_id_of(organiser.scope))
 
 
 @router.get(
@@ -96,7 +102,7 @@ async def list_task_standings(organiser: ContestHolder) -> tuple[tasks.TaskStand
     """
     if organiser is None:
         return ()
-    return await tasks.standing(organiser, contests.contest_id_of(organiser.scope))
+    return await tasks.standing(organiser, roles.contest_id_of(organiser.scope))
 
 
 @router.get(
@@ -105,12 +111,12 @@ async def list_task_standings(organiser: ContestHolder) -> tuple[tasks.TaskStand
     summary="The contest's tasks that its settings do not list",
     response_model=list[UnlistedTask],
 )
-async def list_unlisted_tasks(organiser: ContestManager) -> tuple[tasks.UnlistedTask, ...]:
+async def list_unlisted_tasks(organiser: ContestManager) -> tuple[withdrawing.UnlistedTask, ...]:
     """By name, for the task's own `take-out` to remove: a removal that
     stopped halfway leaves one, and so does an entry deleted from
     `contest.yaml`. Needs the manager role at the contest.
     """
-    return await tasks.unlisted(organiser, contests.contest_id_of(organiser.scope))
+    return await withdrawing.unlisted(organiser, roles.contest_id_of(organiser.scope))
 
 
 @router.post(
@@ -128,7 +134,7 @@ async def take_out_task(
     submissions. Refused as `take_out_changed` when it would now do the
     other.
     """
-    done = await tasks.take_out(organiser, tasks.task_id_of(scope), body.confirmed)
+    done = await withdrawing.take_out(organiser, roles.task_id_of(scope), body.confirmed)
     return TakenOut(done=done)
 
 
@@ -143,7 +149,7 @@ async def put_back_task(organiser: ContestManager, scope: TaskAtPath) -> PutBack
     contest's settings is, so what a leaderboard or a timeline refuses is
     `invalid_definition` naming `contest.yaml`.
     """
-    returned = await tasks.put_back(organiser, tasks.task_id_of(scope))
+    returned = await withdrawing.put_back(organiser, roles.task_id_of(scope))
     return PutBack(notes=list(returned.notes))
 
 
@@ -155,7 +161,7 @@ async def put_back_task(organiser: ContestManager, scope: TaskAtPath) -> PutBack
 )
 async def get_task(organiser: TaskObserver) -> TaskDetail:
     """A draft head's errors are worked out again on every read."""
-    state = await tasks.state(organiser, tasks.task_id_of(organiser.scope))
+    state = await tasks.state(organiser, roles.task_id_of(organiser.scope))
     given = {field.name: getattr(state, field.name) for field in dataclasses.fields(state)}
     return TaskDetail.model_validate({**given, "pictures": PICTURES}, from_attributes=True)
 
@@ -168,14 +174,14 @@ async def get_task(organiser: TaskObserver) -> TaskDetail:
 )
 async def release_task_results(
     organiser: TaskManager, body: ResultsRequest
-) -> results.ResultsState:
+) -> releases.ResultsState:
     """Without `confirm`, nothing changes and the answer is
     `confirmation_required` with `action` `release`. A task already
     released answers as it stands.
     """
-    task = tasks.task_id_of(organiser.scope)
-    await results.release(organiser, task, confirmed=body.confirm)
-    return await results.state(organiser, task)
+    task = roles.task_id_of(organiser.scope)
+    await releases.release(organiser, task, confirmed=body.confirm)
+    return await releases.state(organiser, task)
 
 
 @router.post(
@@ -184,15 +190,15 @@ async def release_task_results(
     summary="Take a release of a task's results back",
     response_model=Results,
 )
-async def hide_task_results(organiser: TaskManager, body: ResultsRequest) -> results.ResultsState:
+async def hide_task_results(organiser: TaskManager, body: ResultsRequest) -> releases.ResultsState:
     """From now on the task works as if it had never been released. Without
     `confirm`, nothing changes and the answer is `confirmation_required`
     with `action` `hide_again`, since contestants may already have seen the
     results. A task not released answers as it stands.
     """
-    task = tasks.task_id_of(organiser.scope)
-    await results.hide_again(organiser, task, confirmed=body.confirm)
-    return await results.state(organiser, task)
+    task = roles.task_id_of(organiser.scope)
+    await releases.hide_again(organiser, task, confirmed=body.confirm)
+    return await releases.state(organiser, task)
 
 
 @router.get(
@@ -201,8 +207,10 @@ async def hide_task_results(organiser: TaskManager, body: ResultsRequest) -> res
     summary="The task's publications, oldest first",
     response_model=list[Publication],
 )
-async def list_task_publications(organiser: TaskObserver) -> tuple[publications.Publication, ...]:
-    return await publications.list_publications(organiser, tasks.task_id_of(organiser.scope))
+async def list_task_publications(
+    organiser: TaskObserver,
+) -> tuple[publication_record.Publication, ...]:
+    return await tasks.list_publications(organiser, roles.task_id_of(organiser.scope))
 
 
 @router.get(
@@ -210,13 +218,13 @@ async def list_task_publications(organiser: TaskObserver) -> tuple[publications.
     operation_id="getTaskWorkflowForm",
     summary="The inputs of the workflow the task names",
 )
-async def get_task_workflow_form(organiser: TaskObserver) -> publications.WorkflowForm:
+async def get_task_workflow_form(organiser: TaskObserver) -> workflow_form.WorkflowForm:
     """As the task is saved now, a draft included. A workflow declares no
     defaults; a contestant input's `default` is the task's own. A request
     that names no workflow or one that cannot be read answers with
     `problem` and no inputs, so the form can mend it.
     """
-    return await publications.workflow_form(organiser, tasks.task_id_of(organiser.scope))
+    return await workflow_form.workflow_form(organiser, roles.task_id_of(organiser.scope))
 
 
 @router.get(
@@ -227,9 +235,7 @@ async def get_task_workflow_form(organiser: TaskObserver) -> publications.Workfl
 )
 async def get_task_request(organiser: TaskObserver) -> TaskRequest:
     """Read back from `task.yaml` and `grade.yml`."""
-    return TaskRequest.of(
-        await publications.read_request(organiser, tasks.task_id_of(organiser.scope))
-    )
+    return TaskRequest.of(await task_files.read(organiser, roles.task_id_of(organiser.scope)))
 
 
 @router.post(
@@ -247,15 +253,15 @@ async def save_task(organiser: TaskManager, body: SaveRequest) -> Published | Dr
     that `asked` is asked again when either has moved since, so a change
     someone made after the question is never published unread.
     """
-    return await publications.save(
+    return await save.save(
         organiser,
-        tasks.task_id_of(organiser.scope),
+        roles.task_id_of(organiser.scope),
         {
             change.path: Edit(change.edit_content(), token_of(change.token))
             for change in body.changes
         },
         request=(
-            publications.RequestEdit(body.request.request, ConflictToken(body.request.token))
+            save.RequestEdit(body.request.request, ConflictToken(body.request.token))
             if body.request is not None
             else None
         ),
@@ -279,9 +285,9 @@ async def restore_task(
     uploaded file points at its old upload, and a file added since is
     removed.
     """
-    return await publications.restore(
+    return await save.restore(
         organiser,
-        tasks.task_id_of(organiser.scope),
+        roles.task_id_of(organiser.scope),
         VersionId(body.version),
         confirm=body.confirm,
         asked=body.asked,
@@ -302,7 +308,7 @@ async def preview_task_show(
     needs publishing and nothing is saved.
     """
     return await submissions.preview(
-        organiser, tasks.task_id_of(organiser.scope), body.show, body.moment
+        organiser, roles.task_id_of(organiser.scope), body.show, body.moment
     )
 
 
@@ -318,7 +324,7 @@ async def task_show_hidden(
     """The question the save asks before it hides anything. Nothing is
     saved.
     """
-    return await submissions.show_hidden(organiser, tasks.task_id_of(organiser.scope), body.show)
+    return await submissions.show_hidden(organiser, roles.task_id_of(organiser.scope), body.show)
 
 
 @router.get(
@@ -328,5 +334,5 @@ async def task_show_hidden(
 )
 async def read_preparation(organiser: TaskManager) -> Preparation | None:
     """Null when the latest save had no packages to prepare."""
-    state = await publications.preparation(organiser, tasks.task_id_of(organiser.scope))
+    state = await prepare.read(organiser, roles.task_id_of(organiser.scope))
     return Preparation.model_validate(state, from_attributes=True) if state else None

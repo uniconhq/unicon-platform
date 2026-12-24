@@ -1,6 +1,6 @@
 """What goes into the session and sign-in cookies, and what comes out of them.
 They are signed so a forged id is refused without a database read; the key never
-leaves the package.
+leaves the backend.
 
 A cookie signed up to `CLOCK_SLACK` in the future still reads: one process may
 sign it with a clock a second ahead of the one that reads it.

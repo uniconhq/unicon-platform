@@ -2,7 +2,7 @@
 of scope beside it. An organiser's route asks for a role with `require`,
 `listing` or `anywhere`, and a contestant's for the contest or the task to be
 one the caller sees. The action a route calls takes what its guard read, so a
-request reads it once; Unicon checks an organiser's role again from it.
+request reads it once; the action checks an organiser's role again from it.
 
 For an organiser route a part of the path that is not there is `forbidden`
 like a scope the caller may not reach, so the routes tell nobody else what
@@ -14,12 +14,15 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from unicon.api import access, contests, names, release, tasks
-from unicon.api.access import Organiser
-from unicon.api.errors import Forbidden
-from unicon.api.release import SeenContest, SeenTask
-from unicon.api.types import Role, Scope, ScopeKind
+from unicon.domain import release as release_domain
+from unicon.domain import roles
+from unicon.domain.errors import Forbidden
+from unicon.domain.roles import Role, Scope, ScopeKind
 from unicon.http.deps import CurrentSession
+from unicon.services import access, names
+from unicon.services import release as release_service
+from unicon.services.access import Organiser
+from unicon.services.release import SeenContest, SeenTask
 
 PREFIX = {
     ScopeKind.ORG: "/orgs/{org}",
@@ -106,22 +109,22 @@ def anywhere(at: ScopeKind = ScopeKind.ORG) -> Callable[..., Awaitable[Organiser
 
 def _sees_contest() -> Callable[..., Awaitable[SeenContest]]:
     async def guard(session: CurrentSession, scope: ContestAtPath) -> SeenContest:
-        return await release.seen(session, contests.contest_id_of(scope))
+        return await release_service.seen(session, roles.contest_id_of(scope))
 
     return guard
 
 
-def _sees_task(rule: release.Rule) -> Callable[..., Awaitable[SeenTask]]:
+def _sees_task(rule: release_service.Rule) -> Callable[..., Awaitable[SeenTask]]:
     async def guard(session: CurrentSession, scope: TaskAtPath) -> SeenTask:
-        return await release.seen_task(session, tasks.task_id_of(scope), rule)
+        return await release_service.seen_task(session, roles.task_id_of(scope), rule)
 
     return guard
 
 
 ContestSeen = Annotated[SeenContest, Depends(_sees_contest())]
-TaskSeen = Annotated[SeenTask, Depends(_sees_task(release.visible))]
+TaskSeen = Annotated[SeenTask, Depends(_sees_task(release_domain.visible))]
 """A task whose page the caller may read."""
-TaskReleased = Annotated[SeenTask, Depends(_sees_task(release.released))]
+TaskReleased = Annotated[SeenTask, Depends(_sees_task(release_domain.released))]
 """As `TaskSeen`, and once the contest is archived: what the caller made there."""
-TaskReached = Annotated[SeenTask, Depends(_sees_task(release.reached))]
+TaskReached = Annotated[SeenTask, Depends(_sees_task(release_domain.reached))]
 """As `TaskReleased`, and once withdrawn, so a submit is told that it was."""

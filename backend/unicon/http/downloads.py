@@ -16,16 +16,20 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Response
 
-from unicon.api import contest_home, files, landing, submissions, tasks, workflows
-from unicon.api.access import Organiser
-from unicon.api.contest_home import ShownInput
-from unicon.api.errors import NotFound
-from unicon.api.leaderboards import ContestantOwner
-from unicon.api.types import Role, Scope, ScopeKind, Session, VersionId
-from unicon.api.uploads import Door
+from unicon.domain import roles
+from unicon.domain.errors import NotFound
+from unicon.domain.ids import VersionId
+from unicon.domain.names import ContestantOwner
+from unicon.domain.roles import Role, Scope, ScopeKind
+from unicon.domain.sessions import Session
+from unicon.domain.uploads import Door
 from unicon.http.deps import CurrentSession, OptionalSession
 from unicon.http.guard import TaskAtPath, TaskReleased, require
 from unicon.http.schemas.submissions import NUMBER_MAX
+from unicon.services import contest_home, landing, submissions, workflows
+from unicon.services import files as files_service
+from unicon.services.access import Organiser
+from unicon.services.publications.contestant_view import ShownInput
 
 DOWNLOADS = "/-/downloads"
 INPUTS = "inputs"
@@ -110,8 +114,8 @@ async def download_workflow_version(
 
 @router.get(f"{TASK}/versions/{{version}}/{{path:path}}", operation_id="downloadTaskFile")
 async def download_task_file(organiser: Observer, version: str, path: str) -> Response:
-    task = tasks.task_id_of(organiser.scope)
-    door = await files.download(organiser, task, path, VersionId(version))
+    task = roles.task_id_of(organiser.scope)
+    door = await files_service.download(organiser, task, path, VersionId(version))
     return _from_forgejo("task", door, path)
 
 
@@ -140,7 +144,7 @@ async def download_task_run_input(
 async def download_contestant_file(
     organiser: Observer, contestant: uuid.UUID, number: Number, path: str
 ) -> Response:
-    task = tasks.task_id_of(organiser.scope)
+    task = roles.task_id_of(organiser.scope)
     owner = ContestantOwner(contestant)
     door = await submissions.organised_download(organiser, task, owner, number, path)
     return _from_forgejo("submission", door, path)
@@ -174,7 +178,7 @@ async def shown_input(
     listing: bool = False,
 ) -> ShownInput:
     """With exactly the rights the statement is read with."""
-    task = tasks.task_id_of(scope)
+    task = roles.task_id_of(scope)
     if session is None:
         return await landing.shown_input(task, name, group, place, path, listing=listing)
     return await contest_home.shown_input(session, task, name, group, place, path, listing=listing)

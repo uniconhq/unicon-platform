@@ -7,12 +7,12 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-import unicon.api
-from unicon.api import identity
-from unicon.api.errors import SessionExpired, Unauthenticated, UniconError
-from unicon.api.types import Session
+from unicon.domain.errors import SessionExpired, Unauthenticated, UniconError
+from unicon.domain.sessions import Session
 from unicon.http import cookies
 from unicon.http.middleware.origin import UNSAFE_METHODS
+from unicon.runtime import setup
+from unicon.services import identity
 
 USER_HEADER = "X-Unicon-User"
 """The id of the user a page was opened for, on each request it makes that
@@ -31,10 +31,10 @@ class UserChanged(UniconError):
 async def arrived(request: Request) -> datetime:
     """When the proxy had the request, so neither its wait for this process
     under a crowd nor the check of its session makes it late. Never later
-    than Unicon's clock, which alone decides for a request that came by no
+    than the backend's clock, which alone decides for a request that came by no
     proxy.
     """
-    now = unicon.api.now()
+    now = setup.now()
     try:
         at = datetime.fromtimestamp(float(request.headers.get(ARRIVED_HEADER, "")), UTC)
     except ValueError, OverflowError, OSError:

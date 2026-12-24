@@ -1,6 +1,6 @@
-"""Each of the package's typed errors comes out with its own status and code.
+"""Each of the services' typed errors comes out with its own status and code.
 That an unauthenticated answer clears the cookie is in the integration tests,
-since the cookie's flags are Unicon's.
+since the services decide the cookie's flags.
 """
 
 import json
@@ -9,8 +9,8 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from unicon.api import errors
-from unicon.api.errors import UniconError
+from unicon.domain import errors, yaml_models
+from unicon.domain.errors import UniconError
 from unicon.http.errors import STATUS, status_of
 from unicon.http.main import create_app
 from unicon.http.raw import PayloadTooLarge
@@ -71,7 +71,7 @@ def test_each_error_has_its_own_status(error: type[UniconError], status: int) ->
     assert status_of(error("no")) == status
 
 
-def test_every_error_the_front_door_names_has_a_status() -> None:
+def test_every_error_of_the_domain_has_a_status() -> None:
     named = {
         found.code
         for found in (getattr(errors, name) for name in dir(errors))
@@ -116,7 +116,7 @@ REFUSALS = [
         "changes",
     ),
     (
-        errors.InvalidDefinition(
+        yaml_models.InvalidDefinition(
             "contest.yaml", [{"path": ("tasks", 1, "due"), "message": "Not a date."}]
         ),
         422,

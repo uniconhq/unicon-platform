@@ -20,8 +20,8 @@ from tests.http.integration.conftest import (
     sign_in_as,
     turned_away,
 )
-from unicon.api.errors import NotFound
-from unicon.api.types import Role, Scope
+from unicon.domain.errors import NotFound
+from unicon.domain.roles import Role, Scope
 from unicon.testing import FakeAdapters, Setup
 
 DOWNLOADS = "/-/downloads/acme/spring/sum/versions"

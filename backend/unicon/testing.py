@@ -1,4 +1,4 @@
-"""What a test needs to run the package: a Postgres of its own, migrated, the
+"""What a test needs to run the backend: a Postgres of its own, migrated, the
 in-memory git host with two users, a clock a test can move, and a setup and a
 context over them. Load it as a pytest plugin, with `-p unicon.testing` in the
 pytest configuration or `pytest_plugins = ["unicon.testing"]` in a conftest.
@@ -9,13 +9,12 @@ A test calls an action with `ctx` to run it inside the test's unit of work,
 or with `setup` to have it open and commit one of its own. The setup files
 every org, contest and task a test names under its name, so the ids a test
 writes down read as the names it made things with, `acme/spring/sum`; a
-deployment files them under random keys. A dependant that calls actions with
-neither, as the backend does, asks for `held_setup`, which makes `setup` the
+deployment files them under random keys. A test that calls actions with
+neither, as the routes do, asks for `held_setup`, which makes `setup` the
 one Unicon holds for the test and lets go of it afterwards.
 
-A dependant imports `unicon.api` and this module and nothing else of the
-package, so this module also re-exports what a dependant's test needs to
-arrange the fake.
+The routes' tests never import the database or an adapter, so this module also
+offers what they need to arrange the fake.
 """
 
 import base64
@@ -54,7 +53,7 @@ from unicon.domain.yaml_models import dump_yaml, load_mapping
 from unicon.log import JsonFormatter
 from unicon.runtime.context import Context
 from unicon.runtime.held import hold, release
-from unicon.runtime.setup import Setup
+from unicon.runtime.setup import CALLBACK_PATH, Setup
 from unicon.settings import KEY_BYTES, Settings
 
 if TYPE_CHECKING:
@@ -67,7 +66,6 @@ APP_URL = "http://app.test"
 EXEC_IMAGE = "ghcr.io/uniconhq/primitive-exec@sha256:" + "0" * 64
 STANDARD_IMAGE = "ghcr.io/uniconhq/standard@sha256:" + "0" * 64
 FORGEJO_URL = "http://forgejo.test"
-CALLBACK_PATH = "/api/v1/auth/callback"
 CALLBACK = f"{APP_URL}{CALLBACK_PATH}"
 
 TEST_KEY = base64.urlsafe_b64encode(bytes(KEY_BYTES)).decode().rstrip("=")
@@ -410,7 +408,7 @@ class ProcessDatabase:
 
     def empty(self) -> None:
         """Let go of whatever a test left connected, then delete every row
-        of every table the package owns, those that point at others first.
+        of every table, those that point at others first.
         Deleting the few rows a test leaves touches no file, where a
         truncate makes every table's files again.
         """
@@ -518,9 +516,7 @@ def fake(clock: FakeClock) -> FakeAdapters:
 
 @pytest.fixture
 async def setup(settings: Settings, fake: FakeAdapters, clock: FakeClock) -> AsyncIterator[Setup]:
-    built = Setup.build(
-        settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock, keys=key_from_name
-    )
+    built = Setup.build(settings, adapters=fake, clock=clock, keys=key_from_name)
     try:
         yield built
     finally:
@@ -534,9 +530,7 @@ async def setup_with_random_keys(
     """A setup that files what it names under random keys, as a deployment
     does, so a test can tell a name from the key it is filed under.
     """
-    built = Setup.build(
-        settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock, keys=random_key
-    )
+    built = Setup.build(settings, adapters=fake, clock=clock, keys=random_key)
     try:
         yield built
     finally:

@@ -59,7 +59,7 @@ async def test_search_pages_empty_queries_and_short_filtered_word_pages(
     assert len(short.items) == 19 and short.next == 2
 
 
-async def test_description_backfill_uses_newest_readme_and_keeps_description_without_one(
+async def test_a_version_describes_the_workflow_by_its_readme_and_without_one_keeps_the_last(
     setup: Setup, acme: Acme
 ) -> None:
     bob = await signed_in(setup, acme.fake, 8)
@@ -68,8 +68,7 @@ async def test_description_backfill_uses_newest_readme_and_keeps_description_wit
     await workflows.create_version(setup, bob, "bob", "tuned", "v1")
     repo = acme.fake.state.repo("bob", "tuned.workflow")
     acme.fake.state.commit(repo, {"README.md": b"# New title\n\nNew **words**.\n"}, "README", 8)
-    await acme.fake.workflows.create_workflow_version(as_, workflow, "v2")
-    await workflows.describe_workflows(setup)
+    await workflows.create_version(setup, bob, "bob", "tuned", "v2")
     assert (await acme.fake.workflows.describe_workflow(as_, workflow)).description == "New words."
     acme.fake.state.commit(repo, {"README.md": None}, "Remove README", 8)
     await workflows.create_version(setup, bob, "bob", "tuned", "v3")
@@ -138,9 +137,6 @@ async def test_an_uploaded_readme_supplies_version_and_backfill_descriptions(
     )
     await workflows.create_version(setup, bob, "bob", "readme", "v1")
     repo = acme.fake.state.repo("bob", "readme.workflow")
-    assert repo.description == "Find uploaded words here."
-    repo.description = ""
-    await workflows.describe_workflows(setup)
     assert repo.description == "Find uploaded words here."
 
 

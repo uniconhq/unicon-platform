@@ -6,7 +6,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
-from unicon.api.uploads import Slot, UploadStatus
+from unicon.domain.uploads import UploadStatus
+from unicon.services.uploads import Slot
 
 
 class UploadRequest(BaseModel):
@@ -28,7 +29,7 @@ class UploadRequest(BaseModel):
 
 
 UploadSlot = Slot
-"""A slot, Unicon's own record."""
+"""A slot, the services' own record."""
 
 
 class Upload(BaseModel):

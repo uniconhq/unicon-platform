@@ -19,7 +19,7 @@ QUIET = ("httpx", "httpcore", "boto3", "botocore", "s3transfer", "urllib3")
 """The HTTP clients' loggers: the git host's, which writes every request's whole
 URL at info, and the object store's, which writes every request with its
 signed headers at debug. A URL of the sign-in dance carries a one-time code
-and its state, so these say only what goes wrong; the package logs what it
+and its state, so these say only what goes wrong; the backend logs what it
 asked the git host and the store itself."""
 
 Fields = dict[str, Any]

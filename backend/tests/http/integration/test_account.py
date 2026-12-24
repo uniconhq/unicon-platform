@@ -1,5 +1,5 @@
 """The account routes: identity with roles, the session list, and the two ways
-to leave with the package's refusals passed through.
+to leave, with the services' refusals passed through.
 """
 
 from dataclasses import replace
@@ -9,7 +9,7 @@ import httpx
 from fastapi import FastAPI
 
 from tests.http.integration.conftest import ORIGIN, sign_in, sign_in_as
-from unicon.api.types import Role, Scope
+from unicon.domain.roles import Role, Scope
 from unicon.http.cookies import SESSION_COOKIE
 from unicon.testing import AsUser, FakeAdapters, FakeClock, OrgId, Setup, name_places
 

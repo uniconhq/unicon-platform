@@ -15,11 +15,10 @@ import psycopg
 import pytest
 
 from tests.http.integration.conftest import CONTEST, ORIGIN, TASK, contestant_of, enter, sign_in_as
-from unicon.api import events as unicon_events
-from unicon.api import live as unicon_live
-from unicon.api.errors import Unavailable
-from unicon.api.events import EVENTS_PATH
-from unicon.api.live import Nudge, NudgeKind
+from unicon.domain.errors import Unavailable
+from unicon.domain.live import Nudge, NudgeKind
+from unicon.services import events, live
+from unicon.services.events import EVENTS_PATH
 from unicon.testing import FakeAdapters, Setup
 
 KEY = "one-press-of-the-button"
@@ -256,7 +255,7 @@ async def test_the_stream_writes_each_nudge_as_an_event_named_by_its_kind(
         yield None
         yield Nudge(NudgeKind.CHECKS, "acme/spring/sum#2")
 
-    monkeypatch.setattr(unicon_live, "stream", nudges)
+    monkeypatch.setattr(live, "stream", nudges)
 
     answered = await client.get("/api/v1/live")
 
@@ -289,7 +288,7 @@ async def test_a_stream_unicon_refuses_is_an_error_answer_and_never_a_200(
 ) -> None:
     refused = AsyncMock()
     refused.__anext__.side_effect = Unavailable("Forgejo did not answer.")
-    monkeypatch.setattr(unicon_live, "stream", Mock(return_value=refused))
+    monkeypatch.setattr(live, "stream", Mock(return_value=refused))
 
     answered = await client.get("/api/v1/live")
 
@@ -310,7 +309,7 @@ async def test_a_push_whose_publish_fails_is_answered_and_the_failure_logged(
     async def failing(*args: object) -> None:
         raise RuntimeError("the database went away")
 
-    monkeypatch.setattr(unicon_events, "publish", failing)
+    monkeypatch.setattr(events, "publish", failing)
 
     answered = await client.post(
         EVENTS_PATH,

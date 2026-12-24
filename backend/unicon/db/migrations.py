@@ -1,4 +1,4 @@
-"""Running the package's Alembic migrations from code, so `unicon migrate`, CI
+"""Running the Alembic migrations from code, so `unicon migrate`, CI
 and the tests move a database to the latest revision without an `alembic.ini`.
 """
 

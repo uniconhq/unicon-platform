@@ -9,7 +9,7 @@ export interface paths {
         };
         /**
          * Land back from Forgejo
-         * @description The attempt's `next` was made safe by Unicon when the sign-in started,
+         * @description The attempt's `next` was made safe when the sign-in started,
          *     and the attempt comes back signed, so it is used as it is.
          */
         get: operations["completeLogin"];
@@ -149,7 +149,7 @@ export interface paths {
         /**
          * An event Forgejo pushes
          * @description The signature is the hex HMAC-SHA256 of the raw body under the event
-         *     secret, in the first of Unicon's signature headers the request carries,
+         *     secret, in the first of these headers the request carries,
          *     `X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is
          *     in `X-Forgejo-Event` or `X-Gitea-Event`.
          */

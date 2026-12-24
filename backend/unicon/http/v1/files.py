@@ -9,9 +9,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
-from unicon.api import contests, files, tasks
-from unicon.api.access import Organiser
-from unicon.api.types import ContestId, Role, ScopeKind, TaskId, VersionId
+from unicon.domain import content, roles
+from unicon.domain.ids import ContestId, TaskId, VersionId
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http import downloads
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.files import (
@@ -24,6 +24,8 @@ from unicon.http.schemas.files import (
     Written,
     token_of,
 )
+from unicon.services import files, form_values
+from unicon.services.access import Organiser
 
 
 def router_at(kind: ScopeKind) -> APIRouter:
@@ -57,7 +59,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
     async def list_history(
         organiser: Observer,
         path: Annotated[str | None, Query(description="One file; every file when absent")] = None,
-    ) -> tuple[files.Change, ...]:
+    ) -> tuple[content.Change, ...]:
         return await files.history(organiser, _place(organiser), path)
 
     if kind is ScopeKind.CONTEST:
@@ -66,7 +68,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
         async def write_contest_file(organiser: Manager, path: str, body: WriteFile) -> Written:
             result = await files.write(
                 organiser,
-                contests.contest_id_of(organiser.scope),
+                roles.contest_id_of(organiser.scope),
                 path,
                 body.data(),
                 token_of(body.token),
@@ -82,7 +84,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
         )
         async def read_settings(organiser: Observer) -> Settings:
             return Settings.of(
-                await files.read_values(organiser, contests.contest_id_of(organiser.scope))
+                await form_values.read(organiser, roles.contest_id_of(organiser.scope))
             )
 
         @router.put(
@@ -91,9 +93,9 @@ def router_at(kind: ScopeKind) -> APIRouter:
         async def write_settings(organiser: Manager, body: WriteSettings) -> Written:
             """`contest.yaml` with the values written into it as it is, saved as
             a write of the file is."""
-            result = await files.write_contest_values(
+            result = await form_values.write_contest(
                 organiser,
-                contests.contest_id_of(organiser.scope),
+                roles.contest_id_of(organiser.scope),
                 body.values,
                 token_of(body.token),
                 confirm=body.confirm,
@@ -109,7 +111,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
         async def roll_back_file(organiser: Manager, path: str, body: RollbackFile) -> Written:
             result = await files.rollback(
                 organiser,
-                contests.contest_id_of(organiser.scope),
+                roles.contest_id_of(organiser.scope),
                 path,
                 VersionId(body.version),
                 token_of(body.token),
@@ -132,5 +134,5 @@ def _href(organiser: Organiser, version: str | None, path: str) -> str | None:
 def _place(organiser: Organiser) -> ContestId | TaskId:
     scope = organiser.scope
     if scope.kind is ScopeKind.TASK:
-        return tasks.task_id_of(scope)
-    return contests.contest_id_of(scope)
+        return roles.task_id_of(scope)
+    return roles.contest_id_of(scope)

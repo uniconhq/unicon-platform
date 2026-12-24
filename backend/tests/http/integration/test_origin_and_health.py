@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ORIGIN, sign_in
-from unicon.api.errors import NotReady
+from unicon.domain.errors import NotReady
 from unicon.http.cookies import SESSION_COOKIE
 from unicon.testing import FakeAdapters, FakeClock
 
@@ -66,7 +66,7 @@ async def test_a_database_that_does_not_answer_is_not_ready_without_saying_why(
     async def not_ready() -> None:
         raise NotReady("The database did not answer.")
 
-    monkeypatch.setattr("unicon.api.ready", not_ready)
+    monkeypatch.setattr("unicon.runtime.setup.ready", not_ready)
 
     answer = await client.get("/readyz")
 

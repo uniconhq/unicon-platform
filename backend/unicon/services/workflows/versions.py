@@ -23,9 +23,9 @@ from unicon.domain.ci_files.main_file import (
 from unicon.domain.content import ConflictToken, WrittenEdit
 from unicon.domain.declared_inputs import DeclaredInput, declared_inputs
 from unicon.domain.errors import Conflict, Forbidden, NotFound, Rejected
-from unicon.domain.identity import PLATFORM, Identity
+from unicon.domain.identity import Identity
 from unicon.domain.ids import VersionId, WorkflowId
-from unicon.domain.port_values import natural, stray_units
+from unicon.domain.port_values import stray_units
 from unicon.domain.run_workflow import WorkflowFiles
 from unicon.domain.sessions import Session
 from unicon.domain.uploads import is_pointer
@@ -260,7 +260,7 @@ async def _create_version(
     await _describe_at(ctx, as_, workflow, head)
 
 
-async def _describe_at(ctx: Context, as_: Identity, workflow: WorkflowId, at: VersionId) -> bool:
+async def _describe_at(ctx: Context, as_: Identity, workflow: WorkflowId, at: VersionId) -> None:
     """A README whose upload Forgejo does not hold reads back as its
     pointer, and counts as no README.
     """
@@ -269,25 +269,11 @@ async def _describe_at(ctx: Context, as_: Identity, workflow: WorkflowId, at: Ve
             as_, workflow, at, "README.md", size=README_PREFIX
         )
     except NotFound, Rejected:
-        return False
+        return
     if is_pointer(content):
-        return False
+        return
     text = codecs.getincrementaldecoder("utf-8")(errors="replace").decode(content)
     await ctx.adapters.workflows.set_workflow_description(workflow, description_of(text))
-    return True
-
-
-@action
-async def describe_workflows(ctx: Context) -> int:
-    """Backfill each workflow's description from its newest version's README."""
-    changed = 0
-    for workflow in await ctx.adapters.workflows.all_workflows():
-        if not workflow.versions:
-            continue
-        newest = max(workflow.versions, key=natural)
-        at = await ctx.adapters.workflows.workflow_version(PLATFORM, workflow.id, newest)
-        changed += await _describe_at(ctx, PLATFORM, workflow.id, at)
-    return changed
 
 
 @action

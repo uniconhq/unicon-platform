@@ -23,12 +23,12 @@ import pytest
 import yaml
 from fastapi import FastAPI
 
-from unicon.api import gradings, orgs
-from unicon.api.types import Scope
-from unicon.api.uploads import Door
 from unicon.cli import main
+from unicon.domain.roles import Scope
+from unicon.domain.uploads import Door
 from unicon.http.downloads import attachment
 from unicon.http.main import create_app
+from unicon.services import grading, orgs
 from unicon.testing import (
     APP_URL,
     FakeAdapters,
@@ -83,8 +83,8 @@ async def starting(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> AsyncIterat
 
     async def stay() -> None: ...
 
-    monkeypatch.setattr("unicon.api.start", lambda **_: None)
-    monkeypatch.setattr("unicon.api.stop", stay)
+    monkeypatch.setattr("unicon.runtime.setup.start", lambda **_: None)
+    monkeypatch.setattr("unicon.runtime.setup.stop", stay)
     async with app.router.lifespan_context(app):
         yield
 
@@ -200,7 +200,7 @@ async def end_run(
         ci.upload(run, f"out-{step.replace('/', '.')}", archive.getvalue())
     ci.end(run)
     if swept:
-        await gradings.sweep()
+        await grading.sweep()
     await MACHINES[client].setup.settle()
 
 
@@ -219,7 +219,7 @@ async def stuck(client: httpx.AsyncClient, clock: FakeClock) -> None:
 
 async def swept(client: httpx.AsyncClient, clock: FakeClock, later: timedelta) -> None:
     clock.advance(later)
-    await gradings.sweep()
+    await grading.sweep()
     await MACHINES[client].setup.settle()
 
 
@@ -230,9 +230,9 @@ def unicon(held_setup: Setup, monkeypatch: pytest.MonkeyPatch) -> Command:
     command's own loop, and logging is left to pytest. The command runs its
     own event loop, so it runs on a thread of its own beside the test's.
     """
-    monkeypatch.setattr("unicon.api.start", lambda **options: None)
-    monkeypatch.setattr("unicon.api.stop", held_setup.stop)
-    monkeypatch.setattr("unicon.api.log.setup", lambda: None)
+    monkeypatch.setattr("unicon.runtime.setup.start", lambda **options: None)
+    monkeypatch.setattr("unicon.runtime.setup.stop", held_setup.stop)
+    monkeypatch.setattr("unicon.log.setup", lambda: None)
 
     async def run(argv: list[str]) -> int:
         return await asyncio.to_thread(main, argv)

@@ -1,5 +1,5 @@
 """What the grading routes take and answer with. Who submitted and a
-contest's queue depth go out as Unicon's own `Submitter` and
+contest's queue depth go out as the services' own `Submitter` and
 `QueueDepth`.
 """
 
@@ -10,13 +10,14 @@ from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
-from unicon.api.gradings import GradingMay, GradingStatus, Submitter
-from unicon.api.regrades import ChangeKind, RegradeCause
+from unicon.domain.grading import GradingStatus
+from unicon.domain.regrades import ChangeKind, RegradeCause
 from unicon.http.schemas.contestants import ContestantRef
 from unicon.http.schemas.exact import Exact
 from unicon.http.schemas.leaderboards import Counted, Header, SortKey
 from unicon.http.schemas.publications import PublicationNumber
 from unicon.http.schemas.submissions import Outcome
+from unicon.services.grading import GradingMay, Submitter
 
 USERNAME_PATTERN = r"^[A-Za-z0-9](?:[-._]?[A-Za-z0-9])*$"
 """Letters, digits, `-`, `_` and `.`, beginning and ending with a letter or

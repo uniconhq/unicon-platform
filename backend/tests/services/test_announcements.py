@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-import unicon.api.announcements
 from tests.services.conftest import (
     RUNNING,
     SPRING,
@@ -77,7 +76,7 @@ async def test_a_manager_posts_edits_and_closes_as_themselves(
     for call in ("post_thread", "edit_thread", "close_thread"):
         [made] = acme.fake.calls_to(call)
         assert isinstance(made.identity, AsUser) and made.identity.user_id == 7
-    assert not any("delete" in name for name in dir(unicon.api.announcements))
+    assert not any("delete" in name for name in dir(announcements))
 
 
 async def test_a_contestant_reads_the_open_announcements_of_the_contest_and_its_released_tasks(

@@ -1,5 +1,5 @@
 """The app factory. Building the app reads no setting, so the OpenAPI
-document comes out of an app Unicon was never started for. The Swagger and
+document comes out of an app that was never started. The Swagger and
 ReDoc pages are off: an API browser is not part of what a deployment exposes.
 """
 
@@ -10,11 +10,6 @@ from importlib.metadata import version
 
 from fastapi import FastAPI
 
-import unicon.api
-from unicon.api.gradings import sweeping
-from unicon.api.invites import fail_waiting
-from unicon.api.part_uploads import reopen_finishing
-from unicon.api.publications import interrupt_preparations
 from unicon.http import door, downloads, health
 from unicon.http.errors import register_error_handlers
 from unicon.http.middleware.origin import OriginCheck
@@ -22,7 +17,11 @@ from unicon.http.middleware.request_log import RequestLog
 from unicon.http.openapi import build_document
 from unicon.http.v1 import events
 from unicon.http.v1 import router as v1_router
-from unicon.http.v1.auth import CALLBACK_PATH
+from unicon.runtime import setup
+from unicon.services.grading import sweeping
+from unicon.services.invites import fail_waiting
+from unicon.services.part_uploads import reopen_finishing
+from unicon.services.tasks.save.prepare import interrupt as interrupt_preparations
 
 
 def create_app() -> FastAPI:
@@ -49,7 +48,7 @@ def create_app() -> FastAPI:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    unicon.api.start(callback_path=CALLBACK_PATH)
+    setup.start()
     try:
         await interrupt_preparations()
         await reopen_finishing()
@@ -62,4 +61,4 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
             with suppress(asyncio.CancelledError):
                 await sweep
     finally:
-        await unicon.api.stop()
+        await setup.stop()

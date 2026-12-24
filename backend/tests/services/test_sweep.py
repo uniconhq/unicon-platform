@@ -45,7 +45,6 @@ from unicon.services.grading.rows import find, finish
 from unicon.settings import Settings
 from unicon.testing import (
     APP_URL,
-    CALLBACK_PATH,
     FORGEJO_URL,
     FakeClock,
     logged,
@@ -522,7 +521,6 @@ async def _one_connection(
 ) -> AsyncIterator[Setup]:
     one = Setup.build(
         settings,
-        callback_path=CALLBACK_PATH,
         adapters=fake,
         clock=clock,
         keys=key_from_name,

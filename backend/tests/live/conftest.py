@@ -25,7 +25,7 @@ from unicon.domain.identity import AsUser, Credential
 from unicon.domain.keys import key_from_name
 from unicon.runtime.setup import Setup
 from unicon.settings import ForgejoSettings
-from unicon.testing import APP_URL, CALLBACK_PATH, classic_task, settings_for_tests
+from unicon.testing import APP_URL, classic_task, settings_for_tests
 
 URL = os.environ.get("UNICON_LIVE_FORGEJO_URL")
 ADMIN_TOKEN = os.environ.get("UNICON_LIVE_FORGEJO_ADMIN_TOKEN")
@@ -83,7 +83,6 @@ async def live_setup(migrated_database_url: str, admin: httpx.Client) -> AsyncIt
     )
     built = Setup.build(
         settings,
-        callback_path=CALLBACK_PATH,
         adapters=live_adapters(admin),
         keys=key_from_name,
     )

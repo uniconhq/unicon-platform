@@ -6,11 +6,11 @@ import uuid
 
 from fastapi import APIRouter, Response, status
 
-from unicon.api import account, identity, sessions
-from unicon.api.errors import NotFound
+from unicon.domain.errors import NotFound
 from unicon.http import cookies
 from unicon.http.deps import CurrentSession
 from unicon.http.schemas.account import Me, SessionInfo
+from unicon.services import account, identity, sessions
 
 NO_CONTENT = status.HTTP_204_NO_CONTENT
 

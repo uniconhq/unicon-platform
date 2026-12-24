@@ -21,10 +21,6 @@ from unicon.domain.workflows import Workflow
 
 
 class WorkflowPort(Protocol):
-    async def all_workflows(self) -> tuple[Workflow, ...]:
-        """Every marked workflow as the platform, for administrative backfills."""
-        ...
-
     async def require_workflow_write(self, as_: Identity, workflow: WorkflowId) -> None:
         """Refuse unless the caller currently has write access at the git host."""
         ...

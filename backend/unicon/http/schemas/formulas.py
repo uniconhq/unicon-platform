@@ -7,8 +7,9 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 
-from unicon.api.formulas import ColumnKind, FormulaCheck, Kind, StoredFormula
+from unicon.domain.blocks.catalogue import Kind
 from unicon.http.schemas.exact import Tree
+from unicon.services.formulas import ColumnKind, FormulaCheck, StoredFormula
 
 VALUES_BOUND = 1_000
 """The most values or input sets a task's place carries."""

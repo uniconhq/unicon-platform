@@ -9,9 +9,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import invites
-from unicon.api.access import Organiser
-from unicon.api.types import Grant, Role, ScopeKind
+from unicon.domain.invites import Grant
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.invites import (
@@ -21,6 +20,8 @@ from unicon.http.schemas.invites import (
     InviteRequest,
     OpenInviteRequest,
 )
+from unicon.services import invites
+from unicon.services.access import Organiser
 
 CREATED = status.HTTP_201_CREATED
 

@@ -10,13 +10,13 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select, text, update
 
-import unicon.api
 from unicon.adapters.fakes import FakeAdapters
 from unicon.db.engine import PoolSize
 from unicon.db.tables import Session as SessionRow
 from unicon.domain.errors import Conflict, NotReady, SessionExpired, Unauthenticated
 from unicon.domain.sessions import Session
 from unicon.runtime import setup as runtime_setup
+from unicon.runtime import setup as setup_runtime
 from unicon.runtime.actions import action
 from unicon.runtime.context import Context, Work
 from unicon.runtime.held import holding
@@ -25,7 +25,6 @@ from unicon.services import identity, sessions, sign_in
 from unicon.settings import Settings
 from unicon.testing import (
     APP_URL,
-    CALLBACK_PATH,
     FORGEJO_URL,
     TEST_VALUES,
     FakeClock,
@@ -123,7 +122,6 @@ async def test_work_left_for_the_end_runs_after_a_commit_once_the_connection_is_
 ) -> None:
     one = Setup.build(
         settings,
-        callback_path=CALLBACK_PATH,
         adapters=fake,
         clock=clock,
         pool=PoolSize(kept=1, overflow=0, wait=timedelta(seconds=1)),
@@ -304,7 +302,7 @@ async def test_stop_lets_work_in_the_background_finish_what_it_is_doing(
         await asyncio.sleep(0.2)
         told.append(later.stopping())
 
-    built = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
+    built = Setup.build(settings, adapters=fake, clock=clock)
     async with built.unit_of_work() as ctx:
         ctx.in_background(brief)
         assert not ctx.stopping()
@@ -330,7 +328,7 @@ async def test_stop_cuts_short_the_work_running_in_the_background_past_its_grace
             cut.append(True)
             raise
 
-    built = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
+    built = Setup.build(settings, adapters=fake, clock=clock)
     async with built.unit_of_work() as ctx:
         ctx.in_background(forever)
     await asyncio.wait_for(started.wait(), timeout=5)
@@ -436,19 +434,19 @@ async def test_an_action_handed_neither_uses_the_setup_the_process_holds(
 
     with pytest.raises(SessionExpired):
         await identity.current(session.id)
-    assert unicon.api.now() == clock.now()
-    assert unicon.api.public_url() == f"{APP_URL}/"
+    assert setup_runtime.now() == clock.now()
+    assert setup_runtime.public_url() == f"{APP_URL}/"
     assert sign_in.sign_up_url() == f"{FORGEJO_URL}/user/sign_up"
 
 
 async def test_before_start_an_action_names_unicon_start() -> None:
-    with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
+    with pytest.raises(RuntimeError, match=r"unicon\.runtime\.setup\.start"):
         await sessions.revoke_all(7)
-    with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
-        unicon.api.now()
-    with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
-        unicon.api.public_url()
-    with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
+    with pytest.raises(RuntimeError, match=r"unicon\.runtime\.setup\.start"):
+        setup_runtime.now()
+    with pytest.raises(RuntimeError, match=r"unicon\.runtime\.setup\.start"):
+        setup_runtime.public_url()
+    with pytest.raises(RuntimeError, match=r"unicon\.runtime\.setup\.start"):
         sign_in.start("/")
 
 
@@ -464,26 +462,26 @@ async def test_start_builds_the_setup_from_the_environment_and_stop_lets_it_go(
     for name, value in values.items():
         monkeypatch.setenv(f"UNICON_{name.upper()}", str(value))
 
-    unicon.api.start(callback_path=CALLBACK_PATH)
+    setup_runtime.start()
     try:
-        await unicon.api.ready()
-        assert unicon.api.now().tzinfo is not None
-        assert unicon.api.public_url() == f"{APP_URL}/"
+        await setup_runtime.ready()
+        assert setup_runtime.now().tzinfo is not None
+        assert setup_runtime.public_url() == f"{APP_URL}/"
         assert sign_in.start("/").url.startswith(FORGEJO_URL)
         await sessions.revoke_all(7)
         with pytest.raises(RuntimeError, match="already"):
-            unicon.api.start(callback_path=CALLBACK_PATH)
+            setup_runtime.start()
     finally:
-        await unicon.api.stop()
+        await setup_runtime.stop()
 
     assert not holding()
-    with pytest.raises(RuntimeError, match=r"unicon\.api\.start"):
-        await unicon.api.ready()
+    with pytest.raises(RuntimeError, match=r"unicon\.runtime\.setup\.start"):
+        await setup_runtime.ready()
 
 
 async def test_the_sign_in_callback_is_the_path_joined_to_the_public_url() -> None:
     settings = settings_for_tests(public_url="https://unicon.example.test")
-    setup = Setup.build(settings, callback_path=CALLBACK_PATH)
+    setup = Setup.build(settings)
     try:
         started = sign_in.start("/", setup=setup)
     finally:
@@ -494,16 +492,11 @@ async def test_the_sign_in_callback_is_the_path_joined_to_the_public_url() -> No
     )
 
 
-def test_a_callback_that_is_not_a_path_is_refused() -> None:
-    with pytest.raises(ValueError, match="not a path"):
-        Setup.build(settings_for_tests(), callback_path="https://elsewhere.test/callback")
-
-
 async def test_a_database_that_does_not_answer_is_not_ready_and_only_the_log_says_why(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     settings = settings_for_tests(database_url="postgresql+psycopg://nobody:x@127.0.0.1:1/none")
-    setup = Setup.build(settings, callback_path=CALLBACK_PATH)
+    setup = Setup.build(settings)
     try:
         with pytest.raises(NotReady) as refused:
             await setup.ready()

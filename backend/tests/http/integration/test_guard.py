@@ -25,8 +25,9 @@ from tests.http.integration.conftest import (
     run_contest,
     sign_in_as,
 )
-from unicon.api.errors import Unavailable
-from unicon.api.types import ContestId, Role, Scope
+from unicon.domain.errors import Unavailable
+from unicon.domain.ids import ContestId
+from unicon.domain.roles import Role, Scope
 from unicon.http.deps import current_session
 from unicon.http.main import create_app
 from unicon.testing import FakeAdapters, Setup, register_contestant

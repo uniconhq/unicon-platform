@@ -9,9 +9,9 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ORIGIN, TASK, publish
-from unicon.api import results
-from unicon.api.errors import ConfirmationRequired
-from unicon.api.results import TAKE_BACK_WARNING, ResultsAction, ResultsState
+from unicon.domain.errors import ConfirmationRequired
+from unicon.services.results import releases
+from unicon.services.results.releases import TAKE_BACK_WARNING, ResultsAction, ResultsState
 from unicon.testing import FakeAdapters
 
 AT = datetime(2026, 9, 26, 14, 0, tzinfo=UTC)
@@ -53,11 +53,11 @@ async def test_each_route_hands_unicon_the_confirmation_and_answers_the_state(
     async def state(organiser: Any, task: str) -> ResultsState:
         return ResultsState(bool(history) and history[-1].action == "released", tuple(history))
 
-    monkeypatch.setattr(results, "release", acting("release", "released", "Shown to all."))
+    monkeypatch.setattr(releases, "release", acting("release", "released", "Shown to all."))
     monkeypatch.setattr(
-        results, "hide_again", acting("hide_again", "hidden_again", TAKE_BACK_WARNING)
+        releases, "hide_again", acting("hide_again", "hidden_again", TAKE_BACK_WARNING)
     )
-    monkeypatch.setattr(results, "state", state)
+    monkeypatch.setattr(releases, "state", state)
 
     asked = await client.post(f"{TASK}/results/release", json={}, headers=ORIGIN)
     released = await client.post(f"{TASK}/results/release", json={"confirm": True}, headers=ORIGIN)

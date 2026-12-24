@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ACME, BUILT_FILES, ORIGIN, sign_in, sign_in_as
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import CLASSIC_REQUEST, FakeAdapters
 
 

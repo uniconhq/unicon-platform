@@ -10,12 +10,15 @@ from fractions import Fraction
 
 import pytest
 
-from unicon.api.submissions import GradingStatus, Result, SubmissionState, ValueShown
-from unicon.api.submissions import SubmittedFiles as SubmittedFilesRecord
-from unicon.api.types import TaskId
+from unicon.domain.grading import GradingStatus
+from unicon.domain.ids import TaskId
+from unicon.domain.run_showing import ValueShown
+from unicon.domain.submission_state import SubmissionState
 from unicon.http.downloads import attachment, submitted
 from unicon.http.schemas.submissions import OrganisedResult, SubmittedFiles
 from unicon.http.schemas.submissions import Result as ResultAnswer
+from unicon.services.submissions import Result
+from unicon.services.submissions import SubmittedFiles as SubmittedFilesRecord
 
 GRADING = uuid.UUID("0192f4a4-7b7e-7000-8000-000000000001")
 REVEAL = datetime(2026, 9, 26, 15, tzinfo=UTC)

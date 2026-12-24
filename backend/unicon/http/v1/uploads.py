@@ -9,9 +9,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import part_uploads, tasks, uploads
-from unicon.api.access import Organiser
-from unicon.api.types import Role, ScopeKind
+from unicon.domain import roles
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import Arrived, CurrentSession
 from unicon.http.guard import PREFIX, TaskReached, require
 from unicon.http.schemas.uploads import (
@@ -22,6 +21,10 @@ from unicon.http.schemas.uploads import (
     UploadRequest,
     UploadSlot,
 )
+from unicon.port import uploads as uploads_port
+from unicon.services import part_uploads
+from unicon.services import uploads as uploads_service
+from unicon.services.access import Organiser
 
 CREATED = status.HTTP_201_CREATED
 TASK = PREFIX[ScopeKind.TASK]
@@ -31,8 +34,8 @@ router = APIRouter(prefix=TASK, tags=["submissions"])
 TaskManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.TASK))]
 
 
-def _place(organiser: Organiser) -> part_uploads.TaskPlace:
-    return part_uploads.TaskPlace(tasks.task_id_of(organiser.scope))
+def _place(organiser: Organiser) -> uploads_port.TaskPlace:
+    return uploads_port.TaskPlace(roles.task_id_of(organiser.scope))
 
 
 @router.post(
@@ -44,12 +47,12 @@ def _place(organiser: Organiser) -> part_uploads.TaskPlace:
 )
 async def request_upload_slot(
     arrived: Arrived, seen: TaskReached, body: UploadRequest
-) -> uploads.Slot:
+) -> uploads_service.Slot:
     """`ready` for a file Forgejo already holds, which needs no upload at
     all. A path the input does not take is `invalid_inputs` and a file over
     the input's `max_size` `too_large`.
     """
-    return await uploads.slot(
+    return await uploads_service.slot(
         seen,
         input=body.input,
         filename=body.filename,
@@ -67,12 +70,12 @@ async def request_upload_slot(
     summary="Say an upload's bytes are there",
     response_model=Upload,
 )
-async def complete_upload(seen: TaskReached, upload: uuid.UUID) -> uploads.Upload:
+async def complete_upload(seen: TaskReached, upload: uuid.UUID) -> uploads_service.Upload:
     """`upload_not_ready` when Forgejo does not hold the object yet.
     Forgejo keeps nothing that is not what its address named, so an upload
     either arrived as declared or did not arrive.
     """
-    return await uploads.complete(seen, upload)
+    return await uploads_service.complete(seen, upload)
 
 
 @router.post(
@@ -87,7 +90,7 @@ async def start_task_part_upload(
 ) -> part_uploads.Transfer:
     return await part_uploads.start_task(
         organiser,
-        tasks.task_id_of(organiser.scope),
+        roles.task_id_of(organiser.scope),
         path=body.path,
         digest=body.sha256,
         size=body.size,

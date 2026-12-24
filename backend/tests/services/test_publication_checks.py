@@ -110,7 +110,6 @@ from unicon.services.tasks.save import Draft, Published
 from unicon.settings import Settings
 from unicon.testing import (
     APP_URL,
-    CALLBACK_PATH,
     FORGEJO_URL,
     FakeClock,
     register_contestant,
@@ -1056,7 +1055,6 @@ async def test_a_save_cut_off_by_a_restart_once_it_published_leaves_its_publicat
 
     restarted = Setup.build(
         setup.settings,
-        callback_path=CALLBACK_PATH,
         adapters=acme.fake,
         clock=clock,
         keys=key_from_name,

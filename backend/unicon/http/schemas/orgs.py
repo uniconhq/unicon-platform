@@ -1,10 +1,10 @@
-"""What the org routes take. Unicon checks the org's name; an org's
+"""What the org routes take. The services check the org's name; an org's
 description is held to the 255 characters Forgejo takes.
 """
 
 from pydantic import BaseModel, Field
 
-from unicon.api.orgs import OrgProfile
+from unicon.domain.names import OrgProfile
 
 DESCRIPTION_MAX = 255
 

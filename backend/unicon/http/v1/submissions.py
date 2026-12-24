@@ -16,10 +16,9 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 
-from unicon.api import submissions
-from unicon.api.errors import NotReady, Unavailable
-from unicon.api.submissions import TextAt
-from unicon.api.types import ScopeKind
+from unicon.domain.errors import NotReady, Unavailable
+from unicon.domain.roles import ScopeKind
+from unicon.domain.run_showing import TextAt
 from unicon.http.cookies import read_session_id
 from unicon.http.deps import Arrived
 from unicon.http.downloads import INPUTS, RUNS, submitted, task_downloads
@@ -27,6 +26,7 @@ from unicon.http.guard import PREFIX, TaskAtPath, TaskReached, TaskReleased
 from unicon.http.schemas.contest_home import ShownInputFiles
 from unicon.http.schemas.submissions import NUMBER_MAX, Submission, SubmitRequest, SubmittedFiles
 from unicon.http.v1.contest_home import shown_files
+from unicon.services import submissions
 
 CREATED = status.HTTP_201_CREATED
 TASK = PREFIX[ScopeKind.TASK]

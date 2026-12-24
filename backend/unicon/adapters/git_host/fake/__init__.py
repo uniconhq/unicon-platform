@@ -48,7 +48,7 @@ class FakeGitHost:
 
     def add_user(self, user_id: int, username: str, **fields: Any) -> User:
         """A person at the fake. An id already taken, by a test's user or by
-        an account the package made, is refused, so a test never replaces
+        an account the backend made, is refused, so a test never replaces
         one without knowing.
         """
         if user_id in self.state.users:

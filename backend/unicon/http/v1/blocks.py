@@ -5,7 +5,8 @@ nothing of any task, so it needs no session.
 
 from fastapi import APIRouter
 
-from unicon.api import blocks
+from unicon.domain.blocks import catalogue
+from unicon.domain.environment import tools
 from unicon.http.schemas.blocks import Block, Catalogue, Language
 
 router = APIRouter(tags=["blocks"])
@@ -16,11 +17,11 @@ async def list_blocks() -> Catalogue:
     """Each block once, in the catalogue's order, with its forms and where
     each may be used."""
     return Catalogue(
-        blocks=[Block.of(block) for block in blocks.CATALOGUE.values()],
-        leaves=list(blocks.TASK_LEAVES),
-        facts=list(blocks.TASK_FACTS),
-        leaderboard_leaves=list(blocks.LEADERBOARD_LEAVES),
-        leaderboard_facts=list(blocks.FACTS),
-        skip=blocks.SKIP,
-        languages=[Language(id=each, name=held.name) for each, held in blocks.languages().items()],
+        blocks=[Block.of(block) for block in catalogue.CATALOGUE.values()],
+        leaves=list(catalogue.TASK_LEAVES),
+        facts=list(catalogue.TASK_FACTS),
+        leaderboard_leaves=list(catalogue.LEADERBOARD_LEAVES),
+        leaderboard_facts=list(catalogue.FACTS),
+        skip=catalogue.SKIP,
+        languages=[Language(id=each, name=held.name) for each, held in tools.languages().items()],
     )

@@ -8,16 +8,15 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 
-from unicon.api import sessions, sign_in
-from unicon.api.errors import SignInDenied, UniconError
+from unicon.domain.errors import SignInDenied, UniconError
 from unicon.http import cookies
 from unicon.http.deps import CurrentSession
 from unicon.http.schemas.auth import ForgejoUrl, RegisterUrl
+from unicon.services import sessions, sign_in
 
 FOUND = status.HTTP_302_FOUND
 NO_CONTENT = status.HTTP_204_NO_CONTENT
 SIGN_IN_PAGE = "/login"
-CALLBACK_PATH = "/api/v1/auth/callback"
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -53,7 +52,7 @@ async def complete_login(
     state: str = Query(default=""),
     error: str | None = Query(default=None),
 ) -> RedirectResponse:
-    """The attempt's `next` was made safe by Unicon when the sign-in started,
+    """The attempt's `next` was made safe when the sign-in started,
     and the attempt comes back signed, so it is used as it is.
     """
     attempt = cookies.read_sign_in(request)

@@ -1,5 +1,5 @@
 """Workflows for anyone signed in, and exec, the one primitive. Every route
-needs a session and no role: every workflow is public, and Unicon decides who
+needs a session and no role: every workflow is public, and Forgejo says who
 may change one. A draft saves with its problems, but for a name `main.yml`
 can't hold; a version of one is refused `invalid_definition`.
 """
@@ -9,8 +9,9 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Query, status
 
-from unicon.api import part_uploads, workflows
-from unicon.api.types import ConflictToken, Edit, VersionId
+from unicon.domain import workflow_definition
+from unicon.domain.content import ConflictToken, Edit
+from unicon.domain.ids import VersionId
 from unicon.http import downloads
 from unicon.http.deps import CurrentSession
 from unicon.http.schemas.files import FileContent, TreeEntry, token_of
@@ -38,6 +39,8 @@ from unicon.http.schemas.workflows import (
     WorkflowSearch,
     YankVersion,
 )
+from unicon.services import part_uploads, workflows
+from unicon.services.publications import primitives
 
 CREATED = status.HTTP_201_CREATED
 NO_CONTENT = status.HTTP_204_NO_CONTENT
@@ -88,7 +91,7 @@ async def check_workflow(session: CurrentSession, body: CheckDefinition) -> Chec
         warnings=[DefinitionProblem(**problem) for problem in warned],
         pipes=[
             Pipe.model_validate(pipe, from_attributes=True)
-            for pipe in workflows.pipes(body.request)
+            for pipe in workflow_definition.pipes(body.request)
         ],
     )
 
@@ -272,7 +275,7 @@ async def list_workflow_version_files(
 @router.get("/primitives", operation_id="listPrimitives", summary="The platform's primitives")
 async def list_primitives(session: CurrentSession) -> list[Primitive]:
     """For the editor's palette."""
-    return [Primitive.of(found) for found in await workflows.primitives(session)]
+    return [Primitive.of(found) for found in await primitives.listing(session)]
 
 
 @router.post(

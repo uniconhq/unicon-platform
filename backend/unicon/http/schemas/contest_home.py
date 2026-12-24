@@ -10,14 +10,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator, model_validator
 
-from unicon.api import leaderboards
-from unicon.api.contest_home import ContestVisibility, Option, State
-from unicon.api.contestants import Status
-from unicon.api.release import TaskRelease
+from unicon.domain import leaderboards
+from unicon.domain.definitions import ContestVisibility, State
+from unicon.domain.registration import Status
+from unicon.domain.submissions import Option
 from unicon.http.schemas.contestants import MyEntry
 from unicon.http.schemas.exact import Exact, exactly
 from unicon.http.schemas.leaderboards import Leaderboard, leaderboard_of
 from unicon.http.schemas.submissions import Value
+from unicon.services.release import TaskRelease
 
 
 class ContestNames(BaseModel):
@@ -136,7 +137,7 @@ class InputField(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _exact_default(cls, given: Any) -> Any:
-        # A route answers Unicon's own `Field`, read by its attributes; a test
+        # A route answers the services' own `Field`, read by its attributes; a test
         # or a client gives a dict.
         if dataclasses.is_dataclass(given) and not isinstance(given, type):
             given = {each.name: getattr(given, each.name) for each in dataclasses.fields(given)}

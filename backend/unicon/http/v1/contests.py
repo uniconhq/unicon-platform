@@ -4,13 +4,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import contests
-from unicon.api.access import Organiser
-from unicon.api.contests import Listed
-from unicon.api.types import Named as NamedRecord
-from unicon.api.types import OrgId, Role, ScopeKind
+from unicon.domain import roles
+from unicon.domain.ids import OrgId
+from unicon.domain.names import Named as NamedRecord
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.guard import PREFIX, listing, require
 from unicon.http.schemas.contests import CreateContest, ListedContest, Named
+from unicon.services import contests
+from unicon.services.access import Organiser
+from unicon.services.contests import Listed
 
 CREATED = status.HTTP_201_CREATED
 ORG = PREFIX[ScopeKind.ORG]
@@ -55,4 +57,4 @@ async def list_contests(organiser: OrgHolder) -> tuple[Listed, ...]:
 )
 async def get_contest(organiser: ContestObserver) -> Listed:
     """The state and dates are null when its settings do not read."""
-    return await contests.read(organiser, contests.contest_id_of(organiser.scope))
+    return await contests.read(organiser, roles.contest_id_of(organiser.scope))

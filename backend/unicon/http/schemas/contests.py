@@ -1,5 +1,5 @@
 """What the contest and task routes take and answer with. A task's timeline
-goes out as Unicon's own `Timeline` says it, its numbers exactly.
+goes out as the domain's `Timeline` says it, its numbers exactly.
 """
 
 from datetime import datetime
@@ -7,9 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from unicon.api.contest_home import State
-from unicon.api.tasks import Missing, PlaceMay, TakeOut
+from unicon.domain.definitions import State
 from unicon.http.schemas.publications import DefinitionError, Publication
+from unicon.services.may import PlaceMay
+from unicon.services.tasks import Missing
+from unicon.services.tasks.withdrawing import TakeOut
 
 
 class Named(BaseModel):

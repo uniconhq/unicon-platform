@@ -1,4 +1,4 @@
-"""The clock the package reads the time from: the system's in a running
+"""The clock the backend reads the time from: the system's in a running
 process, and one a test moves by hand.
 """
 

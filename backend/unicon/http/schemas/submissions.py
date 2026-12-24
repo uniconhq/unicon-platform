@@ -10,13 +10,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, field_validator, model_validator
 
-from unicon.api.submissions import GradingStatus, SubmissionState, SubmittedInput
-from unicon.api.types import Colour, RunState
+from unicon.domain.grading import GradingStatus
+from unicon.domain.primitives import Colour
+from unicon.domain.step_data import RunState
+from unicon.domain.submission_state import SubmissionState
+from unicon.domain.submissions import SubmittedInput
 from unicon.http.schemas.exact import Exact, exactly
 
 NUMBER_MAX = 2**31 - 1
 """The largest number a submission can have, the most the database's
-integer holds, so a larger one is refused before Unicon is asked."""
+integer holds, so a larger one is refused before a service is asked."""
 Moment = Literal["always", "after_deadline", "after_release"]
 """The moments of a task's `show`: as soon as a grading ends, once the task
 has closed for everyone, and while its results are released. Each shows its

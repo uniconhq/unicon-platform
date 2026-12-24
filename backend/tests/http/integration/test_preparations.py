@@ -9,9 +9,9 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-import unicon.api
 from tests.http.integration.conftest import ORIGIN, TASK, read, starting
-from unicon.api.blocks import languages
+from unicon.domain.environment.tools import languages
+from unicon.runtime import setup
 from unicon.testing import FakeAdapters, Setup
 
 CPP, PYTHON = (languages()[each].versions[0] for each in ("cpp", "python"))
@@ -117,8 +117,8 @@ async def test_unicon_is_stopped_when_the_last_processs_preparations_cannot_be_i
     async def stop() -> None:
         stopped.append(True)
 
-    monkeypatch.setattr(unicon.api, "start", lambda **_: None)
-    monkeypatch.setattr(unicon.api, "stop", stop)
+    monkeypatch.setattr(setup, "start", lambda **_: None)
+    monkeypatch.setattr(setup, "stop", stop)
     monkeypatch.setattr("unicon.http.main.interrupt_preparations", down)
 
     with pytest.raises(RuntimeError, match="did not answer"):

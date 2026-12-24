@@ -1,4 +1,4 @@
-"""Every line the package logs is one JSON record, a secret comes out masked,
+"""Every line the backend logs is one JSON record, a secret comes out masked,
 and `setup` sends every logger in the process through the one handler at the
 level the environment names.
 """

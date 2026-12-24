@@ -2,9 +2,9 @@
 largest of a number over a programs port, and that port's inputs and outputs.
 """
 
-from unicon.api.workflows import Primitive as DomainPrimitive
-from unicon.api.workflows import PrimitiveDeclaration
+from unicon.domain.primitives import PrimitiveDeclaration
 from unicon.http.schemas.workflows import Primitive
+from unicon.services.publications.primitives import Primitive as DomainPrimitive
 
 PROGRAMS = {
     "outputs_from": "programs",

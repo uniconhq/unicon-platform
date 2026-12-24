@@ -9,8 +9,8 @@ import pytest
 from fastapi import FastAPI
 
 from tests.http.integration.conftest import ORIGIN, sign_in
-from unicon.api import sessions
 from unicon.http.cookies import SESSION_COOKIE
+from unicon.services import sessions
 from unicon.testing import APP_URL, FakeAdapters
 
 

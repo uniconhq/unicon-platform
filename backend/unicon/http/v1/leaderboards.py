@@ -7,12 +7,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Path
 
-from unicon.api import contests, leaderboards
-from unicon.api.errors import NotFound
-from unicon.api.types import ScopeKind
+from unicon.domain import leaderboards as leaderboards_domain
+from unicon.domain import roles
+from unicon.domain.errors import NotFound
+from unicon.domain.roles import ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestAtPath
 from unicon.http.schemas.leaderboards import Leaderboard, leaderboard_of
+from unicon.services.results import leaderboards as leaderboards_service
 
 CONTEST = PREFIX[ScopeKind.CONTEST]
 PUBLIC = "/public/contests/{org}/{contest}"
@@ -23,11 +25,13 @@ router = APIRouter(tags=["leaderboards"])
 LeaderboardKey = Annotated[str, Path(description="The leaderboard's key in `leaderboards`")]
 
 
-def _listed(found: tuple[leaderboards.LeaderboardView, ...]) -> list[dict[str, Any]]:
+def _listed(found: tuple[leaderboards_domain.LeaderboardView, ...]) -> list[dict[str, Any]]:
     return [leaderboard_of(each) for each in found]
 
 
-def _named(found: tuple[leaderboards.LeaderboardView, ...], leaderboard: str) -> dict[str, Any]:
+def _named(
+    found: tuple[leaderboards_domain.LeaderboardView, ...], leaderboard: str
+) -> dict[str, Any]:
     for each in found:
         if each.key == leaderboard:
             return leaderboard_of(each)
@@ -43,7 +47,7 @@ def _named(found: tuple[leaderboards.LeaderboardView, ...], leaderboard: str) ->
 )
 async def list_public_leaderboards(scope: ContestAtPath) -> list[dict[str, Any]]:
     """Those for `everyone`, each as a visitor reads it."""
-    return _listed(await leaderboards.seen(None, contests.contest_id_of(scope)))
+    return _listed(await leaderboards_service.seen(None, roles.contest_id_of(scope)))
 
 
 @router.get(
@@ -57,7 +61,7 @@ async def get_public_leaderboard(
     scope: ContestAtPath, leaderboard: LeaderboardKey
 ) -> dict[str, Any]:
     return _named(
-        await leaderboards.seen(None, contests.contest_id_of(scope), leaderboard), leaderboard
+        await leaderboards_service.seen(None, roles.contest_id_of(scope), leaderboard), leaderboard
     )
 
 
@@ -69,7 +73,7 @@ async def get_public_leaderboard(
 )
 async def list_leaderboards(session: CurrentSession, scope: ContestAtPath) -> list[dict[str, Any]]:
     """In the order the contest's settings give them."""
-    return _listed(await leaderboards.seen(session, contests.contest_id_of(scope)))
+    return _listed(await leaderboards_service.seen(session, roles.contest_id_of(scope)))
 
 
 @router.get(
@@ -82,5 +86,6 @@ async def get_leaderboard(
     session: CurrentSession, scope: ContestAtPath, leaderboard: LeaderboardKey
 ) -> dict[str, Any]:
     return _named(
-        await leaderboards.seen(session, contests.contest_id_of(scope), leaderboard), leaderboard
+        await leaderboards_service.seen(session, roles.contest_id_of(scope), leaderboard),
+        leaderboard,
     )

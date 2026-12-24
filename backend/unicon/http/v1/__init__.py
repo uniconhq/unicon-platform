@@ -1,11 +1,11 @@
-"""Version 1 of the API. Its fields take Unicon's names, so a renamed
-field renames the answer's field too: the frontend builds against a pinned
-copy of `openapi.json` and moves with it in the same change.
+"""Version 1 of the API. Its fields take the services' names, so a renamed
+field renames the answer's field too: the frontend generates its client from
+`openapi.json` and moves with it in the same change.
 """
 
 from fastapi import APIRouter
 
-from unicon.api.types import ScopeKind
+from unicon.domain.roles import ScopeKind
 from unicon.http.v1 import (
     announcements,
     auth,

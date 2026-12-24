@@ -10,9 +10,9 @@ grading's end by the sweep.
 from fastapi import APIRouter, Request, Response, status
 from starlette.background import BackgroundTask
 
-from unicon.api import events
-from unicon.api.log import get_logger
 from unicon.http import raw
+from unicon.log import get_logger
+from unicon.services import events
 
 log = get_logger(__name__)
 
@@ -30,7 +30,7 @@ router = APIRouter(tags=["events"])
 )
 async def receive_forgejo_event(request: Request) -> Response:
     """The signature is the hex HMAC-SHA256 of the raw body under the event
-    secret, in the first of Unicon's signature headers the request carries,
+    secret, in the first of these headers the request carries,
     `X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is
     in `X-Forgejo-Event` or `X-Gitea-Event`.
     """

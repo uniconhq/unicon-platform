@@ -1,6 +1,4 @@
-"""The package imports cleanly with every layer present, and both implementations
-satisfy the port.
-"""
+"""Every part of the backend imports, and the fakes satisfy the port."""
 
 import importlib
 
@@ -18,7 +16,6 @@ LAYERS = [
     "unicon.runtime",
     "unicon.log",
     "unicon.settings",
-    "unicon.api",
     "unicon.http",
     "unicon.cli",
     "unicon.testing",

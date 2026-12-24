@@ -10,8 +10,9 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import CONTEST, ORG, ORIGIN, TASK, publish, read, sign_in
-from unicon.api import publications
-from unicon.api.types import PublicationId, VersionId
+from unicon.domain import publication_record
+from unicon.domain.ids import PublicationId, VersionId
+from unicon.services import tasks
 from unicon.testing import FakeAdapters, Setup
 
 STANDINGS = f"{CONTEST}/organise/tasks"
@@ -255,16 +256,16 @@ async def test_a_refused_publication_lists_each_check_and_program_that_refused_i
     client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = (
-        publications.CheckRun(
+        publication_record.CheckRun(
             "r4",
             {"input": "tests/4.in"},
             None,
             {"time_ms": 12},
             {"verdict": {"word": "wrong_answer", "colour": "red"}},
         ),
-        publications.CheckRun("r5", {"input": "tests/5.in"}, "system_error", {}, {}),
+        publication_record.CheckRun("r5", {"input": "tests/5.in"}, "system_error", {}, {}),
     )
-    failed = publications.FailedCheck(
+    failed = publication_record.FailedCheck(
         index=1,
         failing=("verdict is wrong_answer, not accepted.", "total is 40, not 100."),
         runs=runs,
@@ -272,7 +273,7 @@ async def test_a_refused_publication_lists_each_check_and_program_that_refused_i
         values={},
         error=None,
     )
-    refused = publications.Publication(
+    refused = publication_record.Publication(
         id=PublicationId("acme/spring/sum#2"),
         number=2,
         version=VersionId("c" * 40),
@@ -281,13 +282,13 @@ async def test_a_refused_publication_lists_each_check_and_program_that_refused_i
         at=datetime(2026, 9, 26, 12, 0, tzinfo=UTC),
         check="refused",
         failed_checks=(failed,),
-        failed_programs=(publications.FailedProgram("compare", ("checker/",), "error: x"),),
+        failed_programs=(publication_record.FailedProgram("compare", ("checker/",), "error: x"),),
     )
 
-    async def listed(organiser: Any, task: str) -> tuple[publications.Publication, ...]:
+    async def listed(organiser: Any, task: str) -> tuple[publication_record.Publication, ...]:
         return (refused,)
 
-    monkeypatch.setattr(publications, "list_publications", listed)
+    monkeypatch.setattr(tasks, "list_publications", listed)
 
     [answer] = (await client.get(f"{TASK}/publications")).json()
 

@@ -37,7 +37,7 @@ from unicon.runtime.setup import Setup
 from unicon.services import contestants, events, grading, live, release, sessions, submissions
 from unicon.services.grading.rows import find
 from unicon.settings import Settings
-from unicon.testing import CALLBACK_PATH, FakeClock
+from unicon.testing import FakeClock
 
 SOURCE = b"print(1)\n"
 
@@ -201,7 +201,7 @@ async def test_a_stream_hears_what_another_process_publishes_and_a_stranger_does
     fake: FakeAdapters,
     clock: FakeClock,
 ) -> None:
-    other = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
+    other = Setup.build(settings, adapters=fake, clock=clock)
     fake.add_user(50, "eve")
     eve = await signed_in(setup, fake, 50)
     mine = live.stream(entered.session.id, setup=other, heartbeat=0.1)

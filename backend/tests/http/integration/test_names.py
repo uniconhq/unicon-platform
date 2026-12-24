@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ORIGIN, sign_in, sign_in_as
-from unicon.api import orgs
 from unicon.http.main import create_app
+from unicon.services import orgs
 from unicon.testing import APP_URL, FakeAdapters, Setup, seed_classic
 
 ORG = "/api/v1/orgs/acme"

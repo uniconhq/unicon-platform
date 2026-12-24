@@ -16,7 +16,7 @@ from tests.http.integration.conftest import (
     stuck,
     upload,
 )
-from unicon.api.types import Role, Scope
+from unicon.domain.roles import Role, Scope
 from unicon.testing import FakeAdapters, FakeClock, Setup, name_places
 
 SOURCE = b"print(sum(map(int, input().split())))\n"

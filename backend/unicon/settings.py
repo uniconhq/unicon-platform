@@ -1,4 +1,4 @@
-"""Every `UNICON_*` setting the package reads, loaded once at start. A missing
+"""Every `UNICON_*` setting the backend reads, loaded once at start. A missing
 or malformed variable stops the process with the variable named, so a bad
 deployment fails at start rather than on the first request that needs the
 value. Secrets are `SecretStr` and never reach a log.
@@ -44,7 +44,7 @@ class _NoBlanks(BaseSettings):
 
 
 class ForgejoSettings(_NoBlanks):
-    """`internal_url` is where the package reaches Forgejo, the public URL
+    """`internal_url` is where the backend reaches Forgejo, the public URL
     unless given. `platform_account` is the Forgejo
     account the admin token belongs to, the one account protected versions
     are reserved for.
@@ -97,7 +97,7 @@ class MailSettings(_NoBlanks):
 
 
 class Settings(_NoBlanks):
-    """The package's configuration. `forgejo` is required with
+    """The backend's configuration. `forgejo` is required with
     `UNICON_GIT_HOST=forgejo` and none otherwise; the fake git host grades with the
     fake CI. `event_secret` signs the events hook, which deploy makes.
     Grading machines reach the platform at `forgejo_public_url` too,
@@ -216,7 +216,7 @@ class Settings(_NoBlanks):
 
     @property
     def secure_cookies(self) -> bool:
-        """Whether the cookies the hosting process sets are marked `Secure`:
+        """Whether the cookies the backend sets are marked `Secure`:
         `UNICON_COOKIE_SECURE` when given, and otherwise on exactly when the
         public URL is https.
         """

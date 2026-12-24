@@ -5,7 +5,7 @@ name Unicon refuses comes back with Unicon's reason."""
 import httpx
 
 from tests.http.integration.conftest import ACME, ORG, ORIGIN, sign_in
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters, OrgId, Setup, name_places
 
 MACHINES = f"{ORG}/machines"

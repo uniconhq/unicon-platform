@@ -7,14 +7,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from unicon.api import orgs
-from unicon.api.access import Organiser
-from unicon.api.types import Named as NamedRecord
-from unicon.api.types import OrgId, Role, ScopeKind
+from unicon.domain.ids import OrgId
+from unicon.domain.names import Named as NamedRecord
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, anywhere, require
 from unicon.http.schemas.contests import Named
 from unicon.http.schemas.orgs import CreateOrg, UpdateOrg
+from unicon.services import orgs
+from unicon.services.access import Organiser
 
 CREATED = status.HTTP_201_CREATED
 NO_CONTENT = status.HTTP_204_NO_CONTENT

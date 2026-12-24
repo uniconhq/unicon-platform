@@ -24,7 +24,7 @@ from tests.http.integration.conftest import (
     upload,
     written_by,
 )
-from unicon.api.events import EVENTS_PATH
+from unicon.services.events import EVENTS_PATH
 from unicon.testing import FakeAdapters
 
 SOURCE = b"print(sum(map(int, input().split())))\n"

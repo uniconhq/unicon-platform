@@ -1,4 +1,4 @@
-"""Grading as the package and the port describe it: where one grading
+"""Grading as the services and the port describe it: where one grading
 stands, the pipeline Forgejo runs for it, what that pipeline reads as, and
 the clocks a grading keeps to.
 

@@ -4,11 +4,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
-from unicon.api import contests, freeze
-from unicon.api.access import Organiser
-from unicon.api.types import Role, ScopeKind
+from unicon.domain import roles
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.freeze import FreezeRequest, FreezeState
+from unicon.services.access import Organiser
+from unicon.services.results import freeze
 
 router = APIRouter(tags=["freeze"])
 
@@ -24,7 +25,7 @@ ContestManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.CO
     response_model=FreezeState,
 )
 async def get_freeze(organiser: ContestObserver) -> freeze.FreezeState:
-    return await freeze.freeze_state(organiser, contests.contest_id_of(organiser.scope))
+    return await freeze.freeze_state(organiser, roles.contest_id_of(organiser.scope))
 
 
 @router.post(
@@ -39,6 +40,6 @@ async def end_freeze(organiser: ContestManager, body: FreezeRequest) -> freeze.F
     or not started yet answers as it stands; a contest with no freeze is
     `not_found`.
     """
-    contest = contests.contest_id_of(organiser.scope)
+    contest = roles.contest_id_of(organiser.scope)
     await freeze.end_freeze(organiser, contest, confirmed=body.confirm)
     return await freeze.freeze_state(organiser, contest)

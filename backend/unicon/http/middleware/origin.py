@@ -2,8 +2,8 @@
 origin, in `Origin` or, failing that, in `Referer`. The check runs whether
 or not the request carries a session, so a cookie the parser cannot read
 cannot hide one from it, and a route that changes state without a session
-is covered the day it exists. The origin is asked of Unicon on the first
-checked request, so an app Unicon was never started for can still be built.
+is covered the day it exists. The setting is read on the first checked
+request, so an app can be built with no settings.
 
 The events hook's door (`EVENTS_PATH`) is let through: Forgejo calls it
 with no origin to claim, and a signature over the request admits it.
@@ -13,10 +13,10 @@ from urllib.parse import urlsplit
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from unicon.api import public_url
-from unicon.api.errors import UniconError
-from unicon.api.events import EVENTS_PATH
+from unicon.domain.errors import UniconError
 from unicon.http.errors import problem_for
+from unicon.runtime.setup import public_url
+from unicon.services.events import EVENTS_PATH
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 

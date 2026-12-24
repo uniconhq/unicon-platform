@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 
-from unicon.api.events import EVENTS_PATH
+from unicon.services.events import EVENTS_PATH
 from unicon.testing import Setup
 
 BODY = b'{"ref": "refs/heads/main"}'

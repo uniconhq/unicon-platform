@@ -29,7 +29,7 @@ FROM python:3.14-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 
-WORKDIR /opt/unicon/backend
+WORKDIR /opt/unicon
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY unicon ./unicon
@@ -48,8 +48,8 @@ RUN apt-get update \
 COPY --from=build --chown=unicon:unicon /opt/unicon /opt/unicon
 COPY --from=tools /opt/node /opt/node
 COPY --from=tools /opt/cs /usr/local/bin/cs
-WORKDIR /opt/unicon/backend
-ENV PATH="/opt/unicon/backend/.venv/bin:/opt/node/bin:$PATH" PYTHONUNBUFFERED=1
+WORKDIR /opt/unicon
+ENV PATH="/opt/unicon/.venv/bin:/opt/node/bin:$PATH" PYTHONUNBUFFERED=1
 ENV UNICON_RESOLVE_CACHE=/var/cache/unicon/resolve
 USER unicon
 EXPOSE 8000

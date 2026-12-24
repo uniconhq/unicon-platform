@@ -3,7 +3,7 @@ Its files are at Forgejo, in the version tagged `submission/<number>`, whose
 note says what this row does, so a row that was lost is written again from it.
 
 `version` is that version's commit, which the CI's run is pinned to.
-`submitted_at` is when it arrived, by the package's clock, or its task's close
+`submitted_at` is when it arrived, by the backend's clock, or its task's close
 for one whose files were on their way then. `idempotency_key` is the browser's
 own, so a submit sent again is not a second submission.
 """

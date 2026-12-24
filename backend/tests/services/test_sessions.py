@@ -18,7 +18,7 @@ from unicon.runtime.context import Context
 from unicon.runtime.setup import Setup
 from unicon.services import sessions
 from unicon.settings import Settings
-from unicon.testing import CALLBACK_PATH, FakeClock, logged
+from unicon.testing import FakeClock, logged
 
 
 async def _signed_in(
@@ -142,7 +142,7 @@ async def test_a_refresh_another_process_won_is_read_back(
 ) -> None:
     session, _ = await _signed_in(ctx, fake)
     clock.advance(timedelta(minutes=57))
-    other = Setup.build(settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock)
+    other = Setup.build(settings, adapters=fake, clock=clock)
 
     try:
         first, second = await asyncio.gather(_fresh(setup, session.id), _fresh(other, session.id))

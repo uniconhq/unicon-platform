@@ -3,8 +3,8 @@ may call, marked `@action`. Called with no `Context`, it opens a unit of
 work on a setup, runs, commits when it returns, rolls back when it raises,
 and closes the transaction either way. Called with a `Context`, as another
 service calls it, it runs straight through inside the caller's unit of
-work. A service function without the mark is a building block, and only
-another part of the package, which holds a `Context`, can call it.
+work. A service function without the mark is a building block, which only
+code that holds a `Context` can call.
 """
 
 import functools

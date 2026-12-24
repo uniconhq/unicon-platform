@@ -43,7 +43,7 @@ EMPTY: dict[str, Any] = {"steps": []}
 
 @dataclass(frozen=True, slots=True)
 class NewWorkflow:
-    """An org's id is built from its key, so the id is for the package and
+    """An org's id is built from its key, so the id is for the backend and
     the owner and the name are for showing.
     """
 

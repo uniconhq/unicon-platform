@@ -14,9 +14,8 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Request, Response
 
-from unicon.api import contest_home, landing, tasks
-from unicon.api.contest_home import ShownInput
-from unicon.api.types import ScopeKind
+from unicon.domain import roles
+from unicon.domain.roles import ScopeKind
 from unicon.http.deps import CurrentSession, OptionalSession
 from unicon.http.downloads import INPUTS, RUNS, quoted, shown_input, task_downloads
 from unicon.http.guard import PREFIX, ContestSeen, TaskAtPath, TaskSeen
@@ -29,6 +28,9 @@ from unicon.http.schemas.contest_home import (
 )
 from unicon.http.schemas.contests import Pictures
 from unicon.http.schemas.submissions import NUMBER_MAX
+from unicon.services import contest_home, landing
+from unicon.services.publications import contestant_view
+from unicon.services.publications.contestant_view import ShownInput
 
 CONTEST = PREFIX[ScopeKind.CONTEST]
 TASK = PREFIX[ScopeKind.TASK]
@@ -47,7 +49,7 @@ IMAGE_TYPES: Final = {
 }
 OTHER_TYPE = "application/octet-stream"
 PICTURES: Final = Pictures(
-    most=contest_home.PUBLIC_MOST,
+    most=contestant_view.PUBLIC_MOST,
     endings=sorted(ending.removeprefix(".") for ending in IMAGE_TYPES),
 )
 """For an organiser's page to check a picture before it saves one."""
@@ -174,7 +176,7 @@ async def get_task_public_file(
     the task, as the task's head holds it, the draft the statement's preview
     draws. A file larger than a page is served is `public_file_too_large`.
     """
-    task = tasks.task_id_of(scope)
+    task = roles.task_id_of(scope)
     named = f"{PUBLIC}{path}"
     found = await (
         contest_home.public_file(session, task, named)

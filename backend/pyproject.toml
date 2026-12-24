@@ -75,7 +75,7 @@ select = [
 # one takes. A test has the event loop to itself, so blocking it holds up nothing.
 "tests/*" = ["ARG", "ASYNC"]
 # What one of these imports is what it offers.
-"unicon/{api/*,testing,**/__init__}.py" = ["F401"]
+"unicon/{testing,**/__init__}.py" = ["F401"]
 # Only these are held to short functions and to no private name of another module.
 "!unicon/{adapters/registries/{__init__,no_wheel,pypi}.py,domain/{ci_files,run_plan}/**,services/{grading,publications,results,submissions,tasks,workflows}/**}" = ["C901", "PLR0912", "PLR0915", "SLF001", "PLC2701"]
 
@@ -96,7 +96,6 @@ files = ["unicon", "tests"]
 [[tool.mypy.overrides]]
 # What one of these imports is what it offers.
 module = [
-    "unicon.api.*",
     "unicon.db.tables",
     "unicon.domain.definitions",
     "unicon.domain.run_plan",
@@ -124,20 +123,50 @@ root_packages = ["unicon", "tests"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "the routes and their tests reach the rest only through unicon.api, and never the database"
+name = "nothing under the routes imports them, and a new top-level module is placed here first"
+type = "layers"
+containers = ["unicon"]
+layers = [
+    "cli",
+    "http",
+    "adapters : db : domain : log : port : runtime : services : settings : testing",
+]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "nothing under the routes knows of HTTP"
+type = "forbidden"
+source_modules = [
+    "unicon.adapters",
+    "unicon.db",
+    "unicon.domain",
+    "unicon.log",
+    "unicon.port",
+    "unicon.runtime",
+    "unicon.services",
+    "unicon.settings",
+    "unicon.testing",
+]
+forbidden_modules = ["fastapi", "starlette", "uvicorn"]
+
+[[tool.importlinter.contracts]]
+name = "the routes and their tests reach the database and the adapters only through the services"
 type = "forbidden"
 source_modules = ["unicon.http", "tests.http"]
 forbidden_modules = [
-    "unicon.services",
-    "unicon.runtime",
-    "unicon.settings",
-    "unicon.log",
-    "unicon.domain",
-    "unicon.port",
-    "unicon.db",
     "unicon.adapters",
+    "unicon.db",
+    "unicon.runtime.context",
+    "unicon.runtime.held",
     "sqlalchemy",
 ]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "the routes speak to no database, store or server themselves"
+type = "forbidden"
+source_modules = ["unicon.http"]
+forbidden_modules = ["boto3", "botocore", "httpx", "psycopg", "smtplib"]
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
@@ -156,7 +185,6 @@ forbidden_modules = ["unicon.adapters"]
 name = "only runtime and testing build the adapters"
 type = "forbidden"
 source_modules = [
-    "unicon.api",
     "unicon.cli",
     "unicon.db",
     "unicon.domain",

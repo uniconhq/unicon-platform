@@ -10,8 +10,8 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ACME, ORG, ORIGIN, Command, sign_in_as
-from unicon.api.errors import Unavailable
-from unicon.api.types import Role
+from unicon.domain.errors import Unavailable
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters
 
 

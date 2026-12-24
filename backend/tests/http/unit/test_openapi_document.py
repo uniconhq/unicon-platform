@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from unicon.http.main import create_app
 from unicon.http.openapi import HTTP_METHODS, build_document
 from unicon.http.schemas.problem import PROBLEM_CONTENT_TYPE
+from unicon.runtime.setup import CALLBACK_PATH
 
 COMMITTED_DOCUMENT = Path(__file__).resolve().parents[3] / "openapi.json"
 
@@ -30,6 +31,10 @@ def _operations(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 def test_the_document_is_openapi_31(document: dict[str, Any]) -> None:
     assert document["openapi"].startswith("3.1.")
+
+
+def test_forgejo_sends_a_browser_back_to_a_route(document: dict[str, Any]) -> None:
+    assert document["paths"][CALLBACK_PATH]["get"]["operationId"] == "completeLogin"
 
 
 def test_every_operation_is_named(document: dict[str, Any]) -> None:

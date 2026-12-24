@@ -15,9 +15,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Header, Response, status
 
-from unicon.api import uploads
-from unicon.api.errors import Forbidden
+from unicon.domain.errors import Forbidden
 from unicon.http.deps import CurrentSession
+from unicon.services import uploads
 
 PATH = "/-/uploads/door"
 PATH_HEADER = "X-Forgejo-Path"

@@ -7,8 +7,8 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ACME, ORG, ORIGIN, sign_in
-from unicon.api.errors import Unavailable
-from unicon.api.types import Role, Scope
+from unicon.domain.errors import Unavailable
+from unicon.domain.roles import Role, Scope
 from unicon.testing import FakeAdapters, OrgId, Setup, name_places
 
 AS_MADE = {"display_name": None, "description": "Acme"}

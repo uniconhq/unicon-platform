@@ -21,9 +21,12 @@ from tests.http.integration.conftest import (
     sign_in_as,
     upload,
 )
-from unicon.api import leaderboards, regrades
-from unicon.api.leaderboards import ContestantOwner
-from unicon.api.types import PublicationId, Role, Scope, TaskId
+from unicon.domain import leaderboards, names
+from unicon.domain import regrades as regrades_domain
+from unicon.domain.ids import PublicationId, TaskId
+from unicon.domain.names import ContestantOwner
+from unicon.domain.roles import Role, Scope
+from unicon.services.results import regrades as regrades_service
 from unicon.testing import FakeAdapters, Setup
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
@@ -144,7 +147,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
     # the cell after waits on, and a leaderboard it cannot compare as unread;
     # anyone else is given null.
     contestant = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c33")
-    gradebook = regrades.LeaderboardDiff(
+    gradebook = regrades_domain.LeaderboardDiff(
         leaderboard="gradebook",
         title="Gradebook",
         headers=(
@@ -153,14 +156,14 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
         ),
         sort=(("total", "desc"),),
         rows=(
-            regrades.RowDiff(
-                leaderboards.ContestantOwner(contestant),
+            regrades_domain.RowDiff(
+                names.ContestantOwner(contestant),
                 "carol",
                 1,
                 2,
                 (
-                    regrades.CellDiff("st2", Fraction(1), Fraction(0)),
-                    regrades.CellDiff(
+                    regrades_domain.CellDiff("st2", Fraction(1), Fraction(0)),
+                    regrades_domain.CellDiff(
                         "total", Fraction(100), None, (leaderboards.Counted("sum", 4),)
                     ),
                 ),
@@ -168,29 +171,31 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             ),
         ),
     )
-    standings = regrades.LeaderboardDiff("standings", "Standings", (), (), (), unread=True)
-    diffs: list[tuple[regrades.LeaderboardDiff, ...] | None] = [None, (gradebook, standings)]
+    standings = regrades_domain.LeaderboardDiff("standings", "Standings", (), (), (), unread=True)
+    diffs: list[tuple[regrades_domain.LeaderboardDiff, ...] | None] = [None, (gradebook, standings)]
 
-    async def run_summary(organiser: Any, task: str, asked: uuid.UUID) -> regrades.RunSummary:
+    async def run_summary(
+        organiser: Any, task: str, asked: uuid.UUID
+    ) -> regrades_service.RunSummary:
         handed.append((task, asked))
-        return regrades.RunSummary(
+        return regrades_service.RunSummary(
             id=asked,
             task=TaskId(task),
-            cause=regrades.RegradeCause.SAVE,
+            cause=regrades_domain.RegradeCause.SAVE,
             publication=PublicationId("acme/spring/sum#2"),
             total=9,
             running=1,
             failed=0,
             unread=2,
             changed=(
-                regrades.SubmissionChange(
+                regrades_service.SubmissionChange(
                     grading=grading,
                     owner=ContestantOwner(contestant),
                     name="carol",
                     number=3,
                     values=(
-                        regrades.ValueChange("st2", Fraction(1), Fraction(1, 3)),
-                        regrades.ValueChange(
+                        regrades_domain.ValueChange("st2", Fraction(1), Fraction(1, 3)),
+                        regrades_domain.ValueChange(
                             "verdict",
                             None,
                             None,
@@ -199,7 +204,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
                         ),
                     ),
                 ),
-                regrades.SubmissionChange(
+                regrades_service.SubmissionChange(
                     grading=grading,
                     owner=ContestantOwner(contestant),
                     name="carol",
@@ -211,7 +216,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             leaderboards=diffs[len(handed) - 1],
         )
 
-    monkeypatch.setattr(regrades, "run_summary", run_summary)
+    monkeypatch.setattr(regrades_service, "run_summary", run_summary)
 
     answer = await client.get(f"{TASK}/regrades/{regrade}")
     managed = await client.get(f"{TASK}/regrades/{regrade}")

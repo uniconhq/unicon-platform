@@ -6,7 +6,7 @@ import pytest
 from starlette.routing import compile_path
 
 from tests.conftest import served_routes
-from unicon.api.types import Scope
+from unicon.domain.roles import Scope
 from unicon.http.downloads import submitted, task_downloads, task_file
 from unicon.http.main import create_app
 

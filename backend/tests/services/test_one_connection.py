@@ -51,7 +51,7 @@ from unicon.services import (
 from unicon.services.submissions import submitting
 from unicon.services.turns import Turns
 from unicon.settings import Settings
-from unicon.testing import CALLBACK_PATH, FakeClock, register_contestant
+from unicon.testing import FakeClock, register_contestant
 
 SOURCE = b"print(1)\n"
 
@@ -63,7 +63,6 @@ async def one(settings: Settings, fake: FakeAdapters, clock: FakeClock) -> Async
     """
     built = Setup.build(
         settings,
-        callback_path=CALLBACK_PATH,
         adapters=fake,
         clock=clock,
         keys=key_from_name,
@@ -202,7 +201,6 @@ async def test_submits_to_a_held_task_keep_no_connection_and_no_other_tasks_subm
     two = Setup.build(
         settings,
         pool=PoolSize(kept=2, overflow=0, wait=timedelta(seconds=1)),
-        callback_path=CALLBACK_PATH,
         adapters=acme.fake,
         clock=setup.clock,
         keys=key_from_name,

@@ -1,5 +1,5 @@
 """Alembic's entry point. Migrations run on the synchronous driver, against
-the metadata of `unicon.db.tables`, which carries every table the package owns.
+the metadata of `unicon.db.tables`, which carries every table.
 """
 
 import os

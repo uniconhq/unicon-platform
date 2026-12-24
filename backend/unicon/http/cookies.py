@@ -1,21 +1,21 @@
 """The two cookies as HTTP: their names, their flags and the `Set-Cookie`
-header. What goes into them, and the key that signs it, are Unicon's. They
-are first-party because the app and the API share one origin.
+header. `unicon.services.cookies` makes and signs what goes into them. They
+are first-party because the frontend and the API share one origin.
 """
 
 import uuid
 
 from fastapi import Request, Response
 
-from unicon.api.cookies import (
+from unicon.domain.sessions import Session
+from unicon.services.cookies import (
     policy,
     session_id,
     session_value,
     sign_in_attempt,
     sign_in_value,
 )
-from unicon.api.sign_in import SignInAttempt
-from unicon.api.types import Session
+from unicon.services.sign_in import SignInAttempt
 
 SESSION_COOKIE = "unicon_session"
 SIGN_IN_COOKIE = "unicon_sign_in"

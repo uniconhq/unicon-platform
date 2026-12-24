@@ -25,7 +25,7 @@ from tests.http.integration.conftest import (
     sign_in,
     sign_in_as,
 )
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters, Setup, classic_task, request_text, seed_classic
 
 MISSING = [

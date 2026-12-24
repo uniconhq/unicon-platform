@@ -19,7 +19,7 @@ from tests.http.integration.conftest import (
     sent_in_parts,
     sign_in_as,
 )
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters
 
 DATA = b"a dataset, pretend it is large\n" * 32

@@ -55,7 +55,7 @@ from unicon.services.tasks import save as task_save
 from unicon.services.tasks.save import prepare
 from unicon.services.tasks.save.prepare import Preparation, Prepared
 from unicon.services.tasks.save.records import Draft, Preparing, Published
-from unicon.testing import CALLBACK_PATH, FakeClock, head_request, prepared
+from unicon.testing import FakeClock, head_request, prepared
 
 
 @pytest.mark.parametrize(
@@ -491,7 +491,6 @@ async def test_a_preparation_a_restart_cut_short_can_be_saved_again(
 
     restarted = Setup.build(
         setup.settings,
-        callback_path=CALLBACK_PATH,
         adapters=acme.fake,
         clock=clock,
         keys=key_from_name,

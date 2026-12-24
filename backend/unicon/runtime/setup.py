@@ -1,9 +1,9 @@
-"""The package set up for one process: the settings, the adapters
-`UNICON_GIT_HOST` picks, the database and the clock. Every piece of
-work is done by the request that asks for it, but for the few a request
-starts on its way out without waiting (`Context.in_background`), which
-`stop` cuts short, and the sweep of the gradings, which the hosting process
-runs on a timer (`unicon.api.gradings.sweeping`).
+"""What one process runs with: the settings, the adapters `UNICON_GIT_HOST`
+picks, the database and the clock. Every piece of work is done by the
+request that asks for it, but for the few a request starts on its way out
+without waiting (`Context.in_background`), which `stop` cuts short, and the
+sweep of the gradings, which the API runs on a timer
+(`unicon.services.grading.sweeping`).
 """
 
 import asyncio
@@ -42,6 +42,9 @@ from unicon.settings import Settings, load_settings
 
 log = get_logger(__name__)
 
+CALLBACK_PATH = "/api/v1/auth/callback"
+"""The route Forgejo sends a browser back to after sign-in, joined to
+`UNICON_PUBLIC_URL`."""
 READY_TIMEOUT_SECONDS = 2.0
 STOP_GRACE_SECONDS = 10.0
 """How long `stop` lets work in the background finish what it is doing
@@ -85,26 +88,21 @@ class Setup:
         cls,
         settings: Settings,
         *,
-        callback_path: str,
         adapters: Adapters | None = None,
         clock: Clock | None = None,
         keys: KeyMaker = random_key,
         pool: PoolSize = POOL_SIZE,
     ) -> Setup:
-        """Assemble the package. `callback_path` is the hosting process's own
-        route that the host sends a browser back to after sign-in; it is
-        joined to the public URL. `adapters`, when given, are used as they are,
-        in place of those the settings pick. `keys` makes the key each newly
+        """Assemble a setup. `adapters`, when given, are used as they are, in
+        place of those the settings pick. `keys` makes the key each newly
         named org, contest and task is filed under: a random one, unless a
         test files things under their names.
         """
-        if not callback_path.startswith("/"):
-            raise ValueError(f"callback_path is not a path: {callback_path}")
         engine = new_engine(str(settings.database_url), pool)
         setup = cls(
             settings=settings,
             adapters=adapters
-            or build(settings, sign_in_redirect_uri=_joined(settings.public_url, callback_path)),
+            or build(settings, sign_in_redirect_uri=_joined(settings.public_url, CALLBACK_PATH)),
             engine=engine,
             probe_engine=new_probe_engine(str(settings.database_url)),
             transactions=new_transaction_factory(engine),
@@ -259,15 +257,13 @@ async def _after_rollback(undo: list[AfterRollback]) -> None:
             log.exception("setup.after_rollback_failed")
 
 
-def start(*, callback_path: str) -> None:
+def start() -> None:
     """Build the setup the process holds from the `UNICON_*` settings.
-    `callback_path` is the hosting process's sign-in callback route, the one
-    thing the package cannot know on its own; it is joined to
-    `UNICON_PUBLIC_URL`. Call it once, from inside the running event loop.
+    Call it once, from inside the running event loop.
     """
     if holding():
-        raise RuntimeError("unicon.api.start was already called")
-    hold(Setup.build(load_settings(), callback_path=callback_path))
+        raise RuntimeError("unicon.runtime.setup.start was already called")
+    hold(Setup.build(load_settings()))
 
 
 async def ready() -> None:
@@ -281,7 +277,7 @@ async def stop() -> None:
 
 
 def now(*, setup: ActionSetup | None = None) -> datetime:
-    """The current instant by the clock the package enforces deadlines with."""
+    """The current instant by the clock deadlines are held to."""
     return setup_or_held(setup).clock.now()
 
 

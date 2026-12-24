@@ -9915,7 +9915,7 @@
   "paths": {
     "/api/v1/auth/callback": {
       "get": {
-        "description": "The attempt's `next` was made safe by Unicon when the sign-in started,\nand the attempt comes back signed, so it is used as it is.",
+        "description": "The attempt's `next` was made safe when the sign-in started,\nand the attempt comes back signed, so it is used as it is.",
         "operationId": "completeLogin",
         "parameters": [
           {
@@ -10177,7 +10177,7 @@
     },
     "/api/v1/events/forgejo": {
       "post": {
-        "description": "The signature is the hex HMAC-SHA256 of the raw body under the event\nsecret, in the first of Unicon's signature headers the request carries,\n`X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is\nin `X-Forgejo-Event` or `X-Gitea-Event`.",
+        "description": "The signature is the hex HMAC-SHA256 of the raw body under the event\nsecret, in the first of these headers the request carries,\n`X-Forgejo-Signature` and then `X-Gitea-Signature`; the event's kind is\nin `X-Forgejo-Event` or `X-Gitea-Event`.",
         "operationId": "receiveForgejoEvent",
         "responses": {
           "204": {

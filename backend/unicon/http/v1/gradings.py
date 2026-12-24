@@ -13,13 +13,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from unicon.api import contests, entries, gradings, names, regrades, submissions, tasks
-from unicon.api.access import Organiser
-from unicon.api.errors import NotFound
-from unicon.api.gradings import GradingStatus
-from unicon.api.leaderboards import ContestantOwner
-from unicon.api.regrades import ChangeKind
-from unicon.api.types import Role, ScopeKind, TaskId
+from unicon.domain import regrades as regrades_domain
+from unicon.domain import roles
+from unicon.domain.errors import NotFound
+from unicon.domain.grading import GradingStatus
+from unicon.domain.ids import TaskId
+from unicon.domain.names import ContestantOwner
+from unicon.domain.regrades import ChangeKind
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.downloads import submitted, task_downloads
 from unicon.http.guard import PREFIX, anywhere, require
 from unicon.http.schemas.gradings import (
@@ -45,6 +46,11 @@ from unicon.http.v1.submissions import (
     Output,
     TextName,
 )
+from unicon.services import grading as grading_service
+from unicon.services import names, submissions
+from unicon.services.access import Organiser
+from unicon.services.results import entries, entry_queue
+from unicon.services.results import regrades as regrades_service
 
 CONTEST = PREFIX[ScopeKind.CONTEST]
 TASK = PREFIX[ScopeKind.TASK]
@@ -77,8 +83,8 @@ async def list_gradings(
     """One that ended with no result reads as `system_error` with the reason
     in `error`.
     """
-    task = tasks.task_id_of(organiser.scope)
-    rows = await gradings.list_gradings(organiser, task, limit=limit, before=before)
+    task = roles.task_id_of(organiser.scope)
+    rows = await grading_service.list_gradings(organiser, task, limit=limit, before=before)
     return [_entry(row) for row in rows]
 
 
@@ -87,10 +93,10 @@ async def list_gradings(
     operation_id="getTaskQueueDepth",
     summary="How many gradings the task has, and how many wait for a machine or for a manager",
 )
-async def get_task_queue_depth(organiser: TaskObserver) -> gradings.QueueDepth:
+async def get_task_queue_depth(organiser: TaskObserver) -> grading_service.QueueDepth:
     """As a contest's, for one task."""
-    task = tasks.task_id_of(organiser.scope)
-    return await gradings.queue_depth(organiser, contests.contest_id_of(organiser.scope), task)
+    task = roles.task_id_of(organiser.scope)
+    return await grading_service.queue_depth(organiser, roles.contest_id_of(organiser.scope), task)
 
 
 @router.get(
@@ -105,7 +111,7 @@ async def get_organised_submission(
     contestant: Annotated[uuid.UUID, Query(description="The contestant whose submission it is")],
 ) -> submissions.Submission:
     """A contestant with no submission of that number is `not_found`."""
-    task = tasks.task_id_of(organiser.scope)
+    task = roles.task_id_of(organiser.scope)
     return await submissions.organised(organiser, task, ContestantOwner(contestant), number)
 
 
@@ -123,7 +129,7 @@ async def list_organised_submission_files(
     """Each file by its path in the submission and its address at the
     download door. A contestant with no such submission is `not_found`.
     """
-    task = tasks.task_id_of(organiser.scope)
+    task = roles.task_id_of(organiser.scope)
     found = await submissions.organised_files(organiser, task, ContestantOwner(contestant), number)
     at = f"{task_downloads(organiser.scope)}/contestants/{contestant}/{found.number}"
     return submissions.SubmittedFiles(found.task, found.number, submitted(found.inputs, at))
@@ -146,7 +152,7 @@ async def read_organised_submission_text(
     """A text the submission's result names. Any other is `not_found`."""
     found = await submissions.read_organised_text(
         organiser,
-        tasks.task_id_of(organiser.scope),
+        roles.task_id_of(organiser.scope),
         ContestantOwner(contestant),
         number,
         output,
@@ -175,7 +181,7 @@ async def enter_mark(
     """
     return await entries.enter(
         organiser,
-        tasks.task_id_of(organiser.scope),
+        roles.task_id_of(organiser.scope),
         ContestantOwner(contestant),
         number,
         body.value,
@@ -198,7 +204,7 @@ async def read_grading_queue(organiser: TaskObserver) -> list[dict[str, Any]]:
     the task alone is listed only the cells that read this task alone. A
     contestant with nothing counted is left out.
     """
-    rows = await entries.queue(organiser, tasks.task_id_of(organiser.scope))
+    rows = await entry_queue.queue(organiser, roles.task_id_of(organiser.scope))
     return [
         {
             "contestant": {"id": row.owner.contestant_id, "name": row.name},
@@ -227,14 +233,16 @@ async def read_grading_queue(organiser: TaskObserver) -> list[dict[str, Any]]:
 )
 async def cancel_grading(
     organiser: TaskManager, grading: uuid.UUID, body: CancelRequest
-) -> gradings.GradingRecord:
+) -> grading_service.GradingRecord:
     """For when a regrade would only repeat the fault. `cancel_reason` is
     the sentence its contestant reads, and the grading keeps its `error`. A
     grading that is not a system error is `wrong_status`, and an earlier
     attempt of a submission graded again `conflict`, since the latest is
     the one to cancel.
     """
-    return await gradings.cancel(organiser, await _of_this_task(organiser, grading), body.reason)
+    return await grading_service.cancel(
+        organiser, await _of_this_task(organiser, grading), body.reason
+    )
 
 
 @router.post(
@@ -243,7 +251,9 @@ async def cancel_grading(
     summary="Grade a finished grading again as a new attempt",
     response_model=Grading,
 )
-async def retry_grading(organiser: TaskManager, grading: uuid.UUID) -> gradings.GradingRecord:
+async def retry_grading(
+    organiser: TaskManager, grading: uuid.UUID
+) -> grading_service.GradingRecord:
     """The new attempt, queued, against the publication the old one graded
     against; the old one is kept as it was. Without room under the task's
     most submissions it ends `over_limit`, as the grading's `retry_limit`
@@ -251,7 +261,7 @@ async def retry_grading(organiser: TaskManager, grading: uuid.UUID) -> gradings.
     cancelled, is `wrong_status`; an earlier attempt of a submission graded
     again is `conflict`, since the latest is the one to retry.
     """
-    return await gradings.retry(organiser, await _of_this_task(organiser, grading))
+    return await grading_service.retry(organiser, await _of_this_task(organiser, grading))
 
 
 @router.post(
@@ -260,11 +270,13 @@ async def retry_grading(organiser: TaskManager, grading: uuid.UUID) -> gradings.
     summary="Run a done grading's scoring again, the grading kept",
     response_model=Grading,
 )
-async def score_grading_again(organiser: TaskManager, grading: uuid.UUID) -> gradings.GradingRecord:
+async def score_grading_again(
+    organiser: TaskManager, grading: uuid.UUID
+) -> grading_service.GradingRecord:
     """Queued again at the publication it last scored against, any of it
     still open stopped.
     """
-    return await gradings.score_again(organiser, await _of_this_task(organiser, grading))
+    return await grading_service.score_again(organiser, await _of_this_task(organiser, grading))
 
 
 @router.post(
@@ -273,11 +285,11 @@ async def score_grading_again(organiser: TaskManager, grading: uuid.UUID) -> gra
     summary="Grade every submission of the task again against its current publication",
     response_model=Rejudged,
 )
-async def rejudge_task(organiser: TaskManager) -> gradings.Rejudged:
+async def rejudge_task(organiser: TaskManager) -> grading_service.Rejudged:
     """How many new attempts it queued, and how many earlier attempts it
     cancelled first and left to finish.
     """
-    return await gradings.rejudge(organiser, tasks.task_id_of(organiser.scope))
+    return await grading_service.rejudge(organiser, roles.task_id_of(organiser.scope))
 
 
 @feed.get(
@@ -324,9 +336,9 @@ async def list_contest_gradings(
     with it.
     `change` without `regrade` gives no rows.
     """
-    contest_id = contests.contest_id_of(organiser.scope)
+    contest_id = roles.contest_id_of(organiser.scope)
     if regrade is not None:
-        found = await regrades.gradings_of(
+        found = await regrades_service.gradings_of(
             organiser,
             contest_id,
             regrade,
@@ -341,10 +353,10 @@ async def list_contest_gradings(
     task_id: TaskId | None = None
     if task is not None:
         try:
-            task_id = tasks.task_id_of(await names.scope_at(org, contest, task))
+            task_id = roles.task_id_of(await names.scope_at(org, contest, task))
         except NotFound:
             return []
-    rows = await gradings.feed(
+    rows = await grading_service.feed(
         organiser,
         contest_id,
         task=task_id,
@@ -363,13 +375,13 @@ async def list_contest_gradings(
     operation_id="getContestQueueDepth",
     summary="How many of the contest's gradings wait for a machine or for a manager",
 )
-async def get_contest_queue_depth(organiser: InContest) -> gradings.QueueDepth:
+async def get_contest_queue_depth(organiser: InContest) -> grading_service.QueueDepth:
     """Counted when asked, over the contest's tasks the caller observes.
     `dispatched` is a run the CI holds until a machine takes it; `failed`
     is the submissions' latest attempts that read as a system error, the
     gradings the feed gives with `status=system_error&latest=true`.
     """
-    return await gradings.queue_depth(organiser, contests.contest_id_of(organiser.scope))
+    return await grading_service.queue_depth(organiser, roles.contest_id_of(organiser.scope))
 
 
 @feed.get(
@@ -384,7 +396,7 @@ async def list_contest_regrades(organiser: InContest) -> list[dict[str, Any]]:
     manager of the task dismisses it. Each summary's `id` reads its
     gradings on the feed, `?regrade=<id>`.
     """
-    found = await regrades.latest(organiser, contests.contest_id_of(organiser.scope))
+    found = await regrades_service.latest(organiser, roles.contest_id_of(organiser.scope))
     return [_summary(row) for row in found]
 
 
@@ -398,7 +410,7 @@ async def dismiss_regrade(organiser: TaskManager, regrade: uuid.UUID) -> Respons
     """For everyone. A regrade of another task is `not_found`, the same as
     none.
     """
-    await regrades.dismiss(organiser, tasks.task_id_of(organiser.scope), regrade)
+    await regrades_service.dismiss(organiser, roles.task_id_of(organiser.scope), regrade)
     return Response(status_code=204)
 
 
@@ -413,7 +425,9 @@ async def read_run_regrade(organiser: TaskManager, regrade: uuid.UUID) -> dict[s
     leaderboard that reads the task before and after is for a manager or
     admin of the contest alone. A regrade of another task is `not_found`.
     """
-    found = await regrades.run_summary(organiser, tasks.task_id_of(organiser.scope), regrade)
+    found = await regrades_service.run_summary(
+        organiser, roles.task_id_of(organiser.scope), regrade
+    )
     return {
         "id": found.id,
         "cause": found.cause,
@@ -438,7 +452,7 @@ async def read_run_regrade(organiser: TaskManager, regrade: uuid.UUID) -> dict[s
     }
 
 
-def _diff(leaderboard: regrades.LeaderboardDiff) -> dict[str, Any]:
+def _diff(leaderboard: regrades_domain.LeaderboardDiff) -> dict[str, Any]:
     return {
         "leaderboard": leaderboard.leaderboard,
         "title": leaderboard.title,
@@ -470,7 +484,7 @@ def _diff(leaderboard: regrades.LeaderboardDiff) -> dict[str, Any]:
     }
 
 
-def _entry(row: gradings.FeedEntry) -> dict[str, Any]:
+def _entry(row: grading_service.FeedEntry) -> dict[str, Any]:
     return {
         "grading": row.grading,
         "task": row.task_name,
@@ -481,7 +495,7 @@ def _entry(row: gradings.FeedEntry) -> dict[str, Any]:
     }
 
 
-def _summary(row: regrades.Summary) -> dict[str, Any]:
+def _summary(row: regrades_service.Summary) -> dict[str, Any]:
     return {
         "id": row.id,
         "task": row.task_name,
@@ -501,8 +515,8 @@ def _summary(row: regrades.Summary) -> dict[str, Any]:
 
 async def _of_this_task(organiser: Organiser, grading: uuid.UUID) -> uuid.UUID:
     """`not_found` for one of another task, the same as for none at all.
-    Unicon checks the role again at the grading's own task.
+    The action checks the role again at the grading's own task.
     """
-    if await gradings.task_of(grading) != tasks.task_id_of(organiser.scope):
+    if await grading_service.task_of(grading) != roles.task_id_of(organiser.scope):
         raise NotFound(NO_SUCH_GRADING)
     return grading

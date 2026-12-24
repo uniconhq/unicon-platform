@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 
 from tests.http.integration.conftest import ORIGIN, SUM, TASK, run_contest, sign_in_as, starting
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters, Setup
 
 

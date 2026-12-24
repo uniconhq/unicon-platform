@@ -20,7 +20,6 @@ from unicon.services.workflows.versions import (
     VersionDefinition,
     check,
     create_version,
-    describe_workflows,
     newer_version,
     read_version,
     unyank,

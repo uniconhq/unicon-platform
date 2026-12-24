@@ -26,9 +26,9 @@ from tests.http.integration.conftest import (
     turned_away,
     upload,
 )
-from unicon.api import identity
-from unicon.api.errors import NotReady, Unavailable
+from unicon.domain.errors import NotReady, Unavailable
 from unicon.http.deps import ARRIVED_HEADER
+from unicon.services import identity
 from unicon.testing import (
     CLASSIC,
     CLASSIC_REQUEST,

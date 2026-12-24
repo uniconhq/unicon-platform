@@ -1,11 +1,11 @@
-"""The port: the one interface between this package and the services outside
+"""The port: the one interface between the backend and the services outside
 it, in the platform's own words: a set of areas, each a `Protocol` in
 its own module, composed into one `Adapters`.
 
-Every reference the package stores is an opaque id the port hands out, and
+Every reference the backend stores is an opaque id the port hands out, and
 nothing reads inside one. Every failure is one of five typed errors:
 `NotFound`, `Forbidden`, `Conflict`, `Rejected` and `Unavailable`; retries
-live inside the implementation, so a host that is busy reaches the package
+live inside the implementation, so a host that is busy reaches the caller
 only as `Unavailable` once they are used up. Operations done for a person
 take the identity the call is made under, so the host records the change as
 theirs and enforces their permissions underneath the platform's own. A

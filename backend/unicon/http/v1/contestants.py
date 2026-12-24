@@ -1,6 +1,6 @@
 """Contestants: the one kind of entry a contest has, one or more people who
 enter together. The caller's own contestant needs a session and no role, since
-Unicon checks they are in it; the organisers' routes work whatever the roster's
+the action checks they are in it; the organisers' routes work whatever the roster's
 lock. Joining a contestant is accepting an invite (`/me/invites`).
 """
 
@@ -10,9 +10,9 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from unicon.api import contestants, contests, invites
-from unicon.api.access import Organiser
-from unicon.api.types import ContestId, Role, ScopeKind
+from unicon.domain import roles
+from unicon.domain.ids import ContestId
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestAtPath, ContestSeen, require
 from unicon.http.schemas.contestants import (
@@ -28,6 +28,8 @@ from unicon.http.schemas.contestants import (
     RejectRequest,
 )
 from unicon.http.schemas.invites import Invite
+from unicon.services import contestants, invites
+from unicon.services.access import Organiser
 
 CREATED = status.HTTP_201_CREATED
 NO_CONTENT = status.HTTP_204_NO_CONTENT
@@ -43,7 +45,7 @@ ContestManager = Annotated[Organiser, Depends(require(Role.MANAGER, ScopeKind.CO
 
 
 def _contest(organiser: Organiser) -> ContestId:
-    return contests.contest_id_of(organiser.scope)
+    return roles.contest_id_of(organiser.scope)
 
 
 # The caller's own contestant.
@@ -71,7 +73,7 @@ async def register(seen: ContestSeen, body: RegisterRequest) -> contestants.Cont
 )
 async def get_mine(session: CurrentSession, scope: ContestAtPath) -> contestants.Mine:
     """The contestant is null when they are in none."""
-    return await contestants.mine(session, contests.contest_id_of(scope))
+    return await contestants.mine(session, roles.contest_id_of(scope))
 
 
 @router.post(
@@ -86,7 +88,7 @@ async def invite_into_mine(
 ) -> invites.Invite:
     """The members and the invites waiting count against the contest's most."""
     return await contestants.invite(
-        session, contests.contest_id_of(scope), username=body.username, email=body.email
+        session, roles.contest_id_of(scope), username=body.username, email=body.email
     )
 
 
@@ -99,7 +101,7 @@ async def invite_into_mine(
 async def withdraw_from_mine(
     session: CurrentSession, scope: ContestAtPath, invite_id: uuid.UUID
 ) -> invites.Invite:
-    return await contestants.withdraw_invite(session, contests.contest_id_of(scope), invite_id)
+    return await contestants.withdraw_invite(session, roles.contest_id_of(scope), invite_id)
 
 
 @router.post(
@@ -112,7 +114,7 @@ async def leave_mine(session: CurrentSession, scope: ContestAtPath) -> Response:
     """Before its roster locks. Access to its workspace goes; what it made
     stays its own, and one left with nobody and no submissions goes.
     """
-    await contestants.leave(session, contests.contest_id_of(scope))
+    await contestants.leave(session, roles.contest_id_of(scope))
     return Response(status_code=NO_CONTENT)
 
 
@@ -125,7 +127,7 @@ async def leave_mine(session: CurrentSession, scope: ContestAtPath) -> Response:
 async def rename_mine(
     session: CurrentSession, scope: ContestAtPath, body: NameRequest
 ) -> contestants.Contestant:
-    return await contestants.rename(session, contests.contest_id_of(scope), body.name)
+    return await contestants.rename(session, roles.contest_id_of(scope), body.name)
 
 
 # The organisers'.

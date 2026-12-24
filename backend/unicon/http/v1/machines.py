@@ -1,16 +1,17 @@
-"""An org's grading machines, for its admin. Unicon reads and changes them
-at the CI and keeps none of its own.
+"""An org's grading machines, for its admin. They are read and changed
+at the CI, and the database keeps none.
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from unicon.api import machines
-from unicon.api.access import Organiser
-from unicon.api.types import OrgId, Role, ScopeKind
+from unicon.domain.ids import OrgId
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.machines import AddMachine
+from unicon.services import machines
+from unicon.services.access import Organiser
 
 CREATED = status.HTTP_201_CREATED
 NO_CONTENT = status.HTTP_204_NO_CONTENT

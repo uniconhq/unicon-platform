@@ -1,4 +1,4 @@
-"""The one setup the process holds. `unicon.api.start` builds it and holds it
+"""The one setup the process holds. `unicon.runtime.setup.start` builds it and holds it
 here. This module is the only thing that touches the global.
 """
 
@@ -17,11 +17,11 @@ _held: HeldSetup | None = None
 
 
 def held() -> HeldSetup:
-    """The setup the process holds. Raises when `unicon.api.start` has not been
+    """The setup the process holds. Raises when `unicon.runtime.setup.start` has not been
     called, rather than building one from whatever is in the environment.
     """
     if _held is None:
-        raise RuntimeError("unicon.api.start has not been called")
+        raise RuntimeError("unicon.runtime.setup.start has not been called")
     return _held
 
 
@@ -36,7 +36,7 @@ def holding() -> bool:
 def hold(setup: HeldSetup) -> None:
     global _held
     if _held is not None:
-        raise RuntimeError("Unicon already holds a setup; call unicon.api.stop first")
+        raise RuntimeError("Unicon already holds a setup; call unicon.runtime.setup.stop first")
     _held = setup
 
 

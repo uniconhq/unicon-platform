@@ -8,12 +8,13 @@ from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, model_validator
 
-from unicon.api.publications import TaskRequest as DomainTaskRequest
-from unicon.api.types import RunState, Uploaded
+from unicon.domain.content import Uploaded
+from unicon.domain.step_data import RunState
 from unicon.http.schemas.exact import Exact, Values
 from unicon.http.schemas.files import Encoding, written_content
 from unicon.http.schemas.formulas import Formula
 from unicon.http.schemas.submissions import Outcome
+from unicon.services.publications.task_files import TaskRequest as DomainTaskRequest
 
 
 class DefinitionError(BaseModel):

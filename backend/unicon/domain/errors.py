@@ -1,4 +1,4 @@
-"""Every error the package raises to its callers. Each carries a stable `code`
+"""Every error a route or a command may answer with. Each carries a stable `code`
 a client can switch on and a `detail` written for a person; `extra` holds any
 structured members of the refusal.
 """
@@ -71,7 +71,7 @@ class NotReady(UniconError):
 
 
 class ServiceError(UniconError):
-    """A refusal by the package's own rules."""
+    """A refusal by the platform's own rules."""
 
 
 class InvalidName(ServiceError):

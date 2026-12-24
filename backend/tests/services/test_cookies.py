@@ -17,7 +17,7 @@ from unicon.domain.sessions import Session
 from unicon.runtime.setup import Setup
 from unicon.services import cookies
 from unicon.services.sign_in import SignInAttempt
-from unicon.testing import CALLBACK_PATH, logged, settings_for_tests
+from unicon.testing import logged, settings_for_tests
 
 OTHER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE"
 
@@ -32,7 +32,7 @@ async def setup_of() -> AsyncIterator[MakeSetup]:
     built: list[Setup] = []
 
     def make(**overrides: Any) -> Setup:
-        made = Setup.build(settings_for_tests(**overrides), callback_path=CALLBACK_PATH)
+        made = Setup.build(settings_for_tests(**overrides))
         built.append(made)
         return made
 

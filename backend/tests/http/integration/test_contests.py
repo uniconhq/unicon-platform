@@ -13,7 +13,7 @@ from tests.http.integration.conftest import (
     sign_in,
     sign_in_as,
 )
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters, Setup
 
 MANAGER_MAY = {

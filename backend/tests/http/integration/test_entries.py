@@ -11,9 +11,9 @@ import httpx
 import pytest
 
 from tests.http.integration.conftest import ORIGIN, TASK, publish
-from unicon.api import entries
-from unicon.api.errors import InvalidMark, MarkChanged
-from unicon.api.leaderboards import ContestantOwner
+from unicon.domain.errors import InvalidMark, MarkChanged
+from unicon.domain.names import ContestantOwner
+from unicon.services.results import entries, entry_queue
 from unicon.testing import FakeAdapters
 
 AT = datetime(2026, 9, 26, 14, 0, tzinfo=UTC)
@@ -23,8 +23,8 @@ QUEUE = f"{TASK}/organise/queue"
 LIMITS = {"at_least": "0", "at_most": "10"}
 
 
-def _mark(value: str, mark: Fraction | None = None) -> entries.QueuedMark:
-    return entries.QueuedMark(value, mark, Fraction(0), Fraction(10))
+def _mark(value: str, mark: Fraction | None = None) -> entry_queue.QueuedMark:
+    return entry_queue.QueuedMark(value, mark, Fraction(0), Fraction(10))
 
 
 async def test_the_route_hands_unicon_the_mark_as_text_and_answers_what_was_kept(
@@ -168,22 +168,24 @@ async def test_the_queue_hands_unicon_the_task_and_answers_each_contestants_coun
 ) -> None:
     handed: list[str] = []
 
-    async def queue(organiser: Any, task: str) -> tuple[entries.QueuedContestant, ...]:
+    async def queue(organiser: Any, task: str) -> tuple[entry_queue.QueuedContestant, ...]:
         handed.append(task)
         counted = (("gradebook", "review"), ("main", "review"))
         return (
-            entries.QueuedContestant(
+            entry_queue.QueuedContestant(
                 ContestantOwner(CONTESTANT),
                 "alice",
                 AT,
                 (
-                    entries.Queued(1, counted, (_mark("review", Fraction(15, 2)), _mark("style"))),
-                    entries.Queued(2, (("main", "best"),), (_mark("review"), _mark("style"))),
+                    entry_queue.Queued(
+                        1, counted, (_mark("review", Fraction(15, 2)), _mark("style"))
+                    ),
+                    entry_queue.Queued(2, (("main", "best"),), (_mark("review"), _mark("style"))),
                 ),
             ),
         )
 
-    monkeypatch.setattr(entries, "queue", queue)
+    monkeypatch.setattr(entry_queue, "queue", queue)
 
     answer = await client.get(QUEUE, headers=ORIGIN)
 

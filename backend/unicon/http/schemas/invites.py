@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from unicon.api.names import ScopeNames
-from unicon.api.types import Grant, InviteStatus, MailStatus
+from unicon.domain.invites import Grant, InviteStatus, MailStatus
+from unicon.domain.names import ScopeNames
 from unicon.http.schemas.account import Person
 from unicon.http.schemas.contestants import ContestantRef, Entered
 

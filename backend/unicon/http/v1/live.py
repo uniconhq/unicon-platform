@@ -1,5 +1,5 @@
 """One Server-Sent Events stream per open tab of a signed-in session,
-carrying the nudges Unicon says the session may hear. A page that hears one
+carrying the nudges the session may hear. A page that hears one
 asks for the thing again through the ordinary routes, so a stream left open
 in a tab is never a second way to read anything.
 
@@ -15,20 +15,23 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from unicon.api import live
+from unicon.domain import live as live_domain
 from unicon.http.deps import CurrentSession
+from unicon.services import live as live_service
 
 RETRY_MS = 5000
 
 router = APIRouter(tags=["live"])
 
 
-async def subscribed(session: CurrentSession) -> AsyncIterator[AsyncIterator[live.Nudge | None]]:
-    """The session's stream once Unicon has checked the session and
+async def subscribed(
+    session: CurrentSession,
+) -> AsyncIterator[AsyncIterator[live_domain.Nudge | None]]:
+    """The session's stream once the service has checked the session and
     subscribed. It is waited for here, before the answer starts, so a refusal
     is an ordinary error answer and never a 200 that ends at once.
     """
-    async with aclosing(live.stream(session.id)) as nudges:
+    async with aclosing(live_service.stream(session.id)) as nudges:
         await anext(nudges)
         yield nudges
 
@@ -40,7 +43,7 @@ async def subscribed(session: CurrentSession) -> AsyncIterator[AsyncIterator[liv
     response_class=EventSourceResponse,
 )
 async def stream_live_updates(
-    nudges: Annotated[AsyncIterator[live.Nudge | None], Depends(subscribed)],
+    nudges: Annotated[AsyncIterator[live_domain.Nudge | None], Depends(subscribed)],
 ) -> AsyncIterator[ServerSentEvent]:
     """Each event is named by its kind and carries one id."""
     yield ServerSentEvent(retry=RETRY_MS)

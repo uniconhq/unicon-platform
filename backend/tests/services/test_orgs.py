@@ -31,7 +31,6 @@ from unicon.runtime.setup import Setup
 from unicon.services import access, making, names, orgs, sessions
 from unicon.testing import (
     APP_URL,
-    CALLBACK_PATH,
     FORGEJO_URL,
     FakeClock,
     logged,
@@ -129,9 +128,7 @@ async def closed_setup(
         forgejo_public_url=FORGEJO_URL,
         org_creation_open=False,
     )
-    built = Setup.build(
-        settings, callback_path=CALLBACK_PATH, adapters=fake, clock=clock, keys=key_from_name
-    )
+    built = Setup.build(settings, adapters=fake, clock=clock, keys=key_from_name)
     try:
         yield built
     finally:

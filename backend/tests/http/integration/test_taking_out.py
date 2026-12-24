@@ -6,7 +6,7 @@ would now do the other than the organiser confirmed is refused.
 import httpx
 
 from tests.http.integration.conftest import CONTEST, ORIGIN, SUM, TASK, sign_in_as, upload
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters
 
 STANDINGS = f"{CONTEST}/organise/tasks"

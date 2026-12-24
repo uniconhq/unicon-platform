@@ -22,7 +22,7 @@ from tests.http.integration.conftest import (
     sign_in_as,
     starting,
 )
-from unicon.api.types import Role
+from unicon.domain.roles import Role
 from unicon.testing import FakeAdapters, FakeClock, Setup
 
 CONTEST_INVITES = f"{CONTEST}/invites"

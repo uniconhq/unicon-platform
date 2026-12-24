@@ -18,10 +18,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from unicon.api.errors import UniconError, said
-from unicon.api.log import get_logger
+from unicon.domain.errors import UniconError, said
 from unicon.http.cookies import clear_session
 from unicon.http.schemas.problem import PROBLEM_CONTENT_TYPE, Problem
+from unicon.log import get_logger
 
 log = get_logger(__name__)
 

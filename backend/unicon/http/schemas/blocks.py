@@ -6,7 +6,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel
 
-from unicon.api import blocks
+from unicon.domain.blocks import catalogue
 
 Kind = Literal[
     "number",
@@ -44,7 +44,7 @@ class BlockInput(BaseModel):
     plain: bool
 
     @classmethod
-    def of(cls, given: blocks.BlockInput) -> Self:
+    def of(cls, given: catalogue.BlockInput) -> Self:
         return cls(
             kind=given.kind.value,
             least=given.least,
@@ -67,7 +67,7 @@ class BlockForm(BaseModel):
     gives: Kind
 
     @classmethod
-    def of(cls, form: blocks.Form) -> Self:
+    def of(cls, form: catalogue.Form) -> Self:
         return cls(
             given=form.given,
             inputs={name: BlockInput.of(given) for name, given in form.inputs.items()},
@@ -87,7 +87,7 @@ class Block(BaseModel):
     forms: list[BlockForm]
 
     @classmethod
-    def of(cls, block: blocks.Block) -> Self:
+    def of(cls, block: catalogue.Block) -> Self:
         return cls(
             name=block.name,
             words=block.words,

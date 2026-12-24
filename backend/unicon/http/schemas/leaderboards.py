@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from unicon.api import leaderboards
+from unicon.domain import leaderboards
 from unicon.http.schemas.contestants import ContestantRef
 from unicon.http.schemas.exact import Exact
 from unicon.http.schemas.submissions import Outcome

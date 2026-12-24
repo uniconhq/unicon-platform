@@ -31,13 +31,6 @@ class FakeWorkflows:
         self._state.check_up()
         self._state.require_write(as_, self._repo(workflow), code=False)
 
-    async def all_workflows(self) -> tuple[Workflow, ...]:
-        self._state.record("all_workflows", PLATFORM)
-        self._state.check_up()
-        return tuple(
-            _workflow(repo) for repo in self._state.repos.values() if repo.marked == WORKFLOW
-        )
-
     async def search_workflows(
         self,
         as_: Identity,

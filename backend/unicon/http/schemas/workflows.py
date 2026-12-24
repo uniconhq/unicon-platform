@@ -8,26 +8,17 @@ from typing import Annotated, Any, Literal, Self, overload
 
 from pydantic import BaseModel, Field, model_validator
 
-from unicon.api.blocks import Better
-from unicon.api.publications import DeclaredInput
-from unicon.api.types import Colour
-from unicon.api.workflows import Box as DomainBox
-from unicon.api.workflows import BoxInput as DomainBoxInput
-from unicon.api.workflows import BoxOutput as DomainBoxOutput
-from unicon.api.workflows import (
-    Draft,
-    FromInput,
-    FromMax,
-    FromSum,
-    LimitFrom,
-    Port,
-    VersionDefinition,
-    WorkflowSummary,
-    accepted_types,
-)
-from unicon.api.workflows import Primitive as DomainPrimitive
+from unicon.domain.blocks.numbers import Better
+from unicon.domain.declared_inputs import DeclaredInput
+from unicon.domain.port_values import accepted_types
+from unicon.domain.primitives import Colour, FromInput, FromMax, FromSum, LimitFrom, Port
 from unicon.http.schemas.exact import Exact, Values
 from unicon.http.schemas.publications import FileChange
+from unicon.services.publications.primitives import Primitive as DomainPrimitive
+from unicon.services.workflows import Box as DomainBox
+from unicon.services.workflows import BoxInput as DomainBoxInput
+from unicon.services.workflows import BoxOutput as DomainBoxOutput
+from unicon.services.workflows import Draft, VersionDefinition, WorkflowSummary
 
 
 class CreateWorkflow(BaseModel):

@@ -6,8 +6,8 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from unicon.api.names import ScopeNames
-from unicon.api.types import Role
+from unicon.domain.names import ScopeNames
+from unicon.domain.roles import Role
 
 
 class Person(BaseModel):

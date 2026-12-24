@@ -6,12 +6,14 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, PlainSerializer
 
-from unicon.api.contestants import EntryMay, Locks, Status, WayKind
+from unicon.domain.definitions import Locks
+from unicon.domain.registration import Status, WayKind
 from unicon.http.schemas.account import Account, Person
+from unicon.services.contestants import EntryMay
 
 SECONDS_BOUND = 10**9
-"""Far past the year Unicon allows either way, and far inside what a time
-span holds, so Unicon judges the value and a huge one is not a fault."""
+"""Far past the year the services allow either way, and far inside what a time
+span holds, so the services judge the value and a huge one is not a fault."""
 
 
 def _whole_seconds(span: timedelta) -> int:
@@ -22,13 +24,13 @@ Seconds = Annotated[timedelta, PlainSerializer(_whole_seconds, return_type=int)]
 """A span of time, sent as a whole number of seconds."""
 
 TASKS_BOUND = 1000
-"""Far more tasks than a contest lists, so Unicon judges the names and a long
+"""Far more tasks than a contest lists, so the services judge the names and a long
 list is refused before it is read."""
 NAME_BOUND = 120
-"""Twice Unicon's limit on a contestant's name, which Unicon checks after
+"""Twice the limit on a contestant's name, which the services check after
 trimming, so a long one is refused before it is read."""
 TEXT_BOUND = 400
-"""Far more than a username, an address or a code holds; Unicon judges each."""
+"""Far more than a username, an address or a code holds; the services judge each."""
 
 
 class RegisterRequest(BaseModel):

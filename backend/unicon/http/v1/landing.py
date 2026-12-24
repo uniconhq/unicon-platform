@@ -5,9 +5,10 @@ same as one that is not there.
 
 from fastapi import APIRouter
 
-from unicon.api import contests, landing, tasks
+from unicon.domain import roles
 from unicon.http.guard import ContestAtPath, TaskAtPath
 from unicon.http.schemas.landing import PublicContest, PublicStatement
+from unicon.services import landing
 
 router = APIRouter(prefix="/public", tags=["public"])
 
@@ -30,7 +31,7 @@ async def list_public_contests() -> tuple[landing.PublicContest, ...]:
     response_model=PublicContest,
 )
 async def get_public_contest(scope: ContestAtPath) -> landing.PublicContest:
-    return await landing.contest(contests.contest_id_of(scope))
+    return await landing.contest(roles.contest_id_of(scope))
 
 
 @router.get(
@@ -40,4 +41,4 @@ async def get_public_contest(scope: ContestAtPath) -> landing.PublicContest:
     response_model=PublicStatement,
 )
 async def get_public_statement(scope: TaskAtPath) -> landing.PublicStatement:
-    return await landing.statement(tasks.task_id_of(scope))
+    return await landing.statement(roles.task_id_of(scope))

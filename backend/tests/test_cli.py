@@ -75,27 +75,3 @@ def test_a_reconcile_that_left_something_fails_the_command(
     monkeypatch.setattr("unicon.log.setup", lambda: None)
 
     assert main(["reconcile"]) == 1
-
-
-def test_describe_workflows_runs_against_the_configured_git_host(
-    migrated_database_url: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for name, value in {
-        "UNICON_PUBLIC_URL": "http://app.test",
-        "UNICON_DATABASE_URL": migrated_database_url,
-        "UNICON_TOKEN_ENCRYPTION_KEY": TEST_KEY,
-        "UNICON_SESSION_SIGNING_KEY": TEST_KEY,
-        "UNICON_EVENT_SECRET": TEST_KEY,
-        "UNICON_GIT_HOST": "fake",
-        "UNICON_FORGEJO_PUBLIC_URL": "http://forgejo.test",
-        "UNICON_EXEC_IMAGE": EXEC_IMAGE,
-        "UNICON_STANDARD_IMAGE": STANDARD_IMAGE,
-    }.items():
-        monkeypatch.setenv(name, value)
-    root = logging.getLogger()
-    handlers, level = root.handlers[:], root.level
-    try:
-        assert main(["describe-workflows"]) == 0
-    finally:
-        root.handlers[:] = handlers
-        root.setLevel(level)

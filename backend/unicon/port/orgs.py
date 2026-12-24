@@ -1,5 +1,5 @@
 """Orgs and the roles held at them, at their contests and at their tasks.
-Roles live at the host and are read live; the package stores none.
+Roles live at the host and are read live; the backend stores none.
 
 An org is made and found at the host by its id, the key it is filed under,
 never by the name people call it; that name is the platform's own.

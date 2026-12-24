@@ -7,9 +7,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import contests, questions
-from unicon.api.access import Organiser
-from unicon.api.types import Role, ScopeKind
+from unicon.domain import roles
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestSeen, require
 from unicon.http.schemas.threads import (
@@ -18,6 +17,8 @@ from unicon.http.schemas.threads import (
     QuestionRequest,
     ReplyRequest,
 )
+from unicon.services import questions
+from unicon.services.access import Organiser
 
 ORG = PREFIX[ScopeKind.ORG]
 CONTEST = PREFIX[ScopeKind.CONTEST]
@@ -96,7 +97,7 @@ async def list_question_inbox(session: CurrentSession, org: str) -> tuple[Questi
 )
 async def list_contest_questions(organiser: ContestObserver) -> tuple[Question, ...]:
     """Oldest first."""
-    return await questions.of_contest(organiser, contests.contest_id_of(organiser.scope))
+    return await questions.of_contest(organiser, roles.contest_id_of(organiser.scope))
 
 
 @router.post(
@@ -111,7 +112,7 @@ async def reply_to_question(
     """Posted as the caller."""
     return await questions.reply(
         organiser,
-        contests.contest_id_of(organiser.scope),
+        roles.contest_id_of(organiser.scope),
         asker,
         number,
         body=body.body,
@@ -128,7 +129,7 @@ async def reply_to_question(
 )
 async def mark_question_answered(organiser: ContestManager, asker: str, number: int) -> Question:
     """With or without a reply first; marking a marked one changes nothing."""
-    return await questions.mark(organiser, contests.contest_id_of(organiser.scope), asker, number)
+    return await questions.mark(organiser, roles.contest_id_of(organiser.scope), asker, number)
 
 
 @router.delete(
@@ -139,7 +140,7 @@ async def mark_question_answered(organiser: ContestManager, asker: str, number: 
 )
 async def unmark_question_answered(organiser: ContestManager, asker: str, number: int) -> Question:
     """Unmarking one that is not marked changes nothing."""
-    return await questions.unmark(organiser, contests.contest_id_of(organiser.scope), asker, number)
+    return await questions.unmark(organiser, roles.contest_id_of(organiser.scope), asker, number)
 
 
 @router.post(
@@ -160,7 +161,7 @@ async def answer_question_publicly(
     """
     return await questions.answer_publicly(
         organiser,
-        contests.contest_id_of(organiser.scope),
+        roles.contest_id_of(organiser.scope),
         asker,
         number,
         title=body.title,

@@ -1,6 +1,6 @@
-"""Identifiers. Rows the package owns are keyed by UUID v7, which sorts by
+"""Identifiers. The database's rows are keyed by UUID v7, which sorts by
 creation time. Everything the git host holds is referred to by an opaque id the
-port hands out: the package stores and compares those ids and never reads
+port hands out: the backend stores and compares those ids and never reads
 inside one. Org, contest and task ids are built from keys, never names.
 """
 

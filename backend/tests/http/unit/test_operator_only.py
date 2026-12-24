@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 from tests.conftest import served_routes
-from unicon.api import account, orgs, status
 from unicon.http.main import create_app
+from unicon.services import account, orgs, status
 
 API = Path(__file__).resolve().parents[3] / "unicon" / "http"
 OPERATOR_ONLY = re.compile(r"\baccount\.create\b|\bcreate_by_operator\b|\bstatus\.read\b")

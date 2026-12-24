@@ -90,15 +90,6 @@ class ForgejoWorkflows:
         ref = parse_workflow(workflow)
         return str((await self._repos.record(ref.owner, ref.repo))["id"])
 
-    async def all_workflows(self) -> tuple[Workflow, ...]:
-        return tuple(
-            [
-                await self._workflow(repo)
-                for repo in await self._repos.marked(WORKFLOW_TOPIC)
-                if _is_workflow(repo)
-            ]
-        )
-
     async def require_workflow_write(self, as_: Identity, workflow: WorkflowId) -> None:
         await self._require_writer(as_, parse_workflow(workflow))
 

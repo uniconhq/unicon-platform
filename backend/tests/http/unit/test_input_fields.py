@@ -8,7 +8,8 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from unicon.api.contest_home import Field, Type
+from unicon.domain.submissions import Field
+from unicon.domain.types import Type
 from unicon.http.schemas.contest_home import InputField
 
 DIGITS = "0.123456789012345678901234567891"

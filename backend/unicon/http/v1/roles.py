@@ -7,12 +7,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from unicon.api import roles
-from unicon.api.access import Organiser
-from unicon.api.types import Role, ScopeKind
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.roles import Abilities, GrantRequest, Holder
+from unicon.services import roles
+from unicon.services.access import Organiser
 
 NO_CONTENT = status.HTTP_204_NO_CONTENT
 

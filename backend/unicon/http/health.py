@@ -4,9 +4,9 @@ connection of its own.
 
 from fastapi import APIRouter, Response
 
-import unicon.api
-from unicon.api.errors import NotReady as NotReadyError
+from unicon.domain.errors import NotReady as NotReadyError
 from unicon.http.schemas.health import Health, NotReady, Ready
+from unicon.runtime import setup
 
 router = APIRouter(tags=["health"])
 
@@ -25,7 +25,7 @@ async def healthz() -> Health:
 )
 async def readyz() -> Response | Ready:
     try:
-        await unicon.api.ready()
+        await setup.ready()
     except NotReadyError:
         body = NotReady(status="not_ready")
         return Response(

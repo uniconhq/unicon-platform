@@ -1,9 +1,10 @@
 """Unicon's backend. `http` answers the browser, and everything under it
 knows what a contest is and nothing about HTTP.
 
-What each part is, and what it may import:
+What each part is:
 
-    http        the routes, the cookies, what a route takes and answers with
+    http        the routes, the cookies, what a route takes and answers with;
+                calls the services
     services    the actions and their building blocks; composes domain, db and the port
     domain      the types and the clock; imports nothing else in this package
     db          the tables and migrations
@@ -17,5 +18,8 @@ What each part is, and what it may import:
 `services` or `db`, and the fakes never import `runtime`. import-linter
 contracts in `pyproject.toml` fail the build on a leak.
 
-`http` imports `unicon.api` and nothing else of the rest.
+Of these, only the command, `cli`, imports `http`. A route never reaches the
+database or an adapter. It calls an action, whose first argument is the
+caller's session. The other service functions take the call's `Context`
+instead, which a route does not have, so mypy refuses a route that calls one.
 """

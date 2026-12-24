@@ -1,10 +1,10 @@
 """What the announcement and question routes take. They answer with
-Unicon's own `Announcement`, `Question` and `PublicAnswer`.
+the services' own `Announcement`, `Question` and `PublicAnswer`.
 """
 
 from pydantic import BaseModel
 
-from unicon.api.announcements import AnnouncementText
+from unicon.services.announcements import AnnouncementText
 
 
 class AnnouncementRequest(BaseModel):

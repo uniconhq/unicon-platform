@@ -10,12 +10,12 @@ from typing import Any, Literal, Self
 
 from pydantic import BaseModel, model_validator
 
-from unicon.api.contest_home import Option
-from unicon.api.files import Blocker, EntryDefaults, EntryKind, FormValues, UploadInfo
-from unicon.api.files import File as FileRecord
-from unicon.api.files import TreeEntry as TreeEntryRecord
-from unicon.api.types import ConflictToken, Uploaded
+from unicon.domain.content import ConflictToken, EntryKind, Uploaded, UploadInfo
+from unicon.domain.content import File as FileRecord
+from unicon.domain.content import TreeEntry as TreeEntryRecord
+from unicon.domain.submissions import Option
 from unicon.http.schemas.exact import Values
+from unicon.services.form_values import Blocker, EntryDefaults, FormValues
 
 Encoding = Literal["utf-8", "base64"]
 

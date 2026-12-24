@@ -1,6 +1,6 @@
 """The OpenAPI document, which is a contract rather than a by-product.
 `openapi.json` is committed, CI fails when it is stale, and the frontend
-generates its client from a pinned copy.
+generates its client from it.
 """
 
 from typing import Any
@@ -51,8 +51,8 @@ def _operations(document: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _answers_carry_every_field(document: dict[str, Any]) -> None:
     """A route's answer is sent whole, a field with a default included, so
-    every field of a schema no request body reaches is required. Unicon's
-    own types give some fields a default, and without this the client would
+    every field of a schema no request body reaches is required. The
+    services' own types give some fields a default, and without this the client would
     read them as fields that may be missing.
     """
     schemas = document["components"]["schemas"]

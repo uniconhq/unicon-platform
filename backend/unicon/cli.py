@@ -1,6 +1,7 @@
-"""`unicon api` and `unicon openapi`, and the operator's commands, run on the
-stack itself with its `UNICON_*` settings; no route does what they do. Of
-those a deployment runs:
+"""The `unicon` command. `api` serves the HTTP API and `openapi` writes its
+description. The rest are for whoever runs the site: they read the same
+`UNICON_*` settings as the API, and no route does what they do.
+`unicon --help` lists them. Two need more words:
 
 - `migrate` brings the database up to the latest migration. The API does not
   migrate, so a deployment runs it once, before the API starts. It reads the
@@ -24,15 +25,14 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from pathlib import Path
 
-import unicon.api
-from unicon.api import account, log, machines, orgs, status
-from unicon.api.errors import UniconError
+from unicon import log
 from unicon.db.migrations import upgrade_to_head
+from unicon.domain.errors import UniconError
 from unicon.http.main import create_app
 from unicon.http.schemas.orgs import DESCRIPTION_MAX
-from unicon.http.v1.auth import CALLBACK_PATH
+from unicon.runtime import setup as setup_runtime
 from unicon.runtime.setup import Setup
-from unicon.services import workflows
+from unicon.services import account, machines, orgs, status
 from unicon.services.submissions.recovering import Reconciled, reconcile
 from unicon.settings import load_database_settings, load_settings
 
@@ -75,9 +75,6 @@ def main(argv: list[str] | None = None) -> int:
 
     commands.add_parser("migrate", help="bring the database up to the latest migration")
     commands.add_parser(
-        "describe-workflows", help="copy each workflow's newest README paragraph to its description"
-    )
-    commands.add_parser(
         "reconcile",
         help="after a restore, store every submission at Forgejo that is not stored, and grade it",
         description="Go through every contest and contestant the database holds, store each "
@@ -108,10 +105,6 @@ def main(argv: list[str] | None = None) -> int:
         return _as_operator(_status)
     if args.command == "migrate":
         upgrade_to_head(str(load_database_settings().database_url))
-        return 0
-    if args.command == "describe-workflows":
-        log.setup()
-        asyncio.run(_describe_workflows(), loop_factory=event_loop)
         return 0
     if args.command == "reconcile":
         log.setup()
@@ -161,14 +154,14 @@ def _as_operator(command: Callable[[], Awaitable[int]]) -> int:
     log.setup()
 
     async def run() -> int:
-        unicon.api.start(callback_path=CALLBACK_PATH)
+        setup_runtime.start()
         try:
             return await command()
         except UniconError as refused:
             print(refused.detail, file=sys.stderr)
             return REFUSED
         finally:
-            await unicon.api.stop()
+            await setup_runtime.stop()
 
     return asyncio.run(run(), loop_factory=event_loop)
 
@@ -202,19 +195,10 @@ async def _status() -> int:
 
 
 async def _reconcile() -> Reconciled:
-    setup = Setup.build(load_settings(), callback_path=CALLBACK_PATH)
+    setup = Setup.build(load_settings())
     try:
         async with setup.unit_of_work() as ctx:
             return await reconcile(ctx)
-    finally:
-        await setup.stop()
-
-
-async def _describe_workflows() -> int:
-    setup = Setup.build(load_settings(), callback_path=CALLBACK_PATH)
-    try:
-        async with setup.unit_of_work() as ctx:
-            return await workflows.describe_workflows(ctx)
     finally:
         await setup.stop()
 

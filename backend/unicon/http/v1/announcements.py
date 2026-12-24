@@ -7,11 +7,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
 
-from unicon.api import announcements
-from unicon.api.access import Organiser
-from unicon.api.types import Role, ScopeKind
+from unicon.domain.roles import Role, ScopeKind
 from unicon.http.guard import PREFIX, ContestSeen, TaskSeen, require
 from unicon.http.schemas.threads import AnnouncementRequest, EditAnnouncementRequest
+from unicon.services import announcements
+from unicon.services.access import Organiser
 
 CONTEST = PREFIX[ScopeKind.CONTEST]
 TASK = PREFIX[ScopeKind.TASK]
