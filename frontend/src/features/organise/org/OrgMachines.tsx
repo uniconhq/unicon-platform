@@ -32,6 +32,9 @@ const KINDS: Record<Kind, { name: string; is: string; about: ReactNode }> = {
         Needs: access to Docker. Not privileged, but seccomp, AppArmor and Docker’s
         protection of /proc are relaxed so isolate can create its namespaces.
         <br />
+        On Docker Desktop, add <code>--disk 100</code> at the end of the command: the GB
+        of disk it may use. Otherwise it may fill your drive.
+        <br />
         Best for: a computer you also use for other things.
       </>
     ),

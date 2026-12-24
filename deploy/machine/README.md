@@ -42,6 +42,11 @@ profile named `rootlesskit`: there, write `apparmor=unconfined` instead.
 `--memory` and `--cpus`, before the image's name, keep some of the computer
 back; the machine offers what they leave, less 1 GB, and needs at least 2 GB.
 
+`--disk 100`, at the end of the line, lets it use 100 GB of disk: 10 GB stay
+free, up to 25 hold downloaded packages, and the machine offers the rest.
+Set it on Docker Desktop, on Windows or a Mac. Its disk says it is 1 TB however
+little the computer has free, and the machine would believe it.
+
 - **The site's address.** The container must reach Forgejo by the name in
   `--server`. A `.localhost` name is the container itself, so a site on the
   same computer needs a `FORGEJO_PUBLIC_URL` both can use, such as

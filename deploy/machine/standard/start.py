@@ -52,6 +52,7 @@ TRY_AGAIN = (
     'the line "Add machine" shows'
 )
 SELF_TEST_MB = 512
+LEAST_DISK_GB = 20
 ASK_EVERY = 60
 STOP_SECONDS = 8
 """Within the 10 Docker gives a container it stops."""
@@ -86,6 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--server", help="Forgejo's URL")
     parser.add_argument("--uuid", help="the runner's uuid")
     parser.add_argument("--owner", help="the runner's owner label")
+    parser.add_argument("--disk", type=int, help="the GB of disk it may use")
     options = parser.parse_args(argv)
     try:
         check_root()
@@ -94,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         STARTED.touch()
         check_sandbox()
         held = take_volume()
-        spec, cap = measured()
+        spec, cap = measured(options.disk)
         machine = kept()
         if machine and options.uuid not in {None, machine.uuid}:
             machine = None
@@ -215,8 +217,12 @@ def graded_by(machine: Machine) -> str:
         raise CannotStart(f"{machine.exec_url} does not answer: {error}") from error
 
 
-def measured() -> tuple[setup.Spec, int]:
-    """What the container leaves for jobs, and the package cache's cap."""
+def measured(disk_gb: int | None = None) -> tuple[setup.Spec, int]:
+    """What the container leaves for jobs, and the package cache's cap, within
+    `disk_gb`. Docker Desktop's disk is a file that says it is 1 TB, whatever
+    the computer has free, so only a person can tell."""
+    if disk_gb is not None and disk_gb < LEAST_DISK_GB:
+        raise CannotStart(f"A grading machine needs `--disk` {LEAST_DISK_GB} or more")
     memory = setup.memory_total()
     held = (CGROUP / "memory.max").read_text().strip()
     if held != "max":
@@ -226,15 +232,16 @@ def measured() -> tuple[setup.Spec, int]:
     if quota != "max":
         cores = min(cores, max(1, int(quota) // int(period)))
     disk = shutil.disk_usage(CACHE)
-    spec = setup.measured(
-        memory // 2**20, cores, disk.free, disk.total, setup.used(CACHE)
-    )
+    cached = setup.used(CACHE)
+    total = min(disk.total, disk_gb * 2**30) if disk_gb else disk.total
+    free = min(disk.free, total - cached)
+    spec = setup.measured(memory // 2**20, cores, free, total, cached)
     if spec.memory_mb < 1024:
         raise CannotStart(
             f"This container has {memory // 2**20} MB of memory, and a grading machine "
             "needs at least 2 GB of memory, of which 1 GB is for jobs"
         )
-    return spec, setup.cache_cap(disk.total)
+    return spec, setup.cache_cap(total)
 
 
 def labels(spec: setup.Spec, owner: str, *, current: bool) -> list[str]:

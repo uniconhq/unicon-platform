@@ -124,7 +124,7 @@ describe("the org's machines", () => {
     });
     expect(standard).toBeChecked();
     expect(standard).toHaveAccessibleDescription(
-      /^Needs: access to Docker\. Not privileged, but seccomp, AppArmor and Docker’s protection of \/proc are relaxed so isolate can create its namespaces\.\s*Best for: a computer you also use for other things\.$/,
+      /^Needs: access to Docker\. Not privileged, but seccomp, AppArmor and Docker’s protection of \/proc are relaxed so isolate can create its namespaces\.\s*On Docker Desktop, add --disk 100 at the end of the command: the GB of disk it may use\. Otherwise it may fill your drive\.\s*Best for: a computer you also use for other things\.$/,
     );
     expect(
       screen.getByRole('radio', {

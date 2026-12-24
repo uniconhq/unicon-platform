@@ -13,7 +13,7 @@ import time
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -67,7 +67,7 @@ def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 @pytest.fixture
 def start(script: ModuleType, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """The script where Forgejo knows one token, `right`."""
-    monkeypatch.setattr(script, "measured", lambda: (SPEC, 7))
+    monkeypatch.setattr(script, "measured", lambda _: (SPEC, 7))
     monkeypatch.setattr(script, "knows", lambda machine: machine.token == "right")
     monkeypatch.setattr(script, "serve", lambda machine, *_: f"serves {machine.uuid}")
     return script
@@ -218,7 +218,7 @@ def test_a_machine_whose_sandbox_does_not_start_never_grades(
 def test_a_token_forgejo_refuses_is_asked_for_again(
     script: ModuleType, site: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(script, "measured", lambda: (SPEC, 7))
+    monkeypatch.setattr(script, "measured", lambda _: (SPEC, 7))
     left = answers(monkeypatch, script, "wrong", "right")
     assert script.main(["--server", site, *LINE[2:]]) == 0
     assert left == []
@@ -273,6 +273,35 @@ def test_a_container_that_leaves_jobs_under_1_gb_says_so(
     (tmp_path / "cpu.max").write_text("max 100000\n")
     with pytest.raises(script.CannotStart, match="at least 2 GB of memory"):
         script.measured()
+
+
+@pytest.mark.parametrize(
+    ("given", "offered", "cap"),
+    [(None, 640, 250), (100, 65, 25), (2000, 640, 250)],
+)
+def test_a_machine_offers_no_more_disk_than_it_was_given(
+    script: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    given: int | None,
+    offered: int,
+    cap: int,
+) -> None:
+    """On Docker Desktop, whose disk says it is 1 TB. The cache counts as used."""
+    monkeypatch.setattr(script, "CGROUP", tmp_path)
+    monkeypatch.setattr(script.setup, "memory_total", lambda: 8 * 2**30)
+    monkeypatch.setattr(script.setup, "used", lambda _: 5 * 2**30)
+    disk = SimpleNamespace(total=1000 * 2**30, free=895 * 2**30)
+    monkeypatch.setattr(script.shutil, "disk_usage", lambda _: disk)
+    (tmp_path / "memory.max").write_text("max\n")
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    spec, held = script.measured(given)
+    assert (spec.disk_gb, held // 2**30) == (offered, cap)
+
+
+def test_a_machine_given_too_little_disk_says_so(script: ModuleType) -> None:
+    with pytest.raises(script.CannotStart, match="`--disk` 20 or more"):
+        script.measured(19)
 
 
 NEWER = "forgejo.test/unicon/primitive-exec@sha256:" + "b" * 64
