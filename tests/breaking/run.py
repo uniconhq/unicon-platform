@@ -25,13 +25,14 @@ GRADED_WITHIN = 15
 TRIES, APART = 150, 5
 """A contestant sends it again every few seconds, for as long as it takes."""
 BACK_WITHIN = 300
-CHECK_SITE = DEPLOY / "deploy/scripts/check-site.py"
+CHECK_SITE = DEPLOY / "scripts/check-site.py"
 SEEN_AFTER = 90
 """Seconds in which `CHECK_SITE` must name it. Forgejo takes one minute to call a
 machine offline."""
 
 
 def run(folder: Path, names: list[str], times: int, machines: int) -> bool:
+    assert CHECK_SITE.exists(), f"there is no {CHECK_SITE} to ask what is broken"
     crowd = Crowd(folder / "people.json")
     crowd.grow(CONTESTANTS)
     contestants = crowd.contestants(CONTESTANTS)
@@ -110,7 +111,7 @@ def _graded(
 
 def _not_seen(said: str, seconds: float | None) -> list[str]:
     """Whether the command for an operator names the problem while it lasts."""
-    if not said or not CHECK_SITE.exists():
+    if not said:
         return []
     deadline = time.monotonic() + min(seconds or SEEN_AFTER, SEEN_AFTER)
     while time.monotonic() < deadline:

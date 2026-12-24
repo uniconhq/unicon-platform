@@ -1,10 +1,13 @@
-"""Docker is restarted only where nothing but the site under test runs on it."""
+"""Docker is restarted only where nothing but the site under test runs on it, and
+nothing is broken without the command that must name it."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from tests.breaking import cases
+from tests.breaking import cases, run
 from tests.crowd import server
 
 SITE = [
@@ -60,3 +63,18 @@ def test_docker_never_restarts_under_somebody_else(
         cases.CASES["docker"].how([])
 
     assert asked == []
+
+
+def test_the_command_an_operator_asks_is_there() -> None:
+    assert run.CHECK_SITE.is_file()
+
+
+def test_nothing_is_broken_without_the_command_an_operator_asks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(run, "CHECK_SITE", tmp_path / "check-site.py")
+
+    with pytest.raises(AssertionError, match=r"there is no .*check-site\.py"):
+        run.run(tmp_path, ["docker"], 1, 1)
+
+    assert not list(tmp_path.iterdir())
