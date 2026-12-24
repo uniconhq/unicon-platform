@@ -52,7 +52,7 @@ async def over_limit(ctx: Context, row: Grading) -> int | None:
     """
     if row.pipeline != GRADING:
         return None
-    made = await submissions_of(ctx, Submission.id == row.submission_id)
+    made = await submissions_of(ctx, Submission.id == row.submission_id, results=False)
     return (await retry_limits(ctx, made)).get(row.submission_id)
 
 

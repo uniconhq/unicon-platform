@@ -63,8 +63,28 @@ your code in the browser, start the frontend with
 
 `uv run unicon --help` lists the other commands, such as `create-org`.
 
+## Follow a submit
+
+Bob sends `sum.py` to the task Sum. These are the files it goes through, in
+`unicon/`:
+
+1. `http/v1/submissions.py` takes it, and `http/guard.py` checks that he may
+   reach the task.
+2. `services/submissions/submitting.py` checks the rules: whether the task is
+   open, its limits, his files. Then it writes the submission to Forgejo.
+3. `store` in `services/submissions/recovering.py` writes it to Postgres, with
+   its first grading.
+4. The grading starts once that commits. The top of
+   [`services/grading/__init__.py`](unicon/services/grading/__init__.py) names
+   the file of each step from there to the result.
+5. `runtime/broker.py` tells Bob's page that something changed. The leaderboard
+   is worked out when it is read, in `services/results/leaderboards.py`.
+
 ## Do not break
 
+- Run only one `unicon api` at a time. It keeps the limit on submits in its own
+  memory, and when it starts it marks unfinished work as cut off, which would
+  break that of another one still running.
 - A route calls a service. It never reaches the database or an adapter.
 - An error becomes an HTTP status in `unicon/http/errors.py` and nowhere else.
 - The request log holds the method, path, status and time. Never the query

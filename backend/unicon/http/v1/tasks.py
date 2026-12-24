@@ -7,7 +7,7 @@ need the manager role at the contest, not at the task.
 import dataclasses
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from unicon.domain import publication_record, roles
 from unicon.domain.content import ConflictToken, Edit
@@ -19,7 +19,6 @@ from unicon.http.schemas.contests import (
     CreateTask,
     ListedTask,
     Named,
-    PutBack,
     Results,
     ResultsRequest,
     TakenOut,
@@ -142,15 +141,15 @@ async def take_out_task(
     f"{TASK}/put-back",
     operation_id="putBackTask",
     summary="Put a withdrawn task back in its contest",
-    response_model=PutBack,
+    status_code=status.HTTP_204_NO_CONTENT,
 )
-async def put_back_task(organiser: ContestManager, scope: TaskAtPath) -> PutBack:
+async def put_back_task(organiser: ContestManager, scope: TaskAtPath) -> Response:
     """Needs the manager role at the contest. Checked as a save of the
     contest's settings is, so what a leaderboard or a timeline refuses is
     `invalid_definition` naming `contest.yaml`.
     """
-    returned = await withdrawing.put_back(organiser, roles.task_id_of(scope))
-    return PutBack(notes=list(returned.notes))
+    await withdrawing.put_back(organiser, roles.task_id_of(scope))
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

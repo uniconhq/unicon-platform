@@ -5,13 +5,12 @@ regrade began.
 
 import asyncio
 import uuid
-from collections.abc import Iterator
 from datetime import timedelta
 from fractions import Fraction
 from typing import Any
 
 import pytest
-from sqlalchemy import event, inspect, select, update
+from sqlalchemy import select, update
 
 from tests.services.conftest import SPRING, Acme, Entered, checked, organiser, reached, upload
 from unicon.db.tables import Grading, Regrade
@@ -120,22 +119,6 @@ def _counts(summary: regrades.Summary) -> dict[ChangeKind, int]:
     return {change: count for change, count in summary.counts.items() if count}
 
 
-@pytest.fixture
-def results_loaded() -> Iterator[list[Any]]:
-    """The result of every grading read from the database since, none for one
-    read without it."""
-    loaded: list[Any] = []
-
-    def note(row: Grading, *_: Any) -> None:
-        loaded.append(inspect(row).dict.get("result"))
-
-    for name in ("load", "refresh"):
-        event.listen(Grading, name, note)
-    yield loaded
-    for name in ("load", "refresh"):
-        event.remove(Grading, name, note)
-
-
 async def test_a_regrade_and_its_cost_load_no_full_result_which_together_may_be_gigabytes(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, results_loaded: list[Any]
 ) -> None:
@@ -152,6 +135,41 @@ async def test_a_regrade_and_its_cost_load_no_full_result_which_together_may_be_
 
     assert (cost, behind, made.queued) == ((5, 0), True, 5)
     assert len(results_loaded) >= 15 and not any(results_loaded)
+
+
+@pytest.mark.parametrize("scores", [False, True])
+async def test_a_regrades_summary_loads_no_result(
+    setup: Setup,
+    acme: Acme,
+    entered: Entered,
+    clock: FakeClock,
+    results_loaded: list[Any],
+    scores: bool,
+) -> None:
+    await _five(setup, acme, entered, clock)
+    live = (await _rows(setup))[0].publication_id
+    async with setup.unit_of_work() as ctx:
+        made = await grading.regrade(
+            ctx, entered.task, live, cause=RegradeCause.REJUDGE, by=7, limit=5, scores=scores
+        )
+    assert made.regrade is not None
+    await setup.settle()
+    if scores:
+        async with setup.unit_of_work() as ctx:
+            await ctx.db.execute(update(Grading).where(Grading.pipeline == "score").values(**RIGHT))
+    else:
+        for number in range(1, 5):
+            await _stands(setup, number, **RIGHT)
+    manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
+    results_loaded.clear()
+
+    (summary,) = await regrades.latest(setup, manager, SPRING)
+
+    assert (summary.total, summary.graded, summary.running) == (5, 4, True)
+    assert results_loaded and not any(results_loaded)
+    # The list of its gradings still gives each one's result.
+    listed = await regrades.gradings_of(setup, manager, SPRING, made.regrade)
+    assert [entry.grading.result is not None for entry in listed] == [False, True, True, True, True]
 
 
 async def test_a_rejudge_is_one_regrade_and_says_what_it_changed(

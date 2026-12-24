@@ -52,8 +52,7 @@ class PoolSize:
 POOL_SIZE = PoolSize(kept=20, overflow=10, wait=timedelta(seconds=10))
 """A request holds its connection for milliseconds, so 30 serve a contest.
 Postgres allows 100, which Forgejo, the readiness probe, the live updates and
-an operator's commands share, so a deployment of more than one backend process
-needs smaller pools.
+an operator's commands share.
 """
 
 

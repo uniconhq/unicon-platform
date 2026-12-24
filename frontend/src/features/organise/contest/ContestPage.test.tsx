@@ -1546,9 +1546,7 @@ describe('taking a task out of the contest', () => {
     server.use(
       http.post(`${CONTEST_API}/tasks/:task/put-back`, ({ params }) => {
         sent.push(String(params['task']));
-        return HttpResponse.json({
-          notes: ['The leaderboard Standings counts sort again.'],
-        });
+        return new HttpResponse(null, { status: 204 });
       }),
     );
     const user = userEvent.setup();
@@ -1567,15 +1565,8 @@ describe('taking a task out of the contest', () => {
     );
     await user.click(within(asked).getByRole('button', { name: 'Put it back' }));
 
-    const back = await screen.findByRole('dialog', {
-      name: 'A · sort is back in the contest',
-    });
-    expect(
-      within(back).getByRole('list', { name: 'About the leaderboards' }),
-    ).toHaveTextContent('The leaderboard Standings counts sort again.');
-    expect(sent).toEqual(['sort']);
-    await user.click(within(back).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toEqual(['sort']);
   });
 
   it('says why a withdrawn task cannot go back as the settings stand', async () => {

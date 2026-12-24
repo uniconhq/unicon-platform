@@ -18,7 +18,6 @@ from unicon.domain.run_plan.models import (
     RunStep,
     most_boxes,
 )
-from unicon.domain.run_plan.plan_checks import order_problems
 from unicon.domain.run_plan.planner import _Planner
 from unicon.domain.run_plan.records import PipelineKind
 from unicon.domain.run_plan.values import (
@@ -74,11 +73,7 @@ def plan_runs(
     )
     for step in workflow.steps:
         planner.bind(step.id, step.with_)
-    problems = [
-        *order_problems(planner.classes, planner.reads),
-        *planner.shown_outputs(),
-        *planner.once_problems(),
-    ]
+    problems = [*planner.shown_outputs(), *planner.once_problems()]
     problems += planner.builds(exec_declaration())
     if task.programs:
         problems += planner.programs(exec_declaration())

@@ -77,7 +77,7 @@ async def person(ctx: Context, seen: SeenTask) -> Person:
 
 
 def arrival(ctx: Context, arrived: datetime | None) -> datetime:
-    """`arrived` is read by the host before it checked the session, so a
+    """`arrived` is read by the route before it checked the session, so a
     slow check or a credential's refresh never makes it late. Never later
     than now.
     """

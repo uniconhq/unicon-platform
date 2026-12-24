@@ -93,8 +93,7 @@ async def test_a_task_with_a_submission_is_withdrawn_from_contestants_until_put_
     await sign_in_as(client, entered, 7)
     returned = await client.post(f"{TASK}/put-back", headers=ORIGIN)
 
-    assert returned.status_code == 200, returned.text
-    assert returned.json() == {"notes": []}
+    assert (returned.status_code, returned.content) == (204, b"")
     assert await _standing(client) == (False, 1, "withdraw")
     await sign_in_as(client, entered, 20)
     assert [task["name"] for task in (await client.get(f"{CONTEST}/home")).json()["tasks"]] == [

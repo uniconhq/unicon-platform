@@ -87,13 +87,15 @@ async def test_a_tasks_uploads_are_listed_so_a_jobs_checkout_gets_their_bytes(
     listed = {entry.path: entry for entry in await files.tree(setup, acme.ada, entered.task)}
     assert listed[ATTRIBUTES_FILE].unicon
 
-    await files.write(setup, acme.ada, entered.task, "notes.md", b"n\n", None, confirm=True)
+    await save_task(setup, acme.ada, entered.task, {"notes.md": Edit(b"n\n", None)}, confirm=True)
 
     assert ATTRIBUTES_FILE not in _saved_paths(acme)
     assert await _listing(acme, entered.task) == attributes_text([PATH, other])
 
     held = await files.read(setup, acme.ada, entered.task, PATH)
-    await files.write(setup, acme.ada, entered.task, PATH, b"typed\n", held.token, confirm=True)
+    await save_task(
+        setup, acme.ada, entered.task, {PATH: Edit(b"typed\n", held.token)}, confirm=True
+    )
 
     assert await _listing(acme, entered.task) == attributes_text([other])
 
@@ -205,11 +207,11 @@ async def test_an_uploaded_file_is_listed_and_read_as_an_upload_and_a_typed_one_
         setup, acme.ada, entered.task, {PATH: Edit(Uploaded(upload), None)}, confirm=True
     )
     # Typed, and as long as a pointer: read to tell, and told apart.
-    await files.write(
-        setup, acme.ada, entered.task, "data/notes.txt", b"n" * 130, None, confirm=True
+    await save_task(
+        setup, acme.ada, entered.task, {"data/notes.txt": Edit(b"n" * 130, None)}, confirm=True
     )
-    await files.write(
-        setup, acme.ada, entered.task, "data/big.txt", b"b" * 4096, None, confirm=True
+    await save_task(
+        setup, acme.ada, entered.task, {"data/big.txt": Edit(b"b" * 4096, None)}, confirm=True
     )
     acme.fake.reset_calls()
 
@@ -238,10 +240,12 @@ async def test_an_uploaded_file_is_listed_and_read_as_an_upload_and_a_typed_one_
 async def test_a_listing_names_the_version_holding_each_file_as_listed_and_it_downloads_there(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    await files.write(
-        setup, acme.ada, entered.task, "data/big.txt", b"b" * 4096, None, confirm=True
+    await save_task(
+        setup, acme.ada, entered.task, {"data/big.txt": Edit(b"b" * 4096, None)}, confirm=True
     )
-    await files.write(setup, acme.ada, entered.task, "data/notes.txt", b"n", None, confirm=True)
+    await save_task(
+        setup, acme.ada, entered.task, {"data/notes.txt": Edit(b"n", None)}, confirm=True
+    )
     head = (await acme.fake.content.list_files(acme.ada.identity, entered.task)).version
 
     listed = {
@@ -250,8 +254,12 @@ async def test_a_listing_names_the_version_holding_each_file_as_listed_and_it_do
     named = [entry for entry in await files.tree(setup, acme.ada, entered.task) if entry.version]
     token = listed["data/big.txt"].token
     assert token is not None
-    await files.write(
-        setup, acme.ada, entered.task, "data/big.txt", b"since", ConflictToken(token), confirm=True
+    await save_task(
+        setup,
+        acme.ada,
+        entered.task,
+        {"data/big.txt": Edit(b"since", ConflictToken(token))},
+        confirm=True,
     )
 
     assert {entry.version for entry in (*listed.values(), *named)} == {head}
@@ -357,10 +365,12 @@ async def test_a_file_of_rules_about_files_is_refused_wherever_it_is_typed(
     # second object by the git host's file API, so every file reads back as 130
     # bytes of text instead of itself.
     with pytest.raises(ReservedPath):
-        await files.write(setup, acme.ada, entered.task, ".gitattributes", b"* filter=lfs\n", None)
+        await save_task(
+            setup, acme.ada, entered.task, {".gitattributes": Edit(b"* filter=lfs\n", None)}
+        )
     with pytest.raises(InvalidInputs):
-        await files.write(
-            setup, acme.ada, entered.task, "data/.gitattributes", b"* filter=lfs\n", None
+        await save_task(
+            setup, acme.ada, entered.task, {"data/.gitattributes": Edit(b"* filter=lfs\n", None)}
         )
 
 
@@ -372,8 +382,6 @@ async def test_a_file_where_the_ci_reads_workflows_is_refused_however_it_is_name
     written = b"on: push\n"
     with pytest.raises(InvalidPath):
         await save_task(setup, acme.ada, entered.task, {path: Edit(written, None)})
-    with pytest.raises(InvalidPath):
-        await files.write(setup, acme.ada, entered.task, path, written, None)
     with pytest.raises(InvalidPath):
         await files.write(setup, acme.ada, ContestId("acme/spring"), path, written, None)
     with pytest.raises(InvalidPath):
@@ -403,12 +411,14 @@ async def test_a_pointer_to_an_object_the_task_holds_may_be_written_back(
     )
     pointer = pointer_text(_digest(DATA), len(DATA))
 
-    await files.write(setup, acme.ada, entered.task, "data/again.bin", pointer, None, confirm=True)
+    await save_task(
+        setup, acme.ada, entered.task, {"data/again.bin": Edit(pointer, None)}, confirm=True
+    )
 
     written = await acme.fake.content.read_file(acme.ada.identity, entered.task, "data/again.bin")
     assert written.content == pointer
     with pytest.raises(ReservedPath):
-        await files.write(setup, acme.ada, entered.task, ".gitattributes", pointer, None)
+        await save_task(setup, acme.ada, entered.task, {".gitattributes": Edit(pointer, None)})
 
 
 async def test_a_restore_points_an_uploaded_file_at_its_old_upload(
@@ -420,8 +430,12 @@ async def test_a_restore_points_an_uploaded_file_at_its_old_upload(
     )
 
     head = await acme.fake.content.list_files(acme.ada.identity, entered.task)
-    await files.write(
-        setup, acme.ada, entered.task, PATH, b"typed over\n", head.tokens[PATH], confirm=True
+    await save_task(
+        setup,
+        acme.ada,
+        entered.task,
+        {PATH: Edit(b"typed over\n", head.tokens[PATH])},
+        confirm=True,
     )
 
     assert PATH.encode() not in (await _listing(acme, entered.task) or b"")

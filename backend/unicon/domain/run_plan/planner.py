@@ -148,7 +148,6 @@ class _Planner:
         """What each workflow step reads, as `step_class` classes it. A step
         reading nothing of the contestant's is classed as if done at the save,
         though it runs in each grading (`_GRADED`)."""
-        self.reads: dict[str, list[str]] = {}
         self.raising: dict[str, list[str]] = {}
         self.bound: dict[tuple[str, str | None], _Bound] = {}
         self.once_ms: dict[str, int] = {}
@@ -165,7 +164,6 @@ class _Planner:
         self.reading[step_id] = reading
         kind = _GRADED.get(reading, reading)
         self.classes[step_id] = kind
-        self.reads[step_id] = read
         self.raising[step_id] = self._raising(resolved, given)
         runs_contestant = any(
             program.controlled_by & self.contestant

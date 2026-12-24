@@ -135,8 +135,6 @@ async def write_contest(
         raise Conflict(f"{CONTEST_FILE} has changed since it was read.")
     old = current.content if current is not None else b""
     content = await asyncio.to_thread(written_values, old, values)
-    written = await files.write(
+    return await files.write(
         ctx, organiser, contest, CONTEST_FILE, content, expected, confirm=confirm, asked=asked
     )
-    assert isinstance(written, files.Written)
-    return written

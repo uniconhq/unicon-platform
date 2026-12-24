@@ -1,13 +1,9 @@
-from collections.abc import Mapping, Sequence
-
 from unicon.domain.checks import check_paths
 from unicon.domain.run_plan.models import FilesNamed
 from unicon.domain.run_plan.plan_helpers import _references_in
-from unicon.domain.run_plan.records import _READS, CLASS_WORDS, StepClass
 from unicon.domain.run_task import RunTask
 from unicon.domain.types import FILES
 from unicon.domain.workflow_definition import RunWorkflow
-from unicon.domain.yaml_models import Problem
 
 
 def files_named(workflow: RunWorkflow, task: RunTask) -> FilesNamed:
@@ -41,27 +37,3 @@ def files_named(workflow: RunWorkflow, task: RunTask) -> FilesNamed:
         frozenset(named_workflow),
         {pin: frozenset(paths) for pin, paths in inner.items()},
     )
-
-
-def order_problems(
-    classes: Mapping[str, StepClass], reads: Mapping[str, Sequence[str]]
-) -> list[Problem]:
-    """A problem for each step that reads one done more often, which would
-    run before its input exists. A step's class follows from what it reads,
-    so none is found unless that is wrong; the planner checks it anyway.
-    """
-    problems: list[Problem] = []
-    for reader, read in reads.items():
-        wants = _READS[classes[reader]]
-        for each in read:
-            gives = _READS[classes[each]]
-            if gives[0] > wants[0] or gives[1] > wants[1]:
-                problems.append(
-                    Problem(
-                        path=("workflow",),
-                        message=f"The step {reader} runs {CLASS_WORDS[classes[reader]]}, and "
-                        f"reads {each}, which runs {CLASS_WORDS[classes[each]]}, so {reader} "
-                        f"would run before what it reads exists.",
-                    )
-                )
-    return problems

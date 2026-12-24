@@ -34,7 +34,7 @@ async def find(ctx: Context, grading: uuid.UUID, *, lock: bool = False) -> Gradi
 
 @action
 async def task_of(ctx: Context, grading: uuid.UUID) -> TaskId:
-    """The scope the host's guard checks an organiser at before a control
+    """The scope the route's guard checks an organiser at before a control
     that names only the grading."""
     row = await find(ctx, grading)
     if row is None:

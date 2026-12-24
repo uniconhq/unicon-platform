@@ -538,6 +538,25 @@ async def test_each_gradings_flags_are_what_its_actions_refuse_with(
     assert await _refused(_calls(setup, manager, busy["by_carol"])["cancel"]()) is None
 
 
+async def test_a_gradings_flags_load_no_result_again(
+    setup: Setup, acme: Acme, busy: dict[str, uuid.UUID], results_loaded: list[Any]
+) -> None:
+    manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
+    await _set(setup, busy["on_max"], status=GradingStatus.DONE, result={"runs": []})
+
+    async with setup.unit_of_work() as ctx:
+        rows = (await ctx.db.scalars(select(Grading).where(Grading.id.in_(busy.values())))).all()
+        records = await grading.records(ctx, rows)
+        ctx.db.expunge_all()
+        results_loaded.clear()
+        listed = await grading.entries(ctx, manager, SPRING, records)
+
+    assert results_loaded and not any(results_loaded)
+    [on_max] = [each for each in listed if each.grading.id == busy["on_max"]]
+    assert on_max.grading.result == {"runs": []}
+    assert on_max.may.retry is None
+
+
 async def test_a_retry_is_refused_while_another_attempt_is_graded_and_the_flag_says_so(
     setup: Setup, acme: Acme, busy: dict[str, uuid.UUID]
 ) -> None:

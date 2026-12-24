@@ -5939,23 +5939,6 @@
         "title": "Published",
         "type": "object"
       },
-      "PutBack": {
-        "description": "A withdrawn task put back: what each leaderboard reports of its tasks now,\nas a save of the contest's settings answers.",
-        "properties": {
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Notes",
-            "type": "array"
-          }
-        },
-        "required": [
-          "notes"
-        ],
-        "title": "PutBack",
-        "type": "object"
-      },
       "Question": {
         "description": "One question. `asker` is its desk, the contestant's `contestant<id>`;\n`may_answer` is whether the reader manages its contest.",
         "properties": {
@@ -9820,7 +9803,7 @@
         "type": "object"
       },
       "Written": {
-        "description": "A contest's file written: the version the change made, and, for\n`contest.yaml`, each leaderboard's `notes` on the tasks it covers, such\nas one that counts nothing from a task.",
+        "description": "A contest's file written: the version the change made, and, for\n`contest.yaml`, `notes` on the machines the contest grades on, such as\nan org that has none yet.",
         "properties": {
           "notes": {
             "items": {
@@ -17304,14 +17287,7 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PutBack"
-                }
-              }
-            },
+          "204": {
             "description": "Successful Response"
           },
           "default": {

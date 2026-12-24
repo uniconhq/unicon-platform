@@ -14,6 +14,7 @@ from datetime import datetime
 from functools import partial
 
 from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import defer
 
 from unicon.db.tables import Grading, Regrade, Submission
 from unicon.db.tables.gradings import FRONT, GRADING, SCORE
@@ -411,7 +412,7 @@ async def _settings(ctx: Context, contest: ContestId) -> ContestDefinition | Non
 
 async def _read(ctx: Context, regrade: Regrade) -> list[_Read]:
     found: list[_Read] = []
-    for each in await _taken(ctx, regrade.id):
+    for each in await _taken(ctx, regrade.id, results=False):
         status = each.own.status
         before = each.earlier.attempt if each.earlier is not None else None
         if status in UNFINISHED:
@@ -426,12 +427,14 @@ async def _read(ctx: Context, regrade: Regrade) -> list[_Read]:
     return found
 
 
-async def _taken(ctx: Context, regrade: uuid.UUID) -> list[_Taken]:
+async def _taken(ctx: Context, regrade: uuid.UUID, *, results: bool = True) -> list[_Taken]:
     """One it only scored again is read by its latest score row of the
-    grading it scored."""
+    grading it scored. Without `results` no grading's `result` is read, as in
+    `submissions_of`."""
+    read = select(Grading) if results else select(Grading).options(defer(Grading.result))
     mine = list(
         await ctx.db.scalars(
-            select(Grading).where(
+            read.where(
                 Grading.regrade_id == regrade,
                 or_(FRONT, and_(Grading.pipeline == SCORE, Grading.scored_check.is_(None))),
             )
@@ -449,7 +452,9 @@ async def _taken(ctx: Context, regrade: uuid.UUID) -> list[_Taken]:
             assert row.scored_id is not None
             rescored.setdefault(row.scored_id, []).append(row)
     taken: dict[str, _Taken] = {}
-    for submission in await grading.submissions_of(ctx, Submission.id.in_(sorted(ours))):
+    for submission in await grading.submissions_of(
+        ctx, Submission.id.in_(sorted(ours)), results=results
+    ):
         rows = ours[submission.id]
         first = min(row.attempt for row in rows)
         newest = max(rows, key=lambda row: row.attempt)
@@ -457,7 +462,7 @@ async def _taken(ctx: Context, regrade: uuid.UUID) -> list[_Taken]:
             each for each in submission.gradings if each.attempt < first
         )
         taken[submission.id] = _Taken(newest, newest, earlier)
-    for row in await ctx.db.scalars(select(Grading).where(Grading.id.in_(sorted(rescored)))):
+    for row in await ctx.db.scalars(read.where(Grading.id.in_(sorted(rescored)))):
         own = max(rescored[row.id], key=lambda each: each.attempt)
         taken[row.submission_id] = _Taken(own, row, row)
     return list(taken.values())

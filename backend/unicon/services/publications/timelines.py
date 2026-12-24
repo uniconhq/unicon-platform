@@ -148,18 +148,18 @@ async def submissions(ctx: Context, tasks: Mapping[str, TaskId]) -> dict[str, li
     if not tasks:
         return {}
     names_of = {task_id: name for name, task_id in tasks.items()}
-    rows = await ctx.db.execute(
+    asked = await ctx.db.execute(
         select(
             Submission.task_id, Submission.workspace_id, Submission.number, Submission.submitted_at
         ).where(Submission.task_id.in_(list(names_of)))
     )
-    owners: dict[str, Extension] = {}
+    rows = asked.all()
+    owners = {row.workspace_id: ctx.adapters.workspaces.owner_of(row.workspace_id) for row in rows}
+    extensions = await of_owners(ctx, set(owners.values()))
     found: dict[str, list[Made]] = {}
     for task_id, workspace, number, at in rows:
-        if workspace not in owners:
-            owner = ctx.adapters.workspaces.owner_of(workspace)
-            owners[workspace] = await of_owner(ctx, owner)
-        found.setdefault(names_of[task_id], []).append(Made(owners[workspace], number, at))
+        made = Made(extensions[owners[workspace]], number, at)
+        found.setdefault(names_of[task_id], []).append(made)
     return found
 
 

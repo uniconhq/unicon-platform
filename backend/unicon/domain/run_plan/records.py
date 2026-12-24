@@ -21,12 +21,6 @@ RUN_ENTRY_KB = 16
 """The most one run takes in a program's runs file, which bounds the file
 as its box holds it."""
 ONCE: tuple[StepClass, ...] = ("save_once", "grading_once")
-CLASS_WORDS: dict[StepClass, str] = {
-    "save_once": "once, at the save",
-    "save_per_run": "once per run, at the save",
-    "grading_once": "once per grading",
-    "grading_per_run": "once per run of each grading",
-}
 _READS: dict[StepClass, tuple[bool, bool]] = {
     "save_once": (False, False),
     "save_per_run": (False, True),

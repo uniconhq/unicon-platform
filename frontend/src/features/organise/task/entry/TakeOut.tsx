@@ -214,15 +214,9 @@ export function TakingOutBody({
         readAgain(done.done === 'remove');
         return;
       }
-      if (asking.step === 'put-back') {
-        const back = await putBack.mutateAsync({ params: { path } });
-        readAgain();
-        if (back.notes.length === 0) {
-          onDone('put-back');
-          return;
-        }
-        onAsk({ step: 'back', notes: back.notes });
-      }
+      await putBack.mutateAsync({ params: { path } });
+      readAgain();
+      onDone('put-back');
     } catch (caught) {
       const refused = toApiError(caught);
       const now = refused.extensions['take_out'];
@@ -238,27 +232,6 @@ export function TakingOutBody({
       setError(caught);
     }
   };
-
-  if (asking.step === 'back') {
-    return (
-      <div className={shared.stack}>
-        <BodyText>
-          Contestants see it again, and every leaderboard counts it as before.
-        </BodyText>
-        <BodyText>About the leaderboards:</BodyText>
-        <ul className={shared.named} aria-label="About the leaderboards">
-          {asking.notes.map((note) => (
-            <li key={note}>{note}</li>
-          ))}
-        </ul>
-        <Group gap="xs">
-          <Button variant="secondary" onClick={() => onDone('put-back')}>
-            Done
-          </Button>
-        </Group>
-      </div>
-    );
-  }
 
   return (
     <div className={shared.stack}>

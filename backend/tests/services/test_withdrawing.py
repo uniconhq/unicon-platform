@@ -303,9 +303,8 @@ async def test_a_task_with_a_submission_is_withdrawn_and_hidden_from_contestants
     # Withdrawing again changes nothing.
     assert await take_out(setup, manager, entered.task, TakeOut.WITHDRAW) is TakeOut.WITHDRAW
 
-    returned = await put_back(setup, manager, entered.task)
+    await put_back(setup, manager, entered.task)
 
-    assert returned.notes == ()
     assert b"withdrawn" not in await _settings(acme)
     assert await seen() == ["A", "B", "C"]
     assert (
@@ -327,7 +326,8 @@ async def test_a_task_is_put_back_while_a_freeze_saved_before_its_from_is_on(
     await take_out(setup, manager, entered.task, TakeOut.WITHDRAW)
     clock.advance(timedelta(hours=1, minutes=30))
 
-    assert (await put_back(setup, manager, entered.task)).notes == ()
+    await put_back(setup, manager, entered.task)
+
     assert b"withdrawn" not in await _settings(acme)
 
 
@@ -478,10 +478,11 @@ async def test_a_save_that_writes_withdrawn_by_hand_reads_as_the_action_does(
         setup, manager, SPRING, "contest.yaml", withdrawn.encode(), current.token, confirm=True
     )
 
-    assert isinstance(written, files.Written) and written.notes == ()
+    assert written.notes == ()
     home = await contest_home.home(setup, await release.seen(setup, entered.session, SPRING))
     assert [task.name for task in home.tasks] == ["product", "max"]
-    assert (await put_back(setup, manager, entered.task)).notes == ()
+    await put_back(setup, manager, entered.task)
+
     assert b"withdrawn" not in await _settings(acme)
 
 

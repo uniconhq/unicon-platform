@@ -803,7 +803,6 @@ class ContestCheck:
     """What a save of the contest's settings is refused for."""
 
     problems: list[Problem]
-    notes: list[str]
     hiding: tuple[str, ...] = ()
 
 
@@ -825,7 +824,7 @@ async def check_contest(
     found += freeze_problems(before, settings)
     problems = [Problem(path=path, message=message) for path, message in found]
     problems += await _held_marks(ctx, settings, ids)
-    return ContestCheck(problems, [], freeze_hiding(before, settings, ctx.now))
+    return ContestCheck(problems, freeze_hiding(before, settings, ctx.now))
 
 
 async def _scored(

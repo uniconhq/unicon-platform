@@ -276,6 +276,11 @@ async def stop() -> None:
     await release().stop()
 
 
+def settings() -> Settings:
+    """What the process runs with."""
+    return held().settings
+
+
 def now(*, setup: ActionSetup | None = None) -> datetime:
     """The current instant by the clock deadlines are held to."""
     return setup_or_held(setup).clock.now()

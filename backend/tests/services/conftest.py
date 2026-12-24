@@ -7,11 +7,12 @@ as someone passes the guard first, `identity.current`, as every request does.
 import copy
 import hashlib
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, inspect, select
 
 from unicon.adapters.fakes import FakeAdapters
 from unicon.db.tables import Grading
@@ -86,7 +87,7 @@ async def retried(setup: Setup, clock: FakeClock) -> None:
 async def organiser(
     setup: Setup, fake: FakeAdapters, user_id: int, scope: Scope, role: Role = Role.OBSERVER
 ) -> Organiser:
-    """The user signed in and checked, as the host's guard does, for `role`
+    """The user signed in and checked, as the route's guard does, for `role`
     at `scope`.
     """
     return await access.organiser(setup, await signed_in(setup, fake, user_id), scope, role)
@@ -264,6 +265,22 @@ async def entered(setup: Setup, acme: Acme, sum_task: TaskId) -> Entered:
     return Entered(bob, sum_task, contestant.id)
 
 
+@pytest.fixture
+def results_loaded() -> Iterator[list[Any]]:
+    """The result of every grading read from the database since, none for one
+    read without it."""
+    loaded: list[Any] = []
+
+    def note(row: Grading, *_: Any) -> None:
+        loaded.append(inspect(row).dict.get("result"))
+
+    for name in ("load", "refresh"):
+        event.listen(Grading, name, note)
+    yield loaded
+    for name in ("load", "refresh"):
+        event.remove(Grading, name, note)
+
+
 async def upload(
     setup: Setup,
     fake: FakeAdapters,
@@ -276,7 +293,7 @@ async def upload(
 ) -> uploads.Upload:
     """A file uploaded the way a browser does: a slot, the bytes sent
     through the door, and the upload completed, each request passing the
-    host's guard first, which keeps the session's credential fresh.
+    route's guard first, which keeps the session's credential fresh.
     """
     await identity.current(session.id, setup=setup)
     slot = await uploads.slot(

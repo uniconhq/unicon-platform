@@ -308,6 +308,22 @@ async def test_a_managers_retry_is_told_beforehand_and_held_to_the_same_rule(
     assert (graded.attempt, graded.status, graded.limit) == (4, GradingStatus.QUEUED, None)
 
 
+async def test_whether_a_retry_has_room_is_told_without_loading_a_result(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, results_loaded: list[Any]
+) -> None:
+    await _submit(setup, acme, entered, clock, "key-0001-aaaa")
+    await _stands(setup, 1, **GRADED)
+
+    async with setup.unit_of_work() as ctx:
+        [row] = await ctx.db.scalars(select(Grading).where(Grading.pipeline == "grading"))
+        ctx.db.expunge_all()
+        results_loaded.clear()
+        over = await submission_limit.over_limit(ctx, row)
+
+    assert over is None
+    assert results_loaded and not any(results_loaded)
+
+
 async def test_the_earliest_delayed_submissions_are_the_ones_graded(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:

@@ -262,7 +262,7 @@ async function stubTasks(page: Page, state: ReturnType<typeof organiserState>) {
   });
   await page.route(`**${SPRING}/tasks/*/put-back`, (route) => {
     withdrawn.delete(route.request().url().split('/').at(-2) ?? '');
-    return json(route, { notes: [] } satisfies Schemas['PutBack']);
+    return route.fulfill({ status: 204 });
   });
   return { submissions, listed };
 }

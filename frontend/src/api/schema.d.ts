@@ -5762,15 +5762,6 @@ export interface components {
             rescored: number;
         };
         /**
-         * PutBack
-         * @description A withdrawn task put back: what each leaderboard reports of its tasks now,
-         *     as a save of the contest's settings answers.
-         */
-        PutBack: {
-            /** Notes */
-            notes: string[];
-        };
-        /**
          * Question
          * @description One question. `asker` is its desk, the contestant's `contestant<id>`;
          *     `may_answer` is whether the reader manages its contest.
@@ -7542,8 +7533,8 @@ export interface components {
         /**
          * Written
          * @description A contest's file written: the version the change made, and, for
-         *     `contest.yaml`, each leaderboard's `notes` on the tasks it covers, such
-         *     as one that counts nothing from a task.
+         *     `contest.yaml`, `notes` on the machines the contest grades on, such as
+         *     an org that has none yet.
          */
         Written: {
             /** Notes */
@@ -7730,7 +7721,6 @@ export type PublicContest = components['schemas']['PublicContest'];
 export type PublicStatement = components['schemas']['PublicStatement'];
 export type PublicTask = components['schemas']['PublicTask'];
 export type Published = components['schemas']['Published'];
-export type PutBack = components['schemas']['PutBack'];
 export type Question = components['schemas']['Question'];
 export type QuestionRequest = components['schemas']['QuestionRequest'];
 export type QueuedContestant = components['schemas']['QueuedContestant'];
@@ -11845,13 +11835,11 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["PutBack"];
-                };
+                content?: never;
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
             default: {

@@ -95,7 +95,7 @@ async def submit(
     idempotency_key: str,
     arrived: datetime | None = None,
 ) -> Submission:
-    """`arrived` is when the host received it (`submitters.arrival`)."""
+    """`arrived` is when the route received it (`submitters.arrival`)."""
     # The task is open by when the submit arrived (`_settled`), which is also
     # its time, not by when the holds below let it through, seconds later.
     arrived = submitters.arrival(ctx, arrived)
@@ -279,7 +279,10 @@ async def _refuse_limits(
     second could be chosen by the first's."""
     caps = person.published.definition.submissions
     earlier = await grading.submissions_of(
-        ctx, SubmissionRow.workspace_id == workspace, SubmissionRow.task_id == person.task
+        ctx,
+        SubmissionRow.workspace_id == workspace,
+        SubmissionRow.task_id == person.task,
+        results=False,
     )
     closed = submitters.close(person)
     if arrived >= closed and any(each.submitted_at >= closed for each in earlier):

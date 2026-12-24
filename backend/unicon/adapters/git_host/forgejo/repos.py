@@ -18,6 +18,7 @@ one.
 import base64
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
+from itertools import batched
 from typing import Any
 from urllib.parse import quote, urlparse
 
@@ -41,7 +42,7 @@ from unicon.domain.content import (
     TreeEntry,
 )
 from unicon.domain.errors import Conflict, Forbidden, NotFound, Unavailable
-from unicon.domain.identity import PLATFORM, Identity, Platform, User
+from unicon.domain.identity import PLATFORM, Identity, User
 from unicon.domain.ids import VersionId, is_commit
 from unicon.domain.uploads import ATTRIBUTES_FILE, Door
 
@@ -567,7 +568,10 @@ class Repos:
         SHA-256s. A sha the repository does not hold is left out.
         """
         found: dict[ConflictToken, bytes] = {}
-        for batch in _batches(sorted(set(tokens)), BLOBS_URL_BUDGET):
+        shas = sorted(set(tokens))
+        longest = max(map(len, shas), default=0)
+        fit = max(1, (BLOBS_URL_BUDGET + 1) // (longest + 1))
+        for batch in batched(shas, fit, strict=False):
             answered: object = (
                 await self._http.call(
                     as_,
@@ -619,10 +623,14 @@ class Repos:
         version is read at this commit, never by its name: Forgejo's `ref`
         takes a branch, or a commit whose sha the name spells, before a tag.
         """
-        for tag in await self.tags(as_, owner, name):
-            if tag["name"] == version:
-                return str(tag["commit"]["sha"])
-        raise NotFound(f"{owner}/{name} has no version {version}")
+        repo = f"/api/v1/repos/{segment(owner)}/{segment(name)}"
+        try:
+            # Each part as a name, so that none may be empty and answer the list of tags.
+            tag = "/".join(segment(part) for part in version.split("/"))
+            found = json_of(await self._http.call(as_, "GET", f"{repo}/tags/{tag}"))
+        except NotFound:
+            raise NotFound(f"{owner}/{name} has no version {version}") from None
+        return str(found["commit"]["sha"])
 
     async def tags(self, as_: Identity, owner: str, name: str) -> list[dict[str, Any]]:
         """Every tag, with its message and the commit it points at."""
@@ -637,13 +645,16 @@ class Repos:
         target: str,
         *,
         message: str | None = None,
-    ) -> None:
-        """A tag at `target`; given a `message`, an annotated tag carrying it."""
+    ) -> dict[str, Any]:
+        """A tag at `target`, as `tags` lists it; given a `message`, an
+        annotated tag carrying it."""
         body = {"tag_name": version, "target": target}
         if message is not None:
             body["message"] = message
-        await self._http.call(
-            as_, "POST", f"/api/v1/repos/{segment(owner)}/{segment(name)}/tags", json=body
+        return json_of(
+            await self._http.call(
+                as_, "POST", f"/api/v1/repos/{segment(owner)}/{segment(name)}/tags", json=body
+            )
         )
 
     async def reserve_versions(self, owner: str, name: str, prefix: str) -> bool:
@@ -676,20 +687,6 @@ class Repos:
             if protection.get("name_pattern") == pattern:
                 return protection
         return None
-
-    async def require_write(self, as_: Identity, owner: str, name: str) -> None:
-        """Refuse as `Forbidden` unless Forgejo says, to `as_`'s own
-        credential, that they may write the repository, for a change the
-        platform then makes in their name because it needs a repository
-        admin. The platform itself may.
-        """
-        if isinstance(as_, Platform):
-            return
-        record = json_of(
-            await self._http.call(as_, "GET", f"/api/v1/repos/{segment(owner)}/{segment(name)}")
-        )
-        if not (record.get("permissions") or {}).get("push"):
-            raise Forbidden(f"the caller may not change {owner}/{name}")
 
     async def add_collaborator(
         self, owner: str, name: str, username: str, *, permission: str
@@ -950,21 +947,6 @@ def _identity(author: User | None, no_reply: str) -> dict[str, Any]:
         "email": f"{author.username.lower()}@{no_reply}",
     }
     return {"author": person, "committer": person}
-
-
-def _batches(shas: Sequence[str], budget: int) -> list[list[str]]:
-    """`shas` in order, cut into runs whose comma-joined length is at most
-    `budget`, at least one sha to a run.
-    """
-    runs: list[list[str]] = []
-    length = budget + 1
-    for sha in shas:
-        if length + 1 + len(sha) > budget:
-            runs.append([])
-            length = -1
-        runs[-1].append(sha)
-        length += 1 + len(sha)
-    return runs
 
 
 def _version(entry: dict[str, Any], at: str | None = None) -> VersionId | None:

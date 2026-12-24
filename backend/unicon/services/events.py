@@ -1,6 +1,6 @@
 """Events Forgejo pushes to the platform: the events hook sends every
 repository's issue events and the end of every pipeline, signed with the hex
-HMAC-SHA256 of the raw body. The host answers as soon as `check` passes, so
+HMAC-SHA256 of the raw body. The route answers as soon as `check` passes, so
 Forgejo never waits on the work behind it, then hands the body to `publish`.
 
 An event is a hint to go and look: what it names is read from Forgejo. A

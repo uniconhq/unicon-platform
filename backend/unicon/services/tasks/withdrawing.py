@@ -61,13 +61,6 @@ class UnlistedTask:
     submissions: int
 
 
-@dataclass(frozen=True, slots=True)
-class PutBack:
-    """What each leaderboard reports of its tasks now, as a save reports it."""
-
-    notes: tuple[str, ...]
-
-
 async def submission_counts(ctx: Context, tasks: list[TaskId]) -> dict[TaskId, int]:
     """Any contestant's submissions, whatever became of them; a task with none
     is left out.
@@ -126,7 +119,7 @@ async def take_out(ctx: Context, organiser: Organiser, task: TaskId, confirmed: 
 
 
 @action
-async def put_back(ctx: Context, organiser: Organiser, task: TaskId) -> PutBack:
+async def put_back(ctx: Context, organiser: Organiser, task: TaskId) -> None:
     """Checked as a save of the contest's settings taking `withdrawn` out
     of its entry would be.
     """
@@ -137,7 +130,7 @@ async def put_back(ctx: Context, organiser: Organiser, task: TaskId) -> PutBack:
     found = await _settings_file(ctx, contest)
     updated = _marked(found, name, False)
     if updated is None:
-        return PutBack(())
+        return
     before, after = parse_contest(found.content), parse_contest(updated)
     timeline = await timelines.check_contest(ctx, contest, before, after)
     problems = list(timeline.problems)
@@ -148,7 +141,6 @@ async def put_back(ctx: Context, organiser: Organiser, task: TaskId) -> PutBack:
     await _write(ctx, contest, found, updated, f"Put {name} back in the contest", organiser.user.id)
     places.ahead_at(ctx, task)
     log.info("tasks.put_back", task=task, user_id=organiser.user.id)
-    return PutBack(tuple(checked.notes))
 
 
 async def _name(ctx: Context, task: TaskId) -> str:

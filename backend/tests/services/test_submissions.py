@@ -948,7 +948,7 @@ async def test_a_submit_and_a_slot_are_open_by_when_they_arrived_not_when_unicon
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     # The task closes at the contest's end, 15:00. Both arrive a second
-    # before; the host's session check takes them past it.
+    # before; the route's session check takes them past it.
     made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
     clock.advance(timedelta(hours=3) - timedelta(seconds=1))
     arrived = clock.now()
@@ -1033,6 +1033,22 @@ async def test_the_count_and_rate_limits_hold(
         await _submit(setup, acme, entered, key="key-0004-dddd")
     assert spent.value.extra["limit"] == 2
     assert len(acme.fake.calls_to("record_submission")) == 2
+
+
+async def test_a_submit_loads_no_result_of_an_earlier_submission(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock, results_loaded: list[Any]
+) -> None:
+    await _submit(setup, acme, entered)
+    await _stands(setup, 1, status="done", result=RESULT)
+    clock.advance(timedelta(minutes=5))
+    made = await upload(setup, acme.fake, entered.session, entered.task, SOURCE)
+    seen = await reached(setup, entered.session, entered.task)
+    results_loaded.clear()
+
+    second = await submissions.submit(setup, seen, code(made.id), idempotency_key="key-0002-bbbb")
+
+    assert second.number == 2
+    assert results_loaded and not any(results_loaded)
 
 
 async def _at_most_one(setup: Setup, acme: Acme, entered: Entered) -> None:

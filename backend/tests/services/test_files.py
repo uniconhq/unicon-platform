@@ -19,11 +19,9 @@ from tests.services.conftest import (
     upload,
     write_contest,
 )
-from unicon.domain.ci_files.task_file import GRADE_PATH, SAVE_PATH
 from unicon.domain.clock import FakeClock
 from unicon.domain.content import ConflictToken, Edit, start_of
-from unicon.domain.definitions import TASK_FILE, parse_contest
-from unicon.domain.environment import LOCK_FILE
+from unicon.domain.definitions import parse_contest
 from unicon.domain.errors import (
     AdminOnly,
     ConfirmationRequired,
@@ -137,7 +135,7 @@ async def test_an_observer_reads_the_file_the_tree_and_the_history_as_themself(
         if call.operation in {"read_file", "list_tree", "history"}
     } == {bob.identity}
     with pytest.raises(Forbidden, match="manager role at acme/spring/sum"):
-        await files.write(setup, bob, sum_task, "notes.md", b"x", None)
+        await save_task(setup, bob, sum_task, {"notes.md": Edit(b"x", None)})
 
 
 async def test_someone_outside_the_place_reads_nothing(
@@ -253,24 +251,6 @@ async def test_a_rollback_writes_the_old_content_as_a_new_change(
         await files.rollback(setup, acme.ada, spring, "nothing.md", created.version, current.token)
 
 
-async def test_a_tasks_write_is_a_save(setup: Setup, acme: Acme, sum_task: TaskId) -> None:
-    statement = await files.read(setup, acme.ada, sum_task, "statement.md")
-
-    first = await files.write(setup, acme.ada, sum_task, "statement.md", b"Add.\n", statement.token)
-    assert not isinstance(first, files.Written)
-    first = await prepared(setup, acme.ada, sum_task, first)
-
-    assert isinstance(first, Published)
-    assert first.number == 1
-    assert (await files.read(setup, acme.ada, sum_task, "statement.md")).content == b"Add.\n"
-    assert len(acme.fake.calls_to("write_file")) == 0
-    assert [call.arguments["paths"] for call in acme.fake.calls_to("save_files")] == [
-        [GRADE_PATH, SAVE_PATH, "statement.md", TASK_FILE],
-        # The lock is the build's set; no call passes it.
-        [SAVE_PATH, LOCK_FILE],
-    ]
-
-
 @pytest.mark.parametrize(
     "path", ["", "/etc/passwd", "../other.task/task.yaml", "data//x", "a/./b", "x?ref=main", "a#b"]
 )
@@ -306,7 +286,9 @@ async def _written(setup: Setup, acme: Acme, task: TaskId) -> None:
     """The task published with its statement written, as opening needs it."""
     await publish(setup, acme, task)
     statement = await files.read(setup, acme.ada, task, "statement.md")
-    await files.write(setup, acme.ada, task, "statement.md", b"Add two numbers.\n", statement.token)
+    await save_task(
+        setup, acme.ada, task, {"statement.md": Edit(b"Add two numbers.\n", statement.token)}
+    )
     await checked(setup, task)
 
 
@@ -609,8 +591,8 @@ async def test_a_contest_opens_only_once_each_task_is_published_with_its_stateme
     await publish(setup, acme, sum_task)
     placeholder = await _refused(setup, acme, opened)
     statement = await files.read(setup, acme.ada, sum_task, "statement.md")
-    await files.write(
-        setup, acme.ada, sum_task, "statement.md", b"Add two numbers.\n", statement.token
+    await save_task(
+        setup, acme.ada, sum_task, {"statement.md": Edit(b"Add two numbers.\n", statement.token)}
     )
     await checked(setup, sum_task)
 
@@ -641,8 +623,8 @@ async def test_what_blocks_opening_is_read_with_the_settings_as_the_opening_save
         )
     ]
     statement = await files.read(setup, acme.ada, sum_task, "statement.md")
-    await files.write(
-        setup, acme.ada, sum_task, "statement.md", b"Add two numbers.\n", statement.token
+    await save_task(
+        setup, acme.ada, sum_task, {"statement.md": Edit(b"Add two numbers.\n", statement.token)}
     )
     await checked(setup, sum_task)
     assert await agree() == []
@@ -902,7 +884,6 @@ async def test_a_listing_gives_each_small_text_files_start_in_one_read_of_them_a
 
 WRITES = (
     "save",
-    "task write",
     "task part upload",
     "contest write",
     "contest rollback",
@@ -918,8 +899,6 @@ async def _write(
 ) -> object:
     if write == "save":
         return await save_task(setup, who, task, {"statement.md": Edit(MINE, token)})
-    if write == "task write":
-        return await files.write(setup, who, task, "statement.md", MINE, token)
     if write == "task part upload":
         return await part_uploads.start_task(
             setup, who, task, path="data/big.bin", digest="0" * 64, size=4
@@ -929,7 +908,8 @@ async def _write(
     if write == "take out":
         return await withdrawing.take_out(setup, who, task, withdrawing.TakeOut.REMOVE)
     if write == "put back":
-        return await withdrawing.put_back(setup, who, task)
+        await withdrawing.put_back(setup, who, task)
+        return None
     return await files.rollback(setup, who, SPRING, "contest.yaml", VersionId("v"), None)
 
 

@@ -86,11 +86,13 @@ async def test_whoever_holds_a_role_reaching_the_task_downloads_its_files(
 async def test_a_download_reads_the_file_as_it_was_at_the_version_named(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    await files.write(setup, acme.ada, entered.task, "notes.txt", b"first\n", None, confirm=True)
+    await save_task(
+        setup, acme.ada, entered.task, {"notes.txt": Edit(b"first\n", None)}, confirm=True
+    )
     first = await _version(setup, acme, entered.task, "notes.txt")
     current = await files.read(setup, acme.ada, entered.task, "notes.txt")
-    await files.write(
-        setup, acme.ada, entered.task, "notes.txt", b"second\n", current.token, confirm=True
+    await save_task(
+        setup, acme.ada, entered.task, {"notes.txt": Edit(b"second\n", current.token)}, confirm=True
     )
     second = await _version(setup, acme, entered.task, "notes.txt")
 

@@ -164,8 +164,8 @@ class RollbackFile(BaseModel):
 
 class Written(BaseModel):
     """A contest's file written: the version the change made, and, for
-    `contest.yaml`, each leaderboard's `notes` on the tasks it covers, such
-    as one that counts nothing from a task.
+    `contest.yaml`, `notes` on the machines the contest grades on, such as
+    an org that has none yet.
     """
 
     version: str

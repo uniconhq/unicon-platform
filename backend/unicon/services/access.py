@@ -1,6 +1,6 @@
-"""Who may do what. A request reads a person's roles once, in the host's
-guard (`organiser`); the action it then calls checks the `Organiser` it is
-given (`require`) and reads none.
+"""Who may do what. A request reads a person's roles once, in the
+route's guard (`organiser`); the action it then calls checks the `Organiser`
+it is given (`require`) and reads none.
 """
 
 from dataclasses import dataclass, field

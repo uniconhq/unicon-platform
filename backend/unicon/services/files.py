@@ -14,7 +14,6 @@ from unicon.domain.content import (
     SMALL_FILE,
     Change,
     ConflictToken,
-    Edit,
     EntryKind,
     File,
     TreeEntry,
@@ -35,7 +34,7 @@ from unicon.domain.errors import AdminOnly, ConfirmationRequired, Conflict, NotF
 from unicon.domain.identity import PLATFORM
 from unicon.domain.ids import ContestId, OrgId, TaskId, VersionId, is_commit
 from unicon.domain.release import has_started
-from unicon.domain.roles import Role, ScopeKind, holds, scope_of_place, task_scope
+from unicon.domain.roles import Role, ScopeKind, contest_scope, holds, scope_of_place, task_scope
 from unicon.domain.uploads import (
     Door,
     may_be_pointer,
@@ -51,9 +50,6 @@ from unicon.services.access import Organiser, require
 from unicon.services.contestants import places
 from unicon.services.publications import contestant_view, timelines
 from unicon.services.results import leaderboards
-from unicon.services.tasks import save as task_save
-from unicon.services.tasks.save import Draft, Published
-from unicon.services.tasks.save.records import Preparing
 
 log = get_logger(__name__)
 
@@ -64,8 +60,8 @@ NO_SUCH_VERSION = "The task has no such version."
 
 @dataclass(frozen=True, slots=True)
 class Written:
-    """A contest's file written, with the notes the check makes on
-    `contest.yaml`.
+    """A contest's file written, with what a save of `contest.yaml` notes of
+    the machines it grades on.
     """
 
     version: VersionId
@@ -188,7 +184,7 @@ async def history(
 async def write(
     ctx: Context,
     organiser: Organiser,
-    place: Place,
+    contest: ContestId,
     path: str,
     content: bytes,
     expected: ConflictToken | None,
@@ -196,42 +192,14 @@ async def write(
     message: str | None = None,
     confirm: bool = False,
     asked: str | None = None,
-    keep_as_draft: bool = False,
-) -> Written | Published | Draft | Preparing:
+) -> Written:
     """`expected` is the token it was read with, none for a new file; a
-    file that has moved since is `Conflict`. A write to a task is a save.
+    file that has moved since is `Conflict`. A task's files change only by its
+    save.
     """
-    scope = scope_of_place(place)
+    scope = contest_scope(contest)
     require(organiser, scope, Role.MANAGER)
     check_written_path(path)
-    if scope.kind is ScopeKind.TASK:
-        return await task_save.save(
-            ctx,
-            organiser,
-            TaskId(place),
-            {path: Edit(content, expected)},
-            confirm=confirm,
-            asked=asked,
-            keep_as_draft=keep_as_draft,
-            message=message,
-        )
-    return await _write_contest(
-        ctx, organiser, ContestId(place), path, content, expected, message, confirm, asked
-    )
-
-
-async def _write_contest(
-    ctx: Context,
-    organiser: Organiser,
-    contest: ContestId,
-    path: str,
-    content: bytes,
-    expected: ConflictToken | None,
-    message: str | None,
-    confirm: bool,
-    asked: str | None,
-) -> Written:
-    scope = scope_of_place(contest)
     refuse_pointer(path, content)
     notes: list[str] = []
     returned: list[TaskId] = []
@@ -243,12 +211,9 @@ async def _write_contest(
         except NotFound:
             current = None
         before = current.content if current is not None else None
-        basis = (
-            current.version
-            or (await ctx.adapters.content.list_files(organiser.identity, contest)).version
-            if current is not None
-            else (await ctx.adapters.content.list_files(organiser.identity, contest)).version
-        )
+        basis = current.version if current is not None else None
+        if not basis:
+            basis = (await ctx.adapters.content.list_files(organiser.identity, contest)).version
         if confirm and asked is not None and asked != basis:
             raise Conflict(
                 "The contest changed since this question was asked. Reload it and save again."
@@ -265,7 +230,7 @@ async def _write_contest(
         problems = timeline.problems
         checked = await leaderboards.check_contest(ctx, contest, standing, after)
         problems += checked.problems
-        notes = [*checked.notes, *await machines.pool_notes(ctx, OrgId(scope.org), after.machines)]
+        notes = await machines.pool_notes(ctx, OrgId(scope.org), after.machines)
         if problems:
             raise InvalidDefinition(CONTEST_FILE, problems)
         hiding = (*timeline.hiding, *checked.hiding)
@@ -319,19 +284,19 @@ async def rollback(
     asked: str | None = None,
 ) -> Written:
     """`NotFound` when the file was not there at that version."""
-    require(organiser, scope_of_place(contest), Role.MANAGER)
+    require(organiser, contest_scope(contest), Role.MANAGER)
     check_written_path(path)
     old = await ctx.adapters.content.read_file(organiser.identity, contest, path, at=version)
-    written = await _write_contest(
+    written = await write(
         ctx,
         organiser,
         contest,
         path,
         old.content,
         expected,
-        message or f"Roll back {path} to {version}",
-        confirm,
-        asked,
+        message=message or f"Roll back {path} to {version}",
+        confirm=confirm,
+        asked=asked,
     )
     log.info("files.rolled_back", place=contest, path=path, to=version, user_id=organiser.user.id)
     return written

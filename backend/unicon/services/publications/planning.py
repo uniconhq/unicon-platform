@@ -1,6 +1,17 @@
 """A task planned from its request over its files. `read_sources` reads what a
 plan needs, once, and `plan` works the plan out of it, reading nothing. A
 publication is planned the same way when it is read, and kept for this process.
+
+How a saved workflow becomes a run plan, in order:
+
+1. The workflow and those inside it are read: `WorkflowReader.open`, in `workflow_boxes`.
+2. Their steps become one flat list: `flatten`, in `domain/workflow_boxes.py`.
+3. Each step's inputs and outputs are checked: `domain/run_workflow.py`.
+4. The task is checked against it, its runs, groups and values:
+   `domain/run_task/task_check.py` and `binder.py`.
+5. The plan is made: `domain/run_plan/plan.py` and `planner.py`.
+6. A save writes the plan's facts into the files Forgejo runs:
+   `domain/ci_files/facts.py` and `task_file.py`.
 """
 
 import re

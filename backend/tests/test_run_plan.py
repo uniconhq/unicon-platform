@@ -65,7 +65,6 @@ from unicon.domain.run_plan import (
     RunStep,
     files_named,
     once_steps,
-    order_problems,
     plan_runs,
     run_plan_changes,
     steps_run_again,
@@ -879,21 +878,6 @@ def test_a_generator_reading_a_repeated_input_runs_in_each_grading_once_per_run(
     assert (plan.steps["generate"].items or {})[r2].inputs["data"] == NamedFiles(
         {"seed": TaskFile("seeds/2")}
     )
-
-
-def test_a_step_reading_one_done_more_often_is_refused_naming_both() -> None:
-    problems = order_problems(
-        {"compile": "grading_once", "solution": "grading_per_run", "diff": "save_once"},
-        {"compile": ["solution"], "solution": ["diff"], "diff": []},
-    )
-
-    assert problems == [
-        {
-            "path": ("workflow",),
-            "message": "The step compile runs once per grading, and reads solution, which runs "
-            "once per run of each grading, so compile would run before what it reads exists.",
-        }
-    ]
 
 
 SELF_TESTED = """\

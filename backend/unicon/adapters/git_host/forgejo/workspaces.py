@@ -239,13 +239,10 @@ class ForgejoWorkspaces:
                 {ATTRIBUTES_FILE: attributes_text(pointers)},
                 message=ATTRIBUTES_MESSAGE,
             )
-        number = await self._next_version(
+        _, tag = await self._next_version(
             ref.org, repo, SUBMISSION_PREFIX, written, note=write_note(note), after=after
         )
-        for tag in await self._repos.tags(PLATFORM, ref.org, repo):
-            if tag.get("name") == f"{SUBMISSION_PREFIX}{number}":
-                return _submitted(ref, task_name, tag)
-        raise NotFound(f"the submission {number} is not listed after it was made")
+        return _submitted(ref, task_name, tag)
 
     async def read_submission_file(
         self, as_: Identity, submission: SubmissionId, path: str, *, max_size: int
@@ -277,7 +274,7 @@ class ForgejoWorkspaces:
 
     async def publish(self, task: TaskId, at: VersionId, note: str) -> PublicationId:
         ref = parse_task(task)
-        number = await self._next_version(ref.org, ref.repo, PUBLISHED_PREFIX, at, note=note)
+        number, _ = await self._next_version(ref.org, ref.repo, PUBLISHED_PREFIX, at, note=note)
         return publication_id(ref, number)
 
     async def list_publications(self, task: TaskId) -> tuple[Publication, ...]:
@@ -314,24 +311,25 @@ class ForgejoWorkspaces:
         *,
         note: str | None = None,
         after: int = 0,
-    ) -> int:
+    ) -> tuple[int, dict[str, Any]]:
         """Create the next protected version at `target`, the commit the
         caller just made, numbered after the highest that exists and after
-        `after`, carrying `note` when one is given. With no commit to name, the head is what
-        there is. Two callers racing for one number collide at the host, and
-        the loser takes the next.
+        `after`, carrying `note` when one is given, and give its number and its
+        tag. With no commit to name, the head is what there is. Two callers
+        racing for one number collide at the host, and the loser takes the
+        next.
         """
         at = target or await self._repos.head(PLATFORM, org, repo)
         for _ in range(NUMBERING_ATTEMPTS):
             numbers = await self._numbers(org, repo, prefix)
             number = max([after, *numbers]) + 1
             try:
-                await self._repos.create_version(
+                tag = await self._repos.create_version(
                     PLATFORM, org, repo, f"{prefix}{number}", at, message=note
                 )
             except Conflict:
                 continue
-            return number
+            return number, tag
         raise Conflict(f"could not number the next version under {prefix} in {org}/{repo}")
 
     async def _numbers(self, org: str, repo: str, prefix: str) -> list[int]:

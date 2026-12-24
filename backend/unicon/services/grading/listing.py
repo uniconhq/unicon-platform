@@ -259,7 +259,7 @@ async def _mays(
     ids = [found.id for found in records]
     if not ids:
         return {}
-    made = await submissions_of(ctx, Submission.gradings.any(Grading.id.in_(ids)))
+    made = await submissions_of(ctx, Submission.gradings.any(Grading.id.in_(ids)), results=False)
     rows = {row.id: (row, each.gradings) for each in made for row in each.gradings}
     scored = set(
         await ctx.db.scalars(

@@ -6,10 +6,11 @@ panel.
 import asyncio
 import re
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.services.conftest import (
@@ -57,7 +58,7 @@ from unicon.services import account, contestants, contests, release, roles, subm
 from unicon.services.access import Organiser
 from unicon.services.contestants import contestant_rows
 from unicon.services.publications import contestant_view, timelines
-from unicon.testing import FakeClock
+from unicon.testing import FakeClock, register_contestant
 
 READS = {"read_file", "list_tasks", "find_user", "roles_of_user", "verified_emails"}
 
@@ -734,6 +735,34 @@ async def test_shortening_an_extension_is_refused_when_it_would_close_before_a_s
     )
 
     assert longer.time_extension == timedelta(hours=2)
+
+
+async def test_every_contestants_extension_is_read_at_once_for_the_submissions_of_a_contest(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    acme.fake.add_user(20, "cyd")
+    await register_contestant(setup, SPRING, 20, time_extension=timedelta(minutes=20))
+    cyd = replace(entered, session=await signed_in(setup, acme.fake, 20))
+    await _submit_sum(setup, acme, entered, "key-0001-aaaa")
+    await _submit_sum(setup, acme, cyd, "key-0002-aaaa")
+    reads: list[str] = []
+
+    def note(_: object, __: object, statement: str, *___: object) -> None:
+        reads.append(statement)
+
+    async with setup.unit_of_work() as ctx:
+        engine = setup._engine.sync_engine
+        event.listen(engine, "before_cursor_execute", note)
+        try:
+            made = await timelines.submissions(ctx, {"sum": entered.task})
+        finally:
+            event.remove(engine, "before_cursor_execute", note)
+
+    assert sorted((each.extension.length, each.number) for each in made["sum"]) == [
+        (timedelta(0), 1),
+        (timedelta(minutes=20), 1),
+    ]
+    assert sum("FROM contestants" in each for each in reads) == 1
 
 
 async def test_a_removed_contestants_extension_holds_no_reveal_back(

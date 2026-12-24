@@ -189,7 +189,7 @@ async def test_the_tasks_flags_agree_with_its_actions_held_at_the_contest(
     told = may.at_place(person.grants, TASK)
     statement = await acme.fake.content.read_file(PLATFORM, SUM, "statement.md")
     # A first save writes the task's plan into task.yaml, so the edit is read after it.
-    managed = await _allowed(files.write(setup, person, SUM, "notes.txt", b"new", None))
+    managed = await _allowed(save_task(setup, person, SUM, {"notes.txt": Edit(b"new", None)}))
     limited = await _limited(setup, acme)
 
     seen = {
@@ -200,7 +200,9 @@ async def test_the_tasks_flags_agree_with_its_actions_held_at_the_contest(
         ),
     }
     statement_changed = await _allowed(
-        files.write(setup, person, SUM, "statement.md", b"Add two numbers.\n", statement.token)
+        save_task(
+            setup, person, SUM, {"statement.md": Edit(b"Add two numbers.\n", statement.token)}
+        )
     )
     seen["edit_admin_settings, statement.md"] = (told.edit_admin_settings, statement_changed)
 
@@ -219,7 +221,7 @@ async def test_the_tasks_flags_agree_with_its_actions_held_at_the_task(
     person = await _person(setup, acme, TASK, PEOPLE[who])
     told = may.at_place(person.grants, TASK)
     # A first save writes the task's plan into task.yaml, so the edit is read after it.
-    managed = await _allowed(files.write(setup, person, SUM, "notes.txt", b"new", None))
+    managed = await _allowed(save_task(setup, person, SUM, {"notes.txt": Edit(b"new", None)}))
     limited = await _limited(setup, acme)
 
     seen = {
@@ -502,7 +504,7 @@ async def test_each_listed_tasks_flag_agrees_with_changing_it(
         assert await tasks.list_tasks(setup, person, SPRING) == ()
         return
     [listed] = await tasks.list_tasks(setup, person, SPRING)
-    allowed = await _allowed(files.write(setup, person, SUM, "notes.txt", b"new", None))
+    allowed = await _allowed(save_task(setup, person, SUM, {"notes.txt": Edit(b"new", None)}))
     _agree({"sum": (listed.may_manage, allowed)})
 
 

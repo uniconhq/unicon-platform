@@ -76,7 +76,6 @@ def router_at(kind: ScopeKind) -> APIRouter:
                 confirm=body.confirm,
                 asked=body.asked,
             )
-            assert isinstance(result, files.Written)
             return Written(version=result.version, notes=list(result.notes))
 
         @router.get(

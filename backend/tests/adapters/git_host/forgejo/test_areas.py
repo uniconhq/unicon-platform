@@ -1019,9 +1019,8 @@ async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commi
         {"path": "main.py", "sha": "b-main", "type": "blob"},
     ]
     recorder.on("GET", f"{repo}/git/trees/main", ok({"tree": tree}))
-    recorder.on(
-        "GET", f"{repo}/tags", ok([first, {"name": "v-other"}]), ok([first, second]), ok([])
-    )
+    recorder.on("GET", f"{repo}/tags", ok([first, {"name": "v-other"}]))
+    recorder.on("POST", f"{repo}/tags", ok(second, 201))
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-bob"}}))
     bob = AsUser(8, _credential())
 
@@ -1053,6 +1052,8 @@ async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commi
         }
     ]
     assert recorder.headers("POST", f"{repo}/tags") == ["token admin"]
+    # The versions are listed to number it, and not again to read it.
+    assert recorder.calls().count(f"GET {repo}/tags") == 1
 
 
 @pytest.mark.parametrize(("files", "seconds"), [(1, 10.1), (2_000, 210), (10_000, 240)])
@@ -1088,7 +1089,8 @@ async def test_a_submissions_uploads_are_listed_in_a_commit_after_its_files(
     after = [{"path": "files/data/big file.bin", "sha": "b-pointer", "type": "blob"}]
     recorder.on("GET", f"{repo}/git/trees/main", ok({"tree": before}), ok({"tree": after}))
     first = {"name": "submission/1", "commit": {"sha": "c-1", "created": "2026-09-29T10:00:00Z"}}
-    recorder.on("GET", f"{repo}/tags", ok([first]), ok([first, listed]))
+    recorder.on("GET", f"{repo}/tags", ok([first]))
+    recorder.on("POST", f"{repo}/tags", ok(listed, 201))
     recorder.on(
         "POST",
         f"{repo}/contents",
@@ -1130,8 +1132,8 @@ async def test_a_submission_number_another_took_first_is_taken_by_the_next(
     mine = {"name": "submission/2", "message": NOTE, "commit": commit}
     recorder.on("GET", f"{repo}/branches/main", ok({}, 404))
     recorder.on("POST", f"{repo}/contents", ok({"commit": {"sha": "c-bob"}}))
-    recorder.on("GET", f"{repo}/tags", ok([]), ok([raced]), ok([raced, mine]))
-    recorder.on("POST", f"{repo}/tags", ok({"message": "tag already exists"}, 409), ok({}))
+    recorder.on("GET", f"{repo}/tags", ok([]), ok([raced]))
+    recorder.on("POST", f"{repo}/tags", ok({"message": "tag already exists"}, 409), ok(mine, 201))
 
     submission = await forgejo.workspaces.record_submission(
         AsUser(8, _credential()),
@@ -1155,16 +1157,14 @@ async def test_the_submissions_are_listed_with_their_keys_and_a_file_is_read_at_
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
     commit = {"sha": "c-2", "created": "2026-09-30T10:00:00Z"}
+    second = {"name": "submission/2", "message": NOTE, "commit": commit}
+    recorder.on("GET", f"{repo}/tags/submission/2", ok(second))
     recorder.on(
         "GET",
         f"{repo}/tags",
         ok(
             [
-                {
-                    "name": "submission/2",
-                    "message": NOTE,
-                    "commit": commit,
-                },
+                second,
                 {"name": "scratch", "commit": commit},
                 {
                     "name": "submission/1",
@@ -1694,7 +1694,8 @@ async def test_a_write_the_host_refuses_as_moved_is_read_again_and_repeated(
         "message": NOTE,
         "commit": {"sha": "c-2", "created": "2026-09-30T10:00:00Z"},
     }
-    recorder.on("GET", f"{repo}/tags", ok([]), ok([made]))
+    recorder.on("GET", f"{repo}/tags", ok([]))
+    recorder.on("POST", f"{repo}/tags", ok(made, 201))
 
     submission = await forgejo.workspaces.record_submission(
         AsUser(8, _credential()),
@@ -2189,7 +2190,7 @@ async def test_a_version_is_read_at_its_tags_commit_whatever_its_name_spells(
     repo = "/api/v1/repos/acme/grading.workflow"
     named, tagged = "a" * 40, "b" * 40
     recorder.on("GET", repo, ok({"name": "grading.workflow", "topics": ["unicon-workflow"]}))
-    recorder.on("GET", f"{repo}/tags", ok([{"name": named, "commit": {"sha": tagged}}]))
+    recorder.on("GET", f"{repo}/tags/{named}", ok({"name": named, "commit": {"sha": tagged}}))
     recorder.on("GET", f"{repo}/contents/workflow.yaml", ok({"type": "file", "sha": "s"}))
 
     await forgejo.workflows.read_workflow_file(
@@ -2288,21 +2289,32 @@ async def test_a_workflow_version_is_the_commit_its_tag_stands_at(
 ) -> None:
     repo = "/api/v1/repos/acme/grading.workflow"
     recorder.on("GET", repo, ok({"name": "grading.workflow", "topics": ["unicon-workflow"]}))
-    recorder.on(
-        "GET",
-        f"{repo}/tags",
-        ok(
-            [
-                {"name": "v2", "commit": {"sha": "d" * 40}},
-                {"name": "v1", "commit": {"sha": "c" * 40}},
-            ]
-        ),
-    )
+    recorder.on("GET", f"{repo}/tags/v1", ok({"name": "v1", "commit": {"sha": "c" * 40}}))
+    recorder.on("GET", f"{repo}/tags/v3", ok({"message": "v3"}, 404))
     ada, workflow = AsUser(7, _credential()), WorkflowId("acme/grading")
 
     assert await forgejo.workflows.workflow_version(ada, workflow, "v1") == "c" * 40
-    with pytest.raises(NotFound):
+    with pytest.raises(NotFound, match="has no version v3"):
         await forgejo.workflows.workflow_version(ada, workflow, "v3")
+
+
+@pytest.mark.parametrize("version", ["", "/", "v1/", "/v1", "a//b", ".", "v1/.."])
+async def test_a_version_with_an_empty_part_is_no_version(
+    forgejo: ForgejoGitHost, recorder: Recorder, version: str
+) -> None:
+    """An address leaves an empty part out, so it would answer another tag, or all of them."""
+    repo = "/api/v1/repos/acme/grading.workflow"
+    recorder.on("GET", repo, ok({"name": "grading.workflow", "topics": ["unicon-workflow"]}))
+    tag = {"name": "v1", "commit": {"sha": "c" * 40}}
+    recorder.on("GET", f"{repo}/tags/", ok([tag]))
+    recorder.on("GET", f"{repo}/tags", ok([tag]))
+    recorder.on("GET", f"{repo}/tags/v1", ok(tag))
+    recorder.on("GET", f"{repo}/tags/a/b", ok(tag))
+
+    with pytest.raises(NotFound, match="has no version"):
+        await forgejo.workflows.workflow_version(
+            AsUser(7, _credential()), WorkflowId("acme/grading"), version
+        )
 
 
 @pytest.mark.parametrize("user_id", [0, -1])
