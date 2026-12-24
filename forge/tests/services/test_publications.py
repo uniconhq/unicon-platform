@@ -168,7 +168,7 @@ async def test_the_starters_first_save_publishes_its_plan_with_the_lock_beside_g
         summary="Nobody's result changes.",
         runs_again=("No submission runs again: this is the task's first publication.",),
         scores=("No score changes.",),
-        reading=("Entrants read the task from its release.",),
+        reading=("Contestants read the task from its release.",),
     )
     saved = acme.fake.calls_to("save_files")
     assert all(
@@ -343,7 +343,7 @@ async def test_a_save_that_changes_nothing_since_the_publication_publishes_nothi
         summary="Nobody's result changes.",
         runs_again=("No submission runs again: what runs, and how, is the same.",),
         scores=("No score changes.",),
-        reading=("Nothing entrants read changes.",),
+        reading=("Nothing contestants read changes.",),
     )
 
 
@@ -716,7 +716,7 @@ async def test_an_invalid_task_yaml_and_an_uncovered_input_are_drafts_with_their
     invalid = await _with(setup, b"time_limit: 2", b"time_limit: x")
     uncovered = await _with(setup, b"  memory_limit: 256\n", b"")
     given = await _with(
-        setup, b"  code:\n    entrant:\n      label: Your solution\n", b"  code: main.py\n"
+        setup, b"  code:\n    contestant:\n      label: Your solution\n", b"  code: main.py\n"
     )
     unknown = await _with(setup, b"  time_limit: 2\n", b"  time_limit: 2\n  speed: 3\n")
 
@@ -770,7 +770,7 @@ async def test_scoring_changes_never_change_grading_and_a_test_or_a_limit_does(
 
     results = [
         result
-        for result in (text, rules, caps, public, limit, edited, same, added)
+        for result in (text, rules, caps, public, limit, edited, added)
         if isinstance(result, Published)
     ]
     added_run = (
@@ -786,9 +786,10 @@ async def test_scoring_changes_never_change_grading_and_a_test_or_a_limit_does(
         (False, ()),
         (True, ("The inputs of the step solution changed.",)),
         (True, ("The file 1.in changed.",)),
-        (False, ()),
         (True, added_run),
     ]
+    assert isinstance(edited, Published) and isinstance(same, Published)
+    assert same.publication == edited.publication
     history = await tasks.list_publications(setup, acme.ada, sum_task)
     assert [entry.grading_changed for entry in history] == [
         False,
@@ -798,7 +799,6 @@ async def test_scoring_changes_never_change_grading_and_a_test_or_a_limit_does(
         False,
         True,
         True,
-        False,
         True,
     ]
     assert history[5].changes == ("The inputs of the step solution changed.",)
@@ -841,7 +841,7 @@ async def test_a_grading_change_once_the_contest_has_started_asks_first_and_writ
         "summary": "Nobody's result changes.",
         "runs_again": ["No submission runs again: there are none yet.", *listed],
         "scores": ["No score changes."],
-        "reading": ["Nothing entrants read changes."],
+        "reading": ["Nothing contestants read changes."],
     }
     assert _written(acme) == []
     confirmed = await _save(setup, acme, running, files, confirm=True)
@@ -881,10 +881,10 @@ async def test_a_confirmation_stands_only_for_the_files_and_publication_it_was_a
         (
             (b"scoring:", b"submissions: {max: 3, rate: {count: 2, per: 600}}\nscoring:"),
             [
-                "Submission limit: 3 per entrant (was 50).",
+                "Submission limit: 3 per contestant (was 50).",
                 "Submission rate: 2 every 10 minutes (was 1 every 30 seconds).",
             ],
-            ["Nothing entrants read changes."],
+            ["Nothing contestants read changes."],
         ),
         (
             {"statement.md": b"Typo fixed.\n"},
@@ -932,12 +932,12 @@ async def test_a_save_of_what_is_published_asks_nothing_and_a_draft_save_asks_no
     back = await _save(setup, acme, running, {"statement.md": b"Add two numbers.\n"})
 
     assert isinstance(same, Published), same
-    assert same.effect.reading == ("Nothing entrants read changes.",)
+    assert same.effect.reading == ("Nothing contestants read changes.",)
     assert isinstance(kept, Draft)
     # Saved back to what the latest publication holds: nothing new, so
     # nothing asks, and what it publishes changes nothing.
     assert isinstance(back, Published), back
-    assert back.effect.reading == ("Nothing entrants read changes.",)
+    assert back.effect.reading == ("Nothing contestants read changes.",)
 
 
 async def test_a_grading_change_kept_as_a_draft_is_written_and_not_published(
@@ -1075,7 +1075,7 @@ async def test_the_confirmation_counts_the_submissions_the_save_regrades_and_no_
             "compare again: the inputs of the step solution changed."
         ],
         "scores": ["No score changes."],
-        "reading": ["Nothing entrants read changes."],
+        "reading": ["Nothing contestants read changes."],
     }
     assert isinstance(confirmed, Published)
     assert confirmed.effect.runs_again == (

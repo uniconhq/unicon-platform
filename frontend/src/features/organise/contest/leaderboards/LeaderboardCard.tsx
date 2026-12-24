@@ -102,7 +102,7 @@ export function LeaderboardCard({
   answers,
   checks,
   kinds,
-  entrants,
+  contestants,
   refused,
   disabled,
   onChange,
@@ -119,7 +119,7 @@ export function LeaderboardCard({
   checks: ReadonlyMap<string, LineCheck>;
   /** What each leaderboard's columns give, by its key and the column's name. */
   kinds: Readonly<Record<string, Readonly<Record<string, string>>>>;
-  entrants: { id: string; display_name: string }[];
+  contestants: { id: string; display_name: string }[];
   refused: readonly DefinitionError[];
   disabled: boolean;
   onChange: ChangeLeaderboard;
@@ -286,7 +286,7 @@ export function LeaderboardCard({
             org={org}
             contest={contest}
             leaderboard={leaderboard}
-            entrants={entrants}
+            contestants={contestants}
             disabled={disabled}
           />
         </div>
@@ -324,18 +324,17 @@ function AudienceFields({
                 value: 'organisers',
                 label: 'Organisers only',
                 description:
-                  'Entrants never see it. Use it to check the numbers first.',
+                  'Contestants never see it. Use it to check the numbers first.',
               },
               {
-                value: 'entrants',
-                label: 'Entrants',
+                value: 'contestants',
+                label: 'Contestants',
                 description: 'Everyone entered in this contest, once signed in.',
               },
               {
                 value: 'everyone',
                 label: 'Anyone',
-                description:
-                  "People who are not signed in too, on the contest's public page.",
+                description: 'Everyone who can see the contest, signed in or not.',
               },
             ]}
             onChange={(who) => onChange((current) => setWho(current, who as Who))}
@@ -348,7 +347,7 @@ function AudienceFields({
             disabled={disabled || leaderboard.who === 'organisers'}
             description={
               leaderboard.who === 'organisers'
-                ? 'Organisers always see every row, so this matters once entrants can see it.'
+                ? 'Organisers always see every row, so this matters once contestants can see it.'
                 : undefined
             }
             error={messagesFor(`${leaderboard.key}.audience.rows`, refused)[0]}
@@ -356,21 +355,22 @@ function AudienceFields({
               {
                 value: 'all',
                 label: 'Every row',
-                description: "Every entrant's row, ranked.",
+                description: "Every contestant's row, ranked.",
               },
               {
                 value: 'own',
                 label: 'Only their own row',
-                description: 'Each entrant sees their row and no place, like a grade.',
+                description:
+                  'Each contestant sees their row and no place, like a grade.',
                 disabled: leaderboard.who === 'everyone',
                 reason:
-                  'Someone who is not signed in has no row. Choose Entrants to use this.',
+                  'Someone who is not signed in has no row. Choose Contestants to use this.',
               },
               {
                 value: 'top',
                 label: 'The top rows',
                 description:
-                  'Rows tied with the last stay, and each entrant also sees their own row.',
+                  'Rows tied with the last stay, and each contestant also sees their own row.',
                 beside: (
                   <TextInput
                     label="How many"
@@ -628,17 +628,17 @@ function Preview({
   org,
   contest,
   leaderboard,
-  entrants,
+  contestants,
   disabled,
 }: {
   org: string;
   contest: string;
   leaderboard: LeaderboardDraft;
-  entrants: { id: string; display_name: string }[];
+  contestants: { id: string; display_name: string }[];
   disabled: boolean;
 }) {
-  const [entrant, setEntrant] = useState('');
-  const asked = entrant !== '' && leaderboard.who !== 'organisers';
+  const [contestant, setContestant] = useState('');
+  const asked = contestant !== '' && leaderboard.who !== 'organisers';
   const preview = $api.useQuery(
     'get',
     '/api/v1/orgs/{org}/contests/{contest}/leaderboards/{leaderboard}',
@@ -650,7 +650,7 @@ function Preview({
       staleTime: 0,
     },
   );
-  const options = entrants.map((item) => ({
+  const options = contestants.map((item) => ({
     value: item.id,
     label: item.display_name === '' ? item.id : item.display_name,
   }));
@@ -659,19 +659,19 @@ function Preview({
       <Select
         label="See it as"
         width="lg"
-        value={entrant}
+        value={contestant}
         options={options}
-        placeholder="An entrant"
+        placeholder="A contestant"
         disabled={disabled || options.length === 0}
         description={
           options.length === 0
             ? 'Nobody has registered, so there is no row to preview.'
             : undefined
         }
-        onChange={setEntrant}
+        onChange={setContestant}
       />
-      {leaderboard.who === 'organisers' && entrant !== '' && (
-        <BodyText>Entrants do not see this leaderboard.</BodyText>
+      {leaderboard.who === 'organisers' && contestant !== '' && (
+        <BodyText>Contestants do not see this leaderboard.</BodyText>
       )}
       {asked && !leaderboard.saved && (
         <BodyText>Save the leaderboard to preview it.</BodyText>
@@ -688,14 +688,14 @@ function Preview({
         <>
           <BodyText tone="secondary">
             The columns and the ranking are as last saved. Save to see your changes.
-            Results the freeze or a task hides from entrants are not hidden here.
+            Results the freeze or a task hides from contestants are not hidden here.
           </BodyText>
           <LeaderboardTable
             leaderboard={{
               ...preview.data,
               rows: previewRows(
                 preview.data.rows,
-                entrant,
+                contestant,
                 leaderboard.rows,
                 Number(leaderboard.top),
               ),

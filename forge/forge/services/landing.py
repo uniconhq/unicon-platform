@@ -18,8 +18,8 @@ from forge.domain.roles import contest_id_of, contest_scope, task_scope
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import names
-from forge.services.publications import entrant_view, timelines
-from forge.services.publications.entrant_view import PublicFile, PublishedTask, ShownInput
+from forge.services.publications import contestant_view, timelines
+from forge.services.publications.contestant_view import PublicFile, PublishedTask, ShownInput
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,9 +61,9 @@ class PublicStatement:
 async def contests(ctx: Context) -> tuple[PublicContest, ...]:
     """Every public contest, newest start first, without its tasks. Read from
     a list kept up to half a minute, since anyone may ask and a fresh read
-    costs the git host two reads an org.
+    costs the git host a read for each contest.
     """
-    public = [pair for pair in await entrant_view.every_contest_kept(ctx) if _public(pair[1])]
+    public = [pair for pair in await contestant_view.every_contest_kept(ctx) if _public(pair[1])]
     where = await names.places_named(ctx, [contest for contest, _ in public])
     return tuple(
         _contest(contest, where[contest], settings, ())
@@ -75,11 +75,11 @@ async def contests(ctx: Context) -> tuple[PublicContest, ...]:
 @action
 async def contest(ctx: Context, contest: ContestId) -> PublicContest:
     """A public contest with its released tasks. `NotFound` for any other."""
-    settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_CONTEST)
+    settings = await _public_settings(ctx, contest, contestant_view.NO_SUCH_CONTEST)
     now = ctx.now
     tasks = tuple(
         PublicTask(task.id, task.name, task.label or task.name, task.definition.name)
-        for task in await entrant_view.tasks(ctx, contest, settings)
+        for task in await contestant_view.tasks(ctx, contest, settings)
         if rules.visible(settings, task.name, now)
     )
     where = await names.scope_names(ctx, contest_scope(contest))
@@ -90,14 +90,14 @@ async def contest(ctx: Context, contest: ContestId) -> PublicContest:
 async def statement(ctx: Context, task: TaskId) -> PublicStatement:
     """`NotFound` for any task not released in a public contest."""
     contest = contest_id_of(task_scope(task))
-    settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_TASK)
+    settings = await _public_settings(ctx, contest, contestant_view.NO_SUCH_TASK)
     found = await _released(ctx, task, settings)
-    shown = await entrant_view.task_inputs(
+    shown = await contestant_view.task_inputs(
         ctx, found, revealed=await timelines.revealed(ctx, settings, found)
     )
     return PublicStatement(
         PublicTask(found.id, found.name, found.label or found.name, found.definition.name),
-        await entrant_view.statement(ctx, found),
+        await contestant_view.statement(ctx, found),
         shown.runs,
         shown.inputs,
     )
@@ -118,13 +118,13 @@ async def shown_input(
     `contest_home.shown_input` finds it.
     """
     contest = contest_id_of(task_scope(task))
-    settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_TASK)
+    settings = await _public_settings(ctx, contest, contestant_view.NO_SUCH_TASK)
     found = await _released(ctx, task, settings)
-    shown = await entrant_view.task_inputs(
+    shown = await contestant_view.task_inputs(
         ctx, found, revealed=await timelines.revealed(ctx, settings, found)
     )
     named = run_showing.shown_file(shown.inputs, shown.runs, name, group, place)
-    return await entrant_view.shown_input(ctx, found, named, path, listing=listing)
+    return await contestant_view.shown_input(ctx, found, named, path, listing=listing)
 
 
 @action
@@ -132,11 +132,11 @@ async def public_file(ctx: Context, task: TaskId, path: str) -> PublicFile:
     """A file the task shows, as its latest publication holds it.
     `PublicFileTooLarge` for one larger than a page is served.
     """
-    path = entrant_view.public_path(path)
+    path = contestant_view.public_path(path)
     contest = contest_id_of(task_scope(task))
-    settings = await _public_settings(ctx, contest, entrant_view.NO_SUCH_TASK)
+    settings = await _public_settings(ctx, contest, contestant_view.NO_SUCH_TASK)
     found = await _released(ctx, task, settings)
-    return await entrant_view.public_file(ctx, found, path)
+    return await contestant_view.public_file(ctx, found, path)
 
 
 async def _released(
@@ -147,11 +147,11 @@ async def _released(
     """
     if settings is None:
         settings = await _public_settings(
-            ctx, contest_id_of(task_scope(task)), entrant_view.NO_SUCH_TASK
+            ctx, contest_id_of(task_scope(task)), contestant_view.NO_SUCH_TASK
         )
-    found = await entrant_view.task(ctx, task, settings)
+    found = await contestant_view.task(ctx, task, settings)
     if found is None or not rules.visible(settings, found.name, ctx.now):
-        raise NotFound(entrant_view.NO_SUCH_TASK)
+        raise NotFound(contestant_view.NO_SUCH_TASK)
     return found
 
 
@@ -161,7 +161,7 @@ def _public(settings: ContestDefinition) -> bool:
 
 async def _public_settings(ctx: Context, contest: ContestId, missing: str) -> ContestDefinition:
     try:
-        settings = await entrant_view.contest(ctx, contest)
+        settings = await contestant_view.contest(ctx, contest)
     except NotFound as exc:
         raise NotFound(missing) from exc
     if not _public(settings):

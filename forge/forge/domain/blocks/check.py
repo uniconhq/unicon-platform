@@ -686,7 +686,7 @@ ONLY_LEADERBOARDS = (
     "submission's results and a leaderboard's columns are read on a leaderboard only."
 )
 _FACT_WHY = {
-    "attempt": "depends on the entrant's other submissions",
+    "attempt": "depends on the contestant's other submissions",
     "marked": "changes until the task closes",
 }
 
@@ -698,6 +698,8 @@ def form_of(
     only form whose scope is not `leaving_out`, so its inputs are checked one
     by one; none when they fit no form of several.
     """
+    if len(block.forms) == 1 and block.forms[0].scope is not leaving_out:
+        return block.forms[0]
     for form in block.forms:
         if _fits(form, node):
             return form

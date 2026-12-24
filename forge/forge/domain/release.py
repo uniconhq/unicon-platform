@@ -1,4 +1,4 @@
-"""Whether an entrant sees a task and may submit to it, and when its
+"""Whether a contestant sees a task and may submit to it, and when its
 submissions are late, worked out from `contest.yaml` and the clock on every
 read. Nobody releases a task and nothing fires when the moment comes.
 
@@ -14,6 +14,10 @@ from enum import StrEnum
 from fractions import Fraction
 
 from forge.domain.definitions import ContestDefinition, ContestTask, ContestVisibility, State
+
+FILES_ARRIVE = timedelta(minutes=5)
+"""How long after its close a task still takes a submission whose files were
+all asked for before it: on their way then, and fixed by their SHA-256."""
 
 
 class Closed(StrEnum):
@@ -56,7 +60,7 @@ def released(contest: ContestDefinition, task: str, now: datetime) -> bool:
 
 
 def reached(contest: ContestDefinition, task: str, now: datetime) -> bool:
-    """Withdrawn or not: what entrants have seen of it, which a withdrawal
+    """Withdrawn or not: what contestants have seen of it, which a withdrawal
     does not undo.
     """
     if contest.state is State.DRAFT or now < contest.start:
@@ -79,7 +83,9 @@ def due_of(entry: ContestTask, extension: Extension) -> datetime | None:
 
 
 def close_of(contest: ContestDefinition, entry: ContestTask, extension: Extension) -> datetime:
-    """The last moment the entrant may submit to the task, exclusive."""
+    """The first moment the contestant may no longer submit to the task. A
+    submission made at this very moment is one whose files were on their way
+    (`FILES_ARRIVE`), so it is in time."""
     return contest.closes_of(entry) + extension.on(entry.id)
 
 
@@ -143,8 +149,8 @@ def contest_visible_to(
     waiting: bool = False,
 ) -> bool:
     """An archived contest is read by the members of its approved
-    entrants alone, so archiving lets in nobody a published contest kept
-    out: a removed, rejected or withdrawn entrant stays out. `waiting` for
+    contestants alone, so archiving lets in nobody a published contest kept
+    out: a removed or rejected contestant stays out. `waiting` for
     approval shows a hidden contest itself, and nothing in it.
     """
     if is_organiser:
@@ -170,19 +176,23 @@ def leaderboards_visible_to(
     is_organiser: bool,
     invited: bool = False,
 ) -> bool:
-    """Anyone reaches an archived contest's leaderboard for everyone,
-    which is then all they read of it.
+    """An archived contest's leaderboard for everyone, which is then all they
+    read of it, stays with whoever saw the contest before.
     """
-    if contest_visible_to(
-        contest,
-        has_session=has_session,
-        approved=approved,
-        is_organiser=is_organiser,
-        invited=invited,
-    ):
-        return True
-    return contest.state is State.ARCHIVED and any(
+    seen = [contest]
+    if contest.state is State.ARCHIVED and any(
         each.audience.who == "everyone" for each in contest.leaderboards.values()
+    ):
+        seen.append(contest.model_copy(update={"state": State.PUBLISHED}))
+    return any(
+        contest_visible_to(
+            each,
+            has_session=has_session,
+            approved=approved,
+            is_organiser=is_organiser,
+            invited=invited,
+        )
+        for each in seen
     )
 
 

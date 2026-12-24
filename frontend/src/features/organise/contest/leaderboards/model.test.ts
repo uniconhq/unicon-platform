@@ -115,7 +115,7 @@ describe('leaderboards written into the values', () => {
           leaderboard({
             key: 'gradebook',
             title: 'Course gradebook',
-            who: 'entrants',
+            who: 'contestants',
             rows: 'own',
           }),
           leaderboard({ key: 'olympiad', title: 'Olympiad', who: 'everyone' }),
@@ -145,7 +145,7 @@ describe('leaderboards written into the values', () => {
     expect(gradebook).toMatchObject({
       key: 'gradebook',
       title: 'Course gradebook',
-      audience: { who: 'entrants', rows: 'own' },
+      audience: { who: 'contestants', rows: 'own' },
     });
     expect(olympiad).toMatchObject({
       title: 'Olympiad',
@@ -436,15 +436,15 @@ describe('what a leaderboard’s formula may name', () => {
 
 describe('a preview cut', () => {
   const rows = [
-    { place: 1, entrant: { id: 'a' } },
-    { place: 2, entrant: { id: 'b' } },
-    { place: 3, entrant: { id: 'c' } },
-    { place: 3, entrant: { id: 'd' } },
-    { place: 5, entrant: { id: 'e' } },
+    { place: 1, contestant: { id: 'a' } },
+    { place: 2, contestant: { id: 'b' } },
+    { place: 3, contestant: { id: 'c' } },
+    { place: 3, contestant: { id: 'd' } },
+    { place: 5, contestant: { id: 'e' } },
   ];
 
-  it('keeps the tie at the cut and the entrant’s own row, and drops the place on their row alone', () => {
-    expect(previewRows(rows, 'e', 'top', 3).map((row) => row.entrant.id)).toEqual([
+  it('keeps the tie at the cut and the contestant’s own row, and drops the place on their row alone', () => {
+    expect(previewRows(rows, 'e', 'top', 3).map((row) => row.contestant.id)).toEqual([
       'a',
       'b',
       'c',
@@ -452,7 +452,7 @@ describe('a preview cut', () => {
       'e',
     ]);
     expect(previewRows(rows, 'c', 'own', 3)).toEqual([
-      { place: null, entrant: { id: 'c' } },
+      { place: null, contestant: { id: 'c' } },
     ]);
   });
 });
@@ -506,29 +506,29 @@ describe('one leaderboard name', () => {
   it.each([
     ['organisers', 'all', 'Only organisers see this leaderboard, every row of it.'],
     [
-      'entrants',
+      'contestants',
       'all',
-      'Entrants see every row, ranked. Organisers always see every row.',
+      'Contestants see every row, ranked. Organisers always see every row.',
     ],
     [
-      'entrants',
+      'contestants',
       'own',
-      'Each entrant sees only their own row, with no place. Organisers always see every row, ranked.',
+      'Each contestant sees only their own row, with no place. Organisers always see every row, ranked.',
     ],
     [
-      'entrants',
+      'contestants',
       'top',
-      'Entrants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
+      'Contestants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
     ],
     [
       'everyone',
       'all',
-      'Anyone, signed in or not, sees every row, ranked. Organisers always see every row.',
+      'Everyone who can see the contest sees every row, ranked. Organisers always see every row.',
     ],
     [
       'everyone',
       'top',
-      'Anyone sees the top 10 rows; a signed-in entrant also sees their own row when it is lower. Organisers always see every row.',
+      'Everyone who can see the contest sees the top 10 rows; a signed-in contestant also sees their own row when it is lower. Organisers always see every row.',
     ],
   ] as const)('explains %s / %s', (who, rows, line) =>
     expect(audienceSentence(who, rows, '10')).toBe(line),

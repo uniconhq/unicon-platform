@@ -3,16 +3,19 @@ and published, each with the tasks released now, and a released task's
 statement. Everything is read as the platform.
 """
 
+import asyncio
+from typing import Any
+
 import pytest
 
-from forge.domain.errors import NotFound
+from forge.domain.errors import NotFound, Unavailable
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.roles import Role, Scope
 from forge.runtime.setup import Setup
 from forge.services import contests, files, landing
-from forge.services.publications import entrant_view
-from forge.testing import FakeClock
+from forge.services.publications import contestant_view
+from forge.testing import FakeClock, logged
 from tests.services.conftest import (
     ACME,
     RUNNING,
@@ -92,13 +95,54 @@ async def test_the_list_is_kept_half_a_minute_and_read_again_after(
     acme.fake.reset_calls()
 
     kept = await landing.contests(setup)
-    assert acme.fake.calls_to("list_contests") == []
-    clock.advance(entrant_view.EVERY_CONTEST_KEPT)
+    assert acme.fake.calls == []
+    clock.advance(contestant_view.EVERY_CONTEST_KEPT)
     after = await landing.contests(setup)
 
     assert kept == first
     assert after == ()
-    assert acme.fake.calls_to("list_contests") != []
+    assert acme.fake.calls != []
+
+
+async def test_the_list_reads_each_contest_once_a_few_at_a_time_and_leaves_out_one_that_fails(
+    setup: Setup,
+    acme: Acme,
+    public: TaskId,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    manager = await organiser(setup, acme.fake, 7, Scope("acme"), Role.MANAGER)
+    made = [ContestId(f"acme/c{number:02}") for number in range(20)]
+    for number, contest in enumerate(made):
+        await contests.create(setup, manager, ACME, f"c{number:02}")
+        later = RUNNING.replace("2026-09-26T10", f"2026-09-26T{number % 10:02}")
+        await write_contest(acme.fake, later.format(visibility="everyone"), contest)
+    real = acme.fake.content.read_file
+    read: list[ContestId] = []
+    reading = most = 0
+
+    async def slow(as_: Any, place: Any, path: str, **more: Any) -> Any:
+        nonlocal reading, most
+        read.append(place)
+        reading += 1
+        most = max(most, reading)
+        await asyncio.sleep(0.01)
+        reading -= 1
+        if place == made[3]:
+            raise Unavailable("Forgejo went away")
+        return await real(as_, place, path, **more)
+
+    monkeypatch.setattr(acme.fake.content, "read_file", slow)
+
+    listed = await landing.contests(setup)
+
+    assert most == contestant_view.CONTESTS_AT_ONCE
+    assert {entry.contest for entry in listed} == {SPRING, *made} - {made[3]}
+    order = [(entry.start, entry.contest) for entry in listed]
+    assert order == sorted(order, reverse=True)
+    assert sorted(read) == sorted([SPRING, ContestId("acme/autumn"), *made])
+    unreadable = logged(caplog, "published.contest_unreadable")
+    assert [line["contest"] for line in unreadable] == [made[3]]
 
 
 async def test_settings_saved_through_the_platform_show_at_once(

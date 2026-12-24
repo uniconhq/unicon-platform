@@ -173,8 +173,8 @@ class EntryKind(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class TreeEntry:
-    """One entry of a folder. `version` is the commit that last changed a
-    file, which holds it as listed whatever the head has moved to since.
+    """One entry of a folder. `version` is the commit a file was listed
+    at, which holds it as listed whatever the head has moved to since.
     `start` is none for an upload, whose commit holds only the pointer.
     `forge` marks a file or folder forge writes itself, which a person reads
     but never changes.

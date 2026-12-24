@@ -15,8 +15,9 @@ from forge.log import get_logger
 from forge.runtime.context import Context
 from forge.services import grading, machines
 from forge.services.access import Organiser
-from forge.services.entrants import places
+from forge.services.contestants import places
 from forge.services.grading import publication_checks
+from forge.services.publications import contestant_view
 from forge.services.publications.planning import PlannedTask, published_at
 from forge.services.results import entries
 from forge.services.tasks.save.compare import Comparison, save_effect
@@ -62,7 +63,7 @@ async def publish(
 ) -> Published:
     """Tag `version` as the task's next publication. One a save row checks
     first is held back by its note until that row passes, so a save that fails
-    once it is made leaves it unchecked, never live (`entrant_view.live`).
+    once it is made leaves it unchecked, never live (`contestant_view.live`).
     """
     history = loaded.history
     if history.planned is not None:
@@ -75,6 +76,7 @@ async def publish(
         scores_only=comparison.scores_only,
     )
     publication = await ctx.adapters.workspaces.publish(task, version, note)
+    contestant_view.forget_published(ctx, task)
     # The task is held, so no other publication took the number.
     number = history.made[-1].number + 1 if history.made else 1
     checking = await publication_checks.queue_save(

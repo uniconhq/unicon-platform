@@ -372,11 +372,12 @@ class _Walk:
         missing = node.get("missing")
         taken: list[tuple[Fraction, Fraction]] = []
         blocked: _Got | None = None
+        given: list[_Got] = []
         for run in runs:
             scope = _Scope(run, missing)
             if "where" in node:
                 test = yield (node["where"], scope)
-                read = read.reading(test)
+                given.append(test)
                 if test.skip:
                     continue
                 if test.waiting or test.number is None:
@@ -387,7 +388,7 @@ class _Walk:
             number = Fraction(1)
             if "of" in form.inputs:
                 got = yield (node["of"], scope)
-                read = read.reading(got)
+                given.append(got)
                 if got.skip:
                     continue
                 if got.waiting or got.number is None:
@@ -395,6 +396,7 @@ class _Walk:
                     continue
                 number = got.number
             taken.append((self.weight(run, node.get("weights")), number))
+        read = read.reading(*given)
         if blocked is not None:
             return _Got(None, blocked.waiting).reading(read)
         if name == "count":

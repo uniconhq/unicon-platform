@@ -22,7 +22,7 @@ import { instantOf, isoOf, localOf } from '../../shared/times';
  */
 
 /** Who a leaderboard is shown to, and which rows they are given. */
-export type Who = 'organisers' | 'entrants' | 'everyone';
+export type Who = 'organisers' | 'contestants' | 'everyone';
 export type RowsKind = 'all' | 'own' | 'top';
 
 export type ColumnDraft = BuiltLine & {
@@ -240,20 +240,20 @@ export function setWho(leaderboard: LeaderboardDraft, who: Who): LeaderboardDraf
 export function audienceSentence(who: Who, rows: RowsKind, top: string): string {
   if (who === 'organisers')
     return 'Only organisers see this leaderboard, every row of it.';
-  if (who === 'entrants') {
+  if (who === 'contestants') {
     if (rows === 'own')
-      return 'Each entrant sees only their own row, with no place. Organisers always see every row, ranked.';
+      return 'Each contestant sees only their own row, with no place. Organisers always see every row, ranked.';
     if (rows === 'top')
-      return `Entrants see the top ${top} rows, and their own row when it is lower. Organisers always see every row.`;
-    return 'Entrants see every row, ranked. Organisers always see every row.';
+      return `Contestants see the top ${top} rows, and their own row when it is lower. Organisers always see every row.`;
+    return 'Contestants see every row, ranked. Organisers always see every row.';
   }
   if (rows === 'top')
-    return `Anyone sees the top ${top} rows; a signed-in entrant also sees their own row when it is lower. Organisers always see every row.`;
-  return 'Anyone, signed in or not, sees every row, ranked. Organisers always see every row.';
+    return `Everyone who can see the contest sees the top ${top} rows; a signed-in contestant also sees their own row when it is lower. Organisers always see every row.`;
+  return 'Everyone who can see the contest sees every row, ranked. Organisers always see every row.';
 }
 
 function readWho(value: unknown): Who {
-  return value === 'entrants' || value === 'everyone' || value === 'organisers'
+  return value === 'contestants' || value === 'everyone' || value === 'organisers'
     ? value
     : 'organisers';
 }
@@ -409,16 +409,16 @@ export function hourBefore(end: unknown): string {
 }
 
 /**
- * The rows one entrant would be cut to. `own` is their row with no place.
+ * The rows one contestant would be cut to. `own` is their row with no place.
  * A top count keeps the rows tied with the last of them, then their own row
  * when it was past the cut. The organisers read has every row, so the cut is applied here.
  */
 export function previewRows<
-  T extends { place: number | null; entrant: { id: string } },
->(rows: readonly T[], entrant: string, kind: RowsKind, top: number): T[] {
+  T extends { place: number | null; contestant: { id: string } },
+>(rows: readonly T[], contestant: string, kind: RowsKind, top: number): T[] {
   if (kind === 'own') {
     return rows
-      .filter((row) => row.entrant.id === entrant)
+      .filter((row) => row.contestant.id === contestant)
       .map((row) => ({ ...row, place: null }));
   }
   if (kind !== 'top' || !Number.isInteger(top) || top < 1) return [...rows];
@@ -435,8 +435,8 @@ export function previewRows<
     if (next !== undefined) kept.push(next);
     index += 1;
   }
-  if (!kept.some((row) => row.entrant.id === entrant)) {
-    const mine = rows.find((row) => row.entrant.id === entrant);
+  if (!kept.some((row) => row.contestant.id === contestant)) {
+    const mine = rows.find((row) => row.contestant.id === contestant);
     if (mine !== undefined) kept.push(mine);
   }
   return kept;

@@ -22,7 +22,7 @@ import {
   PUBLIC_API,
   TASK_API,
   taskPage,
-} from '@/test/entrant';
+} from '@/test/contestant';
 import { fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import { passTime, withFakeTimers } from '@/test/timers';
 
@@ -430,7 +430,9 @@ describe('a task page while the live stream is open and says nothing', () => {
     expect(asked.count).toBe(2);
   });
 
-  it('is read again as it falls due and as it closes', async () => {
+  it('is read again soon after it falls due and closes, not by everyone at once', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    onTestFinished(() => void vi.restoreAllMocks());
     vi.useFakeTimers({
       shouldAdvanceTime: true,
       now: Date.parse('2026-09-12T10:14:50Z'),
@@ -448,9 +450,13 @@ describe('a task page while the live stream is open and says nothing', () => {
     await waitFor(() => expect(timer).toHaveTextContent(/Due in/));
     openStream();
     expect(asked.count).toBe(1);
-    await passTime(11_000);
+    await passTime(12_000);
+    expect(asked.count).toBe(1);
+    await passTime(2_000);
     expect(asked.count).toBe(2);
-    await passTime(20_000);
+    await passTime(17_000);
+    expect(asked.count).toBe(2);
+    await passTime(2_000);
     expect(asked.count).toBe(3);
   });
 });

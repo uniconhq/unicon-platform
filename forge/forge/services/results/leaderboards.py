@@ -2,33 +2,57 @@
 for each viewer and never stored; the contest's freeze ended early; and the check
 a save of the contest's settings runs over them.
 
-What one submission gives is slow to work out, so the process keeps it, once
-for each way it is shown (`View`), beside everything it came from (`_Source`).
-A read makes every submission's `_Source` afresh and works out again only those
-whose kept one differs, so nothing is ever cleared by hand. The rest, places
-and the freeze among it, is worked out on every read, shared by those reading
-at the same moment (`Memo.together`). When what a submission gives comes to
-depend on something new, add that to `_Source`, or leaderboards go on showing
-the old value, and add a change of it to `tests/services/test_kept_results.py`,
-which compares each read with one that had nothing kept.
+The process keeps what is slow to work out beside everything it came from, and
+a read uses what is kept only while that is still the same, so nothing is ever
+cleared by hand. The rows are kept whole, once for organisers and once for
+everyone else (`_From`). When that changed, only the parts of it that did are
+worked out again: the contestants, a task's results, one submission's
+(`_Source`) and one row.
+What turns on who reads, places among it, is worked out on every read. When a
+leaderboard comes to depend on something new, add that to both, or leaderboards
+go on showing the old value, and add a change of it to
+`tests/services/test_kept_results.py`, which compares each read with one that
+had nothing kept.
 
 Organisers read every leaderboard, row and cell with no freeze; anyone else
-reads what the row's own entrant is shown now, so a leaderboard never shows more
+reads what the row's own contestant is shown now, so a leaderboard never shows more
 than the task's own page. On a frozen row, a value reading an entered mark is hidden,
-since a pick there may take another submission than the entrant's own row does.
+since a pick there may take another submission than the contestant's own row does.
 """
 
+import asyncio
 import uuid
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from fractions import Fraction
+from functools import lru_cache, partial
 from itertools import batched
-from typing import Final, NamedTuple
+from typing import Any, Final, NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    cast,
+    func,
+    inspect,
+    literal,
+    literal_column,
+    select,
+    union_all,
+)
 
-from forge.db.tables import Entrant, Grading, Submission
+from forge.db.base import Base
+from forge.db.tables import (
+    Contestant,
+    ContestantMember,
+    Entry,
+    FreezeEnd,
+    Grading,
+    Mark,
+    Release,
+    Submission,
+)
 from forge.db.tables.gradings import SAVE
 from forge.domain import release as rules
 from forge.domain import run_showing
@@ -69,7 +93,7 @@ from forge.domain.leaderboards import (
     sees,
     still_grading,
 )
-from forge.domain.names import EntrantOwner, WorkspaceOwner
+from forge.domain.names import ContestantOwner, WorkspaceOwner
 from forge.domain.registration import Status
 from forge.domain.release import Extension, due_of, reveal_of
 from forge.domain.roles import Role, contest_scope, holds
@@ -78,10 +102,10 @@ from forge.domain.sessions import Session
 from forge.domain.yaml_models import Path, Problem
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, grading, names, release
+from forge.services import contestants, grading, names, release, users
 from forge.services.grading import publication_checks
-from forge.services.publications import entrant_view, task_files, timelines
-from forge.services.publications.entrant_view import PublishedTask
+from forge.services.publications import contestant_view, task_files, timelines
+from forge.services.publications.contestant_view import PublishedTask
 from forge.services.results import entries, freeze, marks, scores
 from forge.services.results.scores import RunScored, State
 
@@ -94,7 +118,7 @@ CHECKING: Final = (
 
 @dataclass(frozen=True, slots=True)
 class Chosen:
-    """`shown`: those a cell shown to the row's own entrant counted."""
+    """`shown`: those a cell shown to the row's own contestant counted."""
 
     shown: frozenset[int] = frozenset()
 
@@ -103,21 +127,16 @@ type View = tuple[bool, bool] | None
 """What a reader is shown of a submission: everything, for an organiser (none),
 or what the task shows now by whether it has revealed and whether its results
 are released."""
-EVERY_VIEW: Final[tuple[View, ...]] = (
-    None,
-    (False, False),
-    (False, True),
-    (True, False),
-    (True, True),
-)
 
 
 class _Source(NamedTuple):
-    """All that what a submission gives was worked out from, but for what never
-    changes, such as when it was made. The last of `publications` is the live
-    one, `due` is with the entrant's extension, and `rows` are its grading and
-    score rows, each with when it last changed."""
+    """All that what a submission gives in `view` was worked out from, but for
+    what never changes, such as when it was made, and its attempt and mark. The
+    last of `publications` is the live one, `due` is with the contestant's
+    extension, and `rows` are its grading and score rows, each with when it
+    last changed."""
 
+    view: View
     publications: tuple[str, ...]
     start: datetime
     due: datetime | None
@@ -126,7 +145,10 @@ class _Source(NamedTuple):
 
 
 AT_ONCE: Final = 25
-"""How many submissions are worked out before everyone else gets a turn."""
+"""How many submissions or rows are worked out before everyone else gets a turn."""
+
+READ_AT_ONCE: Final = 100
+"""How many submissions' results are read from the database at a time."""
 
 Pick = Callable[[Sequence[Grading]], Sequence[Grading]]
 """Which of one submission's rows a side reads."""
@@ -167,27 +189,14 @@ async def own_rows(
     """With their own row alone: the contest home's standing."""
     viewer = Viewer(own=owner)
     keys = [key for key, each in settings.leaderboards.items() if sees(each, viewer)]
-    found = await read(ctx, contest, settings, keys, viewer)
-    return tuple(
-        LeaderboardView(
-            each.key,
-            each.title,
-            each.audience,
-            each.headers,
-            each.sort,
-            tuple(row for row in each.rows if row.owner == owner),
-            each.dropped,
-            each.frozen_from,
-        )
-        for each in found
-    )
+    return await read(ctx, contest, settings, keys, viewer, own_only=True)
 
 
 async def chosen(
     ctx: Context, contest: ContestId, settings: ContestDefinition, owner: WorkspaceOwner, task: str
 ) -> Chosen:
     """The task's page reads this to serve an entered mark only once a cell
-    counts it. An entrant not approved has none."""
+    counts it. A contestant not approved has none."""
     if not settings.leaderboards:
         return Chosen()
     viewer = Viewer(own=owner)
@@ -215,23 +224,42 @@ async def read(
     viewer: Viewer,
     side: Side | None = None,
     only: WorkspaceOwner | None = None,
+    own_only: bool = False,
 ) -> tuple[LeaderboardView, ...]:
-    """With `only`, that entrant's row alone. Those reading whole leaderboards
-    at one moment share the work, so this is for a unit of work that only reads.
-    """
+    """With `only`, that contestant's row alone, with no place among the
+    others; with `own_only`, the viewer's at its place. Those reading whole
+    leaderboards at one moment share the work, so this is for a unit of work
+    that only reads."""
     checked = leaderboards_of(settings)
     wanted = [key for key in settings.leaderboards if key in keys and key in checked.readable]
     if not wanted:
         return ()
     checked = checked.needed(leaderboards_read(checked, wanted))
+    tasks = await contestant_view.tasks(ctx, contest, settings)
 
-    async def work() -> _Shared:
-        return await _shared(ctx, contest, settings, checked, viewer.as_organiser, side, only)
+    async def work(came_from: _From | None = None) -> _Shared:
+        return await _shared(
+            ctx, contest, settings, checked, tasks, viewer.as_organiser, came_from, side, only
+        )
 
     if side is None and only is None:
         await ctx.let_go()
-        given = (settings, wanted, viewer.as_organiser)
-        shared = await ctx.memo.together(f"leaderboards.{contest}", given, work)
+        whose = (viewer.as_organiser, tuple(wanted))
+        published = [(each.id, each.name, each.publications) for each in tasks]
+
+        async def kept() -> _Shared:
+            shelf = ctx.memo.shelf(f"leaderboards.{contest}")
+            now = await _came_from(ctx, contest, settings, tasks)
+            whole = await _kept(shelf, WHOLE, settings, _nothing)
+            made = await _kept(whole, whose, (published, now), partial(work, now))
+            if not all(row.name for row in made.rows):
+                # A name Forgejo did not give is asked for again.
+                shelf.pop("contestants", None)
+                del whole[whose]
+            return made
+
+        given = (settings, published, whose)
+        shared = await ctx.memo.together(f"leaderboards.{contest}", given, kept)
     else:
         shared = await work()
     rows = shared.rows
@@ -252,13 +280,15 @@ async def read(
         released=shared.released,
         headers=shared.headers,
         frozen_from=shared.frozen_from,
+        own_only=own_only,
     )
 
 
 @dataclass(frozen=True, slots=True)
 class _Shared:
     """What every organiser, or everyone else, reads leaderboards from: each
-    row as anyone but its own entrant reads it, and the `results` it is from."""
+    row as anyone but its own contestant reads it, and the `results` it is
+    from."""
 
     rows: Sequence[Row]
     results: Mapping[WorkspaceOwner, Mapping[str, Sequence[Loaded]]]
@@ -268,33 +298,104 @@ class _Shared:
     frozen_from: datetime | None
 
 
+class _From(NamedTuple):
+    """All that rows are worked out from but the settings and the publications:
+    what the clock has reached, and every row of the database they read, as
+    `_rows_at` tells them, those of each task apart."""
+
+    clock: tuple[object, ...]
+    freeze_ends: object
+    contestants: tuple[object, ...]
+    tasks: Mapping[str, frozenset[object]]
+
+
+async def _came_from(
+    ctx: Context, contest: ContestId, settings: ContestDefinition, tasks: Sequence[PublishedTask]
+) -> _From:
+    every = await timelines.every_extension(ctx, contest)
+    of_contest = (
+        await ctx.db.execute(
+            select(
+                *(
+                    select(_rows_at(table)).where(table.contest_id == contest).scalar_subquery()
+                    for table in (FreezeEnd, Contestant, ContestantMember)
+                )
+            )
+        )
+    ).one()
+    ids = [task.id for task in tasks]
+    told: dict[str, list[tuple[object, object]]] = {}
+    for table, task, rows in await ctx.db.execute(
+        union_all(
+            *(
+                select(literal(table.__tablename__), table.task_id, _rows_at(table))
+                .where(table.task_id.in_(ids))
+                .group_by(table.task_id)
+                for table in (Submission, Grading, Entry, Release)
+            ),
+            select(literal(Mark.__tablename__), Submission.task_id, _rows_at(Mark))
+            .join(Submission, Submission.id == Mark.submission_id)
+            .where(Submission.task_id.in_(ids))
+            .group_by(Submission.task_id),
+        )
+    ):
+        told.setdefault(task, []).append((table, rows))
+    return _From(
+        (
+            frozen_since(settings.freeze, ctx.now, ended=False),
+            [rules.released(settings, entry.id, ctx.now) for entry in settings.tasks],
+            [ctx.now >= reveal_of(settings, entry, every) for entry in settings.tasks],
+        ),
+        of_contest[0],
+        (
+            *of_contest[1:],
+            users.forgotten(ctx),
+            ctx.now.replace(minute=0, second=0, microsecond=0),
+        ),
+        {task: frozenset(each) for task, each in told.items()},
+    )
+
+
+def _rows_at(table: type[Base]) -> ColumnElement[Any]:
+    """The rows read, each by its id and the transaction that last wrote it
+    (`xmin`)."""
+    [key] = inspect(table).primary_key
+    row = cast(key, Text) + literal_column(f"{table.__tablename__}.xmin::text")
+    return func.sum(func.hashtextextended(row, 0))
+
+
 async def _shared(
     ctx: Context,
     contest: ContestId,
     settings: ContestDefinition,
     checked: LeaderboardsCheck,
+    tasks: Sequence[PublishedTask],
     as_organiser: bool,
+    came_from: _From | None,
     side: Side | None,
     only: WorkspaceOwner | None,
 ) -> _Shared:
+    """With no `came_from`, nothing whole is kept or read from what is."""
+    shelf: dict[Any, Any] = {}
+    if came_from is not None:
+        shelf = ctx.memo.shelf(f"leaderboards.{contest}")
     read = _tasks_read(checked)
     tasks = [
         task
-        for task in await entrant_view.tasks(ctx, contest, settings)
+        for task in tasks
         if task.name in read and task.entry is not None and not rules.withdrawn(settings, task.name)
     ]
     if side is not None:
         tasks = [side.current if task.id == side.task else task for task in tasks]
-    owners = [
-        owner
-        for owner in await timelines.approved_entrants(ctx, contest)
-        if only is None or owner == only
-    ]
-    extensions = await timelines.of_owners(ctx, owners)
-    # A task reveals once it has closed for every entrant, whichever rows are
+    owners, extensions, shown = await _kept(
+        shelf,
+        "contestants",
+        came_from and came_from.contestants,
+        lambda: _contestants(ctx, contest, only),
+    )
+    # A task reveals once it has closed for every contestant, whichever rows are
     # read, so a read of one row never reveals it sooner.
-    every_entrant = await timelines.every_extension(ctx, contest)
-    shown = await names_of(ctx, owners)
+    every_contestant = await timelines.every_extension(ctx, contest)
     marked = await marks.marked_at(ctx, [task.id for task in tasks])
     since = None
     if not as_organiser:
@@ -311,13 +412,13 @@ async def _shared(
     for task in tasks:
         scoring = task.definition.scoring
         assert task.entry is not None
-        held = await entrant_view.runs_held(ctx, task)
+        held = await contestant_view.runs_held(ctx, task)
         trees[task.name] = scoring.values
         entered[task.name] = using(scoring.values, ENTERED)
-        revealed = ctx.now >= reveal_of(settings, task.entry, every_entrant)
+        revealed = ctx.now >= reveal_of(settings, task.entry, every_contestant)
         view: View = None
         if not as_organiser:
-            view = (revealed, await entrant_view.results_released(ctx, task.id))
+            view = (revealed, await contestant_view.results_released(ctx, task.id))
         # Only organisers are told a column's bounds.
         if as_organiser:
             groups = {
@@ -328,30 +429,90 @@ async def _shared(
             most[task.name] = task.definition.submissions.max
         reported[task.name] = held.self_reported
         pick = side.attempts if side is not None and side.task == task.id else None
-        found = await _results(
-            ctx,
-            contest,
-            settings,
-            task,
-            owners,
-            extensions,
-            marked,
-            view,
-            pick,
+        found = await _kept(
+            shelf,
+            ("task", task.id, as_organiser),
+            came_from
+            and (
+                came_from.contestants,
+                came_from.tasks.get(task.id),
+                task.entry,
+                task.publications,
+                settings.start,
+                view,
+            ),
+            partial(_results, ctx, contest, settings, task, owners, extensions, marked, view, pick),
         )
         for owner, listed in found.items():
             results[owner][task.name] = listed
     columns = column_bounds(settings.leaderboards, checked, bounds, most, trees)
     parts = self_reported_parts(checked, reported)
-    rows = [
-        _row(settings, checked, trees, owner, shown.get(owner, ""), results[owner], since, entered)
-        for owner in owners
-    ]
+    kept: _Rows = await _kept(
+        await _kept(shelf, WHOLE, settings, _nothing),
+        ("rows", as_organiser, checked.order),
+        (trees, since, entered),
+        _nothing,
+    )
+    row = partial(_row, settings, checked, trees, since=since, entered=entered)
+    rows = await _rows(owners, shown, results, kept, row)
     every = list(dict.fromkeys(leaderboard for leaderboard, _ in checked.order))
     # Only organisers are told a column's bounds, a literal's or a fact's too.
     told = columns if as_organiser else {}
     headers = {key: headers_of(key, settings.leaderboards[key], told, parts) for key in every}
     return _Shared(rows, results, trees, released, headers, since)
+
+
+type _Rows = dict[WorkspaceOwner, tuple[object, Row]]
+"""Each beside the name and the results it is from."""
+
+
+WHOLE: Final = "whole"
+"""The shelf's dict of rows and whole answers, empty again once the contest's
+settings change, so those of old leaderboards do not pile up."""
+
+
+async def _nothing() -> dict[Any, Any]:
+    return {}
+
+
+async def _rows(
+    owners: Sequence[WorkspaceOwner],
+    shown: Mapping[WorkspaceOwner, str],
+    results: Mapping[WorkspaceOwner, Mapping[str, Sequence[Loaded]]],
+    kept: _Rows,
+    work: Callable[[WorkspaceOwner, str, Mapping[str, Sequence[Loaded]]], Row],
+) -> list[Row]:
+    """Those of `kept` whose name and results are the same as they were."""
+    for some in batched(owners, AT_ONCE, strict=False):
+        for owner in some:
+            given = (shown.get(owner, ""), results[owner])
+            if owner not in kept or kept[owner][0] != given:
+                kept[owner] = (given, work(owner, *given))
+        await asyncio.sleep(0)
+    return [kept[owner][1] for owner in owners]
+
+
+async def _kept[T](
+    shelf: dict[Any, Any], name: object, of: object, work: Callable[[], Awaitable[T]]
+) -> T:
+    """What the shelf holds under `name`, or what `work` gives when that was
+    worked out of anything but `of`."""
+    if name not in shelf or shelf[name][0] != of:
+        shelf[name] = (of, await work())
+    made: T = shelf[name][1]
+    return made
+
+
+async def _contestants(
+    ctx: Context, contest: ContestId, only: WorkspaceOwner | None
+) -> tuple[list[WorkspaceOwner], dict[WorkspaceOwner, Extension], dict[WorkspaceOwner, str]]:
+    """Each with a row, their extension and the name shown."""
+    owners = [
+        owner
+        for owner in await timelines.approved_contestants(ctx, contest)
+        if only is None or owner == only
+    ]
+    return owners, await timelines.of_owners(ctx, owners), await names_of(ctx, owners)
 
 
 def _row(
@@ -389,7 +550,8 @@ async def _results(
     pick: Pick | None,
 ) -> dict[WorkspaceOwner, list[Loaded]]:
     """Each row's submissions to a task, oldest first. One `pick` leaves no
-    attempt of is left out, and with a `pick` nothing is kept."""
+    attempt of is left out, and with a `pick` nothing is kept. Each is kept once
+    as organisers read it and once as everyone else last did."""
     entry = task.entry
     assert entry is not None
     workspaces = {ctx.adapters.workspaces.workspace_of(contest, owner): owner for owner in owners}
@@ -406,6 +568,7 @@ async def _results(
     publications = tuple(each.id for each in task.publications)
     sources = {
         each: _Source(
+            view,
             publications,
             settings.start,
             due_of(entry, extensions[owner]),
@@ -414,15 +577,18 @@ async def _results(
         )
         for each, owner in owner_of.items()
     }
-    kept: dict[str, tuple[_Source, Mapping[View, Submitted] | None]] = (
-        ctx.memo.shelf(f"leaderboards.{task.id}") if pick is None else {}
+    # One shelf for all of the contest's tasks, as the shelf being read stays.
+    kept: dict[tuple[str, bool], tuple[_Source, Submitted | None]] = (
+        ctx.memo.shelf(f"leaderboards.{contest}") if pick is None else {}
     )
+    as_organiser = view is None
     given = {
-        each: kept[each][1]
+        each: held[1]
         for each, source in sources.items()
-        if each in kept and kept[each][0] == source
+        if (held := kept.get((each, as_organiser))) is not None and held[0] == source
     }
-    for ids in batched([each for each in sources if each not in given], AT_ONCE, strict=False):
+    again = [each for each in sources if each not in given]
+    for ids in batched(again, READ_AT_ONCE, strict=False):
         worked = await _worked(
             ctx,
             task,
@@ -430,21 +596,44 @@ async def _results(
             {each: extensions[owner_of[each]] for each in ids},
             entered,
             pick or _every,
-            EVERY_VIEW if pick is None else (view,),
+            view,
         )
         for each, results in worked.items():
-            given[each] = results
-            kept[each] = (sources[each], results)
+            given[each] = _lean(results) if results is not None else None
+            kept[each, as_organiser] = (sources[each], given[each])
     found: dict[WorkspaceOwner, list[Loaded]] = {}
     for submission in listed:
-        views = given[submission.id]
-        if views is None:
+        results = given[submission.id]
+        if results is None:
             continue
         rows = found.setdefault(owner_of[submission.id], [])
         own = {"attempt": Fraction(len(rows) + 1), "marked": Fraction(submission.id in marked)}
-        shown = replace(views[view], numbers={**views[view].numbers, **own})
-        rows.append(Loaded(submission.submitted_at, shown))
+        if any(results.numbers.get(name) != number for name, number in own.items()):
+            results = replace(results, numbers={**results.numbers, **own})
+            kept[submission.id, as_organiser] = (sources[submission.id], results)
+        rows.append(Loaded(submission.submitted_at, results))
     return found
+
+
+NO_WORDS: Final[Mapping[str, str]] = {}
+
+
+def _lean(results: Submitted) -> Submitted:
+    """The same results, sharing what most submissions have alike, as many
+    thousands are kept."""
+    return replace(
+        results,
+        waiting=_first_equal(results.waiting),
+        hidden=_first_equal(results.hidden),
+        passed=_first_equal(results.passed),
+        texts=results.texts or NO_WORDS,
+        colours=results.colours or NO_WORDS,
+    )
+
+
+@lru_cache(maxsize=1024)
+def _first_equal(names: frozenset[str]) -> frozenset[str]:
+    return names
 
 
 async def _changed(ctx: Context, task: TaskId) -> dict[str, list[tuple[uuid.UUID, datetime]]]:
@@ -472,29 +661,30 @@ async def _worked(
     extensions: Mapping[str, Extension],
     entered: Mapping[str, Mapping[str, Fraction]],
     pick: Pick,
-    views: Collection[View],
-) -> dict[str, Mapping[View, Submitted] | None]:
-    """What each submission `extensions` names gives in each of `views`, none
-    when it gives no result and none is coming. Its attempt and mark are left
-    to add, since they turn on its row's others. Whatever this reads of a
-    submission that can change must be in `_Source`."""
+    view: View,
+) -> dict[str, Submitted | None]:
+    """What each submission `extensions` names gives in `view`, none when it
+    gives no result and none is coming. Its attempt and mark are left to add,
+    since they turn on its row's others. Whatever this reads of a submission
+    that can change must be in `_Source`."""
     scoring = task.definition.scoring
     assert task.entry is not None
-    found: dict[str, Mapping[View, Submitted] | None] = dict.fromkeys(extensions)
+    found: dict[str, Submitted | None] = dict.fromkeys(extensions)
     counted: list[tuple[Submission, Grading | None]] = []
     for submission in await grading.submissions_of(ctx, Submission.id.in_(extensions)):
         attempts = pick(submission.gradings)
         if attempts and (usable := scores.usable(attempts)).state is not State.VOID:
             counted.append((submission, usable.row))
+    marks = using(scoring.values, ENTERED)
     score_rows = await scores.score_rows(ctx, [row for _, row in counted if row is not None])
-    for submission, row in counted:
+    for index, (submission, row) in enumerate(counted, start=1):
+        if index % AT_ONCE == 0:
+            await asyncio.sleep(0)
         number, extension = submission.number, extensions[submission.id]
         if row is None:
             due = due_of(task.entry, extension)
             facts = facts_of(due, settings.start, submission.submitted_at, 1)
-            found[submission.id] = {
-                view: _waiting(scoring, number, _timed(facts), view) for view in views
-            }
+            found[submission.id] = _waiting(scoring, number, _timed(facts), view)
             continue
         scored = await scores.run_scored(
             ctx,
@@ -505,12 +695,12 @@ async def _worked(
             pick(score_rows.get(row.id, [])),
             entered[submission.id],
         )
-        found[submission.id] = {
-            view: _as_organiser(number, scored)
+        passed = _passed(scored, marks)
+        found[submission.id] = (
+            _as_organiser(number, scored, passed)
             if view is None
-            else _as_shown(scoring, number, scored, view)
-            for view in views
-        }
+            else _as_shown(scoring, number, scored, view, passed)
+        )
     return found
 
 
@@ -533,7 +723,19 @@ def _waiting(
     return grading_seen(number, known, scoring.values, *listed_now(scoring, times))
 
 
-def _as_organiser(number: int, scored: RunScored) -> Submitted:
+def _passed(scored: RunScored, marks: Collection[str]) -> frozenset[str]:
+    """The values a program that did not compile left without a number, but
+    those of `marks`, which read an entered mark."""
+    if scored.whole.grading.compiled != 0:
+        return frozenset()
+    return frozenset(
+        name
+        for name, outcome in scored.whole.outcomes.items()
+        if outcome.missing and name not in marks
+    )
+
+
+def _as_organiser(number: int, scored: RunScored, passed: frozenset[str]) -> Submitted:
     worked = scored.whole
     waits = {name for name, outcome in worked.outcomes.items() if outcome.waiting}
     if worked.grading.compiled is None:
@@ -559,6 +761,7 @@ def _as_organiser(number: int, scored: RunScored) -> Submitted:
         colours={
             name: look["outcome"]["colour"] for name, look in looks.items() if "outcome" in look
         },
+        passed=passed,
     )
 
 
@@ -567,6 +770,7 @@ def _as_shown(
     number: int,
     scored: RunScored,
     view: tuple[bool, bool],
+    passed: frozenset[str],
 ) -> Submitted:
     """For anyone but organisers. A value reading a mark by `show` alone is shown,
     since a cell reading one counted its submission."""
@@ -590,6 +794,7 @@ def _as_shown(
         shown.compiled,
         scoring.values,
         *listed_now(scoring, times),
+        passed,
     )
 
 
@@ -631,7 +836,9 @@ async def _scored(
     found: dict[str, Scored] = {}
     for name in sorted(read):
         task = ids.get(name)
-        current = await entrant_view.task(ctx, task, settings, name) if task is not None else None
+        current = (
+            await contestant_view.task(ctx, task, settings, name) if task is not None else None
+        )
         if current is None:
             continue
         found[name] = Scored(current.definition.scoring.values)
@@ -654,7 +861,7 @@ async def _checking(
             made = await ctx.adapters.workspaces.list_publications(task)
         except NotFound:
             continue
-        live = {each.id for each in await entrant_view.live(ctx, task, made)}
+        live = {each.id for each in await contestant_view.live(ctx, task, made)}
         if (
             not made
             or made[-1].id in live
@@ -689,7 +896,7 @@ async def _held_marks(
         if most <= allowed:
             continue
         held = (
-            f"{rows} {'entrant has' if rows == 1 else 'entrants have'} marked {most} "
+            f"{rows} {'contestant has' if rows == 1 else 'contestants have'} marked {most} "
             f"submissions on {entry.id}"
         )
         path: Path = ("tasks", index, "marks") if entry.marks is not None else ("tasks", index)
@@ -703,33 +910,37 @@ async def _reader(
     """`NotFound` for a contest they may not see, and no leaderboard for
     someone waiting for approval in a hidden one.
     """
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     if session is None:
         if not rules.leaderboards_visible_to(
             settings, has_session=False, approved=False, is_organiser=False
         ):
-            raise NotFound(entrant_view.NO_SUCH_CONTEST)
+            raise NotFound(contestant_view.NO_SUCH_CONTEST)
         return settings, Viewer()
     person = await release.reader(ctx, session, contest)
-    approved = person.entrant is not None and person.entrant.status == Status.APPROVED
+    approved = person.contestant is not None and person.contestant.status == Status.APPROVED
     if not release.sees_leaderboards(settings, person):
         if not release.sees(settings, person):
-            raise NotFound(entrant_view.NO_SUCH_CONTEST)
+            raise NotFound(contestant_view.NO_SUCH_CONTEST)
         return settings.model_copy(update={"leaderboards": {}}), Viewer()
     if holds(person.grants, contest_scope(contest), Role.OBSERVER):
         return settings, ORGANISER
     if approved:
-        assert person.entrant is not None
-        return settings, Viewer(own=EntrantOwner(person.entrant.id))
+        assert person.contestant is not None
+        return settings, Viewer(own=ContestantOwner(person.contestant.id))
     return settings, Viewer()
 
 
 async def names_of(ctx: Context, owners: Sequence[WorkspaceOwner]) -> dict[WorkspaceOwner, str]:
     """A username Forgejo does not give is left empty."""
-    ids = sorted({owner.entrant_id for owner in owners})
-    rows = (await ctx.db.scalars(select(Entrant).where(Entrant.id.in_(ids)))).all() if ids else []
-    shown = await entrants.display_names(ctx, rows)
-    return {EntrantOwner(entrant): name for entrant, name in shown.items()}
+    ids = sorted({owner.contestant_id for owner in owners})
+    rows = (
+        (await ctx.db.scalars(select(Contestant).where(Contestant.id.in_(ids)))).all()
+        if ids
+        else []
+    )
+    shown = await contestants.display_names(ctx, rows)
+    return {ContestantOwner(contestant): name for contestant, name in shown.items()}
 
 
 def regrade_picks(regrade: uuid.UUID, started_at: datetime) -> tuple[Pick, Pick]:

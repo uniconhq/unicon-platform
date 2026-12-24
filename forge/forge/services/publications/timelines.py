@@ -1,10 +1,10 @@
-"""A task's timeline against what entrants did: each one's extension, when a task
+"""A task's timeline against what contestants did: each one's extension, when a task
 reveals, and the checks that keep a contest save or an extension change from
 moving a timeline behind a submission already made.
 
-An entrant's extension moves its due and close on the tasks it names, and
-so those tasks' reveal for everyone; only approved entrants' extensions are in
-force.
+A contestant's extension moves its due and close on the tasks it names, and
+so those tasks' reveal for everyone; only approved contestants' extensions are
+in force.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -14,24 +14,30 @@ from typing import Literal
 
 from sqlalchemy import select
 
-from forge.db.tables import Entrant, Submission
+from forge.db.tables import Contestant, Submission
 from forge.db.tables.releases import RELEASED, Release
-from forge.domain.definitions import ContestDefinition, ContestTask, State, letters
+from forge.domain.definitions import (
+    ContestDefinition,
+    ContestTask,
+    ContestVisibility,
+    State,
+    letters,
+)
 from forge.domain.errors import ConfirmationRequired, InvalidExtension, NotFound
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId, WorkspaceId
-from forge.domain.names import EntrantOwner, WorkspaceOwner
+from forge.domain.names import ContestantOwner, WorkspaceOwner
 from forge.domain.registration import Status
 from forge.domain.release import Extension, close_of, due_of, in_words, reached, reveal_of
 from forge.domain.roles import contest_id_of, task_scope
 from forge.domain.yaml_models import Path, Problem
 from forge.runtime.context import Context
 from forge.services import locks, names
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 
 async def released_periods(ctx: Context, task: TaskId) -> list[tuple[datetime, datetime | None]]:
-    """Every interval when entrants could see released results, including
+    """Every interval when contestants could see released results, including
     releases taken back since. Callers hold the task against release changes.
     """
     rows = list(
@@ -63,44 +69,44 @@ def extension_of(length_seconds: int, tasks: Sequence[str] | None) -> Extension:
     )
 
 
-def of_entrant(row: Entrant | None) -> Extension:
+def of_contestant(row: Contestant | None) -> Extension:
     if row is None:
         return Extension()
     return extension_of(row.time_extension_seconds, row.extension_tasks)
 
 
 async def of_owner(ctx: Context, owner: WorkspaceOwner) -> Extension:
-    return of_entrant(await ctx.db.get(Entrant, owner.entrant_id))
+    return of_contestant(await ctx.db.get(Contestant, owner.contestant_id))
 
 
 async def of_owners(
     ctx: Context, owners: Collection[WorkspaceOwner]
 ) -> dict[WorkspaceOwner, Extension]:
     found: dict[WorkspaceOwner, Extension] = {owner: Extension() for owner in owners}
-    ids = sorted(owner.entrant_id for owner in owners)
+    ids = sorted(owner.contestant_id for owner in owners)
     if ids:
-        for row in await ctx.db.scalars(select(Entrant).where(Entrant.id.in_(ids))):
-            found[EntrantOwner(row.id)] = of_entrant(row)
+        for row in await ctx.db.scalars(select(Contestant).where(Contestant.id.in_(ids))):
+            found[ContestantOwner(row.id)] = of_contestant(row)
     return found
 
 
-async def approved_entrants(ctx: Context, contest: ContestId) -> list[WorkspaceOwner]:
+async def approved_contestants(ctx: Context, contest: ContestId) -> list[WorkspaceOwner]:
     """The earliest registered first."""
     found = await ctx.db.scalars(
-        select(Entrant.id)
-        .where(Entrant.contest_id == contest, Entrant.status == Status.APPROVED)
-        .order_by(Entrant.registered_at, Entrant.id)
+        select(Contestant.id)
+        .where(Contestant.contest_id == contest, Contestant.status == Status.APPROVED)
+        .order_by(Contestant.registered_at, Contestant.id)
     )
-    return [EntrantOwner(entrant) for entrant in found]
+    return [ContestantOwner(contestant) for contestant in found]
 
 
 async def every_extension(ctx: Context, contest: ContestId) -> list[Extension]:
-    """A removed or rejected entrant's extension moves nothing."""
+    """A removed or rejected contestant's extension moves nothing."""
     found = await ctx.db.execute(
-        select(Entrant.time_extension_seconds, Entrant.extension_tasks).where(
-            Entrant.contest_id == contest,
-            Entrant.status == Status.APPROVED,
-            Entrant.time_extension_seconds > 0,
+        select(Contestant.time_extension_seconds, Contestant.extension_tasks).where(
+            Contestant.contest_id == contest,
+            Contestant.status == Status.APPROVED,
+            Contestant.time_extension_seconds > 0,
         )
     )
     return [extension_of(seconds, tasks) for seconds, tasks in found]
@@ -109,7 +115,7 @@ async def every_extension(ctx: Context, contest: ContestId) -> list[Extension]:
 async def reveal(
     ctx: Context, contest: ContestId, settings: ContestDefinition, task: str
 ) -> datetime | None:
-    """When the task has closed for every entrant; none when the contest does
+    """When the task has closed for every contestant; none when the contest does
     not list it.
     """
     entry = settings.entry(task)
@@ -119,7 +125,7 @@ async def reveal(
 
 
 async def revealed(
-    ctx: Context, settings: ContestDefinition, published: entrant_view.PublishedTask
+    ctx: Context, settings: ContestDefinition, published: contestant_view.PublishedTask
 ) -> bool:
     """Whether what `show` lists `after_deadline` is shown now."""
     when = await reveal(ctx, contest_id_of(task_scope(published.id)), settings, published.name)
@@ -184,6 +190,10 @@ async def check_contest(
         return ContestCheck(problems)
     if _drafted_after_start(before, after, ctx.now):
         problems.append(Problem(path=("state",), message=STARTED_STAYS_OPEN))
+    if (before.state, after.state) == (State.DRAFT, State.ARCHIVED) and (
+        after.visibility is not ContestVisibility.HIDDEN
+    ):
+        problems.append(Problem(path=("visibility",), message=DRAFT_ARCHIVED_HIDDEN))
     problems += _sizes_moved(before, after, ctx.now)
     made = await submissions(ctx, tasks)
     extensions = await every_extension(ctx, contest)
@@ -218,8 +228,8 @@ async def check_contest(
             and (since := await _released_held(ctx, task)) is not None
         ):
             hiding.append(
-                f"{entry.id}'s results were shown to entrants since {in_words(since)}. "
-                "They may have seen or kept them; a later closing time would let entrants "
+                f"{entry.id}'s results were shown to contestants since {in_words(since)}. "
+                "They may have seen or kept them; a later closing time would let contestants "
                 "submit knowing them."
             )
     return ContestCheck(problems, tuple(hiding))
@@ -256,12 +266,12 @@ class Blocker:
 
 
 NO_TASKS = Blocker(
-    "The contest has no tasks yet, so entrants would find nothing in it. Add one from its "
+    "The contest has no tasks yet, so contestants would find nothing in it. Add one from its "
     "Tasks card.",
     card="tasks",
 )
 ALL_WITHDRAWN = Blocker(
-    "Every task of the contest is withdrawn, so entrants would see none. Put one back, or add "
+    "Every task of the contest is withdrawn, so contestants would see none. Put one back, or add "
     "another, from its Tasks card.",
     card="tasks",
 )
@@ -291,7 +301,7 @@ async def _blockers(
     tasks: Mapping[str, TaskId],
 ) -> list[Blocker]:
     """What must be mended to open, beyond listing only tasks it has. An
-    archived contest opens again after its end, as one entrants took part in.
+    archived contest opens again after its end, as one contestants took part in.
     """
     found: list[Blocker] = []
     if settings.end <= ctx.now and (before is None or before.state is State.DRAFT):
@@ -344,12 +354,14 @@ async def _not_ready(
             continue
         named = f"{letters(index)} · {entry.id}"
         try:
-            made = await entrant_view.live(ctx, task)
+            made = await contestant_view.live(ctx, task)
         except NotFound:
             made = []
         if not made:
             found.append((path, Blocker(f"{named}: it is not published yet.", task=entry.id)))
-        elif not await entrant_view.statement_written_at(ctx, task, made[-1].version, made[-1].id):
+        elif not await contestant_view.statement_written_at(
+            ctx, task, made[-1].version, made[-1].id
+        ):
             found.append(
                 (
                     path,
@@ -365,15 +377,21 @@ async def _not_ready(
 
 STARTED_STAYS_OPEN = (
     "The contest has started, so it can no longer go back to draft: that would hide "
-    "the work entrants have done in it. Archive it instead to close it."
+    "the work contestants have done in it. Archive it instead to close it."
+)
+
+DRAFT_ARCHIVED_HIDDEN = (
+    "Only its organisers see a draft, but an archived contest shows its leaderboards to whoever "
+    "could see the contest. To archive this draft, let only its contestants and organisers see "
+    "it (hidden)."
 )
 
 
 def _drafted_after_start(
     before: ContestDefinition, after: ContestDefinition, now: datetime
 ) -> bool:
-    """From the start on, entrants have work that a draft would hide.
-    Entrants of an archived contest still read it, so going through
+    """From the start on, contestants have work that a draft would hide.
+    Contestants of an archived contest still read it, so going through
     `archived` hides their work all the same.
     """
     return before.state is not State.DRAFT and before.start <= now and after.state is State.DRAFT
@@ -383,16 +401,16 @@ def _sizes_moved(
     before: ContestDefinition, after: ContestDefinition, now: datetime
 ) -> list[Problem]:
     """Once started, a team's roster is locked, so it could not mend a
-    change of `entrants` that shuts it out.
+    change of `contestants` that shuts it out.
     """
     if before.state is State.DRAFT or before.start > now:
         return []
-    old, new = before.entrants, after.entrants
+    old, new = before.contestants, after.contestants
     problems: list[Problem] = []
     if (old.most == 1) != (new.most == 1):
         problems.append(
             Problem(
-                path=("entrants", "most"),
+                path=("contestants", "most"),
                 message="The contest has started, so it can no longer change between everyone "
                 "entering alone and entering in teams.",
             )
@@ -400,7 +418,7 @@ def _sizes_moved(
     elif new.most < old.most:
         problems.append(
             Problem(
-                path=("entrants", "most"),
+                path=("contestants", "most"),
                 message=f"The contest has started, so a team can no longer be made smaller than "
                 f"{old.most} people: teams that have more would be shut out.",
             )
@@ -408,7 +426,7 @@ def _sizes_moved(
     if new.fewest > old.fewest:
         problems.append(
             Problem(
-                path=("entrants", "fewest"),
+                path=("contestants", "fewest"),
                 message=f"The contest has started, so a team can no longer need more than "
                 f"{old.fewest} {'person' if old.fewest == 1 else 'people'}: teams that have "
                 "fewer could not submit, and can no longer add anyone.",
@@ -436,13 +454,13 @@ def _dropped(
             )
         return (
             f"{entry.id} has {count}, so it cannot be removed from the contest. Withdraw it "
-            "instead: entrants no longer see it and no leaderboard counts it, and its "
+            "instead: contestants no longer see it and no leaderboard counts it, and its "
             "submissions are kept."
         )
     if reached(before, entry.id, now):
         opened = before.release_of(entry)
         return (
-            f"{entry.id} was released on {in_words(opened)}, so entrants have seen it. Remove "
+            f"{entry.id} was released on {in_words(opened)}, so contestants have seen it. Remove "
             "it from the contest's Tasks card instead, which deletes the task too."
         )
     if at_forgejo:
@@ -463,7 +481,7 @@ def _moved(
     now: datetime,
     hiding: list[str],
 ) -> list[tuple[str, str]]:
-    """How one task's entry moved against what entrants did. A time the entry
+    """How one task's entry moved against what contestants did. A time the entry
     leaves out is the contest's, and a problem with it is said at that key,
     never at one the entry does not write.
     """
@@ -475,7 +493,7 @@ def _moved(
     old_release, new_release = before.release_of(old), after.release_of(new)
     if opened and new_release > old_release:
         hiding.append(
-            f"{task} was shown to entrants since {in_words(old_release)}. "
+            f"{task} was shown to contestants since {in_words(old_release)}. "
             "They may have seen or kept it; a later release time would hide it again."
         )
     for submission in made:
@@ -495,7 +513,7 @@ def _moved(
             )
             break
     for submission in made:
-        if submission.at >= close_of(after, new, submission.extension):
+        if submission.at > close_of(after, new, submission.extension):
             found.append(
                 (
                     closes_key,
@@ -507,8 +525,8 @@ def _moved(
     revealed = reveal_of(before, old, extensions)
     if opened and revealed <= now and after.closes_of(new) > before.closes_of(old):
         hiding.append(
-            f"{task}'s hidden results were shown to entrants since {in_words(revealed)}. "
-            "They may have seen or kept them; a later closing time would let entrants "
+            f"{task}'s hidden results were shown to contestants since {in_words(revealed)}. "
+            "They may have seen or kept them; a later closing time would let contestants "
             "submit knowing them."
         )
     return found
@@ -525,8 +543,8 @@ async def refuse_extension(
     confirm: bool = False,
 ) -> None:
     """`InvalidExtension` when the change would leave a submission after the
-    due or the close it was made before. Letting an entrant submit after seeing
-    hidden results asks with `ConfirmationRequired`, even after a release
+    due or the close it was made before. Letting a contestant submit after
+    seeing hidden results asks with `ConfirmationRequired`, even after a release
     was taken back.
     """
     listed = await names.named(ctx, await ctx.adapters.content.list_tasks(PLATFORM, contest))
@@ -540,7 +558,7 @@ async def refuse_extension(
             if revealed <= ctx.now and close_of(settings, entry, after) > ctx.now:
                 hiding.append(
                     f"{entry.id}'s hidden results were shown since {in_words(revealed)}. "
-                    "Entrants may have seen or kept them; extra time would let this entrant "
+                    "Contestants may have seen or kept them; extra time would let this contestant "
                     "submit knowing them."
                 )
             task = tasks.get(entry.id)
@@ -551,7 +569,7 @@ async def refuse_extension(
             ):
                 hiding.append(
                     f"{entry.id}'s results were shown since {in_words(since)}. "
-                    "Entrants may have seen or kept them; extra time would let this entrant "
+                    "Contestants may have seen or kept them; extra time would let this contestant "
                     "submit knowing them."
                 )
         for number, at in own.get(entry.id, []):
@@ -562,15 +580,15 @@ async def refuse_extension(
                     f"{entry.id}'s {made.said()} was on time, and less extra time would make "
                     "it late."
                 )
-            if at >= close_of(settings, entry, after):
+            if at > close_of(settings, entry, after):
                 raise InvalidExtension(
                     f"{entry.id}'s {made.said()} would then be after the task closed for this "
-                    "entrant."
+                    "contestant."
                 )
 
     if hiding and not confirm:
         raise ConfirmationRequired(
-            "This extension lets an entrant submit after seeing hidden results. Save it?",
+            "This extension lets a contestant submit after seeing hidden results. Save it?",
             hiding=tuple(hiding),
         )
 

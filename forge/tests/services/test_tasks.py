@@ -3,6 +3,7 @@ answers: the place with the starter files, its roles, and its entry in
 `contest.yaml`; a step that fails undoes what the earlier steps made.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -105,6 +106,25 @@ async def test_each_new_task_goes_at_the_end_of_the_list_and_a_listed_one_is_lef
         ("power", None, None),
     ]
     assert [contest.label_of(name) for name in ("product", "sum", "power")] == ["A", "B", "C"]
+
+
+async def test_tasks_made_at_the_same_moment_in_one_contest_are_all_listed(
+    setup: Setup, acme: Acme, spring: ContestId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = acme.fake.content.read_file
+
+    async def slow(*given: Any, **more: Any) -> Any:
+        found = await real(*given, **more)
+        await asyncio.sleep(0.02)
+        return found
+
+    monkeypatch.setattr(acme.fake.content, "read_file", slow)
+    made = [f"task-{number}" for number in range(8)]
+
+    await asyncio.gather(*(tasks.create(setup, acme.ada, spring, name) for name in made))
+
+    settings = parse_contest((await real(PLATFORM, spring, "contest.yaml")).content)
+    assert {entry.id for entry in settings.tasks} >= {*made}
 
 
 async def test_a_task_made_in_a_published_contest_opens_and_closes_at_its_end(
@@ -360,7 +380,7 @@ async def test_a_task_says_whether_its_published_statement_is_written_and_its_he
     after = await tasks.state(setup, acme.ada, sum_task)
     assert (after.statement_written, after.head_statement_written) == (False, False)
     # A placeholder written over the starter's, spaced otherwise, is still it.
-    assert statement_written(b"\nWrite the statement entrants read here.  \r\n") is False
+    assert statement_written(b"\nWrite the statement contestants read here.  \r\n") is False
     assert statement_written(None) is False
     assert statement_written(STARTER_STATEMENT + b"Add two numbers.\n") is True
 
@@ -401,7 +421,7 @@ async def test_what_a_task_misses_is_its_statement_and_each_part_its_save_refuse
     assert ready.missing == ()
 
 
-async def test_each_task_stands_with_the_marks_an_entrant_may_make_as_the_marking_allows(
+async def test_each_task_stands_with_the_marks_a_contestant_may_make_as_the_marking_allows(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     max_task = await make_task(setup, acme, "max")

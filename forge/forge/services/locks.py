@@ -17,6 +17,7 @@ class Lock(IntEnum):
     ROLES = 0x524F4C45
     RULES = 0x52554C45
     TASK = 0x5441534B
+    NEW_TASKS = 0x4E544153
     SUBMITS = 0x5355424D
     PLACES = 0x504C4143
     PEOPLE = 0x50504C45
@@ -40,7 +41,7 @@ async def hold(ctx: Context, lock: Lock, which: str, *, shared: bool = False) ->
 async def hold_rules(ctx: Context, contest: ContestId, *, shared: bool = False) -> None:
     """Held alone by a save of the settings or of a task, so the checks each
     makes against the other read what the other left; shared by a change to
-    an entrant's marks, so a count of marks is not passed by a mark in flight.
+    a contestant's marks, so a count of marks is not passed by a mark in flight.
     """
     await hold(ctx, Lock.RULES, contest, shared=shared)
 
@@ -54,6 +55,16 @@ async def hold_task(ctx: Context, task: TaskId, *, shared: bool = False) -> None
     a save leaves. Taken before any lock on a grading's row.
     """
     await hold(ctx, Lock.TASK, task, shared=shared)
+
+
+async def hold_task_now(ctx: Context, task: TaskId) -> bool:
+    """`hold_task`, shared, or false at once while another holds it alone or
+    waits to."""
+    taken = await ctx.db.scalar(
+        text("SELECT pg_try_advisory_xact_lock_shared(:lock, hashtext(:which))"),
+        {"lock": int(Lock.TASK), "which": task},
+    )
+    return bool(taken)
 
 
 async def hold_submits(ctx: Context, workspace: WorkspaceId, task: TaskId) -> None:

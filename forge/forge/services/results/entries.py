@@ -2,7 +2,7 @@
 
 Each entry is one `entries` row, never changed or deleted, so who changed a
 mark stays known. A regrade never touches an entry: a mark is the
-submission's, not its grading's. A mark reaches an entrant only once a
+submission's, not its grading's. A mark reaches a contestant only once a
 leaderboard cell shown to them counted the submission, so it never tells which
 submission a hidden cell chose; entering one nudges nobody for the same reason.
 """
@@ -30,7 +30,7 @@ from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import grading
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -67,8 +67,8 @@ async def enter(
     it is already the one sent.
     """
     require(organiser, task_scope(task), Role.MANAGER)
-    settings = await entrant_view.contest(ctx, contest_id_of(task_scope(task)))
-    current = await entrant_view.task(ctx, task, settings)
+    settings = await contestant_view.contest(ctx, contest_id_of(task_scope(task)))
+    current = await contestant_view.task(ctx, task, settings)
     if current is None:
         raise NotFound(grading.NO_SUCH_SUBMISSION)
     bounds = entered_bounds(current.definition).get(value)
@@ -129,6 +129,11 @@ async def entered_of(ctx: Context, task: TaskId, submission: str) -> dict[str, F
     return (await entered_for(ctx, task, [submission]))[submission]
 
 
+MOST_NAMED = 100
+"""For more submissions every mark of the task is read, as naming thousands in
+a query takes longer."""
+
+
 async def entered_for(
     ctx: Context, task: TaskId, submissions: Iterable[str]
 ) -> dict[str, dict[str, Fraction]]:
@@ -136,15 +141,12 @@ async def entered_for(
     found: dict[str, dict[str, Fraction]] = {submission: {} for submission in wanted}
     if not wanted:
         return found
-    rows = await ctx.db.execute(
-        select(Entry.submission_id, Entry.value, Entry.mark)
-        .where(
-            Entry.task_id == task,
-            or_(Entry.submission_id.in_(wanted), Entry.submission_id.is_(None)),
-        )
-        .order_by(Entry.seq)
-    )
-    for submission, value, mark in rows:
+    asked = select(Entry.submission_id, Entry.value, Entry.mark).where(Entry.task_id == task)
+    if len(wanted) <= MOST_NAMED:
+        asked = asked.where(or_(Entry.submission_id.in_(wanted), Entry.submission_id.is_(None)))
+    for submission, value, mark in await ctx.db.execute(asked.order_by(Entry.seq)):
+        if submission is not None and submission not in found:
+            continue
         marks = [found[submission]] if submission is not None else list(found.values())
         if mark is None:
             # A start: the value was given its `entered` block again.

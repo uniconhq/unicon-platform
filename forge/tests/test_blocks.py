@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from forge.domain import exact_json
+from forge.domain.blocks import numbers
 from forge.domain.blocks.bounds import value_bounds
 from forge.domain.blocks.catalogue import CATALOGUE, Kind, Scope
 from forge.domain.blocks.check import (
@@ -134,6 +135,20 @@ def test_numbers_are_exact_and_written_as_decimals() -> None:
     assert written(Fraction(100)) == "100"
     assert written(Fraction(1, 3)) == "0." + "3" * 30
     assert decimal_of(Fraction(2, 3)) == Decimal("0." + "6" * 29 + "7")
+
+
+def test_a_number_is_turned_into_text_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    turned: list[Fraction] = []
+
+    def counted(number: Fraction) -> Decimal:
+        turned.append(number)
+        return decimal_of(number)
+
+    monkeypatch.setattr(numbers, "decimal_of", counted)
+    number = Fraction(987654321, 1000)
+
+    assert [written(number), written(Fraction(number))] == ["987654.321", "987654.321"]
+    assert turned == [number]
 
 
 RUNS = [run("r1", score=1, time_ms=30), run("r2", score=Decimal("0.5"), time_ms=50)]

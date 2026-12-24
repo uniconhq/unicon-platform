@@ -82,11 +82,15 @@ async def _read(ctx: Context, task: TaskId, files: FileSet) -> ReadTask:
 
 
 async def definition_at(ctx: Context, task: TaskId, at: VersionId) -> TaskDefinition | None:
-    """None for a draft's settings that do not check."""
-    try:
-        return task_of((await read_at(ctx, task, at)).request)
-    except InvalidDefinition:
-        return None
+    """None for a draft's settings that do not check. Kept, as `read_at`'s are."""
+
+    async def read() -> TaskDefinition | None:
+        try:
+            return task_of((await read_at(ctx, task, at)).request)
+        except InvalidDefinition:
+            return None
+
+    return await ctx.memo.remembered(f"task_files.definition.{task}.{at}", KEPT, read)
 
 
 @dataclass(frozen=True, slots=True)

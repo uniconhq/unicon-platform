@@ -13,6 +13,8 @@ dependencies = [
     "psycopg[binary]>=3.3.5",
     "alembic>=1.20.0",
     "httpx>=0.28.1",
+    # httpcore looks for it at every request, and longer when it is not there.
+    "sniffio>=1.3",
     "uv>=0.11.28",
     "packaging>=26.0",
     "cryptography>=50.0.1",
@@ -102,7 +104,7 @@ module = [
     "forge.domain.run_plan",
     "forge.domain.run_task",
     "forge.port",
-    "forge.services.entrants",
+    "forge.services.contestants",
     "forge.services.grading",
     "forge.services.submissions",
     "forge.services.tasks",
@@ -209,7 +211,7 @@ name = "Services import each other in no new ring"
 type = "acyclic_siblings"
 ancestors = ["forge.services"]
 ignore_imports = [
-  "forge.services.invites -> forge.services.entrants",
+  "forge.services.invites -> forge.services.contestants",
   # A new grading is started, a refused start ends it, and an end may add the
   # next attempt. Closed by the one import made where it is used.
   "forge.services.grading.attempts -> forge.services.grading.starting",

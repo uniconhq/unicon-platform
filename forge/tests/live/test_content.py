@@ -12,8 +12,9 @@ import httpx
 import pytest
 
 from forge.adapters.git.forgejo import ForgejoGitHost
+from forge.domain.content import EntryKind, TreeEntry
 from forge.domain.definitions import starter_contest
-from forge.domain.errors import Conflict, Rejected
+from forge.domain.errors import Conflict, NotFound, Rejected
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import ContestId, OrgId, TaskId
 from forge.domain.publication_record import write_note
@@ -307,6 +308,31 @@ async def test_a_save_is_one_commit_of_the_persons_and_a_publication_tags_it(
     assert tags["published/1"]["message"].strip() == write_note(False, ()).strip()
     old = await git_host.content.read_file(as_manager, task, "task.yaml", at=head.version)
     assert old.content.startswith(b"name: Sum\n")
+
+
+async def test_a_folder_is_listed_with_the_version_that_holds_each_file(
+    git_host: ForgejoGitHost, org: str
+) -> None:
+    task = TaskId(f"{org}/spring/sum")
+    await git_host.content.save_files(
+        PLATFORM,
+        task,
+        {"notes/a b.in": b"1\n", "notes/more/c.in": b"22\n"},
+        expected={},
+        message="Add notes",
+    )
+
+    file, folder = await git_host.content.list_tree(PLATFORM, task, "notes")
+
+    assert (file.path, file.kind, file.size) == ("notes/a b.in", EntryKind.FILE, 2)
+    held = await git_host.content.read_file(PLATFORM, task, file.path, at=file.version)
+    assert (held.content, held.token) == (b"1\n", file.token)
+    assert folder == TreeEntry("notes/more", EntryKind.DIRECTORY)
+    (deeper,) = await git_host.content.list_tree(PLATFORM, task, folder.path)
+    assert (deeper.path, deeper.size) == ("notes/more/c.in", 3)
+    for path in ("nope", "notes/nope", file.path):
+        with pytest.raises(NotFound):
+            await git_host.content.list_tree(PLATFORM, task, path)
 
 
 async def test_a_tasks_list_of_large_files_comes_out_before_its_files_and_back_after(

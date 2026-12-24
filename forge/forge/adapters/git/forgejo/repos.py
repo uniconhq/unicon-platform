@@ -9,7 +9,7 @@ made by the platform account, under an org it owns or, through the
 administrator's endpoint, under the person who asked for it, who owns it
 from then on. What goes into it is written as the caller the service
 names: the platform, with the person who saved as author, for a contest's,
-a task's and a workflow's files, and the entrant for a submission. What
+a task's and a workflow's files, and the contestant for a submission. What
 needs a repository admin, the protection, the mark, the CI's switch and
 collaborators, is done as the platform too, since no organiser's team is
 one.
@@ -25,6 +25,7 @@ from forge.adapters.forgejo_http import Http
 from forge.adapters.http import (
     MAX_PAGES,
     PAGE_SIZE,
+    commit_timeout,
     file_path,
     json_of,
     list_of,
@@ -116,7 +117,7 @@ class Repos:
         are written into it; one with commits is `Conflict`. The first commit
         is made only while there is none, so of two makers of one name at
         once exactly one fills it and the other is `Conflict`. Two makers at
-        the same moment, as an entrant's first upload and the place made
+        the same moment, as a contestant's first upload and the place made
         ahead for them, can have the loser answered with a 500 rather than
         the refusal, before the winner's repository can be read. When the
         answer says the repository's files or its name already exist, it is looked for
@@ -173,17 +174,14 @@ class Repos:
             {"operation": "create", "path": path, "content": _encoded(content)}
             for path, content in sorted(files.items())
         ]
-        await self._http.call(
+        await self._commit(
             as_,
-            "POST",
-            f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents",
-            json={
-                "branch": DEFAULT_BRANCH,
-                "new_branch": DEFAULT_BRANCH,
-                "message": CREATE_MESSAGE,
-                "files": operations,
-                **_identity(author, self._no_reply),
-            },
+            owner,
+            name,
+            operations,
+            message=CREATE_MESSAGE,
+            new_branch=DEFAULT_BRANCH,
+            **_identity(author, self._no_reply),
         )
 
     async def delete(self, owner: str, name: str) -> None:
@@ -206,7 +204,7 @@ class Repos:
         Forgejo has no switch for force-pushes: a protected branch refuses
         them all. Forgejo refuses a second protection of the rule, so one
         another maker put there meanwhile counts as there, and is read as one
-        found. Two made at the same moment, as an entrant's first upload and
+        found. Two made at the same moment, as a contestant's first upload and
         the place made ahead for them, can have the loser answered with a 500
         rather than the refusal; it is read again too, and the failure stands
         only when there is still none.
@@ -317,11 +315,25 @@ class Repos:
             }
             for path, content in sorted(files.items())
         )
+        return await self._commit(as_, owner, name, operations, message=message, **first)
+
+    async def _commit(
+        self,
+        as_: Identity,
+        owner: str,
+        name: str,
+        operations: Sequence[Mapping[str, str]],
+        **about: Any,
+    ) -> VersionId:
+        """One commit on the default branch. Forgejo works through its files
+        one at a time, so it is given longer the more there are.
+        """
         written = await self._http.call(
             as_,
             "POST",
             f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents",
-            json={"branch": DEFAULT_BRANCH, **first, "message": message, "files": operations},
+            json={"branch": DEFAULT_BRANCH, "files": operations, **about},
+            wait=commit_timeout(len(operations)),
         )
         return VersionId(str(json_of(written)["commit"]["sha"]))
 
@@ -379,18 +391,9 @@ class Repos:
                 operations.insert(0, old)
             if listing["operation"] != "delete":
                 operations.append(listing)
-        written = await self._http.call(
-            as_,
-            "POST",
-            f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents",
-            json={
-                "branch": DEFAULT_BRANCH,
-                "message": message,
-                "files": operations,
-                **_identity(author, self._no_reply),
-            },
+        return await self._commit(
+            as_, owner, name, operations, message=message, **_identity(author, self._no_reply)
         )
-        return VersionId(str(json_of(written)["commit"]["sha"]))
 
     async def file_set(
         self, as_: Identity, owner: str, name: str, at: str | None, *, links: bool = True
@@ -529,25 +532,28 @@ class Repos:
     async def tree(
         self, as_: Identity, owner: str, name: str, path: str = ""
     ) -> tuple[TreeEntry, ...]:
-        entries: object = (
-            await self._http.call(
-                as_,
-                "GET",
-                f"/api/v1/repos/{segment(owner)}/{segment(name)}/contents/{file_path(path)}",
-            )
-        ).json()
-        # A file answers one entry of its own, which is no folder.
-        if not isinstance(entries, list):
-            raise NotFound(f"{path} is not a folder")
+        """The entries of one folder at the head, found from the top down so
+        nothing beside the way there is read. The contents endpoint works out
+        the last commit of every file it lists, 5 ms each.
+        """
+        head = await self.head(as_, owner, name)
+        entries = await self._entries(as_, owner, name, head)
+        above = ""
+        for part in filter(None, path.split("/")):
+            folder = next((each for each in entries if each["path"] == part), None)
+            if folder is None or folder["type"] != "tree":
+                raise NotFound(f"{path} is not a folder")
+            entries = await self._entries(as_, owner, name, str(folder["sha"]))
+            above += f"{part}/"
         return tuple(
-            TreeEntry(
-                path=str(entry["path"]),
-                kind=EntryKind.DIRECTORY if entry["type"] == "dir" else EntryKind.FILE,
-                size=int(entry["size"]) if entry.get("size") is not None else None,
-                version=_version(entry) if entry["type"] != "dir" else None,
-                token=ConflictToken(str(entry["sha"]))
-                if entry["type"] != "dir" and entry.get("sha")
-                else None,
+            TreeEntry(f"{above}{entry['path']}", EntryKind.DIRECTORY)
+            if entry["type"] == "tree"
+            else TreeEntry(
+                f"{above}{entry['path']}",
+                EntryKind.FILE,
+                _size(entry.get("size")),
+                version=VersionId(head),
+                token=ConflictToken(str(entry["sha"])),
             )
             for entry in entries
         )
@@ -643,7 +649,7 @@ class Repos:
     async def reserve_versions(self, owner: str, name: str, prefix: str) -> bool:
         """Reserve versions under `prefix` for the platform account, and say
         whether that had to be put back. One another maker put there
-        meanwhile, as an entrant's first upload and the place made ahead for
+        meanwhile, as a contestant's first upload and the place made ahead for
         them, counts as found, as in `protect_branch`.
         """
         path = f"/api/v1/repos/{segment(owner)}/{segment(name)}/tag_protections"
@@ -787,7 +793,7 @@ class Repos:
     ) -> list[dict[str, Any]]:
         """Every repository the org owns whose name holds `part` and `as_` may
         see, found through Forgejo's search, so a listing costs what it
-        finds: an org holds a repository for every entrant at every task,
+        finds: an org holds a repository for every contestant at every task,
         and reading them all to find a contest's few tasks grew with each one.
         The caller still checks each name, since the search matches anywhere
         in it.
@@ -871,27 +877,34 @@ class Repos:
     async def _tree(
         self, as_: Identity, owner: str, name: str, at: str, *, links: bool = True
     ) -> dict[str, tuple[str, int | None]]:
-        """The blob and size of every file at a version, read page by page
-        while the host says the listing was cut short; a symbolic link's
+        """The blob and size of every file at a version; a symbolic link's
         too, unless not `links`.
         """
-        blobs: dict[str, tuple[str, int | None]] = {}
+        return {
+            str(entry["path"]): (str(entry["sha"]), _size(entry.get("size")))
+            for entry in await self._entries(as_, owner, name, at, recursive="true")
+            if entry.get("type") == "blob" and (links or entry.get("mode") != SYMLINK)
+        }
+
+    async def _entries(
+        self, as_: Identity, owner: str, name: str, at: str, **more: str
+    ) -> list[dict[str, Any]]:
+        """What a commit or a folder's own sha holds, read page by page while
+        the host says the listing was cut short.
+        """
+        entries: list[dict[str, Any]] = []
         for page in range(1, MAX_TREE_PAGES + 1):
             tree = json_of(
                 await self._http.call(
                     as_,
                     "GET",
                     f"/api/v1/repos/{segment(owner)}/{segment(name)}/git/trees/{segment(at)}",
-                    params={"recursive": "true", "per_page": TREE_PAGE, "page": page},
+                    params={**more, "per_page": TREE_PAGE, "page": page},
                 )
             )
-            blobs.update(
-                (str(entry["path"]), (str(entry["sha"]), _size(entry.get("size"))))
-                for entry in tree.get("tree") or []
-                if entry.get("type") == "blob" and (links or entry.get("mode") != SYMLINK)
-            )
+            entries.extend(tree.get("tree") or [])
             if not tree.get("truncated"):
-                return blobs
+                return entries
         raise Unavailable(f"the tree of {owner}/{name} did not end within {MAX_TREE_PAGES} pages")
 
     async def _exists(self, as_: Identity, owner: str, name: str, path: str) -> bool:

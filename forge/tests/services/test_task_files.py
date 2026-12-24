@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from forge.domain.content import Edit, EntryKind, Uploaded, UploadInfo
+from forge.domain.content import ConflictToken, Edit, EntryKind, Uploaded, UploadInfo
 from forge.domain.errors import (
     Forbidden,
     InvalidInputs,
@@ -105,7 +105,31 @@ async def test_a_tasks_uploads_are_listed_so_a_jobs_checkout_gets_their_bytes(
     assert other not in head.tokens
 
 
-async def test_an_upload_saved_again_where_the_list_names_it_carries_the_list(
+async def test_an_upload_sent_again_unchanged_beside_a_change_stays_listed(
+    setup: Setup, acme: Acme, entered: Entered
+) -> None:
+    other = "data/more weights.bin"
+    for path in (PATH, other):
+        upload = await task_file(setup, acme, entered.task, path, DATA)
+        await save_task(
+            setup, acme.ada, entered.task, {path: Edit(Uploaded(upload), None)}, confirm=True
+        )
+    held = await files.read(setup, acme.ada, entered.task, PATH)
+    again = await task_file(setup, acme, entered.task, PATH, DATA)
+
+    await save_task(
+        setup,
+        acme.ada,
+        entered.task,
+        {PATH: Edit(Uploaded(again), held.token), "notes.md": Edit(b"n\n", None)},
+        confirm=True,
+    )
+
+    assert _saved_paths(acme) == ["notes.md"]
+    assert await _listing(acme, entered.task) == attributes_text([PATH, other])
+
+
+async def test_a_changed_upload_the_list_names_already_carries_the_list(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     # The git host applies the list as it stands at each file it writes, so a
@@ -117,10 +141,10 @@ async def test_an_upload_saved_again_where_the_list_names_it_carries_the_list(
     )
     head = await acme.fake.content.list_files(acme.ada.identity, entered.task)
     held = await files.read(setup, acme.ada, entered.task, PATH)
-    again = await task_file(setup, acme, entered.task, PATH, DATA)
+    changed = await task_file(setup, acme, entered.task, PATH, DATA + b"more")
 
     await save_task(
-        setup, acme.ada, entered.task, {PATH: Edit(Uploaded(again), held.token)}, confirm=True
+        setup, acme.ada, entered.task, {PATH: Edit(Uploaded(changed), held.token)}, confirm=True
     )
 
     assert ATTRIBUTES_FILE in _saved_paths(acme)
@@ -218,24 +242,21 @@ async def test_a_listing_names_the_version_holding_each_file_as_listed_and_it_do
         setup, acme.ada, entered.task, "data/big.txt", b"b" * 4096, None, confirm=True
     )
     await files.write(setup, acme.ada, entered.task, "data/notes.txt", b"n", None, confirm=True)
-    big = await files.read(setup, acme.ada, entered.task, "data/big.txt")
-    notes = await files.read(setup, acme.ada, entered.task, "data/notes.txt")
+    head = (await acme.fake.content.list_files(acme.ada.identity, entered.task)).version
 
     listed = {
         entry.path: entry for entry in await files.tree(setup, acme.ada, entered.task, "data")
     }
     named = [entry for entry in await files.tree(setup, acme.ada, entered.task) if entry.version]
-
-    # Each file at the change that last made it, not the head.
-    assert big.version != notes.version
-    assert (listed["data/big.txt"].version, listed["data/notes.txt"].version) == (
-        big.version,
-        notes.version,
+    token = listed["data/big.txt"].token
+    assert token is not None
+    await files.write(
+        setup, acme.ada, entered.task, "data/big.txt", b"since", ConflictToken(token), confirm=True
     )
+
+    assert {entry.version for entry in (*listed.values(), *named)} == {head}
     assert named and all(entry.kind is EntryKind.FILE for entry in named)
-    version = listed["data/big.txt"].version
-    assert version is not None
-    door = await files.download(setup, acme.ada, entered.task, "data/big.txt", version)
+    door = await files.download(setup, acme.ada, entered.task, "data/big.txt", head)
     assert await acme.fake.content.fetch(door) == b"b" * 4096
 
 

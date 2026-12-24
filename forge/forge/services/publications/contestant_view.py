@@ -1,12 +1,14 @@
-"""What entrants and visitors are shown of a contest and its tasks: the
+"""What contestants and visitors are shown of a contest and its tasks: the
 contest's settings as they stand, and each task as its live publication
 froze it, since a later draft is the organisers' alone. Everything is read as
 the platform, so the visibility and release rules are applied here.
 """
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from functools import partial
 
 from sqlalchemy import func, select
 
@@ -32,6 +34,7 @@ from forge.domain.errors import InvalidPath, NotFound, PortError, PublicFileTooL
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId, VersionId, WorkflowId
 from forge.domain.publication_record import Publication
+from forge.domain.roles import contest_id_of, task_scope
 from forge.domain.run_plan import RunPlan, language_inputs
 from forge.domain.run_results import compilers, groups_of
 from forge.domain.run_task import Run, RunTask
@@ -71,10 +74,11 @@ class PublishedTask:
 
 async def contest(ctx: Context, contest: ContestId) -> ContestDefinition:
     """Settings that do not read are no such contest to readers, so their
-    errors reach nobody but the log.
+    errors reach nobody but the log. Those asking at one moment share the read.
     """
+    read = partial(ctx.adapters.content.read_file, PLATFORM, contest, CONTEST_FILE)
     try:
-        found = await ctx.adapters.content.read_file(PLATFORM, contest, CONTEST_FILE)
+        found = await ctx.memo.together(f"published.contest.{contest}", None, read)
     except NotFound as exc:
         raise NotFound(NO_SUCH_CONTEST) from exc
     try:
@@ -85,20 +89,26 @@ async def contest(ctx: Context, contest: ContestId) -> ContestDefinition:
 
 
 async def task(
-    ctx: Context, task: TaskId, settings: ContestDefinition | None = None, name: str | None = None
+    ctx: Context,
+    task: TaskId,
+    settings: ContestDefinition | None = None,
+    name: str | None = None,
+    publications: Sequence[Publication] | None = None,
 ) -> PublishedTask | None:
     """None while the task has no publication, no name or is not there at
-    all. The connection is let go of before Forgejo is read.
+    all. The connection is let go of before Forgejo is read, for its live
+    `publications` too unless they are given.
     """
     if name is None:
         name = (await names.names_of(ctx, [task])).get(task)
         if name is None:
             return None
     await ctx.let_go()
-    try:
-        publications = await live(ctx, task)
-    except NotFound:
-        return None
+    if publications is None:
+        try:
+            publications = await live(ctx, task)
+        except NotFound:
+            return None
     if not publications:
         return None
     current = publications[-1]
@@ -128,32 +138,95 @@ async def live(
     """
     if made is None:
         made = await ctx.adapters.workspaces.list_publications(task)
+    return (await _live(ctx, {task: made}))[task]
+
+
+async def _live(
+    ctx: Context, made: Mapping[TaskId, Sequence[Publication]]
+) -> dict[TaskId, list[Publication]]:
     went_live = {
         publication: at is not None
         for publication, at in await ctx.db.execute(
             select(Grading.publication_id, func.max(Grading.live_at))
-            .where(Grading.task_id == task, Grading.pipeline == SAVE)
+            .where(Grading.task_id.in_(made), Grading.pipeline == SAVE)
             .group_by(Grading.publication_id)
         )
     }
-    return [each for each in made if went_live.get(each.id, not each.checked_first)]
+    return {
+        task: [each for each in listed if went_live.get(each.id, not each.checked_first)]
+        for task, listed in made.items()
+    }
 
 
 async def tasks(
     ctx: Context, contest: ContestId, settings: ContestDefinition
 ) -> list[PublishedTask]:
     """In the order the contest's `tasks` list gives, then the rest by name."""
-    named = await names.named(ctx, await ctx.adapters.content.list_tasks(PLATFORM, contest))
-    await ctx.let_go()
+    made = await _published(ctx, contest)
+    named = await names.named(ctx, made)
+    live = await _live(ctx, made)
     found = [
         published
         for each in named
-        if (published := await task(ctx, TaskId(each.id), settings, each.name)) is not None
+        if (published := await task(ctx, (id_ := TaskId(each.id)), settings, each.name, live[id_]))
+        is not None
     ]
     order = {entry.id: index for index, entry in enumerate(settings.tasks)}
     return sorted(
         found, key=lambda published: (order.get(published.name, len(order)), published.name)
     )
+
+
+PUBLISHED_KEPT = timedelta(seconds=5)
+
+
+async def _published(ctx: Context, contest: ContestId) -> dict[TaskId, Sequence[Publication]]:
+    """What Forgejo holds of each of the contest's tasks."""
+    await ctx.let_go()
+    listed = await ctx.memo.remembered(
+        _listed_name(contest),
+        PUBLISHED_KEPT,
+        lambda: ctx.adapters.content.list_tasks(PLATFORM, contest),
+    )
+    return {task: await _publications(ctx, task) for task in listed}
+
+
+async def _publications(ctx: Context, task: TaskId) -> Sequence[Publication]:
+    """The task's publications at Forgejo, the same for everyone who opens it,
+    none for a task not there. One made through this process shows at once, one
+    made through another within that time, and whether it is live is the
+    database's to say, on every read."""
+
+    async def read() -> Sequence[Publication]:
+        try:
+            return await ctx.adapters.workspaces.list_publications(task)
+        except NotFound:
+            return ()
+
+    await ctx.let_go()
+    return await ctx.memo.remembered(_publications_name(task), PUBLISHED_KEPT, read)
+
+
+async def visited_task(
+    ctx: Context, visited: TaskId, settings: ContestDefinition
+) -> PublishedTask | None:
+    """As `task`, but its publications are read once for everyone who visits."""
+    live = await _live(ctx, {visited: await _publications(ctx, visited)})
+    return await task(ctx, visited, settings, publications=live[visited])
+
+
+def forget_published(ctx: Context, task: TaskId) -> None:
+    """Call after a publication of the task was made at Forgejo."""
+    ctx.memo.forget(_listed_name(contest_id_of(task_scope(task))))
+    ctx.memo.forget(_publications_name(task))
+
+
+def _listed_name(contest: ContestId) -> str:
+    return f"published.tasks.{contest}"
+
+
+def _publications_name(task: TaskId) -> str:
+    return f"published.publications.{task}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,8 +245,8 @@ FORM_KEPT = timedelta(hours=1)
 
 @dataclass(frozen=True, slots=True)
 class RunsHeld:
-    """A task's live publication as its entrants' results read it.
-    `self_reported` holds the values that read a column the entrant could
+    """A task's live publication as its contestants' results read it.
+    `self_reported` holds the values that read a column the contestant could
     set; `kinds` lets `show` tell a file or folder as one.
     """
 
@@ -214,7 +287,9 @@ async def runs_held(ctx: Context, published: PublishedTask) -> RunsHeld:
 def held(
     definition: TaskDefinition, task: RunTask, plan: RunPlan, workflow: RunWorkflow
 ) -> RunsHeld:
-    given = {name: value for name, value in definition.inputs.items() if name not in plan.entrant}
+    given = {
+        name: value for name, value in definition.inputs.items() if name not in plan.contestant
+    }
     values = definition.scoring.values
     return RunsHeld(
         task.runs,
@@ -262,9 +337,9 @@ async def plan_at(ctx: Context, task: TaskId, version: VersionId) -> RunPlan:
 async def form(ctx: Context, published: PublishedTask) -> TaskForm:
     async def read() -> TaskForm:
         planned = await plan_at(ctx, published.id, published.publication.version)
-        parts = {name: each.parts for name, each in planned.entrant.items() if each.parts}
+        parts = {name: each.parts for name, each in planned.contestant.items() if each.parts}
         fields = run_fields_of(
-            planned.entrant, published.definition.inputs, language_inputs(planned)
+            planned.contestant, published.definition.inputs, language_inputs(planned)
         )
         return TaskForm(fields, parts)
 
@@ -273,13 +348,19 @@ async def form(ctx: Context, published: PublishedTask) -> TaskForm:
 
 
 async def statement(ctx: Context, published: PublishedTask) -> str:
-    try:
-        found = await ctx.adapters.content.read_file(
-            PLATFORM, published.id, STATEMENT_FILE, at=published.publication.version
-        )
-    except NotFound:
-        return ""
-    return found.content.decode("utf-8", errors="replace")
+    version = published.publication.version
+
+    async def read() -> str:
+        try:
+            found = await ctx.adapters.content.read_file(
+                PLATFORM, published.id, STATEMENT_FILE, at=version
+            )
+        except NotFound:
+            return ""
+        return found.content.decode("utf-8", errors="replace")
+
+    key = f"published.statement_text.{published.id}.{version}"
+    return await ctx.memo.remembered(key, FORM_KEPT, read)
 
 
 async def statement_written_at(ctx: Context, task: TaskId, version: VersionId, key: str) -> bool:
@@ -401,8 +482,8 @@ class ShownInput:
 async def task_inputs(
     ctx: Context, published: PublishedTask, *, revealed: bool
 ) -> run_showing.TaskInputs:
-    """`revealed` is whether the task has closed for every entrant; a release is
-    read afresh, so a take-back hides at once.
+    """`revealed` is whether the task has closed for every contestant; a release
+    is read afresh, so a take-back hides at once.
     """
     held = await runs_held(ctx, published)
     return run_showing.task_inputs(
@@ -471,10 +552,12 @@ async def _public_bytes(ctx: Context, task: TaskId, path: str, version: VersionI
 
 EVERY_CONTEST_KEPT = timedelta(seconds=30)
 EVERY_CONTEST = "published.every_contest"
+CONTESTS_AT_ONCE = 6
+"""Of the 8 calls a process may have at Forgejo at a time."""
 
 
 async def every_contest_kept(ctx: Context) -> list[tuple[ContestId, ContestDefinition]]:
-    """It costs Forgejo two reads an org whoever asks, and is read as the
+    """It costs Forgejo a read for each contest whoever asks, and is read as the
     platform, so one answer serves everybody, and each person's own
     filtering happens after. A change saved through this process shows at
     once; one saved through another within that time.
@@ -488,23 +571,26 @@ def forget_contests(ctx: Context) -> None:
 
 
 async def every_contest(ctx: Context) -> list[tuple[ContestId, ContestDefinition]]:
-    """Newest start first. An org or a contest Forgejo fails on is left
-    out and logged, so one broken place does not hide the rest.
+    """Newest start first. A contest Forgejo fails on is left out and logged,
+    so one broken place does not hide the rest.
     """
-    found: list[tuple[ContestId, ContestDefinition]] = []
-    orgs = await names.org_ids(ctx)
+    contests = await names.contest_ids(ctx)
     await ctx.let_go()
-    for org in orgs:
-        try:
-            contests = await ctx.adapters.content.list_contests(PLATFORM, org)
-        except PortError as exc:
-            log.warning("published.org_unreadable", org=org, error=type(exc).__name__)
-            continue
-        for contest_id in contests:
+    turns = asyncio.Semaphore(CONTESTS_AT_ONCE)
+
+    async def read(contest_id: ContestId) -> tuple[ContestId, ContestDefinition] | None:
+        async with turns:
             try:
-                found.append((contest_id, await contest(ctx, contest_id)))
+                return contest_id, await contest(ctx, contest_id)
             except PortError as exc:
                 log.warning(
                     "published.contest_unreadable", contest=contest_id, error=type(exc).__name__
                 )
-    return sorted(found, key=lambda pair: (pair[1].start, pair[0]), reverse=True)
+                return None
+
+    found = await asyncio.gather(*map(read, contests))
+    return sorted(
+        (pair for pair in found if pair is not None),
+        key=lambda pair: (pair[1].start, pair[0]),
+        reverse=True,
+    )

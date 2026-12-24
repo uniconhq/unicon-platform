@@ -7,12 +7,13 @@ import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 import pytest
 
 from forge.adapters.git.forgejo import ForgejoGitHost
-from forge.domain.content import ConflictToken, WrittenEdit
+from forge.domain.content import ConflictToken, EntryKind, TreeEntry, WrittenEdit
 from forge.domain.errors import (
     Conflict,
     Forbidden,
@@ -23,7 +24,7 @@ from forge.domain.errors import (
 )
 from forge.domain.identity import PLATFORM, AsUser, Credential
 from forge.domain.ids import ContestId, OrgId, TaskId, VersionId, WorkflowId, WorkspaceId
-from forge.domain.names import EntrantOwner, OrgProfile
+from forge.domain.names import ContestantOwner, OrgProfile
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.submissions import Note
 from forge.domain.threads import ThreadKind
@@ -41,9 +42,9 @@ uploads:
 """
 """What a submission's version carries, and its row is written from."""
 
-U7 = EntrantOwner(uuid.UUID(int=7)).segment
-U8 = EntrantOwner(uuid.UUID(int=8)).segment
-"""The workspace segments of the entrants these tests name by number."""
+U7 = ContestantOwner(uuid.UUID(int=7)).segment
+U8 = ContestantOwner(uuid.UUID(int=8)).segment
+"""The workspace segments of the contestants these tests name by number."""
 
 
 USER = {"id": 7, "login": "ada", "full_name": "Ada", "email": None, "avatar_url": None}
@@ -85,7 +86,7 @@ async def test_a_workspace_is_attached_to_the_contest_roles(
     )
 
     workspace = await forgejo.workspaces.open_workspace(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8)), [8]
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8)), [8]
     )
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
 
@@ -149,7 +150,7 @@ async def test_a_workspace_opened_again_keeps_what_is_there(
     )
 
     workspace = await forgejo.workspaces.open_workspace(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8)), [8]
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8)), [8]
     )
 
     calls = recorder.calls()
@@ -199,7 +200,7 @@ async def test_a_former_member_on_a_workspace_repo_is_taken_off_before_the_membe
     )
 
     await forgejo.workspaces.open_workspace(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8)), [8]
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8)), [8]
     )
 
     calls = recorder.calls()
@@ -227,7 +228,7 @@ async def test_every_page_of_a_workspace_repos_collaborators_is_read_for_former_
     )
 
     await forgejo.workspaces.open_workspace(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8)), [8]
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8)), [8]
     )
 
     assert f"DELETE /api/v1/repos/acme/spring.{U8}.desk/collaborators/ada" in recorder.calls()
@@ -261,7 +262,7 @@ async def test_a_place_its_members_can_write_already_is_finished_and_left_alone(
     for team in (1, 2, 3, 4, 5, 6):
         recorder.on("GET", f"/api/v1/teams/{team}/repos/acme/spring.sum.{U8}.sub", ok({"id": team}))
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
@@ -314,7 +315,7 @@ async def test_a_branch_protected_by_another_maker_meanwhile_counts_as_protected
         ),
     )
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
@@ -379,7 +380,7 @@ async def test_a_protection_that_fails_with_none_made_meanwhile_still_fails(
     recorder.on("GET", f"{repo}/branch_protections/main", ok({}, 404), ok({}, 404))
     recorder.on("POST", f"{repo}/branch_protections", ok({"message": "database is down"}, 500))
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     with pytest.raises(Unavailable):
@@ -424,7 +425,7 @@ async def test_a_place_another_maker_made_at_the_same_moment_counts_as_made(
         ),
     )
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
@@ -474,7 +475,7 @@ async def test_a_place_another_maker_is_still_making_is_used_once_it_can_be_read
         ),
     )
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
@@ -493,7 +494,7 @@ async def test_a_place_that_fails_to_be_made_with_none_made_meanwhile_still_fail
     recorder.on("GET", repo, ok({}, 404))
     recorder.on("POST", "/api/v1/orgs/acme/repos", ok({"message": "database is down"}, 500))
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     with pytest.raises(Unavailable):
@@ -547,7 +548,7 @@ async def test_a_place_a_member_only_reads_is_made_up_to_writing(
         ),
     )
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     await forgejo.workspaces.open_submission_place(workspace, TaskId("acme/spring/sum"), [8])
@@ -766,7 +767,7 @@ async def test_a_thread_whose_label_did_not_hold_is_labelled_by_the_platform(
         ok([{"id": 9, "name": "question"}]),
     )
     workspace = forgejo.workspaces.workspace_of(
-        ContestId("acme/spring"), EntrantOwner(uuid.UUID(int=8))
+        ContestId("acme/spring"), ContestantOwner(uuid.UUID(int=8))
     )
 
     thread = await forgejo.threads.post_thread(
@@ -890,7 +891,7 @@ def test_an_event_about_a_thread_reads_as_the_change(
     change = forgejo.threads.read_event(kind, body)
 
     assert change is not None
-    asker = change.asker.entrant_id if change.asker is not None else None
+    asker = change.asker.contestant_id if change.asker is not None else None
     assert (change.kind.value, change.contest, change.task, asker) == expected
     assert change.thread.endswith("#5")
 
@@ -1001,7 +1002,7 @@ async def test_a_place_to_submit_not_there_is_no_error(
     assert f"DELETE {repo}" not in recorder.calls()
 
 
-async def test_a_submission_is_written_as_the_entrant_and_named_at_that_commit(
+async def test_a_submission_is_written_as_the_contestant_and_named_at_that_commit(
     forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = f"/api/v1/repos/acme/spring.sum.{U8}.sub"
@@ -1052,6 +1053,22 @@ async def test_a_submission_is_written_as_the_entrant_and_named_at_that_commit(
         }
     ]
     assert recorder.headers("POST", f"{repo}/tags") == ["token admin"]
+
+
+@pytest.mark.parametrize(("files", "seconds"), [(1, 10.1), (2_000, 210), (10_000, 240)])
+async def test_a_commit_is_waited_for_longer_the_more_files_it_has(
+    forgejo: ForgejoGitHost, recorder: Recorder, files: int, seconds: float
+) -> None:
+    task = TaskId("acme/spring/sum")
+    recorder.on(
+        "POST", "/api/v1/repos/acme/spring.sum.task/contents", ok({"commit": {"sha": "c-1"}})
+    )
+
+    await forgejo.content.save_files(
+        PLATFORM, task, {f"{n}.in": b"1" for n in range(files)}, expected={}, message="Save"
+    )
+
+    assert recorder.seen[-1].extensions["timeout"]["read"] == pytest.approx(seconds)
 
 
 async def test_a_submissions_uploads_are_listed_in_a_commit_after_its_files(
@@ -2099,6 +2116,26 @@ async def test_anyones_roles_are_read_in_one_listing_the_platform_asks_for_them(
     assert listing.url.params["sudo"] == "bob"
 
 
+async def test_a_username_just_read_is_not_asked_for_again(
+    forgejo: ForgejoGitHost, recorder: Recorder
+) -> None:
+    recorder.on("GET", "/api/v1/user/teams", ok([]))
+
+    assert await forgejo.orgs.roles_of_user(8, username="bob") == ()
+
+    assert recorder.calls() == ["GET /api/v1/user/teams"]
+    assert recorder.seen[0].url.params["sudo"] == "bob"
+
+
+@pytest.mark.parametrize("off", [{"active": False}, {"active": True, "prohibit_login": True}])
+async def test_an_account_is_off_when_inactive_or_kept_from_signing_in(
+    forgejo: ForgejoGitHost, recorder: Recorder, off: dict[str, bool]
+) -> None:
+    recorder.on("GET", "/api/v1/users/search", ok({"data": [{**USER, **off}]}))
+
+    assert (await forgejo.identity.find_user(7)).active is False
+
+
 async def test_an_account_is_created_and_found_by_its_name(
     forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
@@ -2290,19 +2327,15 @@ async def test_a_search_answering_another_user_is_no_user(
         await forgejo.identity.find_user(8)
 
 
-async def test_reading_a_folder_as_a_file_or_a_file_as_a_folder_is_not_found(
+async def test_reading_a_folder_as_a_file_is_not_found(
     forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
-    """Forgejo's contents answer a list for a folder and one entry for a
-    file, so either asked as the other is not there, as the fake says."""
+    """Forgejo's contents answer a list for a folder."""
     contents = "/api/v1/repos/acme/spring.contest/contents"
     recorder.on("GET", f"{contents}/public", ok([{"type": "file", "path": "public/a", "size": 1}]))
-    recorder.on("GET", f"{contents}/contest.yaml", ok({"type": "file", "path": "contest.yaml"}))
 
     with pytest.raises(NotFound):
         await forgejo.content.read_file(PLATFORM, ContestId("acme/spring"), "public")
-    with pytest.raises(NotFound):
-        await forgejo.content.list_tree(PLATFORM, ContestId("acme/spring"), "contest.yaml")
 
 
 async def test_a_file_over_forgejos_inline_size_is_read_whole_through_the_raw_endpoint(
@@ -2402,49 +2435,70 @@ async def test_a_read_at_a_name_the_git_host_names_no_commit_for_names_no_versio
     assert read.version is None
 
 
-async def test_a_listing_names_the_commit_holding_each_file_as_listed(
+def _entry(name: str, type_: str, sha: str, size: int = 0, mode: str = "100644") -> dict[str, Any]:
+    return {"path": name, "type": type_, "sha": sha, "size": size, "mode": mode}
+
+
+@pytest.fixture
+def folders(recorder: Recorder) -> str:
+    """A task with a file and a folder at its top, the folder two pages long."""
+    repo = "/api/v1/repos/acme/spring.sum.task"
+    recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-1"}}))
+    top = [_entry("data", "tree", "t-data"), _entry("task.yaml", "blob", "b-task", 7)]
+    recorder.on("GET", f"{repo}/git/trees/head-1", ok({"tree": top, "truncated": False}))
+    recorder.on(
+        "GET",
+        f"{repo}/git/trees/t-data",
+        ok({"tree": [_entry("a.in", "blob", "b-a", 4)], "truncated": True}),
+        ok(
+            {
+                "tree": [
+                    _entry("link", "blob", "b-link", 4, "120000"),
+                    _entry("more", "tree", "t-more"),
+                ],
+                "truncated": False,
+            }
+        ),
+    )
+    return repo
+
+
+async def test_a_folder_is_listed_at_the_head_page_by_page_and_none_of_the_rest_is_read(
+    forgejo: ForgejoGitHost, recorder: Recorder, folders: str
+) -> None:
+    listed = await forgejo.content.list_tree(PLATFORM, TaskId("acme/spring/sum"), "data")
+
+    file, head = EntryKind.FILE, VersionId("head-1")
+    assert listed == (
+        TreeEntry("data/a.in", file, 4, version=head, token="b-a"),
+        TreeEntry("data/link", file, 4, version=head, token="b-link"),
+        TreeEntry("data/more", EntryKind.DIRECTORY),
+    )
+    trees = [each.url for each in recorder.seen if "/git/trees/" in each.url.path]
+    assert [(url.path.rsplit("/", 1)[-1], url.params["page"]) for url in trees] == [
+        ("head-1", "1"),
+        ("t-data", "1"),
+        ("t-data", "2"),
+    ]
+    assert not any("recursive" in url.params for url in trees)
+
+
+@pytest.mark.parametrize("path", ["nope", "task.yaml", "data/nope", "data/link"])
+async def test_a_missing_folder_or_a_file_listed_as_one_is_not_found(
+    forgejo: ForgejoGitHost, folders: str, path: str
+) -> None:
+    with pytest.raises(NotFound):
+        await forgejo.content.list_tree(PLATFORM, TaskId("acme/spring/sum"), path)
+
+
+async def test_a_task_with_no_files_is_an_empty_list(
     forgejo: ForgejoGitHost, recorder: Recorder
 ) -> None:
     repo = "/api/v1/repos/acme/spring.sum.task"
-    commit = "e" * 40
-    recorder.on(
-        "GET",
-        f"{repo}/contents/data",
-        ok(
-            [
-                {"type": "file", "path": "data/a.bin", "size": 9, "last_commit_sha": commit},
-                {"type": "dir", "path": "data/more", "last_commit_sha": commit},
-                {"type": "file", "path": "data/b.bin", "size": 1},
-            ]
-        ),
-    )
+    recorder.on("GET", f"{repo}/branches/main", ok({"commit": {"id": "head-1"}}))
+    recorder.on("GET", f"{repo}/git/trees/head-1", ok({"tree": None, "truncated": False}))
 
-    listed = await forgejo.content.list_tree(PLATFORM, TaskId("acme/spring/sum"), "data")
-
-    assert [(entry.path, entry.version) for entry in listed] == [
-        ("data/a.bin", commit),
-        ("data/more", None),
-        ("data/b.bin", None),
-    ]
-
-
-async def test_a_listing_gives_each_files_blob_as_its_token_and_a_folder_none(
-    forgejo: ForgejoGitHost, recorder: Recorder
-) -> None:
-    recorder.on(
-        "GET",
-        "/api/v1/repos/acme/spring.sum.task/contents/tests/main/1",
-        ok(
-            [
-                {"type": "file", "path": "tests/main/1/input", "size": 4, "sha": "a" * 40},
-                {"type": "dir", "path": "tests/main/1/more", "sha": "b" * 40},
-            ]
-        ),
-    )
-
-    listed = await forgejo.content.list_tree(PLATFORM, TaskId("acme/spring/sum"), "tests/main/1")
-
-    assert [entry.token for entry in listed] == [ConflictToken("a" * 40), None]
+    assert await forgejo.content.list_tree(PLATFORM, TaskId("acme/spring/sum")) == ()
 
 
 async def test_blobs_are_read_many_to_a_call_within_the_urls_length(

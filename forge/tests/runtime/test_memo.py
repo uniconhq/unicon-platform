@@ -1,6 +1,7 @@
 """An answer kept for a while: the ones arriving meanwhile wait for the first
 caller's answer, and it is worked out afresh once its time has passed or it is forgotten;
-those asking at one moment share a run; and shelves, the one read longest ago going first.
+those asking at one moment share a run, and what the git host refused it;
+and shelves, the one read longest ago going first.
 """
 
 import asyncio
@@ -9,6 +10,7 @@ from datetime import timedelta
 import pytest
 
 from forge.domain.clock import FakeClock
+from forge.domain.errors import Unavailable
 from forge.runtime.memo import Memo
 
 
@@ -126,6 +128,28 @@ async def test_one_that_fails_or_is_cancelled_leaves_the_next_to_run() -> None:
     cancelled.cancel()
 
     assert await waiting == 1
+
+
+async def test_those_waiting_share_what_the_git_host_refused() -> None:
+    memo = Memo(FakeClock())
+    runs = 0
+
+    async def down() -> int:
+        nonlocal runs
+        runs += 1
+        await asyncio.sleep(0)
+        raise Unavailable("no answer")
+
+    async def up() -> int:
+        return 1
+
+    asking = [memo.together("board", None, down) for _ in range(20)]
+    answers = await asyncio.gather(*asking, return_exceptions=True)
+
+    assert {type(each) for each in answers} == {Unavailable}
+    # The first run began before the others asked, so they share a second.
+    assert runs == 2
+    assert await memo.together("board", None, up) == 1
 
 
 def test_the_shelf_read_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -42,6 +42,10 @@ CONCURRENT_CALLS = 8
 BULK_CALLS = 4
 TIMEOUT = httpx.Timeout(10.0, connect=5.0, pool=30.0)
 BULK_TIMEOUT = httpx.Timeout(60.0, connect=5.0, pool=30.0)
+COMMIT_SECONDS = 10.0
+COMMIT_SECONDS_A_FILE = 0.1
+COMMIT_SECONDS_MOST = 240.0
+"""Less than the 300 seconds the proxy waits for the backend."""
 RETRIES = 3
 BACKOFF_SECONDS = 0.2
 PAGE_SIZE = 50
@@ -117,10 +121,13 @@ class Http[C]:
         *,
         json: Any = None,
         params: Params | None = None,
+        wait: httpx.Timeout | None = None,
     ) -> httpx.Response:
         """One request as `as_`, refused as one of the five errors."""
         headers = {"Authorization": await self._auth.header(as_)}
-        return await self.request(method, path, json=json, params=params, headers=headers)
+        return await self.request(
+            method, path, json=json, params=params, headers=headers, wait=wait
+        )
 
     async def request(
         self,
@@ -131,12 +138,14 @@ class Http[C]:
         data: Mapping[str, str] | None = None,
         params: Params | None = None,
         headers: Mapping[str, str] | None = None,
+        wait: httpx.Timeout | None = None,
     ) -> httpx.Response:
         """One request with the headers given, retried while the server is
-        busy, refused as one of the five errors.
+        busy, refused as one of the five errors. It waits as long as the
+        client does unless given its own `wait`.
         """
         response = await self._send(
-            method, path, json=json, data=data, params=params, headers=headers
+            method, path, json=json, data=data, params=params, headers=headers, wait=wait
         )
         if response.is_success:
             return response
@@ -243,11 +252,18 @@ class Http[C]:
         data: Mapping[str, str] | None,
         params: Params | None,
         headers: Mapping[str, str] | None,
+        wait: httpx.Timeout | None,
     ) -> httpx.Response:
         for attempt in range(self._retries + 1):
             try:
                 response = await self._client.request(
-                    method, path, json=json, data=data, params=params, headers=headers
+                    method,
+                    path,
+                    json=json,
+                    data=data,
+                    params=params,
+                    headers=headers,
+                    timeout=wait or self._client.timeout,
                 )
             except httpx.PoolTimeout as exc:
                 raise Unavailable(f"no connection free for {path}") from exc
@@ -282,6 +298,12 @@ def new_client(
 ) -> httpx.AsyncClient:
     limits = httpx.Limits(max_connections=calls, max_keepalive_connections=calls)
     return httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=timeout, limits=limits)
+
+
+def commit_timeout(files: int) -> httpx.Timeout:
+    """How long a commit of `files` files is waited for."""
+    seconds = min(COMMIT_SECONDS + files * COMMIT_SECONDS_A_FILE, COMMIT_SECONDS_MOST)
+    return httpx.Timeout(TIMEOUT.connect, read=seconds, write=TIMEOUT.write, pool=TIMEOUT.pool)
 
 
 def message_of(response: httpx.Response) -> str:

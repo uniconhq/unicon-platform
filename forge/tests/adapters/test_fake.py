@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from forge.adapters.fakes import FakeAdapters
-from forge.domain.content import ConflictToken
+from forge.domain.content import ConflictToken, EntryKind
 from forge.domain.errors import Conflict, Forbidden, NotFound, Rejected
 from forge.domain.identity import PLATFORM, AsUser, Platform
 from forge.domain.ids import (
@@ -22,7 +22,7 @@ from forge.domain.ids import (
     WorkflowId,
     WorkspaceId,
 )
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.submissions import Note
 from forge.domain.threads import ThreadKind
@@ -30,8 +30,8 @@ from forge.port.uploads import WorkflowPlace
 
 NOW = datetime(2026, 9, 30, 9, 59, 58, tzinfo=UTC)
 
-U8 = EntrantOwner(uuid.UUID(int=8)).segment
-"""The workspace segments of the entrants these tests name by number."""
+U8 = ContestantOwner(uuid.UUID(int=8)).segment
+"""The workspace segments of the contestants these tests name by number."""
 
 
 def _as(fake: FakeAdapters, user_id: int) -> AsUser:
@@ -45,7 +45,9 @@ async def test_a_path_from_org_to_submission_completes(fake: FakeAdapters) -> No
     task = await fake.content.create_task(contest, "sum", {"task.yaml": b"y"})
     head = await fake.content.list_files(PLATFORM, task)
     publication = await fake.workspaces.publish(task, head.version, "grading_changed: false\n")
-    workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    workspace = await fake.workspaces.open_workspace(
+        contest, ContestantOwner(uuid.UUID(int=8)), [8]
+    )
     await fake.workspaces.open_submission_place(workspace, task, [8])
     bob = _as(fake, 8)
     submission = await fake.workspaces.record_submission(
@@ -68,7 +70,9 @@ async def test_a_tasks_observer_can_read_its_submission_repository(fake: FakeAda
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
     task = await fake.content.create_task(contest, "sum", {"task.yaml": b"y"})
-    workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    workspace = await fake.workspaces.open_workspace(
+        contest, ContestantOwner(uuid.UUID(int=8)), [8]
+    )
     await fake.workspaces.open_submission_place(workspace, task, [8])
     fake.add_user(9, "ada")
     fake.add_user(10, "bea")
@@ -276,11 +280,13 @@ async def test_a_contest_manager_reads_a_question_and_a_stranger_does_not(
     fake.add_user(9, "eve")
     await fake.orgs.grant_role(9, Scope("acme", "spring"), Role.MANAGER)
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {})
-    workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    workspace = await fake.workspaces.open_workspace(
+        contest, ContestantOwner(uuid.UUID(int=8)), [8]
+    )
     bob = _as(fake, 8)
     await fake.threads.post_thread(bob, workspace, ThreadKind.QUESTION, title="Q", body="?")
     autumn = await fake.content.create_contest(OrgId("acme"), "autumn", {})
-    other = await fake.workspaces.open_workspace(autumn, EntrantOwner(uuid.UUID(int=8)), [8])
+    other = await fake.workspaces.open_workspace(autumn, ContestantOwner(uuid.UUID(int=8)), [8])
     assert await fake.threads.list_threads(bob, other, ThreadKind.QUESTION) == ()
 
     assert len(await fake.threads.list_threads(bob, workspace, ThreadKind.QUESTION)) == 1
@@ -315,7 +321,9 @@ async def test_deleting_a_user_removes_them_and_what_they_own(fake: FakeAdapters
 async def test_a_deleted_users_questions_still_read_as_nobodys(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {})
-    workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    workspace = await fake.workspaces.open_workspace(
+        contest, ContestantOwner(uuid.UUID(int=8)), [8]
+    )
     bob = _as(fake, 8)
     thread = await fake.threads.post_thread(
         bob, workspace, ThreadKind.QUESTION, title="Q", body="?"
@@ -433,6 +441,26 @@ async def test_contests_and_tasks_are_there_and_listed_as_the_reader_sees_them(
     assert await fake.content.list_tasks(_as(fake, 8), contest) == ()
 
 
+async def test_a_folder_is_listed_at_the_head_and_a_file_is_no_folder(fake: FakeAdapters) -> None:
+    _, task = await _contest_and_task(fake)
+    await fake.content.save_files(
+        PLATFORM, task, {"notes/a.in": b"1"}, expected={}, message="Add a file"
+    )
+    head = await fake.content.save_files(
+        PLATFORM, task, {"notes/more/b.in": b"2"}, expected={}, message="Add another"
+    )
+
+    listed = await fake.content.list_tree(PLATFORM, task, "notes")
+
+    assert [(each.path, each.kind, each.version) for each in listed] == [
+        ("notes/a.in", EntryKind.FILE, head),
+        ("notes/more", EntryKind.DIRECTORY, None),
+    ]
+    for path in ("nope", "notes/a.in"):
+        with pytest.raises(NotFound):
+            await fake.content.list_tree(PLATFORM, task, path)
+
+
 @pytest.mark.parametrize("many", [False, True])
 async def test_a_revoked_authors_write_changes_nothing(fake: FakeAdapters, many: bool) -> None:
     _, task = await _contest_and_task(fake)
@@ -547,14 +575,14 @@ async def test_a_publication_names_a_version_with_its_note_and_numbers_follow(
 async def test_a_former_member_on_a_workspace_repo_is_taken_off(fake: FakeAdapters) -> None:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"x"})
-    await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    await fake.workspaces.open_workspace(contest, ContestantOwner(uuid.UUID(int=8)), [8])
     # Not finished for 8 any more, as a try that stopped halfway leaves it,
-    # and 7, who left the entrant, still on it.
+    # and 7, who left the contestant, still on it.
     desk = fake.state.repos[("acme", f"spring.{U8}.desk")]
     desk.readers.discard(8)
     desk.writers.add(7)
 
-    await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    await fake.workspaces.open_workspace(contest, ContestantOwner(uuid.UUID(int=8)), [8])
 
     assert (desk.readers, desk.writers) == ({8}, set())
 

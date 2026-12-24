@@ -26,7 +26,7 @@ from forge.domain.errors import (
 from forge.domain.grading import GradingStatus
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.run_plan import FileFact, RunPlan
 from forge.domain.run_task import RunTask
@@ -51,7 +51,7 @@ from forge.services.tasks import save as task_save
 from forge.services.tasks.save import Draft, Published, load
 from forge.services.tasks.save.load import CheckInputs, History
 from forge.services.tasks.save.records import Preparing
-from forge.testing import FakeClock, prepared, register_entrant, save_task, workflow_files
+from forge.testing import FakeClock, prepared, register_contestant, save_task, workflow_files
 from tests.services.conftest import (
     RUNNING,
     SPRING,
@@ -278,6 +278,37 @@ async def test_a_saved_again_task_keeps_its_run_ids_and_publishes_only_what_is_n
     ]
 
 
+async def test_a_save_sent_again_writes_only_the_files_the_git_host_does_not_hold(
+    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task of many files whose first save was written but never answered
+    is published by the next one, which has nothing left to write."""
+    await _published(setup, acme, sum_task, "tour")
+    changes = {
+        "task.yaml": TASKS["tour"][0]
+        .replace("parts: [{}, {}]", "parts: [{}, {}, {}]")
+        .replace("route: 2}\n", "route: 2}\n  - {input: parts/3.in, route: 3}\n")
+        .encode(),
+        "parts/3.in": b"3 cities\n",
+    }
+    save_files = acme.fake.content.save_files
+
+    async def lost(*args: Any, **kwargs: Any) -> Any:
+        await save_files(*args, **kwargs)
+        raise Unavailable("no answer")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(acme.fake.content, "save_files", lost)
+        with pytest.raises(Unavailable):
+            await _save(setup, acme, sum_task, changes)
+    acme.fake.reset_calls()
+
+    again = await _save(setup, acme, sum_task, changes)
+
+    assert isinstance(again, Published) and again.number == 2
+    assert acme.fake.calls_to("save_files") == []
+
+
 async def test_a_part_titles_only_save_publishes_and_regrades_nothing(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
@@ -288,7 +319,7 @@ async def test_a_part_titles_only_save_publishes_and_regrades_nothing(
 
     assert isinstance(saved, Published) and saved.number == 2
     assert (saved.grading_changed, saved.changes, saved.regraded) == (False, (), 0)
-    details = (await _plan(setup, sum_task)).entrant["route"].part_details or ()
+    details = (await _plan(setup, sum_task)).contestant["route"].part_details or ()
     assert [part.title for part in details] == ["Small grid", "Big grid"]
 
 
@@ -306,7 +337,7 @@ async def test_a_part_over_its_own_size_is_refused_at_the_slot_and_at_submit(
         )
     assert isinstance(saved, Published)
     await checked(setup, sum_task)
-    await register_entrant(setup, SPRING, 8)
+    await register_contestant(setup, SPRING, 8)
     bob = await signed_in(setup, acme.fake, 8)
     digest = "ab" * 32
 
@@ -463,9 +494,9 @@ async def test_a_self_reported_report_asks_once_and_is_refused_until_confirmed(
 
     assert acme.fake.calls_to("publish") == []
     assert asked.value.detail == (
-        "What the entrant gives as weights could set reward, so it is self-reported, as are "
-        "reward and windy, reading it: entrants could give themselves any result there. "
-        "The entrant's code runs in the same box as the organiser's files, so it can read "
+        "What the contestant gives as weights could set reward, so it is self-reported, as are "
+        "reward and windy, reading it: contestants could give themselves any result there. "
+        "The contestant's code runs in the same box as the organiser's files, so it can read "
         "them and change the results. Confirm the task means it. Publish it, or keep it as a "
         "draft."
     )
@@ -545,13 +576,13 @@ async def test_a_confirmation_no_longer_counts_once_another_publication_went_liv
     assert again.value.extra["changes"] == ["The file tests/3.in changed."]
 
 
-async def test_the_entrants_inputs_are_kept_as_the_live_publication_has_them(
+async def test_the_contestants_inputs_are_kept_as_the_live_publication_has_them(
     setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     live = TASKS["islands"][0]
     await _published(setup, acme, sum_task, "islands")
     other = live.replace(
-        "  language: {entrant: {options: [cpp, python], default: cpp}}\n", "  language: python\n"
+        "  language: {contestant: {options: [cpp, python], default: cpp}}\n", "  language: python\n"
     )
     second = await _save(setup, acme, sum_task, {"task.yaml": other.encode()})
     assert isinstance(second, Published)
@@ -616,7 +647,7 @@ async def test_a_running_contest_and_a_self_reported_report_ask_as_one_question(
         )
 
     assert asked.value.detail.startswith(
-        "The contest is running, so this save asks before it publishes. What the entrant gives "
+        "The contest is running, so this save asks before it publishes. What the contestant gives "
         "as weights could set"
     )
     assert asked.value.extra["runs_again"] == [
@@ -645,7 +676,7 @@ async def test_what_was_shown_under_a_graded_publication_is_not_hidden_again(
             await _save(setup, acme, sum_task, {"task.yaml": text_after.encode()})
         assert len(asked.value.hiding) == 1
         assert named in asked.value.hiding[0]
-        assert asked.value.hiding[0].startswith("Under the publication entrants are on, saved ")
+        assert asked.value.hiding[0].startswith("Under the publication contestants are on, saved ")
         assert "seen or kept" in asked.value.hiding[0]
         assert (await acme.fake.content.list_files(PLATFORM, sum_task)).version == before.version
         assert isinstance(
@@ -708,7 +739,7 @@ async def test_the_grid_and_the_save_ask_against_the_live_publication_alone(
         Published,
     )
     await checked(setup, sum_task)
-    # Entrants are now on the narrowed show, so nothing more is hidden.
+    # Contestants are now on the narrowed show, so nothing more is hidden.
     assert await hides(narrowed) == submissions.ShowHidden()
     again = await _save(setup, acme, sum_task, {"statement.md": b"Solve it.\n"})
     assert isinstance(again, Published)
@@ -792,11 +823,11 @@ async def test_a_contest_gives_a_run_task_a_due_and_a_leaderboard_but_no_worth_o
     await files.write(setup, acme.ada, SPRING, "contest.yaml", due.encode(), current.token)
 
 
-async def test_an_entrant_submits_to_a_run_task_and_its_grading_is_queued(
+async def test_a_contestant_submits_to_a_run_task_and_its_grading_is_queued(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await _published(setup, acme, sum_task, "tour", RUNNING.format(visibility="everyone"))
-    await register_entrant(setup, SPRING, 8)
+    await register_contestant(setup, SPRING, 8)
     bob = await signed_in(setup, acme.fake, 8)
     first, second = [
         await upload(setup, acme.fake, bob, sum_task, route, input="route", filename="route.txt")
@@ -830,7 +861,7 @@ async def test_a_part_file_is_downloaded_and_a_recovered_parts_submission_uses_i
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
     await _published(setup, acme, sum_task, "tour", RUNNING.format(visibility="everyone"))
-    entrant = await register_entrant(setup, SPRING, 8)
+    contestant = await register_contestant(setup, SPRING, 8)
     bob = await signed_in(setup, acme.fake, 8)
     first, second = [
         await upload(setup, acme.fake, bob, sum_task, route, input="route", filename="route.txt")
@@ -862,7 +893,7 @@ async def test_a_part_file_is_downloaded_and_a_recovered_parts_submission_uses_i
     await acme.fake.orgs.grant_role(41, Scope("acme", "spring", "sum"), Role.OBSERVER)
     eve = await organiser(setup, acme.fake, 41, Scope("acme", "spring", "sum"))
     download = await submissions.organised_download(
-        setup, eve, sum_task, EntrantOwner(entrant), made.number, "files/route/2/route.txt"
+        setup, eve, sum_task, ContestantOwner(contestant), made.number, "files/route/2/route.txt"
     )
     assert await acme.fake.workspaces.fetch(download) == b"3 2 1\n"
 

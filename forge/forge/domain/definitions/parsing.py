@@ -14,7 +14,7 @@ from forge.domain.definitions.basics import (
     State,
 )
 from forge.domain.definitions.contest import ContestDefinition
-from forge.domain.definitions.task import ENTRANT, FILE_CEILING, Form, TaskDefinition
+from forge.domain.definitions.task import CONTESTANT, FILE_CEILING, Form, TaskDefinition
 from forge.domain.definitions.weights import retyped
 from forge.domain.yaml_models import (
     Path,
@@ -32,11 +32,12 @@ from forge.domain.yaml_models import (
 TITLE_MOST = 60
 
 
-@lru_cache(maxsize=256)
+@lru_cache(maxsize=4096)
 def parse_contest(text: bytes | str) -> ContestDefinition:
     """Raises `InvalidDefinition` listing every problem with its YAML path.
     Every reader of a contest parses the same text, and nobody changes what it
-    gives."""
+    gives. The list of contests reads every one in turn, so a site with more
+    than are kept here parses them all each time; one takes about 17 KB."""
     document = load_mapping(CONTEST_FILE, text)
     return validate(ContestDefinition, CONTEST_FILE, document)
 
@@ -155,8 +156,8 @@ def request_shape_problems(request: Mapping[str, Any]) -> list[Problem]:
     found = shape_problems(request, TaskDefinition)
     inputs = request.get("inputs")
     for name, given in inputs.items() if isinstance(inputs, dict) else ():
-        if isinstance(given, dict) and set(given) == {ENTRANT} and given[ENTRANT] is not None:
-            found += shape_problems(given[ENTRANT], Form, ("inputs", name, ENTRANT))
+        if isinstance(given, dict) and set(given) == {CONTESTANT} and given[CONTESTANT] is not None:
+            found += shape_problems(given[CONTESTANT], Form, ("inputs", name, CONTESTANT))
     return found
 
 

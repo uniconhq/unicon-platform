@@ -59,6 +59,12 @@ async def org_id(ctx: Context, name: str) -> OrgId | None:
     return OrgId(found) if found is not None else None
 
 
+async def contest_ids(ctx: Context) -> tuple[ContestId, ...]:
+    """Every org's."""
+    found = await ctx.db.scalars(select(Name.id).where(Name.kind == CONTEST).order_by(Name.id))
+    return tuple(ContestId(id_) for id_ in found)
+
+
 async def contest_id(ctx: Context, org: OrgId, name: str) -> ContestId | None:
     found = await _find(ctx, CONTEST, org, name)
     return ContestId(found) if found is not None else None

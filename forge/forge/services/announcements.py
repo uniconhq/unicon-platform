@@ -3,7 +3,7 @@ held at the git host as a thread labelled `announcement`, posted as the organise
 so the record says who wrote it. There is no delete: a message people have
 read and acted on is closed, and stays readable.
 
-Entrants read them live from the git host as the platform, since an entrant
+Contestants read them live from the git host as the platform, since a contestant
 reaches no repository there. Each carries a line only the platform reads: the
 question it answers, or the key it was posted once by (`sent_once`).
 """
@@ -11,6 +11,7 @@ question it answers, or the key it was posted once by (`sent_once`).
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from functools import partial
 
 from forge.domain.errors import AnnouncementChanged, InvalidMessage, NotFound
 from forge.domain.identity import PLATFORM
@@ -31,12 +32,13 @@ TITLE_MOST = 200
 BODY_MOST = 20_000
 NO_SUCH_ANNOUNCEMENT = "There is no such announcement."
 MARK = re.compile(r"<!--\s*unicon:.*?-->", re.DOTALL)
-ANSWERS = re.compile(r"\n*<!-- unicon:answers (entrant\.[0-9a-f]{32})#(\d+) -->\s*$")
+ANSWERS = re.compile(r"\n*<!-- unicon:answers (contestant[0-9a-f]{32})#(\d+) -->\s*$")
 
 
 @dataclass(frozen=True, slots=True)
 class AnsweredQuestion:
-    """The asking entrant's `entrant.<id>` and the question's number there."""
+    """The asking contestant's `contestant<id>` and the question's number
+    there."""
 
     asker: str
     number: int
@@ -295,9 +297,15 @@ def announcement(thread: Thread, where: ScopeNames, *, organiser: bool) -> Annou
 
 
 async def _open(ctx: Context, place: ThreadPlace, where: ScopeNames) -> tuple[Announcement, ...]:
-    threads = await ctx.adapters.threads.list_threads(
-        PLATFORM, place, ThreadKind.ANNOUNCEMENT, comments=False
+    """Those asking at one moment share the read."""
+    read = partial(
+        ctx.adapters.threads.list_threads,
+        PLATFORM,
+        place,
+        ThreadKind.ANNOUNCEMENT,
+        comments=False,
     )
+    threads = await ctx.memo.together(f"announcements.{place}", None, read)
     return tuple(
         announcement(thread, where, organiser=False) for thread in threads if not thread.closed
     )

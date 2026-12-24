@@ -17,6 +17,7 @@ from sqlalchemy import text
 from forge.adapters.fakes import FakeAdapters
 from forge.db.engine import POOL_SIZE, PoolSize
 from forge.domain.errors import NotReady, SessionExpired
+from forge.domain.ids import TaskId
 from forge.domain.keys import key_from_name
 from forge.domain.roles import Role
 from forge.domain.sessions import Session
@@ -37,8 +38,20 @@ from forge.services import (
 from forge.services.submissions import submitting
 from forge.services.turns import Turns
 from forge.settings import Settings
-from forge.testing import CALLBACK_PATH, FakeClock, register_entrant
-from tests.services.conftest import SPRING, Acme, Entered, reached, released, signed_in, upload
+from forge.testing import CALLBACK_PATH, FakeClock, register_contestant
+from tests.services.conftest import (
+    RUNNING,
+    SPRING,
+    Acme,
+    Entered,
+    make_task,
+    publish,
+    reached,
+    released,
+    signed_in,
+    upload,
+    write_contest,
+)
 
 SOURCE = b"print(1)\n"
 
@@ -81,7 +94,7 @@ async def test_signing_in_and_reading_who_one_is(one: Setup, fake: FakeAdapters)
     assert me.degraded is False
 
 
-async def test_an_entrants_whole_path_to_a_graded_submission(
+async def test_a_contestants_whole_path_to_a_graded_submission(
     one: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     clock.advance(timedelta(minutes=57))
@@ -168,19 +181,24 @@ async def test_the_pool_of_one_refuses_a_second_connection_while_one_is_held(one
                 await inner.db.execute(text("select 1"))
 
 
-async def test_submits_past_the_ones_let_in_wait_with_no_connection(
+async def test_submits_to_a_held_task_keep_no_connection_and_no_other_tasks_submit_waiting(
     settings: Settings, setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(submitting, "_turn", Turns(1))
     people = []
     for user in (20, 21, 22):
         acme.fake.add_user(user, f"user{user}")
-        await register_entrant(setup, SPRING, user)
+        await register_contestant(setup, SPRING, user)
         people.append(await signed_in(setup, acme.fake, user))
     made = [
         await upload(setup, acme.fake, person, entered.task, SOURCE)
         for person in (entered.session, *people)
     ]
+    other = await make_task(setup, acme, "product")
+    both = RUNNING.format(visibility="everyone") + "  - id: product\n"
+    await write_contest(acme.fake, both)
+    await publish(setup, acme, other, statement=b"Multiply two numbers.\n")
+    elsewhere = await upload(setup, acme.fake, entered.session, other, SOURCE)
     two = Setup.build(
         settings,
         pool=PoolSize(kept=2, overflow=0, wait=timedelta(seconds=1)),
@@ -190,8 +208,8 @@ async def test_submits_past_the_ones_let_in_wait_with_no_connection(
         keys=key_from_name,
     )
 
-    async def submitted(session: Session, file: uuid.UUID) -> int:
-        seen = await reached(two, session, entered.task)
+    async def submitted(session: Session, file: uuid.UUID, task: TaskId = entered.task) -> int:
+        seen = await reached(two, session, task)
         inputs = {
             "code": SubmittedInput(uploads=(file,)),
             "language": SubmittedInput(value="python"),
@@ -199,15 +217,17 @@ async def test_submits_past_the_ones_let_in_wait_with_no_connection(
         return (await submissions.submit(two, seen, inputs, idempotency_key=str(file))).number
 
     try:
-        # Held as a regrade holds it, for longer than anyone waits for a connection.
-        async with setup.unit_of_work() as regrade:
-            await locks.hold_task(regrade, entered.task)
+        # Held as a long save holds it, for longer than anyone waits for a connection.
+        async with setup.unit_of_work() as save:
+            await locks.hold_task(save, entered.task)
             sending = [
                 asyncio.create_task(submitted(session, file.id))
                 for session, file in zip((entered.session, *people), made, strict=True)
             ]
             await asyncio.sleep(1.5)
             assert await contest_home.contests(two, entered.session)
+            async with asyncio.timeout(5):
+                assert await submitted(entered.session, elsewhere.id, other) == 1
         assert await asyncio.gather(*sending) == [1, 1, 1, 1]
         await two.settle()
     finally:

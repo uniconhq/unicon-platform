@@ -1,4 +1,12 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
@@ -10,13 +18,13 @@ import { problem, server, signedIn } from '@/test/server';
 import {
   CONTEST_API,
   PUBLIC_API,
-  entrant,
+  contestant,
   entry,
   home,
   homesInTurn,
   publicContest,
   registration,
-} from '@/test/entrant';
+} from '@/test/contestant';
 import { passTime, withFakeTimers } from '@/test/timers';
 import { nth } from '@/test/nth';
 
@@ -30,14 +38,14 @@ const standing: ContestHome['standing'] = ['points', 'speed'].map((key) => ({
   dropped: [],
   rows: [
     {
-      entrant: { id: 'bob', name: 'Bob' },
+      contestant: { id: 'bob', name: 'Bob' },
       place: 1,
       cells: [],
       frozen: 0,
       grading: 0,
     },
   ],
-  audience: { rows: 'own', who: 'entrants' },
+  audience: { rows: 'own', who: 'contestants' },
   frozen_from: null,
   as_organiser: false,
 }));
@@ -140,7 +148,7 @@ describe('the contest page for a signed-in person', () => {
     expect(screen.queryByRole('heading', { name: 'Your standing' })).toBeNull();
   });
 
-  it('links one who is no approved entrant, such as an organiser, to the leaderboards', async () => {
+  it('links one who is no approved contestant, such as an organiser, to the leaderboards', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/home`, () =>
@@ -196,7 +204,7 @@ describe('the contest page for a signed-in person', () => {
     ).toHaveAttribute('href', '/orgs/acme/contests/spring');
   });
 
-  it('offers an entrant no way to the organisers’ pages', async () => {
+  it('offers a contestant no way to the organisers’ pages', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/home`, () => HttpResponse.json(home())),
@@ -412,9 +420,9 @@ describe('the contest page for a signed-in person', () => {
           },
         }),
       },
-      'Open to the contest’s entrants only',
+      'Open to the contest’s contestants only',
     ],
-    ['who organises the contest', { organises: true }, 'Open to entrants'],
+    ['who organises the contest', { organises: true }, 'Open to contestants'],
   ])(
     'says what is true of a task not open yet for someone %s',
     async (_, who, said) => {
@@ -453,9 +461,9 @@ describe('the contest page for a signed-in person', () => {
     server.use(
       signedIn,
       homesInTurn([home(), home({ registration: registration() })]),
-      http.post(`${CONTEST_API}/entrants`, async ({ request }) => {
+      http.post(`${CONTEST_API}/contestants`, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json(entrant(), { status: 201 });
+        return HttpResponse.json(contestant(), { status: 201 });
       }),
     );
     renderApp(PAGE);
@@ -473,7 +481,7 @@ describe('the contest page for a signed-in person', () => {
       http.get(`${CONTEST_API}/home`, () =>
         HttpResponse.json(home({ registration: entry({ asks_code: true }) })),
       ),
-      http.post(`${CONTEST_API}/entrants`, async ({ request }) => {
+      http.post(`${CONTEST_API}/contestants`, async ({ request }) => {
         body = await request.json();
         return problem(403, 'wrong_invite_code');
       }),
@@ -500,7 +508,7 @@ describe('the contest page for a signed-in person', () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/home`, () => HttpResponse.json(home())),
-      http.post(`${CONTEST_API}/entrants`, () => problem(status, code)),
+      http.post(`${CONTEST_API}/contestants`, () => problem(status, code)),
     );
     renderApp(PAGE);
 
@@ -599,10 +607,10 @@ describe('the contest page while the person waits', () => {
         home({
           registration: entry({
             most: 3,
-            entrant: entrant({ ...team, invites: [waiting] }),
+            contestant: contestant({ ...team, invites: [waiting] }),
           }),
         }),
-        home({ registration: entry({ most: 3, entrant: entrant(team) }) }),
+        home({ registration: entry({ most: 3, contestant: contestant(team) }) }),
       ]),
     );
     renderApp(PAGE);
@@ -699,6 +707,9 @@ describe('the contest page for its own organiser', () => {
 });
 
 describe('the contest page at its start', () => {
+  beforeEach(() => void vi.spyOn(Math, 'random').mockReturnValue(0));
+  afterEach(() => void vi.restoreAllMocks());
+
   it('counts to the start, then to the end, reading the home again as the contest starts', async () => {
     const starting = new Date(Date.parse('2026-09-12T10:00:00Z') + 1_500).toISOString();
     server.use(

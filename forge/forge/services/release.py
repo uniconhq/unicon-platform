@@ -1,6 +1,6 @@
 """Whether the signed-in person sees a task and may submit to it, worked out on
 every read from the settings and the clock. Everything is read as the platform,
-since an entrant can read neither, so the contest's own `visibility` is
+since a contestant can read neither, so the contest's own `visibility` is
 applied first. Nothing at the git host changes when a task becomes released.
 """
 
@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
-from forge.db.tables import Entrant
+from forge.db.tables import Contestant
 from forge.domain import release as rules
 from forge.domain.definitions import ContestDefinition
 from forge.domain.errors import NotFound, PortError
@@ -20,8 +20,8 @@ from forge.domain.sessions import Session
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import invites, member_lookup, roles
-from forge.services.publications import entrant_view, timelines
-from forge.services.publications.entrant_view import PublishedTask
+from forge.services.publications import contestant_view, timelines
+from forge.services.publications.contestant_view import PublishedTask
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,13 +34,8 @@ class TaskRelease:
     closed: Closed | None
 
 
-@action
-async def of_task(ctx: Context, at: SeenTask) -> TaskRelease:
-    return of(at.settings, at.published.name, ctx.now, entrant_extension(at.person))
-
-
-def entrant_extension(person: Reader) -> Extension:
-    return timelines.of_entrant(person.entrant)
+def contestant_extension(person: Reader) -> Extension:
+    return timelines.of_contestant(person.contestant)
 
 
 def of(settings: ContestDefinition, task: str, now: datetime, extension: Extension) -> TaskRelease:
@@ -56,11 +51,11 @@ def of(settings: ContestDefinition, task: str, now: datetime, extension: Extensi
 @dataclass(frozen=True, slots=True)
 class Reader:
     """A signed-in person as a contest's reads see them. An accepted invite
-    shows them a hidden contest only while they are in no entrant; once they
+    shows them a hidden contest only while they are in no contestant; once they
     are in one, its status decides.
     """
 
-    entrant: Entrant | None
+    contestant: Contestant | None
     organises: bool
     invited: bool = False
     grants: tuple[RoleGrant, ...] = ()
@@ -68,12 +63,12 @@ class Reader:
 
 async def reader(ctx: Context, session: Session, contest: ContestId) -> Reader:
     """Their roles are read once."""
-    entrant = await member_lookup.of_person(ctx, contest, session.user_id)
-    invited = entrant is None and await invites.accepted_place(ctx, contest, session.user_id)
+    contestant = await member_lookup.of_person(ctx, contest, session.user_id)
+    invited = contestant is None and await invites.accepted_place(ctx, contest, session.user_id)
     await ctx.let_go()
-    grants = await ctx.adapters.orgs.roles_of_user(session.user_id)
+    grants = await ctx.adapters.orgs.roles_of_user(session.user_id, username=session.username_now)
     return Reader(
-        entrant=entrant,
+        contestant=contestant,
         organises=roles.reaches(grants, contest_scope(contest)),
         invited=invited,
         grants=grants,
@@ -106,11 +101,11 @@ async def seen(ctx: Context, session: Session, contest: ContestId) -> SeenContes
     """`NotFound` unless they see the contest, the same as for one that is
     not there.
     """
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     person = await reader(ctx, session, contest)
     await ctx.let_go()
     if not sees(settings, person):
-        raise NotFound(entrant_view.NO_SUCH_CONTEST)
+        raise NotFound(contestant_view.NO_SUCH_CONTEST)
     return SeenContest(session, contest, settings, person)
 
 
@@ -130,15 +125,15 @@ async def seen_task(
     try:
         at = await seen(ctx, session, contest)
     except NotFound as exc:
-        raise NotFound(entrant_view.NO_SUCH_TASK) from exc
+        raise NotFound(contestant_view.NO_SUCH_TASK) from exc
     published = (
-        await entrant_view.task(ctx, task, at.settings)
+        await contestant_view.visited_task(ctx, task, at.settings)
         if sees_tasks(at.settings, at.person)
         else None
     )
     await ctx.let_go()
     if published is None or not rule(at.settings, published.name, ctx.now):
-        raise NotFound(entrant_view.NO_SUCH_TASK)
+        raise NotFound(contestant_view.NO_SUCH_TASK)
     return SeenTask(session, contest, at.settings, at.person, published)
 
 
@@ -148,7 +143,7 @@ async def tasks_shown(ctx: Context, seen: SeenContest) -> list[PublishedTask]:
         return []
     return [
         task
-        for task in await entrant_view.tasks(ctx, seen.contest, seen.settings)
+        for task in await contestant_view.tasks(ctx, seen.contest, seen.settings)
         if rules.visible(seen.settings, task.name, ctx.now)
     ]
 
@@ -158,8 +153,8 @@ async def task_shown(ctx: Context, contest: ContestId, task: TaskId) -> bool:
     nobody is told of one they cannot see. Forgejo not answering says no.
     """
     try:
-        settings = await entrant_view.contest(ctx, contest)
-        found = await entrant_view.task(ctx, task, settings)
+        settings = await contestant_view.contest(ctx, contest)
+        found = await contestant_view.task(ctx, task, settings)
     except PortError:
         return False
     return found is not None and rules.visible(settings, found.name, ctx.now)
@@ -167,7 +162,7 @@ async def task_shown(ctx: Context, contest: ContestId, task: TaskId) -> bool:
 
 def sees(settings: ContestDefinition, person: Reader) -> bool:
     """Organisers always; anyone else as its visibility says."""
-    waiting = person.entrant is not None and person.entrant.status == Status.PENDING
+    waiting = person.contestant is not None and person.contestant.status == Status.PENDING
     return rules.contest_visible_to(settings, **_flags(person), waiting=waiting)
 
 
@@ -177,14 +172,16 @@ def sees_tasks(settings: ContestDefinition, person: Reader) -> bool:
 
 
 def sees_leaderboards(settings: ContestDefinition, person: Reader) -> bool:
-    """Also anyone at an archived contest with a leaderboard for everyone."""
+    """Also whoever saw an archived contest before, when a leaderboard of
+    it is for everyone.
+    """
     return rules.leaderboards_visible_to(settings, **_flags(person))
 
 
 def _flags(person: Reader) -> dict[str, bool]:
     return {
         "has_session": True,
-        "approved": person.entrant is not None and person.entrant.status == Status.APPROVED,
+        "approved": person.contestant is not None and person.contestant.status == Status.APPROVED,
         "invited": person.invited,
         "is_organiser": person.organises,
     }

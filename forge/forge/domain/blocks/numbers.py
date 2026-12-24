@@ -5,7 +5,7 @@ Every number is the exact rational of the decimal it was written as, so
 only a rational that is no finite decimal, such as 1/3.
 
 A decimal written with an exponent past `MOST_EXPONENT` is no number:
-`1e2000000` is nine characters an entrant can report, and its rational a
+`1e2000000` is nine characters a contestant can report, and its rational a
 whole number of two million digits, which every read of a leaderboard would
 build again.
 """
@@ -14,11 +14,15 @@ import math
 from decimal import Decimal, localcontext
 from enum import StrEnum
 from fractions import Fraction
+from functools import lru_cache
 
 SIGNIFICANT = 30
 """The significant digits a rational that is no finite decimal is given in,
 far past any two numbers a leaderboard tells apart."""
 MOST_EXPONENT = 1000
+WRITTEN_KEPT = 30_000
+"""How many numbers stay written out, enough for the leaderboards read at one
+time: every read of one writes all its numbers again."""
 
 
 class Better(StrEnum):
@@ -69,5 +73,6 @@ def decimal_of(number: Fraction) -> Decimal:
         return Decimal(number.numerator) / Decimal(number.denominator)
 
 
+@lru_cache(maxsize=WRITTEN_KEPT)
 def written(number: Fraction) -> str:
     return format(decimal_of(number), "f")

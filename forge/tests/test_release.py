@@ -1,5 +1,5 @@
 """Released, visible and open, late and revealed, and who sees a contest at
-all, worked out from `contest.yaml`, an entrant's extension and the clock. A
+all, worked out from `contest.yaml`, a contestant's extension and the clock. A
 task's timeline is its entry in the contest's `tasks`.
 """
 
@@ -109,7 +109,7 @@ def test_a_task_is_open_until_its_own_close() -> None:
     assert openness(TIMELINE, "b", closes) == Openness(False, Closed.CLOSED)
 
 
-def test_an_extension_on_some_tasks_moves_the_entrants_close_on_those_only() -> None:
+def test_an_extension_on_some_tasks_moves_the_contestants_close_on_those_only() -> None:
     extension = Extension(timedelta(hours=1), frozenset({"b"}))
     closes = END - timedelta(minutes=30)
 
@@ -135,7 +135,7 @@ def test_the_first_reason_that_applies_is_given() -> None:
     assert openness(contest(), "a", AFTER).reason is Closed.CLOSED
 
 
-def test_an_entrants_due_is_the_entrys_due_with_their_extension() -> None:
+def test_a_contestants_due_is_the_entrys_due_with_their_extension() -> None:
     a, b = TIMELINE.tasks
     due = END - timedelta(hours=1)
 
@@ -145,7 +145,7 @@ def test_an_entrants_due_is_the_entrys_due_with_their_extension() -> None:
     assert due_of(b, Extension(timedelta(hours=1), frozenset({"a"}))) == due
 
 
-def test_a_task_reveals_when_it_has_closed_for_every_entrant() -> None:
+def test_a_task_reveals_when_it_has_closed_for_every_contestant() -> None:
     a, b = TIMELINE.tasks
     extensions = [
         Extension(timedelta(hours=1)),
@@ -162,7 +162,7 @@ READERS = {
     "visitor": {"has_session": False, "approved": False, "is_organiser": False},
     "signed-in": {"has_session": True, "approved": False, "is_organiser": False},
     "invited": {"has_session": True, "approved": False, "invited": True, "is_organiser": False},
-    "entrant": {"has_session": True, "approved": True, "is_organiser": False},
+    "contestant": {"has_session": True, "approved": True, "is_organiser": False},
     "organiser": {"has_session": True, "approved": False, "is_organiser": True},
 }
 
@@ -170,11 +170,11 @@ READERS = {
 @pytest.mark.parametrize(
     ("state", "visibility", "sees"),
     [
-        ("published", "everyone", {"visitor", "signed-in", "invited", "entrant", "organiser"}),
-        ("published", "signed-in", {"signed-in", "invited", "entrant", "organiser"}),
-        ("published", "hidden", {"invited", "entrant", "organiser"}),
-        ("archived", "everyone", {"entrant", "organiser"}),
-        ("archived", "hidden", {"entrant", "organiser"}),
+        ("published", "everyone", {"visitor", "signed-in", "invited", "contestant", "organiser"}),
+        ("published", "signed-in", {"signed-in", "invited", "contestant", "organiser"}),
+        ("published", "hidden", {"invited", "contestant", "organiser"}),
+        ("archived", "everyone", {"contestant", "organiser"}),
+        ("archived", "hidden", {"contestant", "organiser"}),
         ("draft", "everyone", {"organiser"}),
     ],
 )
@@ -196,20 +196,22 @@ LEADERBOARDS = (
 
 
 @pytest.mark.parametrize(
-    ("state", "who", "reach"),
+    ("state", "visibility", "who", "reach"),
     [
-        ("archived", "everyone", set(READERS)),
-        ("archived", "entrants", {"entrant", "organiser"}),
-        ("published", "everyone", {"invited", "entrant", "organiser"}),
-        ("draft", "everyone", {"organiser"}),
+        ("archived", "everyone", "everyone", set(READERS)),
+        ("archived", "signed-in", "everyone", set(READERS) - {"visitor"}),
+        ("archived", "hidden", "everyone", {"invited", "contestant", "organiser"}),
+        ("archived", "everyone", "contestants", {"contestant", "organiser"}),
+        ("published", "hidden", "everyone", {"invited", "contestant", "organiser"}),
+        ("draft", "everyone", "everyone", {"organiser"}),
     ],
 )
-def test_anyone_reaches_an_archived_contests_leaderboards_for_everyone_and_nobody_else_more(
-    state: str, who: str, reach: set[str]
+def test_an_archived_contests_leaderboards_for_everyone_are_read_by_whoever_its_visibility_lets_in(
+    state: str, visibility: str, who: str, reach: set[str]
 ) -> None:
     the_contest = parse_contest(
         f"name: C\nstart: {START.isoformat()}\nend: {END.isoformat()}\nstate: {state}\n"
-        "visibility: hidden\ntasks: [{id: a}]\n" + LEADERBOARDS.replace("everyone", who)
+        f"visibility: {visibility}\ntasks: [{{id: a}}]\n" + LEADERBOARDS.replace("everyone", who)
     )
     assert {
         reader for reader, flags in READERS.items() if leaderboards_visible_to(the_contest, **flags)

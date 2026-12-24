@@ -35,11 +35,11 @@ from forge.domain.yaml_models import InvalidDefinition, Problem
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import making, may, names
+from forge.services import locks, making, may, names
 from forge.services.access import Organiser, observed_in, require
 from forge.services.grading import publication_checks
 from forge.services.may import PlaceMay
-from forge.services.publications import entrant_view, task_files
+from forge.services.publications import contestant_view, task_files
 from forge.services.publications.planning import PlannedTask
 from forge.services.results import releases
 from forge.services.results.releases import ResultsState
@@ -172,11 +172,13 @@ async def _list_in_contest(
     ctx: Context, task: TaskId, name: str, made: making.Made, author: int
 ) -> None:
     """The entry is taken out again only while the file still says exactly
-    what this wrote, so an organiser's change since is never undone. Of two
-    tasks made at once, the one that loses the race reads the file again and
-    adds itself to what the other wrote.
+    what this wrote, so an organiser's change since is never undone. Tasks
+    made at once add themselves one after another, under a lock of their own:
+    `locks.hold_rules` is held by a whole save of a large task. A change to
+    the settings meanwhile has the file read again.
     """
     contest = contest_id_of(task_scope(task))
+    await locks.hold(ctx, locks.Lock.NEW_TASKS, contest)
     for tried in range(1, LIST_TRIES + 1):
         found = await ctx.adapters.content.read_file(PLATFORM, contest, CONTEST_FILE)
         try:
@@ -237,7 +239,7 @@ async def state(ctx: Context, organiser: Organiser, task: TaskId) -> TaskState:
         refused = [latest] if latest.check == "refused" else []
         latest = (await publication_checks.failed(ctx, task, refused)).get(latest.id, latest)
     token = head.tokens.get(STATEMENT_FILE)
-    written = token is not None and await entrant_view.statement_written_at(
+    written = token is not None and await contestant_view.statement_written_at(
         ctx, task, head.version, token
     )
     results_now = await releases.state_of(ctx, task)
@@ -268,7 +270,7 @@ async def state(ctx: Context, organiser: Organiser, task: TaskId) -> TaskState:
         )
     checked = await task_save.check_head(ctx, organiser.identity, task, head, made)
     errors = () if isinstance(checked, PlannedTask) else tuple(checked)
-    published_written = latest is not None and await entrant_view.statement_written_at(
+    published_written = latest is not None and await contestant_view.statement_written_at(
         ctx, task, latest.version, latest.id
     )
     return TaskState(
@@ -290,7 +292,7 @@ async def list_publications(
     ctx: Context, organiser: Organiser, task: TaskId
 ) -> tuple[Publication, ...]:
     """Oldest first, each one not live with where it stands, and each
-    refused with the checks that failed it. Needs the observer role at the task.
+    refused with the checks and programs that failed it. Needs the observer role at the task.
     """
     require(organiser, task_scope(task), Role.OBSERVER)
     made = await ctx.adapters.workspaces.list_publications(task)

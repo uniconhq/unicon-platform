@@ -177,7 +177,11 @@ async def test_a_manager_writes_a_manager_key_and_a_stale_token_is_a_conflict(
     ("old", "new", "keys"),
     [
         (b"name: Spring 2026", b"name: Mine", ["name"]),
-        (b"state: draft", b"state: archived", ["state"]),
+        (
+            b"state: draft\nvisibility: signed-in",
+            b"state: archived\nvisibility: hidden",
+            ["state", "visibility"],
+        ),
         (
             b"visibility: signed-in",
             b"visibility: signed-in\nregistration: {ways: [{invite: {}}]}",
@@ -230,7 +234,7 @@ async def test_a_rollback_writes_the_old_content_as_a_new_change(
 ) -> None:
     first = await files.read(setup, acme.ada, spring, "contest.yaml")
     (created,) = await files.history(setup, acme.ada, spring, "contest.yaml")
-    edited = first.content + b"entrants: {most: 5}\n"
+    edited = first.content + b"contestants: {most: 5}\n"
     await files.write(setup, acme.ada, spring, "contest.yaml", edited, first.token)
     current = await files.read(setup, acme.ada, spring, "contest.yaml")
 
@@ -345,7 +349,7 @@ async def test_a_task_that_gives_no_points_may_have_a_due(
     )
 
 
-async def test_a_timeline_that_moves_behind_no_entrant_is_saved(
+async def test_a_timeline_that_moves_behind_no_contestant_is_saved(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await _submitted(setup, acme, entered)
@@ -394,7 +398,7 @@ async def test_a_release_moved_later_warns_and_saves(
         await _write_contest(setup, acme, _running(SUM_ENTRY))
         lines = await _warn_contest(setup, acme, content)
         assert lines == (
-            "sum was shown to entrants since 26 September 2026 at 10:00 UTC. "
+            "sum was shown to contestants since 26 September 2026 at 10:00 UTC. "
             "They may have seen or kept it; a later release time would hide it again.",
         )
 
@@ -449,9 +453,9 @@ async def test_a_close_is_not_moved_later_once_the_task_has_revealed(
         setup, acme, _running(SUM_ENTRY + "    closes: 2026-09-26T13:00:00Z\n")
     )
     assert hiding == (
-        "sum's hidden results were shown to entrants since 26 September 2026 at 12:05 UTC. "
+        "sum's hidden results were shown to contestants since 26 September 2026 at 12:05 UTC. "
         "They may have seen or kept them; a later closing time would let "
-        "entrants submit knowing them.",
+        "contestants submit knowing them.",
     )
 
 
@@ -474,9 +478,9 @@ async def test_an_end_moved_before_a_submission_or_later_after_the_reveal_is_ref
         )
     ]
     assert after == (
-        "sum's hidden results were shown to entrants since 26 September 2026 at 12:05 UTC. "
+        "sum's hidden results were shown to contestants since 26 September 2026 at 12:05 UTC. "
         "They may have seen or kept them; a later closing time would let "
-        "entrants submit knowing them.",
+        "contestants submit knowing them.",
     )
 
 
@@ -516,7 +520,7 @@ async def test_an_entry_naming_no_task_of_the_contest_is_refused_at_its_id(
         ),
         (
             "tasks",
-            "sum was released on 26 September 2026 at 10:00 UTC, so entrants have seen it. "
+            "sum was released on 26 September 2026 at 10:00 UTC, so contestants have seen it. "
             "Remove it from the contest's Tasks card instead, which deletes the task too.",
         ),
     ]
@@ -541,7 +545,7 @@ async def test_an_entry_of_a_task_still_at_the_git_host_is_never_dropped_by_hand
         (
             "tasks",
             "sum has 1 submission, so it cannot be removed from the contest. Withdraw it "
-            "instead: entrants no longer see it and no leaderboard counts it, and its "
+            "instead: contestants no longer see it and no leaderboard counts it, and its "
             "submissions are kept.",
         )
     ]
@@ -671,12 +675,12 @@ async def test_a_withdrawn_task_does_not_keep_a_contest_from_opening_nor_does_a_
 LISTED = "tasks:\n" + SUM_ENTRY
 NO_WAYS = "registration: {ways: []}\n"
 NO_TASKS = form_values.Blocker(
-    "The contest has no tasks yet, so entrants would find nothing in it. Add one from its "
+    "The contest has no tasks yet, so contestants would find nothing in it. Add one from its "
     "Tasks card.",
     card="tasks",
 )
 ALL_WITHDRAWN = form_values.Blocker(
-    "Every task of the contest is withdrawn, so entrants would see none. Put one back, or add "
+    "Every task of the contest is withdrawn, so contestants would see none. Put one back, or add "
     "another, from its Tasks card.",
     card="tasks",
 )
@@ -786,6 +790,20 @@ async def test_an_open_contest_goes_back_to_draft_until_its_start_and_is_only_ar
     assert await _write_contest(setup, acme, drafted)
 
 
+async def test_a_draft_is_archived_only_once_hidden(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    draft = _running(SUM_ENTRY).replace(b"state: published", b"state: draft")
+    await write_contest(acme.fake, draft.decode())
+    archived = draft.replace(b"state: draft", b"state: archived")
+
+    refused = await _refused(setup, acme, archived)
+
+    assert refused == [("visibility", timelines.DRAFT_ARCHIVED_HIDDEN)]
+    hidden = archived.replace(b"visibility: everyone", b"visibility: hidden")
+    assert await _write_contest(setup, acme, hidden)
+
+
 async def test_a_started_contest_never_goes_to_draft_through_archived(
     setup: Setup, acme: Acme, sum_task: TaskId
 ) -> None:
@@ -804,15 +822,15 @@ async def test_a_started_contest_keeps_every_team_it_has_within_its_sizes(
     open_ = _running(SUM_ENTRY)
     await write_contest(acme.fake, open_.decode())
 
-    alone_to_teams = await _refused(setup, acme, open_ + b"entrants: {most: 3}\n")
-    await write_contest(acme.fake, open_.decode() + "entrants: {most: 3}\n")
-    more_needed = await _refused(setup, acme, open_ + b"entrants: {most: 3, fewest: 2}\n")
-    fewer_allowed = await _refused(setup, acme, open_ + b"entrants: {most: 2}\n")
+    alone_to_teams = await _refused(setup, acme, open_ + b"contestants: {most: 3}\n")
+    await write_contest(acme.fake, open_.decode() + "contestants: {most: 3}\n")
+    more_needed = await _refused(setup, acme, open_ + b"contestants: {most: 3, fewest: 2}\n")
+    fewer_allowed = await _refused(setup, acme, open_ + b"contestants: {most: 2}\n")
 
-    assert [path for path, _ in alone_to_teams] == ["entrants.most"]
-    assert [path for path, _ in more_needed] == ["entrants.fewest"]
-    assert [path for path, _ in fewer_allowed] == ["entrants.most"]
-    assert await _write_contest(setup, acme, open_ + b"entrants: {most: 4}\n")
+    assert [path for path, _ in alone_to_teams] == ["contestants.most"]
+    assert [path for path, _ in more_needed] == ["contestants.fewest"]
+    assert [path for path, _ in fewer_allowed] == ["contestants.most"]
+    assert await _write_contest(setup, acme, open_ + b"contestants: {most: 4}\n")
 
 
 async def test_a_save_over_settings_that_do_not_read_is_checked_against_the_last_that_did(
@@ -1017,7 +1035,7 @@ async def test_an_open_contest_refuses_a_scheduled_placeholder_statement(
     ]
 
 
-@pytest.mark.parametrize("statement", [b"", b"Write the statement entrants read here.\n", None])
+@pytest.mark.parametrize("statement", [b"", b"Write the statement contestants read here.\n", None])
 async def test_a_scheduled_task_cannot_publish_an_unwritten_statement(
     setup: Setup, acme: Acme, sum_task: TaskId, statement: bytes | None
 ) -> None:

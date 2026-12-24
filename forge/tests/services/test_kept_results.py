@@ -15,16 +15,30 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from forge.db.tables import Entrant, Entry, FreezeEnd, Grading, Mark, Release, Submission
+from forge.db.tables import Contestant, Entry, FreezeEnd, Grading, Mark, Release, Submission
 from forge.db.tables.gradings import GRADING, SCORE
 from forge.db.tables.releases import HIDDEN_AGAIN, RELEASED
+from forge.domain.blocks.leaderboard_evaluate import work_out_row
+from forge.domain.contestants import DELETED_USER
 from forge.domain.ids import TaskId
 from forge.runtime.context import Context
 from forge.runtime.memo import Memo
 from forge.runtime.setup import Setup
+from forge.services import account, contest_home, release
 from forge.services.results import leaderboards
 from forge.testing import FakeClock
-from tests.services.conftest import SPRING, Acme, write_contest
+from tests.services.conftest import SPRING, Acme, signed_in, write_contest
+from tests.services.test_examples import (
+    BASE,
+    SCORED,
+    SOLVED,
+    _contestant,
+    _judged,
+    _task,
+    _tests,
+    _workflows,
+)
+from tests.services.test_examples import _submit as _submit_graded
 from tests.services.test_leaderboards import FREEZE_FROM, at
 from tests.services.test_programs import TEXT, _checked, _taken_over
 from tests.services.test_publication_checks import RUNS, _observer, _result, _submit
@@ -45,7 +59,7 @@ leaderboards:
     sort: [{sample: desc}, {nth: asc}]
     display: [sample, nth]
   after:
-    audience: {who: entrants}
+    audience: {who: contestants}
     columns:
       chosen: {block: latest, from: {results: islands}, where: {value: [islands, marked]}}
       total: {value: [{column: chosen}, total]}
@@ -162,15 +176,15 @@ class Changes:
             await ctx.db.delete(held)
 
     async def an_extension(self, ctx: Context) -> None:
-        entrant = await self.one_of(ctx, Entrant)
-        entrant.time_extension_seconds = 5400 - entrant.time_extension_seconds
+        contestant = await self.one_of(ctx, Contestant)
+        contestant.time_extension_seconds = 5400 - contestant.time_extension_seconds
 
-    async def an_entrants_name(self, ctx: Context) -> None:
-        (await self.one_of(ctx, Entrant)).name = f"Team {self.rnd.randrange(1000)}"
+    async def a_contestants_name(self, ctx: Context) -> None:
+        (await self.one_of(ctx, Contestant)).name = f"Team {self.rnd.randrange(1000)}"
 
-    async def an_entrants_approval(self, ctx: Context) -> None:
-        entrant = await self.one_of(ctx, Entrant)
-        entrant.status = "rejected" if entrant.status == "approved" else "approved"
+    async def a_contestants_approval(self, ctx: Context) -> None:
+        contestant = await self.one_of(ctx, Contestant)
+        contestant.status = "rejected" if contestant.status == "approved" else "approved"
 
     async def the_release(self, ctx: Context) -> None:
         released = await ctx.db.scalar(select(Release.action).order_by(Release.seq.desc()))
@@ -246,10 +260,10 @@ async def test_a_leaderboard_with_results_kept_reads_as_one_worked_out_afresh(
     changes = Changes(setup, acme, clock, random.Random(seed))
     islands = await _checked(setup, acme, TEXT, changes.contest())
     for user in (20, 21):
-        acme.fake.add_user(user, f"entrant{user}")
+        acme.fake.add_user(user, f"contestant{user}")
         await _submit(setup, acme, islands, user=user)
-    entrant = await _submit(setup, acme, islands)
-    readers = [None, entrant, await _observer(setup, acme)]
+    contestant = await _submit(setup, acme, islands)
+    readers = [None, contestant, await _observer(setup, acme)]
     kinds = [name for name in vars(Changes) if name.startswith(("a_", "an_", "another_", "the_"))]
     told: Counter[str] = Counter()
     for kind in ["a_submission", "a_grading"] * 4 + changes.rnd.sample(kinds * 2, k=len(kinds) * 2):
@@ -268,3 +282,174 @@ async def test_a_leaderboard_with_results_kept_reads_as_one_worked_out_afresh(
                 told["numbers"] += sum(cell.number is not None for cell in row.cells)
                 told["hidden"] += sum(cell.hidden for cell in row.cells)
     assert all(told[each] for each in ("frozen", "grading", "numbers", "hidden")), told
+
+
+TWO_TASKS = """\
+  - id: a
+  - id: b
+leaderboards:
+  both:
+    audience: {who: everyone}
+    columns:
+      first: {value: [{block: latest, from: {results: a}}, solved]}
+      second: {value: [{block: latest, from: {results: b}}, solved]}
+    sort: [{first: desc}]
+    display: [first, second]
+"""
+
+
+async def test_a_contest_of_more_than_the_most_kept_works_nothing_out_again(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("forge.runtime.memo.MOST_ON_SHELVES", 1)
+    clock.set(at(13, 0))
+    await _workflows(acme)
+    await write_contest(acme.fake, BASE + "tasks:\n" + TWO_TASKS)
+    contestant = await _contestant(setup, acme, 20, "contestant20")
+    for name in ("a", "b"):
+        await _submit_graded(
+            setup, acme, contestant, await _task(setup, acme, name, SOLVED), _tests(4)
+        )
+    first = await leaderboards.seen(setup, None, SPRING)
+
+    async def none(*_: Any) -> None:
+        raise AssertionError("worked out again")
+
+    monkeypatch.setattr(leaderboards, "_worked", none)
+    assert await leaderboards.seen(setup, None, SPRING) == first
+    assert [cell.number for cell in first[0].rows[0].cells] == [1, 1]
+
+
+async def test_a_page_works_out_no_row_that_has_not_changed(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock.set(at(13, 0))
+    await _workflows(acme)
+    await write_contest(acme.fake, BASE + "tasks:\n" + TWO_TASKS)
+    tasks = [await _task(setup, acme, name, SOLVED) for name in ("a", "b")]
+    people = [await _contestant(setup, acme, user, f"contestant{user}") for user in (20, 21, 22)]
+    for person in people:
+        for task in tasks:
+            await _submit_graded(setup, acme, person, task, _tests(4))
+    observer = await _observer(setup, acme)
+    worked: list[Any] = []
+
+    def counted(*given: Any) -> Any:
+        worked.append(given)
+        return work_out_row(*given)
+
+    monkeypatch.setattr(leaderboards, "work_out_row", counted)
+
+    async def homes() -> list[list[Any]]:
+        """Everyone's own row, all opening the contest at one moment."""
+        found = [
+            contest_home.home(setup, await release.seen(setup, person, SPRING)) for person in people
+        ]
+        return [
+            [cell.number for row in home.standing[0].rows for cell in row.cells]
+            for home in await asyncio.gather(*found)
+        ]
+
+    assert await homes() == [[1, 1]] * 3
+    assert len(worked) == 3
+    assert await homes() == [[1, 1]] * 3
+    await leaderboards.seen(setup, None, SPRING)
+    assert len(worked) == 3
+
+    async with setup.unit_of_work() as ctx:
+        [row] = await ctx.db.scalars(
+            select(Grading)
+            .join(Submission, Submission.id == Grading.submission_id)
+            .where(Submission.submitted_by == people[1].user_id, Submission.task_id == tasks[1])
+        )
+        row.result = _tests(0)
+    assert await homes() == [[1, 1], [1, 0], [1, 1]]
+    assert len(worked) == 4
+
+    await leaderboards.seen(setup, observer, SPRING)
+    assert len(worked) == 7
+
+
+async def test_a_deleted_accounts_username_leaves_the_leaderboards_at_once(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    await _workflows(acme)
+    await write_contest(acme.fake, BASE + "tasks:\n" + TWO_TASKS)
+    task = await _task(setup, acme, "a", SOLVED)
+    for user in (20, 21):
+        session = await _contestant(setup, acme, user, f"contestant{user}")
+        await _submit_graded(setup, acme, session, task, _tests(4))
+
+    async def names() -> set[str]:
+        [leaderboard] = await leaderboards.seen(setup, None, SPRING)
+        return {row.name for row in leaderboard.rows}
+
+    assert await names() == {"contestant20", "contestant21"}
+    # A submission keeps them in the contest once their account is gone.
+    await account.delete(setup, await signed_in(setup, acme.fake, 20))
+    assert await names() == {DELETED_USER, "contestant21"}
+
+
+async def test_the_rows_of_leaderboards_since_edited_are_let_go(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    await _workflows(acme)
+    kept = []
+    for column in ("first", "one", "two", "three"):
+        edited = TWO_TASKS.replace("first", column)
+        await write_contest(acme.fake, BASE + "tasks:\n" + edited)
+        await leaderboards.seen(setup, None, SPRING)
+        async with setup.unit_of_work() as ctx:
+            _, whole = ctx.memo.shelf(f"leaderboards.{SPRING}")[leaderboards.WHOLE]
+            kept.append(len(whole))
+    assert kept == [2] * 4
+
+
+SHOWN_LATER = _judged(
+    "Task",
+    SCORED + SCORED.replace("score:", "again:", 1),
+    "    after_deadline:\n      values: [score]\n    after_release:\n      values: [again]\n",
+)
+ONE_TASK = """\
+  - id: a
+leaderboards:
+  one:
+    audience: {who: everyone}
+    columns:
+      score: {value: [{block: latest, from: {results: a}}, score]}
+      again: {value: [{block: latest, from: {results: a}}, again]}
+    sort: [{score: desc}]
+    display: [score, again]
+"""
+
+
+async def test_a_result_kept_before_the_task_shows_it_is_shown_when_it_does_and_not_after(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
+    clock.set(at(13, 0))
+    await _workflows(acme)
+    await write_contest(acme.fake, BASE + "tasks:\n" + ONE_TASK)
+    task = await _task(setup, acme, "a", SHOWN_LATER)
+    contestant = await _contestant(setup, acme, 20, "contestant20")
+    await _submit_graded(setup, acme, contestant, task, _tests(3))
+    observer = await _observer(setup, acme)
+
+    async def cells(session: Any = contestant) -> list[Any]:
+        [leaderboard] = await leaderboards.seen(setup, session, SPRING)
+        return ["hidden" if cell.hidden else cell.number for cell in leaderboard.rows[0].cells]
+
+    async def release(action: str) -> None:
+        async with setup.unit_of_work() as ctx:
+            ctx.db.add(Release(task_id=task, action=action, acted_by=7, acted_at=ctx.now))
+
+    assert await cells(observer) == [3, 3]
+    assert await cells() == ["hidden", "hidden"]
+    clock.set(at(15, 1))
+    assert await cells() == [3, "hidden"]
+    await release(RELEASED)
+    assert await cells() == [3, 3]
+    await release(HIDDEN_AGAIN)
+    assert await cells() == [3, "hidden"]
+    assert await cells(observer) == [3, 3]

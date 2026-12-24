@@ -279,7 +279,7 @@ class FakeContent:
                     file_path,
                     EntryKind.FILE,
                     len(repo.files[file_path]),
-                    version=_last_change(repo, file_path),
+                    version=VersionId(repo.head),
                     token=token_of(repo.files[file_path]),
                 )
         if path and not seen:
