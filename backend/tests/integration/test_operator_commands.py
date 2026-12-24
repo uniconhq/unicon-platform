@@ -1,7 +1,10 @@
-"""The operator's three commands, run as `unicon ...` over the fake: an org
+"""The operator's commands, run as `unicon ...` over the fake: an org
 made whatever the setting says, an account whose first password is printed
-once, and a machine of the platform's own, whose line and token are printed once.
+once, a machine of the platform's own, whose line and token are printed once,
+and the status of the site.
 """
+
+import json
 
 import httpx
 import pytest
@@ -116,3 +119,18 @@ async def test_add_machine_refuses_a_name_forge_refuses(
 
     assert code == 1
     assert capsys.readouterr().err == "Give the machine a name.\n"
+
+
+async def test_status_prints_the_machines_and_what_waits_as_json(
+    unicon: Command, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await unicon(["add-machine", "Lab PC 1"])
+    capsys.readouterr()
+
+    code = await unicon(["status"])
+
+    assert code == 0
+    found = json.loads(capsys.readouterr().out)
+    machine = {"name": "Lab PC 1", "org": None, "online": False, "outdated": False}
+    assert found.pop("machines")[-1] == machine
+    assert found == {"waiting": 0, "waiting_since": None, "overdue": 0}

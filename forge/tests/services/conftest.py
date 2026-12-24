@@ -1,5 +1,5 @@
 """What the service tests share: the org acme with ada as its admin, a contest and
-a task made the way an organiser makes them, sessions, an entered entrant and uploads.
+a task made the way an organiser makes them, sessions, an entered contestant and uploads.
 A test that moves the clock on by more than a credential lives and then calls an action
 as someone passes the guard first, `identity.current`, as every request does.
 """
@@ -18,17 +18,18 @@ from forge.db.tables import Grading
 from forge.domain import release as rules
 from forge.domain.content import Edit
 from forge.domain.definitions import State, parse_contest, statement_written
-from forge.domain.grading import UNFINISHED
+from forge.domain.grading import START_WAIT, UNFINISHED
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import ContestId, OrgId, PipelineId, TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope, task_id_of
 from forge.domain.sessions import Session
 from forge.runtime.setup import Setup
 from forge.services import (
     access,
+    contestants,
     contests,
-    entrants,
+    grading,
     identity,
     orgs,
     part_uploads,
@@ -43,7 +44,14 @@ from forge.services.grading.concluding import Ending
 from forge.services.grading.ending import end
 from forge.services.release import SeenTask
 from forge.services.tasks.save import Published
-from forge.testing import head_request, prepared, save_task, seed_classic, start_classic
+from forge.testing import (
+    FakeClock,
+    head_request,
+    prepared,
+    save_task,
+    seed_classic,
+    start_classic,
+)
 
 ACME = OrgId("acme")
 SPRING = ContestId("acme/spring")
@@ -66,6 +74,13 @@ async def signed_in(setup: Setup, fake: FakeAdapters, user_id: int) -> Session:
         return await sessions.create(
             ctx, user=fake.users[user_id], credential=fake.mint(user_id), ip=None, user_agent=None
         )
+
+
+async def retried(setup: Setup, clock: FakeClock) -> None:
+    """The sweep a minute after a grading failed, which starts its retry."""
+    clock.advance(START_WAIT)
+    await grading.sweep(setup)
+    await setup.settle()
 
 
 async def organiser(
@@ -227,14 +242,14 @@ async def sum_task(setup: Setup, acme: Acme, spring: ContestId) -> TaskId:
 
 @dataclass(frozen=True, slots=True)
 class Entered:
-    """bob (8), alone in an approved entrant of acme/spring, running and for
+    """bob (8), alone in an approved contestant of acme/spring, running and for
     everyone, with the task sum published. Its place to submit it is made at
     his first submit.
     """
 
     session: Session
     task: TaskId
-    entrant: uuid.UUID
+    contestant: uuid.UUID
 
 
 @pytest.fixture
@@ -242,11 +257,11 @@ async def entered(setup: Setup, acme: Acme, sum_task: TaskId) -> Entered:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
     await publish(setup, acme, sum_task, statement=b"Add two numbers.\n")
     bob = await signed_in(setup, acme.fake, 8)
-    entrant = await entrants.register(setup, await release.seen(setup, bob, SPRING))
+    contestant = await contestants.register(setup, await release.seen(setup, bob, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, entrant.id)
+    await contestants.approve(setup, manager, SPRING, contestant.id)
     acme.fake.reset_calls()
-    return Entered(bob, sum_task, entrant.id)
+    return Entered(bob, sum_task, contestant.id)
 
 
 async def upload(
@@ -336,8 +351,8 @@ async def workflow_file(
     return await send_parts(setup, fake, session, transfer, content)
 
 
-def segment(entrant: uuid.UUID) -> str:
-    """How an entrant's workspace is named at the git host, between a contest
+def segment(contestant: uuid.UUID) -> str:
+    """How a contestant's workspace is named at the git host, between a contest
     and the word that ends a repository's name.
     """
-    return EntrantOwner(entrant).segment
+    return ContestantOwner(contestant).segment

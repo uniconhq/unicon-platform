@@ -17,7 +17,7 @@ from sqlalchemy import select, update
 from forge.adapters.ci.fake import FAKE_SPEC
 from forge.db.tables import Grading, Regrade
 from forge.db.tables import Submission as SubmissionRow
-from forge.db.tables.entrants import Entrant
+from forge.db.tables.contestants import Contestant
 from forge.domain.content import Edit
 from forge.domain.errors import (
     ConfirmationRequired,
@@ -34,8 +34,18 @@ from forge.domain.ids import PipelineId, TaskId
 from forge.domain.keys import key_from_name
 from forge.domain.leaderboards import Counted
 from forge.domain.live import Audience, Nudge, NudgeKind, hears
-from forge.domain.machines import OURS, Ask, Spec, labels_of, no_machine, org_label
-from forge.domain.names import EntrantOwner
+from forge.domain.machines import (
+    OURS,
+    OUTDATED,
+    STANDARD,
+    Ask,
+    Spec,
+    labels_of,
+    no_machine,
+    org_label,
+)
+from forge.domain.names import ContestantOwner
+from forge.domain.publication_record import FailedProgram
 from forge.domain.regrades import ValueChange
 from forge.domain.roles import Role, RoleGrant, Scope, task_scope
 from forge.domain.run_plan import PipelineKind
@@ -52,7 +62,7 @@ from forge.services.access import Organiser
 from forge.services.grading import concluding, ending, publication_checks
 from forge.services.grading.attempts import stop
 from forge.services.grading.rows import finish
-from forge.services.publications import entrant_view, task_files
+from forge.services.publications import contestant_view, task_files
 from forge.services.results import leaderboards, regrades
 from forge.services.tasks import save as task_save
 from forge.services.tasks.save import Draft, Published
@@ -62,7 +72,7 @@ from forge.testing import (
     CALLBACK_PATH,
     FORGEJO_URL,
     FakeClock,
-    register_entrant,
+    register_contestant,
     save_task,
     settings_for_tests,
 )
@@ -75,6 +85,7 @@ from tests.services.conftest import (
     organiser,
     reached,
     released,
+    retried,
     signed_in,
     upload,
 )
@@ -193,8 +204,8 @@ async def _checked(
 
 
 async def _submit(setup: Setup, acme: Acme, islands: Islands, user: int = 8) -> Any:
-    """A submission of islands by a new entrant, signed in as `user`."""
-    await register_entrant(setup, SPRING, user)
+    """A submission of islands by a new contestant, signed in as `user`."""
+    await register_contestant(setup, SPRING, user)
     session = await signed_in(setup, acme.fake, user)
     made = await upload(setup, acme.fake, session, islands.task, CODE, input="code")
     await submissions.submit(
@@ -265,7 +276,8 @@ def _ends(row: Grading) -> list[tuple[str, str | None, Any]]:
 
 
 async def _seen(setup: Setup, session: Any, islands: Islands) -> list[Any]:
-    """Each submission's grading as its entrant sees it: attempt and state."""
+    """Each submission's grading as its contestant sees it: attempt and
+    state."""
     found = await submissions.mine(setup, await released(setup, session, islands.task))
     return [(each.grading.attempt, each.grading.status) if each.grading else None for each in found]
 
@@ -332,7 +344,7 @@ async def _graded_submission(
     workflow_files: Mapping[str, bytes] | None = None,
 ) -> Any:
     """islands as `text` has it in the contest `contest`, one submission
-    graded before the close; the entrant's session."""
+    graded before the close; the contestant's session."""
     islands = await _checked(setup, acme, text, contest, workflow_files)
     session = await _submit(setup, acme, islands)
     [row] = await _rows(setup, "grading")
@@ -341,7 +353,7 @@ async def _graded_submission(
     return islands, session
 
 
-async def test_the_entrant_reads_the_runs_shown_always_and_after_the_deadline(
+async def test_the_contestant_reads_the_runs_shown_always_and_after_the_deadline(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -446,12 +458,12 @@ async def test_a_group_moved_to_always_shows_its_hidden_runs_at_once(
 TOTALS = LIVE + (
     "leaderboards:\n"
     "  totals:\n"
-    "    audience: {who: entrants, rows: own}\n"
+    "    audience: {who: contestants, rows: own}\n"
     "    columns:\n"
     "      total: {value: [{block: latest, from: {results: islands}}, total]}\n"
     "    display: [total]\n"
 )
-"""A leaderboard each entrant reads alone, over their latest submission's
+"""A leaderboard each contestant reads alone, over their latest submission's
 total."""
 
 
@@ -474,12 +486,14 @@ async def test_a_value_moved_to_always_is_missing_until_the_reveal_where_it_read
     await _checked_again(setup, acme)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
 
     before = _values(await _grading(setup, session, islands))
     [own] = await leaderboards.seen(setup, session, SPRING)
-    organised = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+    organised = await submissions.organised(
+        setup, manager, islands.task, ContestantOwner(contestant), 1
+    )
     clock.set(AFTER_CLOSE)
     after = _values(await _grading(setup, session, islands))
     [revealed] = await leaderboards.seen(setup, session, SPRING)
@@ -500,9 +514,11 @@ async def test_organisers_read_every_run_of_the_row_with_its_id(
     islands, _ = await _graded_submission(setup, acme, VALUES_ONLY)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
-    graded = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
+    graded = await submissions.organised(
+        setup, manager, islands.task, ContestantOwner(contestant), 1
+    )
     assert graded.grading is not None
     assert [(run["id"], run["place"]) for run in graded.grading.runs] == [
         (R1, 1),
@@ -557,11 +573,13 @@ async def test_organisers_read_every_value_at_once_with_what_it_read_and_the_fac
     await _graded(setup, acme, row.id, wrong={R4})
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
 
     async def read() -> submissions.Result:
-        graded = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+        graded = await submissions.organised(
+            setup, manager, islands.task, ContestantOwner(contestant), 1
+        )
         assert graded.grading is not None
         return graded.grading
 
@@ -585,10 +603,11 @@ async def test_organisers_read_every_value_at_once_with_what_it_read_and_the_fac
         "seconds": 4 * 3600 + 1800,
         "compiled": 1,
     }
-    # An extension moves the entrant's due, and seconds_late with it, on read.
+    # An extension moves the contestant's due, and seconds_late with it, on
+    # read.
     async with setup.unit_of_work() as ctx:
         await ctx.db.execute(
-            update(Entrant).where(Entrant.id == entrant).values(time_extension_seconds=600)
+            update(Contestant).where(Contestant.id == contestant).values(time_extension_seconds=600)
         )
     assert (await read()).facts["seconds_late"] == Fraction(1200)
 
@@ -601,8 +620,9 @@ async def test_an_early_fault_is_told_being_checked_with_its_runs(
     session = await _submit(setup, acme, islands)
     [first] = await _rows(setup, "grading")
     await _fault(setup, acme, first.id, "grading")
-    [_, retried] = await _rows(setup, "grading")
-    await _fault(setup, acme, retried.id, "grading")
+    await retried(setup, clock)
+    [_, second] = await _rows(setup, "grading")
+    await _fault(setup, acme, second.id, "grading")
 
     grading = await _grading(setup, session, islands)
     assert grading.status == SubmissionState.DELAYED
@@ -638,7 +658,7 @@ async def test_a_fault_on_a_hidden_run_alone_is_told_only_once_its_runs_are_show
         await _step(setup, acme, row.id, "grading", "solution", _batch())
         await _step(setup, acme, row.id, "grading", "compare", _without(R4, _batch(score=True)))
         assert await _report(setup, row.id, "grading") is GradingStatus.SYSTEM_ERROR
-        await setup.settle()
+        await retried(setup, clock)
     [*_, failed] = await _rows(setup, "grading")
     assert _ends(failed) == [
         (R1, None, 1),
@@ -663,13 +683,13 @@ async def test_a_fault_on_a_hidden_run_alone_is_told_only_once_its_runs_are_show
     }
 
 
-async def test_an_entrant_reads_only_the_texts_their_result_shows_them_by_where(
+async def test_a_contestant_reads_only_the_texts_their_result_shows_them_by_where(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
     islands, session = await _graded_submission(setup, acme, DETAIL_SHOWN, LIVE, DETAILED)
     grading = await _grading(setup, session, islands)
-    # No stored output's id reaches the entrant: a text is read by where it is shown.
+    # No stored output's id reaches the contestant: a text is read by where it is shown.
     assert (grading.runs[0]["texts"], grading.once["texts"]) == ({"detail": {}}, {"log": {}})
     assert "output" not in repr((grading.runs, grading.once))
     [row] = await _rows(setup, "grading")
@@ -696,15 +716,15 @@ async def test_an_entrant_reads_only_the_texts_their_result_shows_them_by_where(
             await submissions.read_text(setup, await released(setup, session, islands.task), 1, at)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
     organised = await submissions.read_organised_text(
-        setup, manager, islands.task, EntrantOwner(entrant), 1, hidden["output"], "detail"
+        setup, manager, islands.task, ContestantOwner(contestant), 1, hidden["output"], "detail"
     )
     assert organised == "accepted"
     with pytest.raises(NotFound, match="no such text"):
         await submissions.read_organised_text(
-            setup, manager, islands.task, EntrantOwner(entrant), 1, hidden["output"], "score"
+            setup, manager, islands.task, ContestantOwner(contestant), 1, hidden["output"], "score"
         )
     clock.set(AFTER_CLOSE)
     assert (
@@ -715,7 +735,7 @@ async def test_an_entrant_reads_only_the_texts_their_result_shows_them_by_where(
     )
 
 
-async def test_a_report_of_a_step_done_once_reaches_an_entrant_only_when_show_lists_it(
+async def test_a_report_of_a_step_done_once_reaches_a_contestant_only_when_show_lists_it(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -733,9 +753,11 @@ async def test_a_report_of_a_step_done_once_reaches_an_entrant_only_when_show_li
     assert (await _grading(setup, session, islands)).once == nothing
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
-    graded = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
+    graded = await submissions.organised(
+        setup, manager, islands.task, ContestantOwner(contestant), 1
+    )
     assert graded.grading is not None and set(graded.grading.once["texts"]) == {"log"}
 
 
@@ -774,29 +796,34 @@ async def test_a_compile_error_ends_every_run(setup: Setup, acme: Acme, spring: 
     assert done.result["once"]["steps"]["solution"] == "compile_error"
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
-    graded = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
+    graded = await submissions.organised(
+        setup, manager, islands.task, ContestantOwner(contestant), 1
+    )
     assert graded.grading is not None and graded.grading.compiled == 0
 
 
-async def test_a_system_error_is_retried_once(setup: Setup, acme: Acme, spring: str) -> None:
+async def test_a_system_error_is_retried_once(
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
+) -> None:
     islands = await _checked(setup, acme)
     await _submit(setup, acme, islands)
     [first] = await _rows(setup, "grading")
 
     await _fault(setup, acme, first.id, "grading")
-    [_, retried] = await _rows(setup, "grading")
-    assert (retried.attempt, retried.automatic, retried.status) == (
+    await retried(setup, clock)
+    [_, second] = await _rows(setup, "grading")
+    assert (second.attempt, second.automatic, second.status) == (
         2,
         True,
         GradingStatus.DISPATCHED,
     )
-    await _fault(setup, acme, retried.id, "grading")
+    await _fault(setup, acme, second.id, "grading")
 
     assert len(await _rows(setup, "grading")) == 2
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
-    await grading.cancel(setup, manager, retried.id, "The judge was down.")
+    await grading.cancel(setup, manager, second.id, "The judge was down.")
     assert len(await _rows(setup, "grading")) == 2
 
 
@@ -807,8 +834,9 @@ async def test_a_lost_retry_is_settled_by_the_sweep_and_not_tried_again(
     session = await _submit(setup, acme, islands)
     [first] = await _rows(setup, "grading")
     await _fault(setup, acme, first.id, "grading")
-    [_, retried] = await _rows(setup, "grading")
-    assert (retried.attempt, retried.automatic) == (2, True)
+    await retried(setup, clock)
+    [_, second] = await _rows(setup, "grading")
+    assert (second.attempt, second.automatic) == (2, True)
 
     acme.fake.ci.abandon()
     await grading.sweep(setup)
@@ -879,11 +907,13 @@ async def test_compiled_waits_for_every_reader_until_the_row_that_compiles_has_r
     observer = await _observer(setup, acme)
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
 
     async def read() -> tuple[Any, ...]:
-        graded = await submissions.organised(setup, manager, islands.task, EntrantOwner(entrant), 1)
+        graded = await submissions.organised(
+            setup, manager, islands.task, ContestantOwner(contestant), 1
+        )
         assert graded.grading is not None
         [leaderboard] = await leaderboards.seen(setup, observer, SPRING, "built")
         mine = _values(await _grading(setup, session, islands)).get("built")
@@ -939,7 +969,7 @@ async def test_a_save_whose_checker_does_not_compile_is_refused_and_the_old_vers
     [built] = await _stored(setup, grading_id=save.id, step="build-compare")
     assert built.outputs["log"] == BROKEN_LOG
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
     await _submit(setup, acme, islands)
     [graded] = await _rows(setup, "grading")
@@ -947,8 +977,11 @@ async def test_a_save_whose_checker_does_not_compile_is_refused_and_the_old_vers
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     listed = await tasks.list_publications(setup, manager, islands.task)
     assert [each.check for each in listed] == [None, "refused"]
+    assert listed[1].failed_programs == (FailedProgram("compare", ("diff/",), BROKEN_LOG),)
+    assert listed[1].failed_checks == ()
     state = await tasks.state(setup, manager, islands.task)
     assert state.latest is not None and state.latest.check == "refused"
+    assert state.latest.failed_programs == listed[1].failed_programs
 
     again = await _save(setup, acme, islands.task, {})
     assert (again.publication, again.check) == (saved.publication, "checking")
@@ -965,7 +998,7 @@ async def _held_back_then_checked(setup: Setup, acme: Acme, islands: Islands) ->
     assert [each.id for each in made][:-1] == [islands.publication]
     assert made[-1].checked_first
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
     assert [row.publication_id for row in await _rows(setup, "save")] == [islands.publication]
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
@@ -981,7 +1014,7 @@ async def _held_back_then_checked(setup: Setup, acme: Acme, islands: Islands) ->
     assert await _report(setup, save.id, "save") is GradingStatus.DONE
     await setup.settle()
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == made[-1].id
 
 
@@ -1051,7 +1084,7 @@ async def test_a_lost_save_row_is_settled_by_the_sweep_and_tried_again(
     assert (retried.attempt, retried.automatic) == (2, True)
 
 
-async def test_a_save_while_another_is_checked_is_compared_with_what_entrants_are_graded_on(
+async def test_a_save_while_another_is_checked_is_compared_with_what_contestants_are_graded_on(
     setup: Setup, acme: Acme, spring: str
 ) -> None:
     islands = await _checked(setup, acme)
@@ -1072,7 +1105,7 @@ async def test_a_save_while_another_is_checked_is_compared_with_what_entrants_ar
     await setup.settle()
 
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == typo.publication
     first, regraded = await _rows(setup, "grading")
     assert (first.publication_id, regraded.publication_id) == (
@@ -1141,7 +1174,7 @@ async def test_a_check_whose_publication_cannot_go_live_yet_ends_with_the_next_s
     assert (during.live_at, during.result) == (None, None)
     assert await _stored(setup, grading_id=save.id) == []
     async with setup.unit_of_work() as ctx:
-        assert [each.id for each in await entrant_view.live(ctx, islands.task)] == [
+        assert [each.id for each in await contestant_view.live(ctx, islands.task)] == [
             islands.publication
         ]
 
@@ -1190,13 +1223,13 @@ async def test_a_save_runs_its_save_steps_again_even_when_only_its_statement_cha
     _, save = await _rows(setup, "save")
     assert save.status == GradingStatus.DISPATCHED
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id != saved.publication
     await _step(setup, acme, save.id, "save", "build-compare", _built())
     assert await _report(setup, save.id, "save") is GradingStatus.DONE
     await setup.settle()
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == saved.publication
 
 
@@ -1290,6 +1323,29 @@ async def test_a_contest_on_its_orgs_machines_refuses_a_grading_while_it_has_non
         GradingStatus.SYSTEM_ERROR,
         "No machine this contest grades on has mem-1gb, cores-1.",
     )
+
+
+@pytest.mark.parametrize("why", ["out of date", "offline"])
+async def test_a_grading_waits_for_a_machine_that_is_out_of_date_or_offline(
+    setup: Setup, acme: Acme, spring: str, why: str
+) -> None:
+    labels = [*labels_of(FAKE_SPEC, org_label(ACME)), STANDARD]
+    old = [labels[-2], STANDARD, OUTDATED]
+    acme.fake.ci.machine(ACME, old if why == "out of date" else labels, online=why == "out of date")
+
+    islands = await _checked(setup, acme, contest=LIVE + "machines: theirs\n")
+    await _submit(setup, acme, islands)
+
+    [row] = await _rows(setup, "grading")
+    assert (row.status, row.error) == (GradingStatus.DISPATCHED, None)
+    assert row.pipeline_id is not None
+    assert acme.fake.ci.pipelines[PipelineId(row.pipeline_id)].run.runs_on == (
+        "mem-1gb",
+        "cores-1",
+        "org-acme",
+    )
+    published = await _save(setup, acme, islands.task, {"statement.md": b"Count them.\n"})
+    assert not any("no machine" in note for note in published.notes)
 
 
 async def test_a_save_no_machine_holds_is_published_with_a_warning(
@@ -1397,7 +1453,7 @@ async def test_a_saves_checks_are_graded_by_its_pipeline_and_each_gets_what_it_e
     # A check that passed keeps none of its runs in the save's result.
     assert [each["runs"] for each in row.result["checks"]] == [[], [], []]
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
 
 
@@ -1412,7 +1468,7 @@ def _reads_later(*_: object) -> list[tuple[Path, str]]:
 @dataclass(frozen=True)
 class Live:
     """A task that is live when a rule gets stricter. `given` is what its
-    entrant submits: a value, or none for a file in each of `parts`."""
+    contestant submits: a value, or none for a file in each of `parts`."""
 
     text: str = TASKS["islands"][0] + CHECKS
     files: Mapping[str, bytes] = field(default_factory=lambda: CHECK_FILES)
@@ -1485,19 +1541,19 @@ JUDGE = Live(
             Live(),
             "definitions.parsing.FILE_CEILING",
             1,
-            ("inputs", "code", "entrant", "max_size"),
+            ("inputs", "code", "contestant", "max_size"),
         ),
         (
             NAMED_PARTS,
             "definitions.parsing.FILE_CEILING",
             1,
-            ("inputs", "route", "entrant", "parts", 1, "max_size"),
+            ("inputs", "route", "contestant", "parts", 1, "max_size"),
         ),
         (
             NAMED_PARTS,
             "definitions.parsing.TITLE_MOST",
             8,
-            ("inputs", "route", "entrant", "parts", 0),
+            ("inputs", "route", "contestant", "parts", 0),
         ),
         (Live(), "ci_files.facts.VALUE_MAX", 10, ("runs",)),
     ],
@@ -1525,7 +1581,7 @@ async def test_a_stricter_rule_refuses_a_live_task_at_its_next_save_and_never_wh
     # As after a restart: the plan is made again from the publication.
     setup._memo._kept.clear()
 
-    await register_entrant(setup, SPRING, 8)
+    await register_contestant(setup, SPRING, 8)
     bob = await signed_in(setup, acme.fake, 8)
 
     async def given(name: str) -> SubmittedInput:
@@ -1575,10 +1631,10 @@ async def test_a_check_that_does_not_get_what_it_expects_refuses_its_save_saying
     assert await _report(setup, save.id, "save") is GradingStatus.DONE
     await setup.settle()
     [checks] = [each for each in told if each.kind is NudgeKind.CHECKS]
-    assert checks.id == save.publication_id and checks.entrant is None
+    assert checks.id == save.publication_id and checks.contestant is None
 
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     listed = await tasks.list_publications(setup, manager, islands.task)
@@ -1599,7 +1655,7 @@ async def test_each_end_of_a_save_row_nudges_the_tasks_organisers(
 ) -> None:
     """A save row that ends done, with a system error, or cancelled by a
     later save each tells the task's organisers once, naming the
-    publication. An entrant is not told, and a grading row's end is not
+    publication. A contestant is not told, and a grading row's end is not
     this nudge. A save whose checks refuse it ends done, and that path
     sends the same nudge."""
     islands = await _checked(setup, acme)
@@ -1635,7 +1691,7 @@ async def test_each_end_of_a_save_row_nudges_the_tasks_organisers(
     [cancelled] = [each for each in told if each.kind is NudgeKind.CHECKS]
     for each in (done, faulted, cancelled):
         assert each.id == save.publication_id
-        assert (each.user, each.entrant, each.contest) == (None, None, None)
+        assert (each.user, each.contestant, each.contest) == (None, None, None)
         assert each.scope == task_scope(islands.task)
     organiser = Audience(7, (RoleGrant(task_scope(islands.task), Role.OBSERVER),), frozenset())
     member = Audience(8, (), frozenset({SPRING}), frozenset({"someone"}))
@@ -1657,7 +1713,7 @@ async def test_each_end_of_a_save_row_nudges_the_tasks_organisers(
 
 
 async def test_a_check_that_faults_ends_the_save_row_a_system_error_and_it_is_tried_again(
-    setup: Setup, acme: Acme, spring: str
+    setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     text = TASKS["islands"][0] + CHECKS
     islands = await _islands(setup, acme, text=text, contest=LIVE, files=CHECK_FILES)
@@ -1678,6 +1734,7 @@ async def test_a_check_that_faults_ends_the_save_row_a_system_error_and_it_is_tr
     assert row.result["checks"][1]["failing"][0].startswith("Its grading faulted: ")
     # The row is tried again, every step run again, and once its
     # checks pass the save takes over.
+    await retried(setup, clock)
     [_, again] = await _rows(setup, "save")
     assert again.attempt == 2
     await _step(setup, acme, again.id, "save", "build-compare", _built())
@@ -1693,7 +1750,7 @@ async def test_a_check_that_faults_ends_the_save_row_a_system_error_and_it_is_tr
     assert await _report(setup, again.id, "save") is GradingStatus.DONE
     await setup.settle()
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
 
 
@@ -1720,7 +1777,7 @@ async def test_checks_at_a_publication_whose_settings_do_not_read_fail_saying_so
     ] * 3
     monkeypatch.undo()
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == islands.publication
 
 
@@ -1791,7 +1848,7 @@ async def _regraded(
     rejudged; the regrade and its rows, still to run."""
     islands = await _checked(setup, acme, contest=contest)
     for user in range(20, 20 + count):
-        acme.fake.add_user(user, f"entrant{user}")
+        acme.fake.add_user(user, f"contestant{user}")
         await _submit(setup, acme, islands, user=user)
     for row in await _rows(setup, "grading"):
         await _ended(setup, row, ALL_RIGHT)
@@ -1820,7 +1877,7 @@ async def test_organisers_read_every_row_of_an_organisers_leaderboard_and_nobody
     setup: Setup, acme: Acme, spring: str
 ) -> None:
     islands = await _checked(setup, acme, contest=GRADEBOOK)
-    entrant = await _submit(setup, acme, islands)
+    contestant = await _submit(setup, acme, islands)
     acme.fake.add_user(9, "carol")
     await _submit(setup, acme, islands, user=9)
     first, waiting = await _rows(setup, "grading")
@@ -1829,9 +1886,9 @@ async def test_organisers_read_every_row_of_an_organisers_leaderboard_and_nobody
 
     [leaderboard] = await leaderboards.seen(setup, observer, SPRING)
 
-    # A leaderboard with no audience is the organisers', so an entrant and a visitor
+    # A leaderboard with no audience is the organisers', so a contestant and a visitor
     # read none.
-    assert await leaderboards.seen(setup, entrant, SPRING) == ()
+    assert await leaderboards.seen(setup, contestant, SPRING) == ()
     assert await leaderboards.seen(setup, None, SPRING) == ()
     assert (leaderboard.key, leaderboard.title, leaderboard.audience.who) == (
         "gradebook",
@@ -1859,7 +1916,7 @@ async def test_a_read_of_a_leaderboard_starts_no_retry_of_a_failure_and_the_swee
 ) -> None:
     contest = GRADEBOOK.replace("    title: Gradebook\n", "    audience: {who: everyone}\n")
     islands = await _checked(setup, acme, contest=contest)
-    entrant = await _submit(setup, acme, islands)
+    contestant = await _submit(setup, acme, islands)
     [first] = await _rows(setup, "grading")
     async with setup.unit_of_work() as ctx:
         row = await ctx.db.get(Grading, first.id)
@@ -1867,9 +1924,9 @@ async def test_a_read_of_a_leaderboard_starts_no_retry_of_a_failure_and_the_swee
         assert row.pipeline_id is not None
         acme.fake.ci.end(PipelineId(row.pipeline_id), "failure")
 
-    # A read only reads: a visitor's, an entrant's or organisers'.
+    # A read only reads: a visitor's, a contestant's or organisers'.
     assert len(await leaderboards.seen(setup, None, SPRING)) == 1
-    assert len(await leaderboards.seen(setup, entrant, SPRING)) == 1
+    assert len(await leaderboards.seen(setup, contestant, SPRING)) == 1
     await leaderboards.seen(setup, await _observer(setup, acme), SPRING)
     await setup.settle()
     assert [(row.attempt, row.automatic) for row in await _rows(setup, "grading")] == [(1, False)]
@@ -1950,7 +2007,7 @@ async def test_a_regrade_lists_each_submission_whose_values_it_changed_old_to_ne
     assert (summary.total, summary.running, summary.failed) == (5, 0, 0)
     assert len(summary.changed) == 4
     assert {each.grading for each in summary.changed} == {row.id for row in rows[:4]}
-    # Each is its entrant's first submission, told apart by whose it is.
+    # Each is its contestant's first submission, told apart by whose it is.
     assert {each.number for each in summary.changed} == {1}
     changed_rows = {(each.owner, each.name) for each in summary.changed}
     for each in summary.changed:
@@ -2041,7 +2098,7 @@ async def test_the_leaderboard_diff_covers_a_leaderboard_reading_the_task_throug
     # A submission made after the regrade began has no result that counted
     # then, nor one of the regrade's, so it is on neither side.
     clock.advance(timedelta(minutes=1))
-    acme.fake.add_user(30, "entrant30")
+    acme.fake.add_user(30, "contestant30")
     await _submit(setup, acme, islands, user=30)
     newest = (await _rows(setup, "grading"))[-1]
     await _ended(setup, newest, ALL_RIGHT)
@@ -2057,7 +2114,7 @@ async def test_the_leaderboard_diff_covers_a_leaderboard_reading_the_task_throug
     ] == [
         (mirror.rows[0].name, 1, 1, Fraction(100), Fraction(100)),
         (mirror.rows[1].name, 1, 2, Fraction(100), Fraction(40)),
-        ("entrant30", 3, 3, Fraction(0), Fraction(0)),
+        ("contestant30", 3, 3, Fraction(0), Fraction(0)),
     ]
 
 

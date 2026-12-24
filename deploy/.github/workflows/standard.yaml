@@ -1,0 +1,42 @@
+name: standard
+
+# Publish the image of a Standard grading machine, run by hand on the branch
+# whose images.json names the exec it is to hold.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/uniconhq/standard
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Dockerfile only copies files, so one runner builds it for both
+      # processors.
+      - name: Build it on the exec images.json names, and push it
+        run: |
+          exec="$(jq -er .images.exec images.json)"
+          runner="$(cd machine && python3 -c 'import setup; print(setup.RUNNER_IMAGE)')"
+          target="$IMAGE:sha-${GITHUB_SHA::7}"
+          docker buildx build --platform linux/amd64,linux/arm64 --push \
+            --build-arg "EXEC_IMAGE=$exec" --build-arg "RUNNER_IMAGE=$runner" \
+            --tag "$target" --metadata-file built.json \
+            --file machine/standard/Dockerfile machine
+          digest="$(jq -er '."containerimage.digest"' built.json)"
+          echo "\`standard\` in images.json: \`$target@$digest\`" >> "$GITHUB_STEP_SUMMARY"

@@ -1,4 +1,4 @@
-"""The first `submissions.max` of an entrant's submissions to get a result
+"""The first `submissions.max` of a contestant's submissions to get a result
 are the ones that count. A delayed submission uses up none while it waits,
 and a new attempt of it with no room left ends over the limit at once.
 """
@@ -186,7 +186,7 @@ class TestItsOwnRetry:
         retried = _latest(await _rows(setup), 1)
         assert (retried.attempt, retried.status, retried.automatic) == (
             2,
-            GradingStatus.DISPATCHED,
+            GradingStatus.QUEUED,
             True,
         )
         # The retry was added with the failure, so its place was never free.
@@ -260,8 +260,8 @@ class TestItsOwnRetry:
 
         latest = [_latest(await _rows(setup), number) for number in (1, 2)]
         assert sorted(row.status for row in latest) == [
-            GradingStatus.DISPATCHED,
             GradingStatus.OVER_LIMIT,
+            GradingStatus.QUEUED,
         ]
 
 

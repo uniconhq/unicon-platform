@@ -9,10 +9,11 @@ import gc
 import json
 import sys
 from collections.abc import Awaitable, Callable
+from dataclasses import asdict
 from pathlib import Path
 
 import forge.api
-from forge.api import account, log, machines, orgs
+from forge.api import account, log, machines, orgs, status
 from forge.api.errors import UniconError
 
 from unicon.api.v1.auth import CALLBACK_PATH
@@ -52,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     add_machine.add_argument("name", help="such as 'Lab PC 3 (RTX 4090)'")
 
+    commands.add_parser(
+        "status", help="print, as JSON, every grading machine and the gradings that wait"
+    )
+
     args = parser.parse_args(argv)
     if args.command == "api":
         return _serve(args.host, args.port)
@@ -68,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
         return _as_operator(lambda: _create_account(args.username, args.email))
     if args.command == "add-machine":
         return _as_operator(lambda: _add_machine(args.name))
+    if args.command == "status":
+        return _as_operator(_status)
     return _write_openapi(args.output)
 
 
@@ -144,6 +151,11 @@ async def _add_machine(name: str) -> int:
     print(added.commands.strict)
     print(f"Token, which it asks for: {added.token}")
     print("It is shown only this once.")
+    return 0
+
+
+async def _status() -> int:
+    print(json.dumps(asdict(await status.read()), default=str))
     return 0
 
 

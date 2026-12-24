@@ -12,6 +12,7 @@ import os
 import pwd
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -121,6 +122,8 @@ def test_the_gpus_are_read_from_the_measure(machine: ModuleType) -> None:
     [
         ({"server": "forgejo.example.org"}, "not an http"),
         ({"server": "ftp://forgejo.example.org"}, "not an http"),
+        ({"server": "http://forgejo.localhost:8080"}, "name that this machine and"),
+        ({"server": "http://localhost:3300"}, "name that this machine and"),
         ({"uuid": "runner-1"}, "not a uuid"),
         ({"owner": "org 7"}, "not a label"),
         ({"owner": "-org"}, "not a label"),
@@ -222,6 +225,7 @@ def test_the_runner_connects_as_its_runner_with_its_labels(
         }
     }
     assert document["runner"]["capacity"] == 1
+    assert document["runner"]["fetch_interval"] == "1s"
     assert document["runner"]["envs"] == {
         "UNICON_BOX_USERS": "10000-10099",
         "UNICON_CACHE_CAP_BYTES": str(2**33),
@@ -402,6 +406,42 @@ def test_the_self_test_names_each_option_the_remount_lost(
     assert "(lost nodev,nsdelegate)" in printed
 
 
+@pytest.mark.parametrize(
+    ("missed", "verdict"), [(0, "ok"), (1, "ok"), (4, "ok"), (5, "FAIL")]
+)
+def test_a_memory_kill_docker_missed_is_tried_again(
+    machine: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missed: int,
+    verdict: str,
+) -> None:
+    ran: list[str] = []
+
+    def docker(*arguments: str, **_: object) -> str:
+        own = ran.count("unicon-self-test-own")
+        return "true" if arguments[-1].endswith("own") and own > missed else "false"
+
+    def docker_done(*arguments: str, **_: object) -> subprocess.CompletedProcess[str]:
+        ran.append(arguments[2])
+        return subprocess.CompletedProcess([], 0, "1\n", "")
+
+    monkeypatch.setattr(machine, "docker", docker)
+    monkeypatch.setattr(machine, "docker_done", docker_done)
+    monkeypatch.setattr(
+        machine, "MOUNTINFO", SimpleNamespace(read_text=lambda: CGROUP_LINE)
+    )
+
+    machine.check_kills(machine.Report())
+
+    printed = capsys.readouterr().out
+    assert f"{verdict} a container over its own memory is marked killed" in " ".join(
+        printed.split()
+    )
+    assert ran.count("unicon-self-test-own") == min(missed + 1, 5)
+    assert ran.count("unicon-self-test-box") == 1
+
+
 def test_a_system_other_than_ubuntu_24_04_is_warned_of(machine: ModuleType) -> None:
     assert machine.system_warning('ID=ubuntu\nVERSION_ID="24.04"\n') is None
     assert "this is debian 13, not Ubuntu 24.04" in machine.system_warning(
@@ -451,6 +491,60 @@ def test_a_target_is_held_got_through_or_not_tested(
 
     assert capsys.readouterr().out.startswith(said)
     assert report.failed == ([] if held else ["the outside"])
+
+
+@pytest.mark.parametrize(
+    ("blocked", "through", "failed"),
+    [
+        # A network that lets nobody reach 1.1.1.1 still tests the wall.
+        (("1.1.1.1",), (), []),
+        ((), ("8.8.8.8",), ["a step does not reach 8.8.8.8:443 outside"]),
+        (
+            ("1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "2001:4860:4860::8888"),
+            (),
+            ["at least one outside address was tested from a step"],
+        ),
+    ],
+)
+def test_the_wall_is_tried_against_every_outside_address_the_machine_reaches(
+    machine: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    blocked: tuple[str, ...],
+    through: tuple[str, ...],
+    failed: list[str],
+) -> None:
+    server = machine.Target("192.0.2.1", 443)
+
+    def tried(
+        targets: list[list[object]], reached: Callable[[str], bool]
+    ) -> dict[str, str]:
+        found = {
+            f"{address}:{port}": "connected"
+            if reached(str(address))
+            else "ECONNREFUSED"
+            for address, port in targets
+        }
+        return found | {"lookup": "answered" if reached("lookup") else "gaierror"}
+
+    def docker(*args: str, **_: object) -> str:
+        if args[0] == "run":
+            given = json.loads(args[-1])
+            return json.dumps(tried(given, lambda to: to in (server.address, *through)))
+        return "unicon-self-test"
+
+    def probe(targets: list[Any], *before: str) -> dict[str, str]:
+        given = [[each.address, each.port] for each in targets]
+        return tried(given, lambda to: not before and to not in blocked)
+
+    monkeypatch.setattr(machine, "docker", docker)
+    monkeypatch.setattr(machine, "probe", probe)
+    monkeypatch.setattr(machine, "machine_addresses", lambda: [])
+    report = machine.Report()
+
+    held = machine.check_reach(server, pwd.getpwuid(os.getuid()), report)
+
+    assert report.failed == failed
+    assert held is not bool(through)
 
 
 def test_a_user_who_can_log_in_is_taken(machine: ModuleType) -> None:

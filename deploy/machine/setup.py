@@ -233,8 +233,14 @@ class Target:
         return f"{self.address}:{self.port}"
 
 
-OUTSIDE = (Target("1.1.1.1", 443), Target("2606:4700:4700::1111", 443))
-"""Where the self-test expects a step not to get, and the machine to."""
+OUTSIDE = (
+    Target("1.1.1.1", 443),
+    Target("8.8.8.8", 443),
+    Target("2606:4700:4700::1111", 443),
+    Target("2001:4860:4860::8888", 443),
+)
+"""Where the self-test expects a step not to get, and the machine to: of two
+owners, as some networks block one."""
 
 
 @dataclass(frozen=True)
@@ -261,6 +267,12 @@ class Told:
         parts = urlsplit(self.server)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise MachineError(f"--server {self.server!r} is not an http(s) URL")
+        if f".{self.host}".endswith(".localhost"):
+            raise MachineError(
+                f"--server {self.server!r} is this machine itself to git, which "
+                "fetches a job's files. Use a name that this machine and git can "
+                "both reach the site by, such as http://forgejo.192.168.1.5.nip.io:8080"
+            )
         try:
             uuid.UUID(self.uuid)
         except ValueError as error:
@@ -399,6 +411,9 @@ def runner_config(told: Told, token: str, spec: Spec, cap: int) -> str:
         "log": {"level": "info"},
         "runner": {
             "capacity": 1,
+            # A step often takes about 2 seconds, the runner's own interval, and
+            # one a little longer waits for the ask after the next.
+            "fetch_interval": "1s",
             "timeout": f"{RUNNER_TIMEOUT}s",
             "envs": {"UNICON_BOX_USERS": BOX_USERS, "UNICON_CACHE_CAP_BYTES": str(cap)},
         },
@@ -1458,6 +1473,19 @@ def check_limits(report: Report) -> None:
     )
 
 
+def run_marked(
+    name: str, *arguments: str
+) -> tuple[subprocess.CompletedProcess[str], str]:
+    """How a container ended, and whether Docker marked it killed for memory."""
+    docker("rm", "-f", name, check=False)
+    try:
+        ran = docker_done("run", "--name", name, *arguments, check=False, timeout=120)
+        marked = docker("inspect", "--format", "{{.State.OOMKilled}}", name).strip()
+    finally:
+        docker("rm", "-f", name, check=False)
+    return ran, marked
+
+
 def check_kills(report: Report) -> None:
     """A container's own out-of-memory kill marks it killed; its child
     cgroup's, as a box's is, does not, when the hierarchy counts each
@@ -1476,28 +1504,29 @@ def check_kills(report: Report) -> None:
         f"lost {','.join(lost)}" if lost else "" if remount else f"no {CGROUP_UNIT}",
     )
     python = ("--entrypoint", "python3", SELF_TEST_IMAGE, "-c")
-    for name, arguments, wanted, what in (
+    # Docker now and then misses a container's own kill, and never marks that
+    # container, so up to four more are tried.
+    for name, again, arguments, wanted, what in (
         (
             "unicon-self-test-own",
+            4,
             ("--memory", "64m", "--memory-swap", "64m", *python, MEMORY_HOG),
             "true",
             "a container over its own memory is marked killed",
         ),
         (
             "unicon-self-test-box",
+            0,
             ("--privileged", *python, BOX_KILLED),
             "false",
             "a container whose box was killed for its memory is not marked killed",
         ),
     ):
-        docker("rm", "-f", name, check=False)
-        try:
-            ran = docker_done(
-                "run", "--name", name, *arguments, check=False, timeout=120
-            )
-            marked = docker("inspect", "--format", "{{.State.OOMKilled}}", name).strip()
-        finally:
-            docker("rm", "-f", name, check=False)
+        ran, marked = run_marked(name, *arguments)
+        for _ in range(again):
+            if marked == wanted:
+                break
+            ran, marked = run_marked(name, *arguments)
         detail = f"exit {ran.returncode}, OOMKilled {marked}"
         if name.endswith("box"):
             killed = ran.stdout.strip().splitlines()[-1:] == ["1"]

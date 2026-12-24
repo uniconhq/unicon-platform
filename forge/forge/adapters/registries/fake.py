@@ -24,13 +24,15 @@ from forge.domain.environment import (
 )
 from forge.domain.environment.tools import toolchains
 from forge.domain.yaml_models import Problem
-from forge.port.packages import PreparedEnvironment
+from forge.port.packages import Missing, PreparedEnvironment
 
 
 class FakePackages:
     def __init__(self) -> None:
         self.calls: list[Asked] = []
         self.caps: list[int] = []
+        self.fetched: list[set[str]] = []
+        """The pieces each preparation downloaded, by SHA-256."""
         self.refused: list[Problem] = []
         """What refuses every preparation, none when nothing does."""
 
@@ -40,6 +42,7 @@ class FakePackages:
         asked: Asked,
         *,
         cap: int,
+        missing: Missing | None = None,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
         cuda: int | None = None,
@@ -58,6 +61,10 @@ class FakePackages:
                 }
 
             lock = await locked_sets(asked, previous, one, proceed, cuda)
+            if missing is not None:
+                lacking = await missing(lock.pieces())
+                files = {digest: path for digest, path in files.items() if digest in lacking}
+            self.fetched.append(set(files))
             yield PreparedEnvironment(lock, files)
 
 

@@ -20,13 +20,13 @@ from forge.domain.step_data import all_passed
 from forge.log import get_logger
 from forge.runtime.context import Context
 from forge.services import locks
-from forge.services.entrants import places
-from forge.services.grading.attempts import Starts, clear_up, next_attempt, queue_score
+from forge.services.contestants import places
+from forge.services.grading.attempts import clear_up, next_attempt, queue_score
 from forge.services.grading.concluding import Ending, conclude_scored
 from forge.services.grading.regrading import regrade
 from forge.services.grading.rows import changed, find, finish, unfinished
 from forge.services.grading.submission_limit import over_limit
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -110,17 +110,16 @@ async def _end(ctx: Context, row: Grading, ending: Ending) -> None:
 
 
 async def _retry(ctx: Context, row: Grading) -> None:
-    """The platform's own retry, once. One whose pipeline never started waits
-    for the sweep, so what refused it has a minute to pass."""
+    """The platform's own retry, once. It waits for the sweep, so what failed
+    the grading, such as file storage that is away, has a minute to pass."""
     over = await over_limit(ctx, row)
-    starts: Starts = "behind" if row.pipeline_id is not None else "by the sweep"
     made = await next_attempt(
         ctx,
         row,
         row.publication_id,
         automatic=True,
         over_limit=over,
-        starts=starts,
+        starts="by the sweep",
     )
     log.info(
         "gradings.retried_by_itself",
@@ -162,10 +161,10 @@ async def _go_live(ctx: Context, row: Grading) -> None:
     """The publication a save row checked is the task's from now on, unless a
     later save published one that needed no check and then failed. The task's
     submissions are graded again when its publication changes how it grades,
-    and its first starts making its entrants' places to submit."""
+    and its first starts making its contestants' places to submit."""
     row.live_at = ctx.now
     task = row.task_id
-    current = await entrant_view.task(ctx, task)
+    current = await contestant_view.task(ctx, task)
     if current is None:
         return
     log.info("gradings.publication_live", task=task, publication=row.publication_id)

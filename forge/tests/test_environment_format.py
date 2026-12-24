@@ -3,13 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from forge.domain.environment import Environment, not_offered
+from forge.domain.environment import Environment, not_offered, own_set
 from forge.domain.environment.tools import (
     language_name,
     languages,
     tool_words,
     toolchains,
 )
+from forge.domain.primitives import exec_declaration
 from forge.domain.yaml_models import joined, path_text, problems_of
 
 
@@ -47,7 +48,42 @@ def test_each_language_accepts_one_of_its_versions_and_conda_packages() -> None:
 def test_rusts_edition_is_the_newest_when_none_is_named() -> None:
     """The lock always records an edition, as it records the version
     picked, so exec never chooses one itself."""
-    assert Environment.model_validate({"rust": {}}).requirements() == {"rust": {"edition": "2024"}}
+    assert Environment().covering({"rust"}).requirements() == {"rust": {"edition": "2024"}}
+    named = Environment.model_validate({"rust": {"edition": "2018"}})
+    assert named.covering({"rust"}).requirements() == {"rust": {"edition": "2018"}}
+
+
+@pytest.mark.parametrize("language", list(toolchains()))
+def test_what_a_workflow_asks_for_hashes_the_same_whatever_exec_offers(
+    language: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = Environment.model_validate({language: {}})
+    saved = own_set(environment)
+    held = exec_declaration().languages
+    for name, each in list(held.items()):
+        editions = ("2099", *each.editions) if each.editions else ()
+        later = each.model_copy(update={"versions": ("99", *each.versions), "editions": editions})
+        monkeypatch.setitem(held, name, later)
+
+    assert own_set(environment) == saved
+
+
+@pytest.mark.parametrize(
+    ("named", "asked"),
+    [
+        ([], ["@types/node@26"]),
+        (["chai@6", "@types/chai@5"], ["chai@6", "@types/chai@5", "@types/node@26"]),
+        (["@types/node@^24", "chai@6"], ["@types/node@^24", "chai@6"]),
+        (["@types/node"], ["@types/node"]),
+    ],
+)
+def test_typescript_has_nodes_types_unless_the_task_names_its_own(
+    named: list[str], asked: list[str]
+) -> None:
+    parsed = Environment.model_validate({"typescript": {"packages": named}, "javascript": {}})
+    covered = parsed.covering({"typescript"})
+    assert covered.requirements() == {"typescript": {"packages": asked}, "javascript": {}}
+    assert covered.covering({"typescript"}) == covered
 
 
 def test_the_languages_a_step_adds_come_in_one_order() -> None:

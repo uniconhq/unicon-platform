@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import getpass
+import http.client
 import json
 import os
 import shutil
@@ -34,7 +35,7 @@ KEPT = CACHE / "machine.json"
 it, and no box sees the volume."""
 IN_USE = CACHE / "machine.lock"
 """Held as long as a container runs, so two on one volume are never one runner."""
-HOME = Path("/var/lib/unicon-runner")
+HOME = Path("/run/unicon-runner")
 WORK = HOME / "work"
 """The runner's folder for its jobs and for the actions they use."""
 JOB = "*/hostexecutor"
@@ -44,6 +45,7 @@ STARTED = HOME / "started"
 """There once the container has started, so only its first start asks for the
 token: nobody is at the terminal of a later one."""
 CGROUP = Path("/sys/fs/cgroup")
+UID_MAP = Path("/proc/self/uid_map")
 TRY_AGAIN = (
     "To try again, remove this container with `docker rm -f unicon-grader`, then paste "
     'the line "Add machine" shows'
@@ -52,6 +54,7 @@ SELF_TEST_MB = 512
 ASK_EVERY = 60
 STOP_SECONDS = 8
 """Within the 10 Docker gives a container it stops."""
+NO_ANSWER = (OSError, ValueError, http.client.HTTPException)
 
 
 @dataclass(frozen=True)
@@ -80,18 +83,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--uuid", help="the runner's uuid")
     parser.add_argument("--owner", help="the runner's owner label")
     options = parser.parse_args(argv)
-    first = not STARTED.exists()
-    HOME.mkdir(mode=0o700, exist_ok=True)
-    STARTED.touch()
     try:
+        check_root()
+        first = not STARTED.exists()
+        HOME.mkdir(mode=0o700, exist_ok=True)
+        STARTED.touch()
         check_sandbox()
         held = take_volume()
+        spec, cap = measured()
         machine = kept()
         if machine and options.uuid not in {None, machine.uuid}:
             machine = None
         if first and options.uuid:
-            if machine is None:
-                keep(asked(options))
+            keep(given(options, machine.token if machine else None))
             print(
                 "This machine is set up and now runs in the background. It is online "
                 "on the Machines page within a minute; if not, see `docker logs "
@@ -101,10 +105,22 @@ def main(argv: list[str] | None = None) -> int:
         if machine is None:
             raise CannotStart(f"This machine is not set up. {TRY_AGAIN}")
         with held:
-            return serve(machine)
+            return serve(machine, spec, cap)
     except CannotStart as error:
         print(f"{error}.", file=sys.stderr)
         return 1
+
+
+def check_root() -> None:
+    """The container starts with `systempaths=unconfined`, so the computer's
+    own root could change the computer through `/proc`. Nothing here runs as
+    it: the image starts this script through exec's `box-namespace`."""
+    outside = UID_MAP.read_text().split()[1]
+    if outside == "0":
+        raise CannotStart(
+            "This container's root is the computer's own: start it as its image "
+            "does, through `box-namespace`"
+        )
 
 
 def check_sandbox() -> None:
@@ -142,16 +158,20 @@ def take_volume() -> IO[str]:
     return held
 
 
-def asked(options: argparse.Namespace) -> Machine:
+def given(options: argparse.Namespace, token: str | None) -> Machine:
+    """The machine the line names. Its token is asked for, but where the volume
+    kept one Forgejo still knows."""
     while True:
+        if token is not None:
+            machine = Machine(options.server, options.uuid, options.owner, token)
+            if knows(machine):
+                return machine
+            print("Forgejo does not know this token. Copy it again from Unicon.")
         try:
             token = getpass.getpass("The machine's token, as Unicon showed it: ")
         except (EOFError, KeyboardInterrupt):
             raise CannotStart(f"No token was given. {TRY_AGAIN}") from None
-        machine = Machine(options.server, options.uuid, options.owner, token.strip())
-        if knows(machine):
-            return machine
-        print("Forgejo does not know this token. Copy it again from Unicon.")
+        token = token.strip()
 
 
 def knows(machine: Machine) -> bool:
@@ -171,7 +191,7 @@ def knows(machine: Machine) -> bool:
         if error.code == HTTPStatus.UNAUTHORIZED:
             return False
         raise CannotStart(f"{machine.server} answered {error}. {TRY_AGAIN}") from error
-    except (OSError, ValueError) as error:
+    except NO_ANSWER as error:
         raise CannotStart(
             f"{machine.server} does not answer: {error}. {TRY_AGAIN}"
         ) from error
@@ -187,7 +207,7 @@ def graded_by(machine: Machine) -> str:
     try:
         with urllib.request.urlopen(machine.exec_url, timeout=10) as answer:
             return str(answer.read().decode()).strip()
-    except (OSError, ValueError) as error:
+    except NO_ANSWER as error:
         raise CannotStart(f"{machine.exec_url} does not answer: {error}") from error
 
 
@@ -205,6 +225,11 @@ def measured() -> tuple[setup.Spec, int]:
     spec = setup.measured(
         memory // 2**20, cores, disk.free, disk.total, setup.used(CACHE)
     )
+    if spec.memory_mb < 1024:
+        raise CannotStart(
+            f"This container has {memory // 2**20} MB of memory, and a grading machine "
+            "needs at least 2 GB of memory, of which 1 GB is for jobs"
+        )
     return spec, setup.cache_cap(disk.total)
 
 
@@ -224,6 +249,9 @@ def runner_config(machine: Machine, image: str, spec: setup.Spec, cap: int) -> s
         "log": {"level": "info"},
         "runner": {
             "capacity": 1,
+            # A step often takes about 2 seconds, the runner's own interval, and
+            # one a little longer waits for the ask after the next.
+            "fetch_interval": "1s",
             "timeout": f"{setup.RUNNER_TIMEOUT}s",
             "envs": {
                 "UNICON_BOX_USERS": setup.BOX_USERS,
@@ -255,14 +283,13 @@ def holds(image: str) -> bool:
     return image.rpartition("@")[2] == os.environ["UNICON_EXEC_DIGEST"]
 
 
-def serve(machine: Machine) -> int:
+def serve(machine: Machine, spec: setup.Spec, cap: int) -> int:
     """Run the runner until Docker stops the container. When the site's exec
     changes, the runner starts again with the labels that say so, once it has
     no job."""
     signal.signal(signal.SIGTERM, stop)
     shutil.rmtree(WORK, ignore_errors=True)
     WORK.mkdir()
-    spec, cap = measured()
     runner: subprocess.Popen[bytes] | None = None
     running = ""
     try:

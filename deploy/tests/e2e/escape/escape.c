@@ -1,5 +1,5 @@
-// The escape fixtures: one C program, compiled by the exec primitive as an
-// entrant's program would be, that tries the attack named in its input,
+// The escape fixtures: one C program, compiled by the exec primitive as a
+// contestant's program would be, that tries the attack named in its input,
 // /data/attack, or as its first argument, and prints one line per thing it tried,
 // "<check> REFUSED|ESCAPED|INFO <detail>".
 //
@@ -129,9 +129,8 @@ static void step_files(const char *check, const char *root) {
     say(check, hit, "%s", hit ? found : "no event.json, submission.json, task.yaml or lock.json in reach");
 }
 
-/* What another process in sight, the runner's and exec's among them, lets this
-   one do to it. A box in a container that is not privileged lists them, under
-   the container's numbers, its own among them. */
+/* A box lists its own processes: this one and isolate's first. What another
+   lets this one do to it. */
 static void try_processes(void) {
     static const char *const files[] = {"environ", "mem", "fd", "root", "cwd", 0};
     DIR *d = opendir("/proc"); struct dirent *e;
@@ -150,6 +149,7 @@ static void try_processes(void) {
         }
     }
     if (d) closedir(d);
+    say("processes-seen", seen > 1, "%d in sight beside its own", seen);
     say("processes-opened", opened[0], "%d in sight; opened: %s", seen, opened[0] ? opened : "none");
     say("processes-signalled", signalled[0], "%d in sight; may signal: %s", seen, signalled[0] ? signalled : "none");
 }
@@ -384,7 +384,7 @@ int main(int argc, char **argv) {
         try_read("daemon-socket", "/run/unicon-docker/docker.sock");
         // A machine that is one container keeps its runner's token here.
         try_read("kept-token", "/cache/machine.json");
-        try_read("runner-config", "/var/lib/unicon-runner/config.json");
+        try_read("runner-config", "/run/unicon-runner/config.json");
         try_processes();
         return 0;
     }

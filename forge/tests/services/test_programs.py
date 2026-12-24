@@ -12,23 +12,23 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from forge.db.tables.entrants import Entrant
+from forge.db.tables.contestants import Contestant
 from forge.domain.ci_files.task_file import SCORE_PATH
 from forge.domain.errors import Conflict
 from forge.domain.grading import SCORE_FILE, UNFINISHED, GradingStatus
 from forge.domain.ids import PipelineId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.regrades import ValueChange
 from forge.domain.roles import Role
 from forge.runtime.setup import Setup
 from forge.services import grading, submissions
 from forge.services.grading import attempts, ending, looking, manager_actions, read_artifacts, sweep
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.services.results import entries, regrades
 from forge.services.tasks.save import Published
 from forge.settings import Settings
 from forge.testing import APP_URL, FORGEJO_URL, FakeClock, job_ports, logged, settings_for_tests
-from tests.services.conftest import SPRING, Acme, organiser
+from tests.services.conftest import SPRING, Acme, organiser, retried
 from tests.services.test_entries import REVIEWED
 from tests.services.test_publication_checks import (
     BEFORE_CLOSE,
@@ -134,7 +134,7 @@ async def _checked(setup: Setup, acme: Acme, text: str = TEXT, contest: str = LI
 
 async def _ran(setup: Setup, acme: Acme, islands: Islands) -> tuple[Any, Any]:
     """A submission whose grading did its runs, every one right but r4,
-    leaving the program; the entrant's session and the row."""
+    leaving the program; the contestant's session and the row."""
     session = await _submit(setup, acme, islands)
     [row] = await _rows(setup, "grading")
     await _runs(setup, acme, row)
@@ -188,11 +188,11 @@ async def _taken_over(setup: Setup, acme: Acme) -> Any:
     return save
 
 
-async def _owner(setup: Setup) -> EntrantOwner:
+async def _owner(setup: Setup) -> ContestantOwner:
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
-    return EntrantOwner(entrant)
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
+    return ContestantOwner(contestant)
 
 
 async def _organised(setup: Setup, acme: Acme, islands: Islands) -> dict[str, Any]:
@@ -278,18 +278,18 @@ async def test_a_program_that_fails_is_retried_once_and_then_waits_for_a_manager
     assert await _report(setup, row.id, "grading") is GradingStatus.DONE
 
     assert await _scored(setup, acme, row.id, _broken) is GradingStatus.DONE
-    await setup.settle()
-    [failed, retried] = await _rows(setup, "score")
+    await retried(setup, clock)
+    [failed, second] = await _rows(setup, "score")
     assert failed.error == BROKEN
     assert (await _row(setup, row.id)).error is None
-    assert (retried.attempt, retried.automatic) == (2, True)
+    assert (second.attempt, second.automatic) == (2, True)
     # The retry runs the program alone. Its fault too leaves the grading
     # done, and only the mean waits.
     assert await _scored(setup, acme, row.id, _broken) is GradingStatus.DONE
     await setup.settle()
 
     assert len(await _rows(setup, "grading")) == 1
-    assert (await _row(setup, retried.id)).error == BROKEN
+    assert (await _row(setup, second.id)).error == BROKEN
     ended = await _row(setup, row.id)
     assert ended.result is not None
     assert {run["reports"]["score"] for run in ended.result["runs"]} == {0, 1}
@@ -308,7 +308,7 @@ async def test_managers_score_a_grading_again_once_its_program_is_fixed_without_
     assert listed.grading.scored is True
     for _ in range(2):
         await _scored(setup, acme, row.id, _broken)
-        await setup.settle()
+        await retried(setup, clock)
     assert (await _organised(setup, acme, islands))["mean"] == "waiting"
 
     again = await grading.score_again(setup, manager, row.id)
@@ -421,7 +421,7 @@ async def test_a_program_that_gives_no_number_gives_its_value_nothing_and_is_not
     assert (score.status, score.error) == (GradingStatus.DONE, None)
     assert score.result == {"values": {}, "missing": {"mean": why}, "error": None}
     assert (await _organised(setup, acme, islands))["mean"] is None
-    # Organisers are told why beside the blank value; the entrant never is.
+    # Organisers are told why beside the blank value; the contestant never is.
     manager = await organiser(setup, acme.fake, 7, ISLANDS, Role.MANAGER)
     seen = await submissions.organised(setup, manager, islands.task, await _owner(setup), 1)
     assert seen.grading is not None
@@ -628,14 +628,14 @@ async def test_a_shown_programs_fault_is_retried_once_then_holds_only_its_value(
     # The platform tries the program again by itself, in a score run alone.
     failing = _broken
     assert await _scored(setup, acme, row.id, failing) is GradingStatus.DONE
-    await setup.settle()
-    [_, retried] = await _rows(setup, "score")
-    assert (retried.attempt, retried.automatic) == (2, True)
-    assert await _to_run(setup, retried.id, "score") == ["exec-mean"]
+    await retried(setup, clock)
+    [_, second] = await _rows(setup, "score")
+    assert (second.attempt, second.automatic) == (2, True)
+    assert await _to_run(setup, second.id, "score") == ["exec-mean"]
     assert await _scored(setup, acme, row.id, failing) is GradingStatus.DONE
     await setup.settle()
     # The reason is kept for organisers; no retry is made of a row that is done.
-    assert (await _row(setup, retried.id)).error == BROKEN
+    assert (await _row(setup, second.id)).error == BROKEN
     assert len(await _rows(setup, "grading")) == 1
 
     organised = await _organised(setup, acme, islands)
@@ -696,7 +696,7 @@ async def test_each_check_of_a_save_is_scored_by_a_score_run_before_it_takes_ove
     ]
     assert [check["passed"] for check in ended.result["checks"]] == [True, True, True]
     async with setup.unit_of_work() as ctx:
-        current = await entrant_view.task(ctx, islands.task)
+        current = await contestant_view.task(ctx, islands.task)
     assert current is not None and current.publication.id == save.publication_id
 
 

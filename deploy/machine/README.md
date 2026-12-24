@@ -12,10 +12,14 @@ every program in exec's sandbox:
 
 ## Standard
 
+If a program ever broke out of the sandbox, it could read this machine's
+token and reach your network. Standard has no firewall against that; Strict
+has one.
+
 Paste the line "Add machine" shows. It has this form:
 
 ```sh
-docker run -it --name unicon-grader --restart unless-stopped -v unicon-cache:/cache --security-opt seccomp=unconfined --security-opt apparmor=rootlesskit <image> --server <forgejo> --uuid <uuid> --owner <owner>
+docker run -it --name unicon-grader --restart unless-stopped -v unicon-cache:/cache --security-opt seccomp=unconfined --security-opt apparmor=rootlesskit --security-opt systempaths=unconfined <image> --server <forgejo> --uuid <uuid> --owner <owner>
 ```
 
 It checks that the sandbox starts, asks for the machine's token, and ends;
@@ -30,12 +34,13 @@ profile named `rootlesskit`: there, write `apparmor=unconfined` instead.
 | --- | --- |
 | see what it says | `docker logs unicon-grader` |
 | try again after a mistake, or a closed terminal | `docker rm -f unicon-grader`, then the line again |
-| update it, once the Machines page says it is out of date | the two lines the page shows; it asks for no token |
+| update it, once the Machines page says it is out of date | the two lines the page shows, with any option you added to yours; it asks for no token |
+| follow the site to a new address | `docker rm -f unicon-grader`, then the first line again with the new address; it asks for no token |
 | replace it with another machine | `docker rm -f unicon-grader`, then the new machine's line |
 | remove it | delete it on the Machines page, then `docker rm -f unicon-grader && docker volume rm unicon-cache` |
 
 `--memory` and `--cpus`, before the image's name, keep some of the computer
-back; the machine offers what they leave, less 1 GB.
+back; the machine offers what they leave, less 1 GB, and needs at least 2 GB.
 
 - **The site's address.** The container must reach Forgejo by the name in
   `--server`. A `.localhost` name is the container itself, so a site on the
@@ -44,9 +49,12 @@ back; the machine offers what they leave, less 1 GB.
 - **One machine per computer.** `unicon-cache` holds the machine's identity
   and token, which only root in the container reads, beside the packages it
   downloaded. A second container on that volume says so and does not grade.
-- **What a program sees.** Unlike on Strict, a program can list the
-  container's processes, but opens nothing of theirs. The container reaches
-  the network as any container does; a program reaches none.
+- **What it may do to the computer.** Nothing in it runs as the computer's
+  root: the image's first script hands over to user 2000000000, whom no
+  account of the computer has, and what then runs is root inside the container
+  alone. The line's three `--security-opt`s are for that and for the sandbox,
+  so do not start another image with them. The container reaches the network
+  as any container does; a program it grades reaches none.
 - **An update of the site.** Each minute the machine asks Forgejo's address
   for `/-/exec-image`. When the site grades with another exec, it finishes the
   job it has and then takes no more until it is updated.
@@ -55,8 +63,9 @@ back; the machine offers what they leave, less 1 GB.
   After `docker rm -f` or a power cut it is shown as running until Forgejo
   gives it up. The next start clears what the job left.
 
-[standard/](standard/) holds its image and its start script;
-`scripts/build-images.py` builds it on the exec image.
+[standard/](standard/) holds its image and its start script.
+`scripts/build-images.py` builds it on the exec image here, and the `standard`
+workflow for a release.
 
 ## Strict
 
@@ -71,6 +80,7 @@ It asks for the runner's token, which the same page shows. It needs
 Linux 5.19 or newer, docker-ce, docker-ce-rootless-extras, uidmap,
 nftables and systemd. A machine with NVIDIA GPUs also needs NVIDIA's
 driver and its container toolkit, nvidia-container-toolkit 1.18 or newer.
+The script refuses a `.localhost` address, which git takes for the machine itself.
 
 ### What it changes
 

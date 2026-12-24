@@ -35,7 +35,7 @@ async def test_an_admin_adds_a_machine_and_sees_it_once_it_starts(setup: Setup, 
     assert standard == (
         "docker run -it --name unicon-grader --restart unless-stopped -v unicon-cache:/cache "
         "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
-        f"{STANDARD_IMAGE} {strict.removeprefix(begun)}"
+        f"--security-opt systempaths=unconfined {STANDARD_IMAGE} {strict.removeprefix(begun)}"
     )
     assert added.token and added.token not in strict + standard
     [before] = await machines.listed(setup, acme.ada, ACME)
@@ -46,7 +46,7 @@ async def test_an_admin_adds_a_machine_and_sees_it_once_it_starts(setup: Setup, 
     assert (after.online, after.spec, after.kind) == (True, FAKE_SPEC, "strict")
 
 
-async def test_a_standard_machine_grades_until_it_is_out_of_date_and_then_shows_its_update(
+async def test_an_out_of_date_standard_machine_shows_its_update_and_still_counts(
     setup: Setup, acme: Acme
 ) -> None:
     added = await machines.add(setup, acme.ada, ACME, LAB)
@@ -65,10 +65,13 @@ async def test_a_standard_machine_grades_until_it_is_out_of_date_and_then_shows_
     assert old.update == (
         "docker rm -f unicon-grader\n"
         "docker run -d --name unicon-grader --restart unless-stopped -v unicon-cache:/cache "
-        f"--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit {STANDARD_IMAGE}"
+        "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
+        f"--security-opt systempaths=unconfined {STANDARD_IMAGE}"
     )
     async with setup.unit_of_work() as ctx:
-        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is None
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, ask) is not None
+        more = Ask(memory_mb=FAKE_SPEC.memory_mb + 1024, cores=1)
+        assert await machines.fits(ctx, ACME, Pool.THEIRS, more) is None
 
 
 async def test_one_machines_bad_labels_hide_no_other_and_the_list_says_what_is_wrong(

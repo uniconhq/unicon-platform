@@ -1,5 +1,5 @@
-"""A grading that ends in `system_error` is tried again once by itself: its
-retry is added as it ends. A second failure waits for a manager.
+"""A grading that ends in `system_error` is tried again once by itself, a minute
+later. A second failure waits for a manager.
 """
 
 import asyncio
@@ -32,6 +32,7 @@ from tests.services.conftest import (
     organiser,
     reached,
     released,
+    retried,
     upload,
     write_contest,
 )
@@ -105,13 +106,23 @@ async def _told(setup: Setup, entered: Entered) -> Any:
     return found
 
 
-async def test_a_failure_the_ci_reports_is_retried_once_by_itself(
-    setup: Setup, acme: Acme, entered: Entered
+async def test_a_failure_the_ci_reports_is_retried_once_by_itself_a_minute_later(
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
     (first,) = await _rows(setup)
 
     assert await _fail(setup, acme, first) == GradingStatus.SYSTEM_ERROR
+
+    # What failed it, such as file storage that is away, has a minute to pass.
+    clock.advance(START_WAIT - timedelta(seconds=1))
+    await _swept(setup)
+    assert [row.status for row in await _rows(setup)] == [
+        GradingStatus.SYSTEM_ERROR,
+        GradingStatus.QUEUED,
+    ]
+    clock.advance(timedelta(seconds=1))
+    await _swept(setup)
 
     old, new = await _rows(setup)
     assert (old.id, old.status, old.automatic) == (first.id, GradingStatus.SYSTEM_ERROR, False)
@@ -128,11 +139,12 @@ async def test_a_failure_the_ci_reports_is_retried_once_by_itself(
 
 
 async def test_a_second_failure_waits_for_a_manager_and_reads_as_delayed(
-    setup: Setup, acme: Acme, entered: Entered
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
     (first,) = await _rows(setup)
     await _fail(setup, acme, first)
+    await retried(setup, clock)
     _, second = await _rows(setup)
 
     await _fail(setup, acme, second)
@@ -152,11 +164,12 @@ async def test_a_second_failure_waits_for_a_manager_and_reads_as_delayed(
 
 
 async def test_managers_retry_as_often_as_they_like_each_attempt_retried_once_by_itself(
-    setup: Setup, acme: Acme, entered: Entered
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
     (first,) = await _rows(setup)
     await _fail(setup, acme, first)
+    await retried(setup, clock)
     _, second = await _rows(setup)
     await _fail(setup, acme, second)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)
@@ -166,6 +179,7 @@ async def test_managers_retry_as_often_as_they_like_each_attempt_retried_once_by
     assert (third.attempt, third.automatic) == (3, False)
     *_, made = await _rows(setup)
     await _fail(setup, acme, made)
+    await retried(setup, clock)
 
     *_, fourth = await _rows(setup)
     assert (fourth.attempt, fourth.status, fourth.automatic) == (
@@ -180,15 +194,15 @@ async def test_managers_retry_as_often_as_they_like_each_attempt_retried_once_by
 
 
 async def test_a_grading_whose_run_the_ci_cancelled_is_retried_by_itself_saying_why(
-    setup: Setup, acme: Acme, entered: Entered
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
     acme.fake.ci.abandon()
 
     # A read finds it waiting and starts nothing.
     assert (await _told(setup, entered)).status == SubmissionState.GRADING
-    await grading.sweep(setup)
-    await setup.settle()
+    await _swept(setup)
+    await retried(setup, clock)
 
     old, new = await _rows(setup)
     assert (old.status, old.error) == (GradingStatus.SYSTEM_ERROR, NEVER_BEGAN)
@@ -328,13 +342,13 @@ async def _swept(setup: Setup) -> None:
     await setup.settle()
 
 
-READERS = ["entrant's submission", "task's gradings", "queue depth"]
+READERS = ["contestant's submission", "task's gradings", "queue depth"]
 
 
 async def _read(setup: Setup, acme: Acme, entered: Entered, reader: str) -> None:
     observer = await organiser(setup, acme.fake, 7, SUM, Role.OBSERVER)
     match reader:
-        case "entrant's submission":
+        case "contestant's submission":
             await _told(setup, entered)
         case "task's gradings":
             assert await grading.list_gradings(setup, observer, entered.task)
@@ -392,16 +406,17 @@ async def test_a_managers_cancel_while_a_grading_ends_waits_and_finds_its_retry(
     await sweeping
     assert [(row.attempt, row.status, row.cancel_reason) for row in await _rows(setup)] == [
         (1, GradingStatus.SYSTEM_ERROR, None),
-        (2, GradingStatus.DISPATCHED, None),
+        (2, GradingStatus.QUEUED, None),
     ]
 
 
 async def test_each_new_attempt_starts_a_run_of_its_own(
-    setup: Setup, acme: Acme, entered: Entered
+    setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     await _submit(setup, acme, entered)
     (first,) = await _rows(setup)
     await _fail(setup, acme, first)
+    await retried(setup, clock)
     _, second = await _rows(setup)
     await _fail(setup, acme, second)
     manager = await organiser(setup, acme.fake, 7, SUM, Role.MANAGER)

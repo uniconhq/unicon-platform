@@ -1,5 +1,5 @@
 """A manager releasing a task's results and taking a release back: what
-`after_release` lists is shown to entrants, its values and runs, only while
+`after_release` lists is shown to contestants, its values and runs, only while
 the results are released, and only a manager or admin of the task acts.
 """
 
@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import select
 
 from forge.db.tables import Grading
-from forge.db.tables.entrants import Entrant
+from forge.db.tables.contestants import Contestant
 from forge.domain.content import Edit
 from forge.domain.definitions import ContestDefinition, parse_contest
 from forge.domain.errors import (
@@ -26,7 +26,7 @@ from forge.domain.roles import Role, Scope, task_scope
 from forge.domain.yaml_models import path_text
 from forge.runtime.context import Context
 from forge.runtime.setup import Setup
-from forge.services import entrants, grading, landing, tasks
+from forge.services import contestants, grading, landing, tasks
 from forge.services.grading import read_artifacts
 from forge.services.publications import timelines
 from forge.services.results import releases
@@ -116,7 +116,7 @@ async def test_what_after_release_lists_is_shown_only_while_the_results_are_rele
     assert await _file(setup, islands.task, "tests/4.in") is None
 
 
-async def test_an_entrant_reads_the_runs_its_grading_showed_alone_until_the_reveal_or_released(
+async def test_a_contestant_reads_the_runs_its_grading_showed_alone_until_the_reveal_or_released(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -154,9 +154,9 @@ async def test_each_action_asks_first_and_changes_nothing_unconfirmed(
         await releases.release(setup, acme.ada, islands.task)
     assert asked.value.extra == {"action": "release"}
     assert asked.value.detail == (
-        "Every entrant of islands will be shown, from now on, what its scoring's show lists "
+        "Every contestant of islands will be shown, from now on, what its scoring's show lists "
         "under after_release: st2, input of st2_tests, verdict of st2_tests, score of "
-        "st2_tests. You can hide the results again later, though entrants may have seen them "
+        "st2_tests. You can hide the results again later, though contestants may have seen them "
         "by then."
     )
     assert (await tasks.state(setup, acme.ada, islands.task)).results == ResultsState(False, ())
@@ -166,7 +166,7 @@ async def test_each_action_asks_first_and_changes_nothing_unconfirmed(
         await releases.hide_again(setup, acme.ada, islands.task)
     assert warned.value.extra == {"action": "hide_again"}
     assert warned.value.detail == (
-        "Entrants may already have seen these results; hiding them again won't undo that."
+        "Contestants may already have seen these results; hiding them again won't undo that."
     )
     assert (await tasks.state(setup, acme.ada, islands.task)).results.released
 
@@ -230,7 +230,7 @@ async def test_a_grading_keeps_the_split_it_was_made_with(
     assert again and all(row.released_split for row in again)
 
 
-async def test_a_release_nudges_the_tasks_entrants_and_organisers(
+async def test_a_release_nudges_the_tasks_contestants_and_organisers(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -277,20 +277,20 @@ async def test_an_extension_warns_both_while_released_and_after_a_take_back(
     islands = await _checked(setup, acme, RELEASING)
     await _submit(setup, acme, islands)
     async with setup.unit_of_work() as ctx:
-        entrant = await ctx.db.scalar(select(Entrant.id))
-    assert entrant is not None
+        contestant = await ctx.db.scalar(select(Contestant.id))
+    assert contestant is not None
     manager = _held(acme, CONTEST, Role.MANAGER)
     await _release(setup, acme, islands.task)
     for taken_back in (False, True):
         if taken_back:
             await _hide(setup, acme, islands.task)
         with pytest.raises(ConfirmationRequired) as asked:
-            await entrants.extend(setup, manager, SPRING, entrant, timedelta(minutes=30))
+            await contestants.extend(setup, manager, SPRING, contestant, timedelta(minutes=30))
         assert len(asked.value.hiding) == 1
         assert "islands's results were shown since" in asked.value.hiding[0]
-        assert "this entrant submit knowing them" in asked.value.hiding[0]
-    extended = await entrants.extend(
-        setup, manager, SPRING, entrant, timedelta(minutes=30), confirm=True
+        assert "this contestant submit knowing them" in asked.value.hiding[0]
+    extended = await contestants.extend(
+        setup, manager, SPRING, contestant, timedelta(minutes=30), confirm=True
     )
     assert extended.time_extension == timedelta(minutes=30)
 
@@ -390,7 +390,7 @@ async def test_later_close_warns_about_results_even_after_a_take_back(
     await _release(setup, acme, islands.task)
     first = await warning()
     assert len(first) == 1
-    assert "islands's results were shown to entrants since" in first[0]
+    assert "islands's results were shown to contestants since" in first[0]
     await _hide(setup, acme, islands.task)
     assert await warning() == first
 
@@ -460,7 +460,7 @@ async def test_a_value_shown_before_what_it_reads_is_refused_and_a_group_shown_s
     saved = await _try_save(setup, acme, islands.task, RELEASING.replace("max: 50", "max: 49"))
     assert isinstance(saved, Published)
     assert (
-        "all, shown after the deadline, holds runs st2 reads, so entrants see those runs before "
+        "all, shown after the deadline, holds runs st2 reads, so contestants see those runs before "
         "a release shows st2."
     ) in saved.notes
 
@@ -521,10 +521,9 @@ async def test_a_release_during_package_preparation_does_not_publish_unconfirmed
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import asyncio
-    from collections.abc import AsyncIterator, Awaitable, Callable
+    from collections.abc import AsyncIterator
     from contextlib import asynccontextmanager
 
-    from forge.domain.environment import Asked, EnvironmentLock
     from forge.port.packages import PreparedEnvironment
     from forge.services.tasks.save import prepare
 
@@ -542,17 +541,10 @@ async def test_a_release_during_package_preparation_does_not_publish_unconfirmed
     resolve = acme.fake.packages.prepare
 
     @asynccontextmanager
-    async def delayed(
-        asked: Asked,
-        *,
-        cap: int,
-        previous: EnvironmentLock | None = None,
-        proceed: Callable[[], Awaitable[None]] | None = None,
-        cuda: int | None = None,
-    ) -> AsyncIterator[PreparedEnvironment]:
+    async def delayed(*args: Any, **kwargs: Any) -> AsyncIterator[PreparedEnvironment]:
         entered.set()
         await released.wait()
-        async with resolve(asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda) as value:
+        async with resolve(*args, **kwargs) as value:
             yield value
 
     monkeypatch.setattr(acme.fake.packages, "prepare", delayed)

@@ -20,6 +20,7 @@ from forge.domain.machines import (
     holds,
     kind_of,
     labels_needed,
+    once_updated,
     org_label,
     problem_of,
     setup_commands,
@@ -34,23 +35,26 @@ from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
 
 async def pool_machines(ctx: Context, org: OrgId, pool: Pool) -> list[Machine]:
+    """One out of date counts as one offline does: a job it could hold waits
+    for its update."""
     found: list[Machine] = []
     if pool is not Pool.THEIRS:
-        found += await ctx.adapters.machines.of(None)
+        found += [once_updated(each, OURS) for each in await ctx.adapters.machines.of(None)]
     if pool is not Pool.OURS:
-        found += await ctx.adapters.machines.of(org)
+        own = org_label(org)
+        found += [once_updated(each, own) for each in await ctx.adapters.machines.of(org)]
     return found
 
 
 async def fits(ctx: Context, org: OrgId, pool: Pool, ask: Ask) -> tuple[str, ...] | None:
-    """Online or not, as Forgejo matches a waiting job; none when no runner
-    holds the labels."""
+    """Online or not, as Forgejo keeps a job until a runner takes it; none
+    when no runner holds the labels."""
     return _fitting(await pool_machines(ctx, org, pool), labels_needed(ask, pool, org))
 
 
@@ -75,7 +79,7 @@ def _fitting(machines: list[Machine], needed: tuple[str, ...]) -> tuple[str, ...
 async def pool_of(ctx: Context, task: TaskId) -> Pool:
     """The platform's machines while the contest's settings do not read."""
     try:
-        return (await entrant_view.contest(ctx, contest_id_of(task_scope(task)))).machines
+        return (await contestant_view.contest(ctx, contest_id_of(task_scope(task)))).machines
     except NotFound:
         return Pool.OURS
 

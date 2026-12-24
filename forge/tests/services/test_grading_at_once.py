@@ -27,9 +27,9 @@ from forge.services import events, grading, locks, submissions
 from forge.services.grading import looking, publication_checks, sweep
 from forge.services.grading.rows import find
 from forge.services.grading.starting import STARTS_AT_ONCE
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.settings import Settings
-from forge.testing import APP_URL, FORGEJO_URL, FakeClock, register_entrant, settings_for_tests
+from forge.testing import APP_URL, FORGEJO_URL, FakeClock, register_contestant, settings_for_tests
 from tests.services.conftest import SPRING, Acme, reached, signed_in, upload
 from tests.services.test_programs import _reported, _scoring_save
 from tests.services.test_publication_checks import (
@@ -118,9 +118,9 @@ async def _start(setup: Setup, row: uuid.UUID) -> None:
         await grading.start(ctx, row)
 
 
-async def _entrant(setup: Setup, acme: Acme, task: TaskId, user: int) -> Callable[[], Any]:
+async def _contestant(setup: Setup, acme: Acme, task: TaskId, user: int) -> Callable[[], Any]:
     """Someone new in the contest, about to submit to the task."""
-    await register_entrant(setup, SPRING, user)
+    await register_contestant(setup, SPRING, user)
     session = await signed_in(setup, acme.fake, user)
     return await _about_to_submit(setup, acme, task, session)
 
@@ -249,7 +249,7 @@ async def test_a_submit_answers_while_every_start_hangs_and_starts_before_a_reju
         await _queued(setup, acme, islands)
     async with setup.unit_of_work() as ctx:
         await ctx.db.execute(update(Grading).values(status=GradingStatus.SYSTEM_ERROR))
-    submit = await _entrant(setup, acme, islands.task, 8)
+    submit = await _contestant(setup, acme, islands.task, 8)
     asked: list[uuid.UUID] = []
     answers = asyncio.Semaphore(0)
     real = acme.fake.ci.grading.start
@@ -443,7 +443,7 @@ async def test_the_event_and_the_sweep_reading_one_failure_retry_it_once(
 
     assert await _attempts(setup, "grading") == [
         (1, GradingStatus.SYSTEM_ERROR),
-        (2, GradingStatus.DISPATCHED),
+        (2, GradingStatus.QUEUED),
     ]
 
 
@@ -465,7 +465,7 @@ async def test_a_failure_that_ends_while_a_save_holds_the_task_is_seen_with_its_
     assert during in UNFINISHED
     assert await _attempts(setup, "grading") == [
         (1, GradingStatus.SYSTEM_ERROR),
-        (2, GradingStatus.DISPATCHED),
+        (2, GradingStatus.QUEUED),
     ]
 
 
@@ -497,7 +497,7 @@ async def test_the_last_scores_of_a_save_ending_together_end_the_save_once(
 async def test_a_check_that_ends_while_the_next_publication_is_made_never_goes_live(
     setup: Setup, acme: Acme, spring: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The save has compared itself with what entrants are graded on, which
+    """The save has compared itself with what contestants are graded on, which
     so has to stay as it was until the save is done."""
     islands = await _checked(setup, acme)
     await _submit(setup, acme, islands)
@@ -521,7 +521,7 @@ async def test_a_check_that_ends_while_the_next_publication_is_made_never_goes_l
     sweeping = asyncio.create_task(_swept(setup))
     await asyncio.wait({sweeping}, timeout=HELD)
     async with setup.unit_of_work() as ctx:
-        during = await entrant_view.live(ctx, islands.task)
+        during = await contestant_view.live(ctx, islands.task)
     go_on.set()
     await asyncio.gather(saving, sweeping)
     await setup.settle()
@@ -540,14 +540,14 @@ async def test_a_check_that_ends_while_the_next_publication_is_made_never_goes_l
 async def test_a_submit_under_way_when_a_check_passes_is_graded_against_what_it_checked(
     setup: Setup, acme: Acme, spring: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The submit read which publication entrants are graded on, and the
+    """The submit read which publication contestants are graded on, and the
     check's regrade finds only the submissions committed before it."""
     islands = await _checked(setup, acme)
     await _save(setup, acme, islands.task, {"task.yaml": (await _v2(acme, islands)).encode()})
     _, second = await _rows(setup, "save")
     await _step(setup, acme, second.id, "save", "build-compare", _built())
     await _uploaded(setup, second.id, "save")
-    submit = await _entrant(setup, acme, islands.task, 8)
+    submit = await _contestant(setup, acme, islands.task, 8)
     submitting, go_on = asyncio.Event(), asyncio.Event()
     real = acme.fake.workspaces.record_submission
 
@@ -625,5 +625,5 @@ async def test_a_submit_at_the_limit_finds_no_room_while_an_earlier_failure_is_r
     await sweeping
     assert await _attempts(setup, "grading") == [
         (1, GradingStatus.SYSTEM_ERROR),
-        (2, GradingStatus.DISPATCHED),
+        (2, GradingStatus.QUEUED),
     ]

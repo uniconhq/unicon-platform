@@ -228,7 +228,7 @@ async def test_a_run_that_began_keeps_running_however_long_it_is_quiet(
 async def test_a_run_whose_machine_died_ends_and_is_cancelled_and_retried(
     setup: Setup, acme: Acme, islands: Islands
 ) -> None:
-    # Nobody reads the row: the sweep alone settles it and starts its retry.
+    # Nobody reads the row: the sweep alone settles it and adds its retry.
     row, run = await _dispatched(setup, acme, islands)
     acme.fake.ci.begin(run)
 
@@ -237,7 +237,7 @@ async def test_a_run_whose_machine_died_ends_and_is_cancelled_and_retried(
 
     first, retry = await _attempts(setup, row)
     assert (first.status, first.error) == (GradingStatus.SYSTEM_ERROR, NOTHING_SOLUTION)
-    assert retry.automatic and retry.status == GradingStatus.DISPATCHED
+    assert retry.automatic and retry.status == GradingStatus.QUEUED
     assert acme.fake.ci.pipelines[run].status == "cancelled"
     await _swept(setup)
     assert len(await _attempts(setup, row)) == 2
@@ -443,9 +443,9 @@ async def test_a_gradings_token_is_kept_while_it_runs_and_dropped_once_it_ends(
         await look(ctx, row)
     await setup.settle()
 
-    first, retry = await _attempts(setup, row)
+    first, _ = await _attempts(setup, row)
     assert first.status == GradingStatus.SYSTEM_ERROR
-    assert set(acme.fake.ci.tokens) == {retry.id}
+    assert not acme.fake.ci.tokens
 
 
 async def test_a_grading_ends_though_forgejo_does_not_delete_its_token_and_the_sweep_does(
@@ -465,13 +465,13 @@ async def test_a_grading_ends_though_forgejo_does_not_delete_its_token_and_the_s
     with monkeypatch.context() as patch:
         patch.setattr(acme.fake.ci.grading, "drop_token", unanswered)
         await _swept(setup)
-    first, retry = await _attempts(setup, row)
+    first, _ = await _attempts(setup, row)
     assert first.status == GradingStatus.SYSTEM_ERROR
-    assert set(acme.fake.ci.tokens) == {row, retry.id}
+    assert set(acme.fake.ci.tokens) == {row}
 
     await _swept(setup)
 
-    assert set(acme.fake.ci.tokens) == {retry.id}
+    assert not acme.fake.ci.tokens
     assert [each["grading"] for each in logged(caplog, "gradings.token_dropped")] == [str(row)]
 
 

@@ -8,7 +8,7 @@ for every whole amount from 1 to what the machine has, so each says "at least".
 import math
 import re
 from collections.abc import Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
@@ -194,7 +194,8 @@ class SetupCommands:
 CONTAINER_NAME = "unicon-grader"
 CONTAINER_FLAGS = (
     f"--name {CONTAINER_NAME} --restart unless-stopped -v unicon-cache:/cache "
-    "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit"
+    "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
+    "--security-opt systempaths=unconfined"
 )
 
 
@@ -228,6 +229,15 @@ def labels_of(spec: Spec, owner: str) -> list[str]:
         f"{family.name}{getattr(spec, family.field)}{family.exact}" for family in FAMILIES
     )
     return [*found, owner, SPEC_PREFIX + shown]
+
+
+def once_updated(machine: Machine, owner: str) -> Machine:
+    """An out-of-date machine with the labels its update gives it back, any
+    other as it is."""
+    spec = spec_of(machine.labels)
+    if OUTDATED not in machine.labels or spec is None:
+        return machine
+    return replace(machine, labels=frozenset([*labels_of(spec, owner), STANDARD]))
 
 
 def asked(ask: Ask) -> list[str]:

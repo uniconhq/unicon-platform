@@ -18,7 +18,7 @@ LOCK_FILE = "lock.json"
 """Where a task holds its lock."""
 LOCK_VERSION: Final = 5
 TASK_SET = "task"
-"""The set of packages the task asks for, which the entrant's code and
+"""The set of packages the task asks for, which the contestant's code and
 every program not a workflow's own use."""
 PreparationStatus = Literal["preparing", "ready", "refused"]
 MOST_PACKAGES = 100
@@ -56,6 +56,7 @@ MAVEN_ENTRY = re.compile(
 NPM_NAME = r"(?:@[A-Za-z0-9_~-][A-Za-z0-9_.~-]*/)?[A-Za-z0-9_~-][A-Za-z0-9_.~-]*"
 """As exec reads one where npm's lock places it: legacy names with capitals
 among them, and never `.` or `..`."""
+NPM_NAME_MOST = 214
 NPM_ENTRY = re.compile(rf"({NPM_NAME})(?:@([0-9A-Za-z.^~<>=*+| -]*[0-9A-Za-z*]))?")
 
 
@@ -83,7 +84,7 @@ def _maven(value: str) -> str | None:
 
 
 def _npm(value: str) -> str | None:
-    if (found := NPM_ENTRY.fullmatch(value)) and len(found[1]) <= 214:
+    if (found := NPM_ENTRY.fullmatch(value)) and len(found[1]) <= NPM_NAME_MOST:
         return value
     return None
 
@@ -115,6 +116,12 @@ class LanguageEnvironment(Model):
     edition: str | None = None
     conda: list[CondaText] = Field(default_factory=list)
     packages: list[str] = Field(default_factory=list)
+
+
+def node_types() -> str:
+    """The npm package with the types of the Node that runs what TypeScript
+    compiles to, without which no program can name `node:fs` to read a file."""
+    return f"@types/node@{toolchains()['javascript'].versions[0]}"
 
 
 def _named(value: str) -> str:
@@ -177,14 +184,13 @@ class Environment(RootModel[dict[str, LanguageEnvironment]]):
         return self
 
     def requirements(self) -> dict[str, dict[str, object]]:
-        """Each named language's entry in its usual form, as the lock records
-        what was asked; a language with editions always names one."""
+        """Each named language's entry in its usual form. Nothing exec offers
+        today is filled in, since a workflow's version keeps the hash of this
+        (`own_set`) when exec offers something newer."""
         found: dict[str, dict[str, object]] = {}
         for name, entry in self.root.items():
             asked = entry.model_dump(exclude_none=True, exclude_defaults=True)
             held = languages()[name]
-            if held.editions:
-                asked["edition"] = entry.edition or held.editions[0]
             if entry.packages and held.packages:
                 read = PACKAGES[held.packages][0]
                 asked["packages"] = [read(each) for each in entry.packages]
@@ -192,10 +198,21 @@ class Environment(RootModel[dict[str, LanguageEnvironment]]):
         return found
 
     def covering(self, languages: set[str]) -> Environment:
+        """What is locked for programs in `languages`: a language with editions
+        has the newest, and TypeScript Node's types, unless it names its own."""
         given = self.requirements()
-        return Environment.model_validate(
-            {name: given.get(name, {}) for name in sorted(languages | given.keys())}
-        )
+        asked = {name: given.get(name, {}) for name in sorted(languages | given.keys())}
+        for name, entry in asked.items():
+            if editions := toolchains()[name].editions:
+                entry.setdefault("edition", editions[0])
+        if "typescript" in asked:
+            packages = self.root.get("typescript", LanguageEnvironment()).packages
+            if not any(
+                (named := NPM_ENTRY.fullmatch(each)) and named[1] == "@types/node"
+                for each in packages
+            ):
+                asked["typescript"]["packages"] = [*packages, node_types()]
+        return Environment.model_validate(asked)
 
 
 def not_offered(environment: Environment | None) -> list[tuple[Path, str]]:

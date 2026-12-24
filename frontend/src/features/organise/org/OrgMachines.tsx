@@ -29,8 +29,8 @@ const KINDS: Record<Kind, { name: string; is: string; about: ReactNode }> = {
     is: 'one container on your existing Docker.',
     about: (
       <>
-        Needs: access to Docker. Not privileged, but seccomp and AppArmor are relaxed so
-        isolate can create its namespaces.
+        Needs: access to Docker. Not privileged, but seccomp, AppArmor and Docker’s
+        protection of /proc are relaxed so isolate can create its namespaces.
         <br />
         Best for: a computer you also use for other things.
       </>

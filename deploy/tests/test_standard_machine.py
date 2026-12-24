@@ -8,6 +8,10 @@ import importlib.util
 import json
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -19,17 +23,22 @@ from bootstrap import runners
 MACHINE = Path(__file__).resolve().parents[1] / "machine"
 CONTAINER_FLAGS = (
     "--name unicon-grader --restart unless-stopped -v unicon-cache:/cache "
-    "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit"
+    "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
+    "--security-opt systempaths=unconfined"
 )
 """As in forge (forge/domain/machines.py)."""
 HELD = "sha256:" + "a" * 64
 LINE = ["--server", "http://forgejo.test", "--uuid", "one", "--owner", "org-acme"]
 
 
+SPEC = runners.Spec(memory_mb=2048, cores=1, disk_gb=1)
+SHOWN = "spec-mem2048mb-cores1-disk1gb-gpu0-gpu-mem0mb-cuda0"
+
+
 @pytest.fixture
-def start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+def script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     """The script, its folders under `tmp_path`, on a computer whose sandbox
-    starts, and whose Forgejo knows one token, `right`."""
+    starts."""
     monkeypatch.setitem(sys.modules, "setup", runners.SETUP)
     spec = importlib.util.spec_from_file_location(
         "standard_start", MACHINE / "standard" / "start.py"
@@ -39,18 +48,56 @@ def start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, "standard_start", module)
     spec.loader.exec_module(module)
     monkeypatch.setenv("UNICON_EXEC_DIGEST", HELD)
+    (tmp_path / "uid_map").write_text("         0 2000000000      65536\n")
     for name, path in {
+        "UID_MAP": "uid_map",
         "KEPT": "machine.json",
         "IN_USE": "machine.lock",
         "HOME": "home",
+        "WORK": "home/work",
+        "CONFIG": "home/config.json",
         "STARTED": "home/started",
     }.items():
         monkeypatch.setattr(module, name, tmp_path / path)
     monkeypatch.setattr(module.setup, "kernel_version", lambda _: (6, 8))
     monkeypatch.setattr(module.subprocess, "run", lambda *_, **__: sandbox(0))
-    monkeypatch.setattr(module, "knows", lambda machine: machine.token == "right")
-    monkeypatch.setattr(module, "serve", lambda machine: f"serves {machine.uuid}")
     return module
+
+
+@pytest.fixture
+def start(script: ModuleType, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """The script where Forgejo knows one token, `right`."""
+    monkeypatch.setattr(script, "measured", lambda: (SPEC, 7))
+    monkeypatch.setattr(script, "knows", lambda machine: machine.token == "right")
+    monkeypatch.setattr(script, "serve", lambda machine, *_: f"serves {machine.uuid}")
+    return script
+
+
+class Site(BaseHTTPRequestHandler):
+    """A Forgejo that knows the token `right`, and whose answer about the exec
+    that grades is cut short."""
+
+    def do_POST(self) -> None:
+        known = self.headers["x-runner-token"] == "right"
+        self.send_response(200 if known else 401)
+        self.end_headers()
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", "100")
+        self.end_headers()
+        self.wfile.write(b"short")
+
+    def log_message(self, *_: object) -> None: ...
+
+
+@pytest.fixture
+def site() -> Iterator[str]:
+    server = HTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
 
 
 def answers(
@@ -92,6 +139,20 @@ def test_the_first_start_asks_until_forgejo_knows_the_token_and_ends(
     assert start.KEPT.stat().st_mode & 0o777 == 0o600
 
     assert start.main(LINE) == "serves one"
+
+
+def test_nothing_runs_as_the_computers_root(
+    script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """As it would where the image's first script did not start this one: it
+    asks for no token, tries no box and reaches no network."""
+    script.UID_MAP.write_text("         0          0 4294967295\n")
+    monkeypatch.setattr(script, "check_sandbox", None)
+    assert script.main(LINE) == 1
+    assert "root is the computer's own" in capsys.readouterr().err
+    assert not script.HOME.exists()
 
 
 def test_an_updated_container_is_the_same_machine_and_asks_nothing(
@@ -154,8 +215,114 @@ def test_a_machine_whose_sandbox_does_not_start_never_grades(
     assert left == ["right"]
 
 
-SPEC = runners.Spec(memory_mb=2048, cores=1, disk_gb=1)
-SHOWN = "spec-mem2048mb-cores1-disk1gb-gpu0-gpu-mem0mb-cuda0"
+def test_a_token_forgejo_refuses_is_asked_for_again(
+    script: ModuleType, site: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(script, "measured", lambda: (SPEC, 7))
+    left = answers(monkeypatch, script, "wrong", "right")
+    assert script.main(["--server", site, *LINE[2:]]) == 0
+    assert left == []
+
+
+def test_an_answer_cut_short_is_no_answer(script: ModuleType, site: str) -> None:
+    machine = script.Machine(site, "one", "org-acme", "right")
+    with pytest.raises(script.CannotStart, match="does not answer"):
+        script.graded_by(machine)
+
+
+def test_the_same_machines_line_moves_it_to_the_sites_new_address(
+    start: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    left = answers(monkeypatch, start, "right", "right")
+    start.main(LINE)
+    in_a_new_container(start)
+
+    moved = ["--server", "https://moved.test", "--uuid", "one", "--owner", "org-new"]
+    assert start.main(moved) == 0
+    assert left == ["right"]
+    assert json.loads(start.KEPT.read_text()) == {
+        "server": "https://moved.test",
+        "uuid": "one",
+        "owner": "org-new",
+        "token": "right",
+    }
+
+
+def test_the_volume_is_held_while_the_machine_grades(
+    start: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def serve(*_: object) -> int:
+        with pytest.raises(start.CannotStart, match="Another container"):
+            start.take_volume()
+        return 0
+
+    answers(monkeypatch, start, "right")
+    start.main(LINE)
+    monkeypatch.setattr(start, "serve", serve)
+    assert start.main(LINE) == 0
+
+
+@pytest.mark.parametrize("limit", ["2047m", "600m"])
+def test_a_container_that_leaves_jobs_under_1_gb_says_so(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    monkeypatch.setattr(script, "CGROUP", tmp_path)
+    monkeypatch.setattr(script, "CACHE", tmp_path)
+    monkeypatch.setattr(script.setup, "memory_total", lambda: 8 * 2**30)
+    (tmp_path / "memory.max").write_text(f"{int(limit[:-1]) * 2**20}\n")
+    (tmp_path / "cpu.max").write_text("max 100000\n")
+    with pytest.raises(script.CannotStart, match="at least 2 GB of memory"):
+        script.measured()
+
+
+NEWER = "forgejo.test/unicon/primitive-exec@sha256:" + "b" * 64
+RUNNER = """#!/bin/sh
+echo "$$ $(tr -d ' \n' < "$3")" >> "$HOME/started-with"
+trap 'touch "$HOME/ended"; exit' TERM
+while :; do sleep 0.05; done
+"""
+
+
+def test_a_new_exec_ends_the_runner_only_once_it_has_no_job(
+    script: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = tmp_path / "bin" / "forgejo-runner"
+    runner.parent.mkdir()
+    runner.write_text(RUNNER)
+    runner.chmod(0o755)
+    monkeypatch.setenv("PATH", str(runner.parent), prepend=":")
+    monkeypatch.setattr(script, "ASK_EVERY", 0)
+    monkeypatch.setattr(script.signal, "signal", lambda *_: None)
+    script.HOME.mkdir()
+    started, ended = script.HOME / "started-with", script.HOME / "ended"
+    job = script.WORK / "0123456789abcdef" / "hostexecutor"
+
+    def began(times: int) -> str:
+        deadline = time.monotonic() + 10
+        while not started.exists() or started.read_text().count("\n") < times:
+            assert time.monotonic() < deadline, "no runner started"
+            time.sleep(0.01)
+        return str(started.read_text()).splitlines()[-1]
+
+    def answered() -> Iterator[str]:
+        yield f"forgejo.test/unicon/primitive-exec@{HELD}"
+        assert '"mem-2gb:host"' in began(1)
+        job.mkdir(parents=True)
+        for _ in range(3):
+            yield NEWER
+        assert not ended.exists(), "the runner ended while it had a job"
+        job.rmdir()
+        yield NEWER
+        now = began(2)
+        assert '"outdated:host"' in now and "mem-2gb" not in now
+        ended.unlink()
+        raise script.Stopped
+
+    answer = answered()
+    monkeypatch.setattr(script, "graded_by", lambda _: next(answer))
+    machine = script.Machine("http://forgejo.test", "one", "org-acme", "right")
+    assert script.serve(machine, SPEC, 7) == 0
+    assert ended.exists()
 
 
 @pytest.mark.parametrize(
@@ -181,6 +348,7 @@ def test_a_machine_offers_itself_only_while_it_holds_the_exec_that_grades(
     connection = config["server"]["connections"]["forgejo"]
     assert connection["labels"] == [f"{label}:host" for label in labels]
     assert config["runner"]["capacity"] == 1
+    assert config["runner"]["fetch_interval"] == "1s"
     assert config["runner"]["envs"]["UNICON_EXEC_IMAGE"] == image
 
 

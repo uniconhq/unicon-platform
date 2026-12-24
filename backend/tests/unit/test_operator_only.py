@@ -1,5 +1,5 @@
-"""Making an account and making an org past the setting are the operator's,
-from the command line, and no route reaches either.
+"""Making an account, making an org past the setting and reading the whole
+site's status are the operator's, from the command line, and no route reaches any.
 """
 
 import inspect
@@ -7,13 +7,13 @@ import re
 import sys
 from pathlib import Path
 
-from forge.api import account, orgs
+from forge.api import account, orgs, status
 
 from tests.conftest import served_routes
 from unicon.main import create_app
 
 API = Path(__file__).resolve().parents[2] / "unicon" / "api"
-OPERATOR_ONLY = re.compile(r"\baccount\.create\b|\bcreate_by_operator\b")
+OPERATOR_ONLY = re.compile(r"\baccount\.create\b|\bcreate_by_operator\b|\bstatus\.read\b")
 
 
 def test_no_route_holds_an_operator_action() -> None:
@@ -24,6 +24,7 @@ def test_no_route_holds_an_operator_action() -> None:
         assert str(API) in str(inspect.getfile(module)), module.__name__
         assert account.create not in vars(module).values(), module.__name__
         assert orgs.create_by_operator not in vars(module).values(), module.__name__
+        assert status.read not in vars(module).values(), module.__name__
 
 
 def test_no_module_under_the_api_names_an_operator_action() -> None:

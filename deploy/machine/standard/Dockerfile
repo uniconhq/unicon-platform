@@ -10,5 +10,6 @@ ARG EXEC_IMAGE
 ENV UNICON_EXEC_DIGEST=${EXEC_IMAGE#*@}
 COPY --from=runner /bin/forgejo-runner /usr/local/bin/forgejo-runner
 COPY setup.py standard/start.py /usr/local/lib/unicon-machine/
-# Everything in the container, the runner too, runs where exec can make boxes.
+# Everything in the container, the runner too, runs where exec can make boxes,
+# and nothing as the computer's root.
 ENTRYPOINT ["box-namespace", "python3", "/usr/local/lib/unicon-machine/start.py"]

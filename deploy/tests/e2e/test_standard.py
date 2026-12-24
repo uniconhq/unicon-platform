@@ -43,7 +43,7 @@ LEFT = """
 find /sys/fs/cgroup/step -name cgroup.procs -exec cat {} + 2>/dev/null || true
 grep /var/local/lib/isolate /proc/mounts || true
 find /tmp -name 'exec-*'
-find /var/lib/unicon-runner/work -path '*/hostexecutor*'
+find /run/unicon-runner/work -path '*/hostexecutor*'
 """
 
 
@@ -59,7 +59,7 @@ def test_a_grading_cut_off_by_a_restart_reaches_nothing_after_it(
     suffix = secrets.token_hex(3)
     org = f"std{suffix}"
     organiser = Caller(browser, f"stdorg{suffix}")
-    entrant = Caller(browser, f"stdent{suffix}")
+    contestant = Caller(browser, f"stdent{suffix}")
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/standard"
     organiser.send("POST", f"/orgs/{org}/contests", {"name": "standard"})
@@ -72,9 +72,9 @@ def test_a_grading_cut_off_by_a_restart_reaches_nothing_after_it(
     open_once_published(
         organiser, contest, contest_yaml("Standard", "sum", "published")
     )
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    cut_off = submit(entrant, task, "main.py", STAYS, {"language": "python"})
+    cut_off = submit(contestant, task, "main.py", STAYS, {"language": "python"})
     deadline = time.monotonic() + 120
     while not machine.sh(f"{IN_A_BOX} 2>/dev/null || true"):
         assert time.monotonic() < deadline, "the program never started"
@@ -82,9 +82,9 @@ def test_a_grading_cut_off_by_a_restart_reaches_nothing_after_it(
     machine.restart()
 
     # Unicon grades it again by itself, and out of time it gets no verdict.
-    assert outcomes(graded(entrant, task, cut_off)) == []
-    after = submit(entrant, task, "main.py", SAMPLE.encode(), {"language": "python"})
-    assert outcomes(graded(entrant, task, after)) == ["accepted"]
+    assert outcomes(graded(contestant, task, cut_off)) == []
+    after = submit(contestant, task, "main.py", SAMPLE.encode(), {"language": "python"})
+    assert outcomes(graded(contestant, task, after)) == ["accepted"]
     assert machine.sh(LEFT) == ""
 
 
