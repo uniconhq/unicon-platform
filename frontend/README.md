@@ -40,7 +40,7 @@ downloads then fail, since only the proxy in `deploy/` carries files. The
 settings are listed in [`.env.example`](.env.example). Signing in from `:5173`
 ends on `:8080`; going back to `:5173` keeps you signed in.
 
-Checks (CI runs these, the browser tests in all three browsers):
+Checks (CI runs these, the browser tests in Chromium only):
 
 ```sh
 pnpm lint           # ESLint, then knip
