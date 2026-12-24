@@ -24,7 +24,6 @@ from unicon.domain.ci_files.main_file import (
     WorkflowUse,
     typed_value,
 )
-from unicon.domain.content import in_ci_folder
 from unicon.domain.definitions.basics import TASK_FILE
 from unicon.domain.environment import LOCK_FILE, LOCK_VERSION, EnvironmentLock
 from unicon.domain.run_plan.values import (
@@ -37,7 +36,6 @@ from unicon.domain.run_plan.values import (
     write,
 )
 from unicon.domain.types import declared
-from unicon.domain.uploads import ATTRIBUTES_FILE
 from unicon.domain.workflow_definition import EXEC
 from unicon.domain.yaml_models import dump_yaml, load_yaml
 
@@ -45,12 +43,6 @@ GRADE_PATH = ".forgejo/workflows/grade.yml"
 SAVE_PATH = ".forgejo/workflows/save.yml"
 SCORE_PATH = ".forgejo/workflows/score.yml"
 UNICON_PATHS = (TASK_FILE, LOCK_FILE, GRADE_PATH, SAVE_PATH, SCORE_PATH)
-
-
-def unicon_writes(path: str) -> bool:
-    """Whether Unicon writes the task's file or folder at `path`. No person
-    changes one."""
-    return path == ATTRIBUTES_FILE or path in UNICON_PATHS or in_ci_folder(path)
 
 
 FETCH = "fetch"

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 
+from unicon.domain.blocks.leaderboard_shape_check import alike_problem, name_in_formula
 from unicon.domain.ci_files.task_file import TaskFacts, build_task
 from unicon.domain.contest_entries import with_entry
 from unicon.domain.definitions import (
@@ -136,12 +137,16 @@ class TaskStanding:
 async def create(
     ctx: Context, organiser: Organiser, contest: ContestId, name: str, *, title: str | None = None
 ) -> Named:
-    """Needs the manager role at the contest. `Conflict` when the name is taken."""
+    """Needs the manager role at the contest. `Conflict` when the name is
+    taken, or a formula would read it as another task's."""
     parent = contest_scope(contest)
     require(organiser, parent, Role.MANAGER)
     validate_contest_or_task_name(name)
     if not await ctx.adapters.content.exists(contest):
         raise NotFound(f"There is no contest {(await names.labelled(ctx, parent)).name}.")
+    for other in await names.tasks_of(ctx, contest):
+        if other.name != name and name_in_formula(other.name) == name_in_formula(name):
+            raise Conflict(alike_problem(name, other.name, "task"))
     task = await names.reserve_task(ctx, contest, name)
     made = making.undo_on_rollback(ctx, "tasks", task=task)
     try:

@@ -119,7 +119,10 @@ def value_bounds(
             if kind == "fact":
                 return ZERO_ONE if named == "compiled" else None
             if kind == "run" and isinstance(named, list) and runs is not None:
-                return _run_column(str(named[1]), runs, columns, missing)
+                of, column = named
+                # `runs` holds the fold's inputs, which a picked run's are not.
+                if isinstance(of, str) or column in columns:
+                    return _run_column(str(column), runs, columns, missing)
             return None
         name = tree["block"]
         block = CATALOGUE.get(name) if isinstance(name, str) else None

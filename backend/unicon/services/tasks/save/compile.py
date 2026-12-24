@@ -2,7 +2,7 @@
 refusal, its plan and the files to write.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -33,7 +33,7 @@ def check(inputs: CheckInputs) -> PlannedTask | list[Problem]:
         return refused
     if history.live is not None and history.planned is None:
         return [Problem(path=(), message=RUNS_UNREAD)]
-    return planning.plan(
+    planned = planning.plan(
         inputs.sources,
         SaveRules(
             previous=history.planned.task if history.planned is not None else None,
@@ -41,6 +41,10 @@ def check(inputs: CheckInputs) -> PlannedTask | list[Problem]:
             problems=(*_unwritten_statement(inputs), *_leaderboard_reads(history, definition)),
         ),
     )
+    if isinstance(planned, PlannedTask):
+        # Which values give text is known only of a task that plans.
+        return _leaderboard_reads(history, definition, planned.task.values.texts) or planned
+    return planned
 
 
 def files_to_write(loaded: Loaded, planned: PlannedTask | list[Problem]) -> dict[str, WrittenEdit]:
@@ -155,17 +159,19 @@ def _unwritten_statement(inputs: CheckInputs) -> list[Problem]:
     ]
 
 
-def _leaderboard_reads(history: History, definition: TaskDefinition) -> list[Problem]:
+def _leaderboard_reads(
+    history: History, definition: TaskDefinition, texts: Collection[str] = ()
+) -> list[Problem]:
     """What the contest's leaderboards ask of the task, against the values
-    the save would give it. A leaderboard whose own check finds anything is
-    the contest's to mend, and asks nothing here.
+    the save would give it, `texts` those giving text. A leaderboard whose own
+    check finds anything is the contest's to mend, and asks nothing here.
     """
     contest, name = history.contest, history.name
     if contest is None or name is None or not contest.leaderboards:
         return []
     values = definition.scoring.values
     problems: list[Problem] = []
-    for each in across(contest, leaderboards_of(contest), {name: Scored(values)}):
+    for each in across(contest, leaderboards_of(contest), {name: Scored(values, texts)}):
         path: Path = (
             ("scoring", "values", each.value) if each.value in values else ("scoring", "values")
         )

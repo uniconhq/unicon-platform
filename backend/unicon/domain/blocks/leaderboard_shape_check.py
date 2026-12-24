@@ -156,6 +156,17 @@ def name_in_formula(name: str) -> str:
     return name.replace("-", "_")
 
 
+def alike_problem(name: str, other: str, what: str) -> str:
+    return (
+        f"{name} reads as {other} in a formula, where each - is written _. "
+        f"Name the {what} otherwise."
+    )
+
+
+def sorts_text(column: str) -> str:
+    return f"{column} is text, and a leaderboard sorts on numbers. Display it."
+
+
 def check_leaderboards(
     leaderboards: Mapping[str, Leaderboard], tasks: Sequence[str]
 ) -> LeaderboardsCheck:
@@ -218,21 +229,16 @@ def column_label(leaderboard: str, column: ColumnRef) -> str:
 def _contest_names(leaderboards: Mapping[str, Leaderboard], tasks: Sequence[str]) -> Found:
     found: Found = []
     seen: dict[str, str] = {}
-    for task in tasks:
-        seen.setdefault(name_in_formula(task), task)
+    for index, task in enumerate(tasks):
+        other = seen.setdefault(name_in_formula(task), task)
+        if other != task:
+            found.append((("tasks", index, "id"), alike_problem(task, other, "task")))
     for key in leaderboards:
         if (problem := unreadable_problem(key)) is not None:
             found.append((("leaderboards", key), problem))
-        other = seen.get(name_in_formula(key))
-        if other is not None and other != key:
-            found.append(
-                (
-                    ("leaderboards", key),
-                    f"{key} reads as {other} in a formula, where each - is written _. "
-                    "Name the leaderboard otherwise.",
-                )
-            )
-        seen.setdefault(name_in_formula(key), key)
+        other = seen.setdefault(name_in_formula(key), key)
+        if other != key:
+            found.append((("leaderboards", key), alike_problem(key, other, "leaderboard")))
     return found
 
 
@@ -399,11 +405,7 @@ class _Checker:
                 continue
             other = taken.get(name_in_formula(name))
             if other is not None:
-                self.refuse(
-                    at,
-                    f"{name} reads as {other} in a formula, where each - is written _. Name the "
-                    "column otherwise.",
-                )
+                self.refuse(at, alike_problem(name, other, "column"))
                 continue
             if (problem := unreadable_problem(name)) is not None:
                 self.refuse(at, problem)
@@ -444,10 +446,7 @@ class _Checker:
             return False
         shape = self.shapes.get(name)
         if shape is not None and shape.kind is Kind.TEXT and does == "sorts by":
-            self.refuse(
-                at,
-                f"{name} is text, and a leaderboard sorts on numbers. Display it.",
-            )
+            self.refuse(at, sorts_text(name))
             return False
         if shape is not None and shape.kind is Kind.SUBMISSION:
             self.refuse(

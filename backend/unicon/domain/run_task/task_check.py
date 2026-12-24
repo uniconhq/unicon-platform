@@ -110,6 +110,7 @@ def check_run_task(
         values.words,
     )
     binder.problems += refused
+    binder.unicon_files(checks)
     if binder.problems:
         return RunTaskCheck(binder.problems, None, binder.refused)
     task = RunTask(

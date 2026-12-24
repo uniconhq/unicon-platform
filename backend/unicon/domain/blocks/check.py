@@ -72,6 +72,11 @@ class ValuesCheck:
     kinds: Mapping[str, Kind] = field(default_factory=dict)
     words: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
+    @property
+    def texts(self) -> frozenset[str]:
+        """The values that give text."""
+        return frozenset(name for name, kind in self.kinds.items() if kind is Kind.TEXT)
+
     def through(self, name: str) -> Reads:
         """What the value `name` reads, directly or through the values it
         reads, itself among them."""

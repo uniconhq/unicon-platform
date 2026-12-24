@@ -1,6 +1,5 @@
 from collections.abc import Mapping
 
-from unicon.domain.ci_files.task_file import unicon_writes
 from unicon.domain.content import (
     UNTOKENED_FILE,
     UNTOKENED_REMOVAL,
@@ -12,6 +11,7 @@ from unicon.domain.definitions import (
     TaskDefinition,
     admin_only_refusal,
     request_shape_problems,
+    unicon_writes,
 )
 from unicon.domain.errors import AdminOnly, Conflict, InvalidInputs, ReservedPath
 from unicon.domain.identity import PLATFORM

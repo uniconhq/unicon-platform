@@ -68,6 +68,7 @@ from unicon.domain.definitions.task import (
     ShowTimes,
     Submissions,
     TaskDefinition,
+    unicon_writes,
 )
 from unicon.domain.definitions.weights import retyped_weights
 from unicon.domain.yaml_models import InvalidDefinition

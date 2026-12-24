@@ -3,6 +3,7 @@ who sees what, each leaderboard block, each refusal of the leaderboard check, a 
 bounds and its self-reported parts, and the freeze.
 """
 
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import replace
@@ -1674,6 +1675,12 @@ TEXT_BODY = "tasks: [{id: a}]\nleaderboards:\n  s:\n    columns:\n      medal: {
             "Name the leaderboard otherwise.",
         ),
         (
+            "tasks: [{id: sum-a}, {id: sum_a}]\n",
+            "tasks.1.id",
+            "sum_a reads as sum-a in a formula, where each - is written _. "
+            "Name the task otherwise.",
+        ),
+        (
             "tasks: [{id: a}]\nleaderboards:\n  x-y: {columns: {c: 1}}\n  x_y: {columns: {d: 1}}\n",
             "leaderboards.x_y",
             "x_y reads as x-y in a formula, where each - is written _. "
@@ -2184,6 +2191,94 @@ def test_each_refusal_across_files(columns: dict[str, object], path: str, words:
     assert words in found[0][1]
 
 
+NOTED = {"a": Scored({**MARKED_VALUES, "note": {"text": "fast"}}, frozenset({"note"}))}
+"""Task a with `note`, a value giving text."""
+NOTE = read(LATEST, "note")
+AS_NUMBER = (
+    "note of a is text, and this reads a number. A leaderboard can show it in a column of its own."
+)
+
+
+def noted_problems(columns: Mapping[str, object], **more: object) -> dict[str, tuple[str, str]]:
+    """What the contest's save says at each path, and a save of task a."""
+    settings = contest(leaderboard(columns, **more))
+    found = across(settings, checked(settings), NOTED)
+    return {".".join(str(part) for part in each.at): (each.message, each.saved) for each in found}
+
+
+@pytest.mark.parametrize(
+    ("columns", "path"),
+    [
+        (
+            {"c": {"block": "sum", "over": results("a"), "of": read("a", "note")}},
+            "leaderboards.s.columns.c.of",
+        ),
+        ({"c": {"block": "add", "of": [1, NOTE]}}, "leaderboards.s.columns.c.of.1"),
+        (
+            {"c": {"block": "if", "test": NOTE, "then": 1, "else": 0}},
+            "leaderboards.s.columns.c.test",
+        ),
+        (
+            {"c": read({"block": "highest", "from": results("a"), "by": read("a", "note")}, "st1")},
+            "leaderboards.s.columns.c.value.0.by",
+        ),
+        # Through a column, and through what hands it on.
+        (
+            {"p": LATEST, "n": read("p", "note"), "c": {"block": "floor", "of": {"column": "n"}}},
+            "leaderboards.s.columns.c.of",
+        ),
+        (
+            {"c": {"block": "add", "of": [{"block": "otherwise", "of": [NOTE, 0]}, 1]}},
+            "leaderboards.s.columns.c.of.0",
+        ),
+        (
+            {"c": {"block": "add", "of": [{"block": "if", "test": 1, "then": 0, "else": NOTE}, 1]}},
+            "leaderboards.s.columns.c.of.0",
+        ),
+    ],
+)
+def test_a_tasks_text_is_refused_where_a_leaderboard_reads_a_number(
+    columns: dict[str, object], path: str
+) -> None:
+    assert noted_problems(columns) == {
+        path: (
+            AS_NUMBER,
+            "The leaderboard s reads note of a as a number in its column c, so note cannot give "
+            "text. Change that column first.",
+        )
+    }
+
+
+def test_a_tasks_text_is_refused_where_a_leaderboard_sorts_and_where_best_each_reads_it() -> None:
+    shown = {"n": NOTE, "c": {"column": "n"}, "best": best_each("total")}
+
+    assert noted_problems(shown, sort=[{"best": "desc"}, {"c": "asc"}], display=["best", "c"]) == {
+        "leaderboards.s.sort.1": (
+            "c is text, and a leaderboard sorts on numbers. Display it.",
+            "The leaderboard s sorts by its column c, which shows note of a, so note cannot give "
+            "text. Take that column out of its sort first.",
+        )
+    }
+    settings = contest(leaderboard({"c": best_each("total")}))
+    [found] = across(settings, checked(settings), {"a": Scored(ISLANDS_VALUES, frozenset({"st1"}))})
+    assert (".".join(map(str, found.at)), found.message) == (
+        "leaderboards.s.columns.c.value",
+        "best_each works total out again from the best of each value it reads directly, but st1 "
+        "is text, which has no best. Give best_each a value that reads only numbers.",
+    )
+
+
+def test_a_tasks_text_may_be_shown_and_compared() -> None:
+    columns = {
+        "n": NOTE,
+        "same": {"column": "n"},
+        "fast": {"block": "eq", "of": [NOTE, {"text": "fast"}]},
+        "tries": {"block": "count", "over": results("a")},
+    }
+
+    assert noted_problems(columns, sort=[{"tries": "asc"}], display=["tries", "n", "same"]) == {}
+
+
 def test_best_each_refuses_a_value_using_otherwise_by_its_name_and_works_none_out() -> None:
     fallback = {"block": "otherwise", "of": [{"value": "st2"}, 0]}
     values = {
@@ -2258,3 +2353,38 @@ def test_a_block_for_a_tasks_value_only_is_named_so_in_a_column() -> None:
     found = problems(leaderboard({"c": {"block": "entered", "at_least": 0}}))
 
     assert found == [("leaderboards.s.columns.c", "entered is for a task's value only.")]
+
+
+def test_blocks_nested_over_one_task_are_worked_out_once_each() -> None:
+    def highest(by: object) -> dict[str, Any]:
+        return read({"block": "highest", "from": results("a"), "by": by}, "points")
+
+    points = read("a", "points")
+    picked = highest({"block": "add", "of": [highest(points), points]})
+    summed: object = points
+    for _ in range(3):
+        summed = {"block": "sum", "over": results("a"), "of": summed}
+    listed = {"a": [sub(number, points=number % 7) for number in range(1, 1_001)]}
+
+    started = time.monotonic()
+    picks = column("m", "c", listed, {"block": "sum", "over": results("a"), "of": picked})
+    folds = column("m", "c", listed, summed)
+
+    assert time.monotonic() - started < 1
+    assert picks.number == 6_000
+    assert folds.number == sum(number % 7 for number in range(1, 1_001)) * 1_000**2
+
+
+def test_a_block_reads_each_submission_a_block_around_it_is_looking_at() -> None:
+    both = {"block": "add", "of": [read("a", "points"), read("b", "points")]}
+    tree = {
+        "block": "sum",
+        "over": results("a"),
+        "of": {"block": "sum", "over": results("b"), "of": both},
+    }
+    listed = {
+        "a": [sub(1, points=1), sub(2, points=2)],
+        "b": [sub(1, points=10), sub(2, points=20)],
+    }
+
+    assert column("m", "c", listed, tree).number == 66

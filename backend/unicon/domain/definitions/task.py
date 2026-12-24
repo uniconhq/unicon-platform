@@ -4,10 +4,18 @@ from typing import Annotated, Any
 
 from pydantic import Field, model_validator
 
-from unicon.domain.definitions.basics import Count, Seconds
-from unicon.domain.environment import Environment
+from unicon.domain.content import in_ci_folder
+from unicon.domain.definitions.basics import TASK_FILE, Count, Seconds
+from unicon.domain.environment import LOCK_FILE, Environment
+from unicon.domain.uploads import ATTRIBUTES_FILE
 from unicon.domain.workflow_definition import Ref
 from unicon.domain.yaml_models import Line, Model, Number, Options, Problems, Size, parse_size
+
+
+def unicon_writes(path: str) -> bool:
+    """Whether Unicon writes the task's file or folder at `path`. No person
+    changes one, and no step reads one."""
+    return path in (TASK_FILE, LOCK_FILE, ATTRIBUTES_FILE) or in_ci_folder(path)
 
 
 class Rate(Model):

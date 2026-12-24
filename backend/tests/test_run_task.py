@@ -432,6 +432,37 @@ scoring:
 """
 
 
+def test_an_input_or_a_check_naming_a_file_unicon_writes_is_refused_at_the_save(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    task = ISLANDS.replace("answer: samples/1.ans}", "answer: task.yaml}").replace(
+        "submissions:",
+        "checks:\n  - submit: {code: .forgejo/workflows}\n    expect: {total: 0}\nsubmissions:",
+    )
+    paths = ISLANDS_PATHS | {".forgejo/workflows/grade.yml"}
+
+    found = islands(primitives, task, paths=paths)
+
+    # A task already live that names one is still graded.
+    assert found.problems == [] and found.task is not None
+    assert [(path_text(each["path"]), each["message"]) for each in found.refused] == [
+        (
+            "runs[0].answer",
+            "Unicon writes task.yaml itself, so no step can read it. Give another file.",
+        ),
+        (
+            "checks[0].submit.code",
+            "Unicon writes .forgejo/workflows/ itself, so no step can read it. Give another "
+            "folder.",
+        ),
+    ]
+    # One not there is not asked for, since nobody but Unicon can add it.
+    unwritten = islands(primitives, ISLANDS.replace("answer: samples/1.ans}", "answer: lock.json}"))
+    assert at(unwritten, "runs[0].answer") == [
+        "Unicon writes lock.json itself, so no step can read it. Give another file."
+    ]
+
+
 def test_a_parts_title_and_size_are_its_forms_and_not_part_of_the_key(
     primitives: dict[str, PrimitiveDeclaration],
 ) -> None:

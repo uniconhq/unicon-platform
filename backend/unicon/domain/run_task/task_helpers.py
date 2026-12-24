@@ -1,7 +1,7 @@
 from collections.abc import Collection, Mapping
 
 from unicon.domain.content import has_path, path_problem
-from unicon.domain.definitions import CONTESTANT, Part
+from unicon.domain.definitions import CONTESTANT, Part, unicon_writes
 from unicon.domain.port_values import scalar_to_text
 from unicon.domain.program_manifest import ProgramManifest, parse_program
 from unicon.domain.run_workflow import Program
@@ -39,6 +39,8 @@ def _value_problem(wanted: RunInput, given: object, paths: Collection[str]) -> s
                 return problem
             assert isinstance(given, str)
             if not has_path(paths, given):
+                if unicon_writes(given):
+                    return _unicons(given)
                 return (
                     f"The task has no files in {given}. Add them, or give another folder."
                     if folder
@@ -47,6 +49,11 @@ def _value_problem(wanted: RunInput, given: object, paths: Collection[str]) -> s
             return None
         case _:
             return "This is not a value this input takes."
+
+
+def _unicons(path: str) -> str:
+    kind = "folder" if path.endswith("/") else "file"
+    return f"Unicon writes {path} itself, so no step can read it. Give another {kind}."
 
 
 def _read_manifest(

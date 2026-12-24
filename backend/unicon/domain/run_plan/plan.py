@@ -244,18 +244,21 @@ def _too_large(
     task: RunTask, check: TaskCheck, task_files: Mapping[str, FileFact]
 ) -> list[Problem]:
     """A file or folder a check gives that holds more than the contestant may
-    give that input."""
+    give that input, or that part of it."""
     found: list[Problem] = []
     for name, given in check.given.items():
-        most = task.contestant[name].form.max_size or DEFAULT_MAX_SIZE
-        for path in given.paths:
+        contestant = task.contestant[name]
+        for number, path in enumerate(given.paths, start=1):
+            most = contestant.form.max_size or DEFAULT_MAX_SIZE
+            if contestant.part_details:
+                _, most = contestant.part_details[number - 1]
             size = sum(task_files[each].size for each in named_by(task_files, path))
             if size > most:
                 found.append(
                     Problem(
                         path=("checks", check.index - 1, "submit", name),
                         message=f"{path} holds {size} bytes, more than the {most} the contestant "
-                        f"may give as {name}.",
+                        f"may give as {f'part {number} of {name}' if given.parts else name}.",
                     )
                 )
     return found

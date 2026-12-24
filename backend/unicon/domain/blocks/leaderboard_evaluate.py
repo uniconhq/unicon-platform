@@ -10,6 +10,10 @@ without a number. `otherwise` gives its first
 input as it is when that read anything hidden, or a value still waiting of a
 submission a block around it is looking at, so that block leaves the
 submission out, never both counting it and saying it waits.
+
+A block over a task's submissions is worked out once for each of the
+submissions around it that it reads, so blocks nested in one another over one
+task don't multiply.
 """
 
 from collections.abc import Mapping, Sequence
@@ -94,6 +98,7 @@ def work_out_row(
     hiding = checked.hiding()
     for leaderboard, name in checked.order:
         row.leaderboard = leaderboard
+        row.kept.clear()
         through = checked.through.get((leaderboard, name), frozenset())
         hides = hiding.get((leaderboard, name), frozenset())
         row.done[(leaderboard, name)] = row.node(
@@ -115,6 +120,8 @@ class _Row:
         self.trees = trees
         self.done: dict[ColumnRef, Cell] = {}
         self.leaderboard = ""
+        self.reads: dict[int, frozenset[str] | None] = {}
+        self.kept: dict[object, Cell] = {}
 
     def node(
         self,
@@ -172,12 +179,19 @@ class _Row:
             source = tree[form.goes_over]
             assert isinstance(source, dict)
             task = str(source["results"])
-            listed = self.results.get(task, ())
-            if block.name in PICKS:
-                return self.pick(block.name, tree, task, listed, scope, through, hides)
-            if block.name == "best_each":
-                return self.best_each(tree, task, listed)
-            return self.fold(block.name, tree, task, listed, scope)
+            if id(tree) not in self.reads:
+                self.reads[id(tree)] = _reads_around(tree)
+            reads = self.reads[id(tree)]
+            # It looks at its own task's submissions, whichever is looked at around it.
+            around = frozenset(
+                (of, each.number)
+                for of, (_, each) in scope.items()
+                if of != task and (reads is None or of in reads)
+            )
+            keep = (id(tree), around, through, hides)
+            if keep not in self.kept:
+                self.kept[keep] = self.over(block.name, tree, task, scope, through, hides)
+            return self.kept[keep]
         if block.name == "if":
             test = self.node(tree["test"], scope)
             if test.submission and test.missing:
@@ -214,6 +228,22 @@ class _Row:
             best = sorted(numbers, reverse=True)[:k]
             return Cell(over_numbers("add", [Fraction(0), *best])).having(read)
         return Cell(over_numbers(block.name, numbers)).having(read)
+
+    def over(
+        self,
+        name: str,
+        tree: Mapping[str, object],
+        task: str,
+        scope: Scope,
+        through: frozenset[str],
+        hides: frozenset[str],
+    ) -> Cell:
+        listed = self.results.get(task, ())
+        if name in PICKS:
+            return self.pick(name, tree, task, listed, scope, through, hides)
+        if name == "best_each":
+            return self.best_each(tree, task, listed)
+        return self.fold(name, tree, task, listed, scope)
 
     def _looked_at(
         self, tree: Mapping[str, object], key: str, task: str, each: Submitted, scope: Scope
@@ -423,6 +453,26 @@ def _given(read: Cell, tree: Mapping[str, object]) -> Fraction | object | None:
     if missing == SKIP or (missing is None and read.passed):
         return _LEFT_OUT
     return exact(missing) if missing is not None else None
+
+
+def _reads_around(tree: object) -> frozenset[str] | None:
+    """The tasks whose submission a block around `tree` looks at may change
+    what it gives, by name, or none for every task: `otherwise` asks whether
+    any of them still waits."""
+    found: set[str] = set()
+    walking = [tree]
+    while walking:
+        node = walking.pop()
+        if isinstance(node, list):
+            walking.extend(node)
+        elif isinstance(node, dict):
+            if node.get("block") == "otherwise":
+                return None
+            named = node.get("value")
+            if isinstance(named, list) and named and isinstance(named[0], str):
+                found.add(named[0])
+            walking.extend(node.values())
+    return frozenset(found)
 
 
 def _passes(tree: object, task: str, each: Submitted) -> bool:

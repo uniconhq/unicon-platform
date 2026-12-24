@@ -189,3 +189,17 @@ async def test_a_contests_columns_read_back_with_unicons_text(
     after = await read(client, f"{CONTEST}/settings")
 
     assert after["formulas"] == {"main": {"total": "1 + 2"}}
+
+
+async def test_a_task_name_that_is_no_name_is_answered_like_any_other(
+    client: httpx.AsyncClient, acme: FakeAdapters
+) -> None:
+    await sign_in_as(client, acme, 8)
+
+    for name in ("", "1(", "1(a+)+$"):
+        place = {**LEADERBOARD_PLACE, "tasks": [name]}
+        body = {"text": f"1{'a' * 5_000}!", "where": "leaderboard", "leaderboard": place}
+        checked = await _check(client, body)
+
+        assert checked.status_code == 200, checked.text
+        assert checked.json()["problems"]

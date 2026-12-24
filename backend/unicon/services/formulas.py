@@ -3,8 +3,9 @@ the same check of trees a save runs. Nothing is stored and nothing is read:
 everything checked is in the request.
 """
 
+import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from unicon.domain.blocks.catalogue import ALL, FACTS, TASK_FACTS, Kind, Scope
@@ -18,9 +19,10 @@ from unicon.domain.blocks.formula_text import (
     parse_formula,
 )
 from unicon.domain.blocks.formula_tree import Built, FormulaNames, build_tree
-from unicon.domain.blocks.leaderboard_shape_check import check_leaderboards
+from unicon.domain.blocks.leaderboard_shape_check import check_leaderboards, name_in_formula
 from unicon.domain.definitions import ContestDefinition, ContestTask, Leaderboard, retyped_weights
 from unicon.domain.leaderboard_task_check import Scored, across
+from unicon.domain.names import OTHER_MAX
 from unicon.domain.yaml_models import Path
 
 ColumnKind = Literal["number", "text"]
@@ -133,13 +135,63 @@ def check_column_formula(
             "tasks": tuple(ContestTask.model_construct(id=task) for task in tasks),
         }
         contest = ContestDefinition.model_construct(**settings)
-        scored = {task: Scored(values) for task, values in task_values.items()}
+        scored = {
+            task: Scored(values, check_values(values, groups=[], columns={}, keys={}).texts)
+            for task, values in task_values.items()
+        }
         problems += [(each.at, each.message) for each in across(contest, checked, scored)]
     at = ("leaderboards", leaderboard, "columns", column)
     found = [(path[4:], message) for path, message in problems if path[:4] == at]
     shapes = checked.shapes.get(leaderboard, {})
     kinds = {name: shape.kind for name, shape in shapes.items()}
-    return _answer(text, read, found, kinds.get(column), kinds, names)
+    answer = _answer(text, read, found, kinds.get(column), kinds, names)
+    unread = _digit_first(text, tasks, others) if answer.problems else None
+    return answer if unread is None else replace(answer, problems=(unread,))
+
+
+_DIGIT_STARTS = re.compile(rf"(?<![A-Za-z0-9_.])(?=([0-9][A-Za-z0-9_-]{{0,{OTHER_MAX - 1}}}))")
+"""Each place a name starting with a digit may begin, with as much as a name can take."""
+
+
+def _digit_first(
+    text: str, tasks: Collection[str], leaderboards: Collection[str]
+) -> FormulaProblem | None:
+    """The first task or leaderboard `text` names that starts with a digit,
+    which it reads as a number and then something else. The names are the
+    request's own, so they are only looked up, never made a pattern of.
+    """
+    kinds = {**dict.fromkeys(leaderboards, "leaderboard"), **dict.fromkeys(tasks, "task")}
+    written = {name_in_formula(name): name for name in kinds if name[:1].isdigit()}
+    if not written:
+        return None
+    for start in _DIGIT_STARTS.finditer(text):
+        at, most = start.start(), start[1].replace("-", "_")
+        # The longest first, so that 2-sum-b is not taken for 2-sum.
+        for length in range(len(most), 0, -1):
+            name = written.get(most[:length])
+            if name is None or not _ends(text, at + length, name):
+                continue
+            mend = (
+                "Make the task again under a name that starts with a letter."
+                if kinds[name] == "task"
+                else "Give the leaderboard a name that starts with a letter."
+            )
+            return FormulaProblem(
+                at,
+                at + length,
+                "A formula reads a name that starts with a digit as a number, so it cannot read "
+                f"the {kinds[name]} {name}. {mend}",
+            )
+    return None
+
+
+def _ends(text: str, end: int, name: str) -> bool:
+    """Whether `name`, written in `text` up to `end`, is the whole of a name
+    there. One with no letter is a number everywhere but before a value's name.
+    """
+    if any(char.isalpha() for char in name):
+        return re.match("[A-Za-z0-9_]", text[end : end + 1]) is None
+    return re.match(r"\.[A-Za-z_]", text[end : end + 2]) is not None
 
 
 def _read(text: str, names: FormulaNames) -> tuple[Node, Built, object] | Unread:

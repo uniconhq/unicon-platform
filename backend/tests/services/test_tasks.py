@@ -29,7 +29,7 @@ from unicon.domain.definitions import (
     parse_contest,
     statement_written,
 )
-from unicon.domain.errors import Forbidden, NotFound, Rejected, Unavailable
+from unicon.domain.errors import Conflict, Forbidden, NotFound, Rejected, Unavailable
 from unicon.domain.identity import PLATFORM, User
 from unicon.domain.ids import ContestId, TaskId
 from unicon.domain.names import Named
@@ -106,6 +106,21 @@ async def test_each_new_task_goes_at_the_end_of_the_list_and_a_listed_one_is_lef
         ("power", None, None),
     ]
     assert [contest.label_of(name) for name in ("product", "sum", "power")] == ["A", "B", "C"]
+
+
+async def test_a_task_a_formula_would_read_as_another_is_not_made(
+    setup: Setup, acme: Acme, spring: ContestId
+) -> None:
+    await tasks.create(setup, acme.ada, spring, "sum-a")
+
+    with pytest.raises(Conflict) as refused:
+        await tasks.create(setup, acme.ada, spring, "sum_a")
+
+    assert refused.value.detail == (
+        "sum_a reads as sum-a in a formula, where each - is written _. Name the task otherwise."
+    )
+    written = acme.fake.state.repos[("acme", "spring.contest")].files["contest.yaml"]
+    assert "sum_a" not in [entry.id for entry in parse_contest(written).tasks]
 
 
 async def test_tasks_made_at_the_same_moment_in_one_contest_are_all_listed(

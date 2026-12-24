@@ -327,6 +327,77 @@ async def test_the_freezes_from_stays_inside_the_contest_and_is_never_set_to_a_t
     )
 
 
+SPOKEN = MARKED.replace(
+    "  show:",
+    "    ending: {run: [{block: last, from: {runs: all}}, verdict]}\n  show:",
+)
+"""islands with a value giving a run's outcome, which is text."""
+LATEST_ENDING = "{value: [{block: latest, from: {results: islands}}, ending]}"
+
+
+async def test_a_value_that_is_text_is_shown_but_never_added_up_or_sorted_by(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    task = await _live(setup, acme, SPOKEN)
+    shown = DRAFT + _column(LATEST_ENDING, "    display: [c]\n")
+
+    assert await _refused(setup, acme, shown + "    sort: [{c: desc}]\n") == [
+        (
+            "leaderboards.s.sort[0]",
+            "c is text, and a leaderboard sorts on numbers. Display it.",
+        )
+    ]
+    assert await _refused(
+        setup, acme, DRAFT + _column("{block: add, of: [" + LATEST_ENDING + ", 1]}")
+    ) == [
+        (
+            "leaderboards.s.columns.c.of[0]",
+            "ending of islands is text, and this reads a number. A leaderboard can show it in a "
+            "column of its own.",
+        )
+    ]
+    await _write(setup, acme, shown)
+
+    # A save that turns a value a leaderboard adds up into text.
+    summed = "{block: sum, over: {results: islands}, of: {value: [islands, sample_time]}}"
+    await _write(setup, acme, DRAFT + _column(summed))
+    old = (
+        "sample_time: {block: max, over: {runs: sample_tests}, of: {run: [sample_tests, time_ms]}}"
+    )
+    assert old in SPOKEN
+    saved = await _save(setup, acme, task, SPOKEN.replace(old, "sample_time: {value: ending}"))
+
+    assert _errors(saved) == [
+        (
+            "scoring.values.sample_time",
+            "The leaderboard s reads sample_time of islands as a number in its column c, so "
+            "sample_time cannot give text. Change that column first.",
+        )
+    ]
+
+
+async def test_a_leaderboard_adding_up_a_value_a_save_still_checked_makes_text_is_refused(
+    setup: Setup, acme: Acme, spring: str
+) -> None:
+    task = await _live(setup, acme, SPOKEN)
+    old = (
+        "sample_time: {block: max, over: {runs: sample_tests}, of: {run: [sample_tests, time_ms]}}"
+    )
+    saved = await _save(setup, acme, task, SPOKEN.replace(old, "sample_time: {value: ending}"))
+    assert isinstance(saved, Published) and saved.check == "checking"
+
+    [(path, message)] = await _refused(
+        setup,
+        acme,
+        DRAFT
+        + _column("{block: sum, over: {results: islands}, of: {value: [islands, sample_time]}}"),
+    )
+
+    assert path == "leaderboards.s.columns.c.of"
+    assert message.startswith("sample_time of islands is text, and this reads a number.")
+    assert message.endswith(leaderboards.CHECKING.format(task="islands"))
+
+
 LATEST_GRADED = _column(
     "{block: otherwise, of: [{value: [{block: latest, from: {results: islands}}, graded]}, 0]}"
 )

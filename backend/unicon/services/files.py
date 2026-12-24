@@ -9,7 +9,6 @@ written back as a new change, so the history stays whole.
 
 from dataclasses import dataclass, replace
 
-from unicon.domain.ci_files.task_file import unicon_writes
 from unicon.domain.content import (
     SMALL_FILE,
     Change,
@@ -29,6 +28,7 @@ from unicon.domain.definitions import (
     admin_only_changes,
     admin_only_refusal,
     parse_contest,
+    unicon_writes,
 )
 from unicon.domain.errors import AdminOnly, ConfirmationRequired, Conflict, NotFound, PortError
 from unicon.domain.identity import PLATFORM

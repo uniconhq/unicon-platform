@@ -64,7 +64,7 @@ from unicon.domain.blocks.leaderboard_shape_check import LeaderboardsCheck
 from unicon.domain.definitions import ContestDefinition, Scoring
 from unicon.domain.errors import NotFound
 from unicon.domain.identity import PLATFORM
-from unicon.domain.ids import ContestId, TaskId
+from unicon.domain.ids import ContestId, TaskId, VersionId
 from unicon.domain.leaderboard_task_check import (
     Scored,
     across,
@@ -104,7 +104,7 @@ from unicon.runtime.actions import action
 from unicon.runtime.context import Context
 from unicon.services import contestants, grading, names, release, users
 from unicon.services.grading import publication_checks
-from unicon.services.publications import contestant_view, task_files, timelines
+from unicon.services.publications import contestant_view, planning, task_files, timelines
 from unicon.services.publications.contestant_view import PublishedTask
 from unicon.services.results import entries, freeze, marks, scores
 from unicon.services.results.scores import RunScored, State
@@ -840,8 +840,18 @@ async def _scored(
         )
         if current is None:
             continue
-        found[name] = Scored(current.definition.scoring.values)
+        version = current.publication.version
+        values = current.definition.scoring.values
+        found[name] = Scored(values, await _texts(ctx, current.id, version))
     return found
+
+
+async def _texts(ctx: Context, task: TaskId, version: VersionId) -> frozenset[str]:
+    """The values of a publication that give text, none when it no longer plans."""
+    try:
+        return (await planning.published_at(ctx, task, version)).task.values.texts
+    except ValueError:
+        return frozenset()
 
 
 async def _checking(
@@ -870,7 +880,7 @@ async def _checking(
         newest = await task_files.definition_at(ctx, task, made[-1].version)
         if newest is None:
             continue
-        found[name] = Scored(newest.scoring.values)
+        found[name] = Scored(newest.scoring.values, await _texts(ctx, task, made[-1].version))
     return found
 
 

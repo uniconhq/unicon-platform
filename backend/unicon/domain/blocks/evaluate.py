@@ -18,7 +18,8 @@ number, missing or waiting, with what it read, every number an exact fraction.
   of digits on every read.
 
 Each block that reads no run of the fold around it is worked out once per
-call and kept, so folds nested in folds don't multiply. A tree is walked
+call and kept, and so is each run picked, for each `missing` it is read under,
+so folds and picks nested in one another don't multiply. A tree is walked
 without recursion: each block is a generator, driven from one stack, so a
 deep tree costs no Python frames. A node the catalogue doesn't have, or a
 fact that is not a number, raises, since the save refuses the one and the
@@ -158,6 +159,8 @@ class _Scope:
 
 
 _Asks = Generator[tuple[object, _Scope], _Got, _Got]
+_Keep = tuple[int, object]
+"""A node that is worked out once, and the `missing` it is read under."""
 
 
 def _kept(number: Fraction | None) -> Fraction | None:
@@ -181,7 +184,7 @@ class _Walk:
         self.columns = columns
         self.per_run = per_run
         self.done: dict[str, Outcome] = {}
-        self.kept: dict[int, _Got] = {}
+        self.kept: dict[_Keep, _Got] = {}
         self.entered: Mapping[str, Fraction] = {}
         self.programs: Mapping[str, Fraction] = {}
         self.programs_waiting: frozenset[str] = frozenset()
@@ -189,7 +192,7 @@ class _Walk:
         self.current = ""
 
     def tree(self, tree: object) -> _Got:
-        stack: list[tuple[_Asks, int | None]] = []
+        stack: list[tuple[_Asks, _Keep | None]] = []
         got = self.start(tree, _Scope(), stack)
         while stack:
             asking, keep = stack[-1]
@@ -206,7 +209,7 @@ class _Walk:
         return got
 
     def start(
-        self, node: object, scope: _Scope, stack: list[tuple[_Asks, int | None]]
+        self, node: object, scope: _Scope, stack: list[tuple[_Asks, _Keep | None]]
     ) -> _Got | None:
         if not isinstance(node, dict | list):
             found = exact(node)
@@ -218,9 +221,10 @@ class _Walk:
             if id(node) in self.per_run:
                 stack.append((self.block(node, scope), None))
                 return None
-            if id(node) in self.kept:
-                return self.kept[id(node)]
-            stack.append((self.block(node, scope), id(node)))
+            keep: _Keep = (id(node), None)
+            if keep in self.kept:
+                return self.kept[keep]
+            stack.append((self.block(node, scope), keep))
             return None
         if len(node) != 1 or next(iter(node)) not in LEAVES:
             raise ValueError(f"{node!r} is not a node of a value's tree")
@@ -250,7 +254,11 @@ class _Walk:
             case "run":
                 source, column = named
                 if isinstance(source, dict):
-                    stack.append((self.picked(source, str(column), scope), None))
+                    # A pick reads its own runs only, and the `missing` around it.
+                    keep = (id(node), scope.missing)
+                    if keep in self.kept:
+                        return self.kept[keep]
+                    stack.append((self.picked(source, str(column), scope), keep))
                     return None
                 return self.column(str(column), scope)
             case _:

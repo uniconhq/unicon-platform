@@ -525,6 +525,26 @@ def test_otherwise_in_a_value_takes_two_numbers_and_its_bounds_are_both_inputs()
     assert bounds["v"] == (Fraction(-1), Fraction(10))
 
 
+def test_a_picked_runs_input_has_no_bounds_when_folded_over_another_group() -> None:
+    # Each test's points are its input: 1 for a sample, 50 for a large one.
+    samples = [RunResult("r1", None, {"points": 1}), RunResult("r2", None, {"points": 1})]
+    large = [RunResult("r3", None, {"points": 50})]
+    runs = {"all": [*samples, *large], "samples": samples, "large": large}
+    picked = {"run": [{"block": "first", "from": {"runs": "large"}}, "points"]}
+    values = {
+        "own": fold("sum", "samples", "points"),
+        "picked": {"block": "sum", "over": {"runs": "samples"}, "of": picked},
+    }
+
+    groups = {"samples": ["r1", "r2"], "large": ["r3"]}
+
+    assert worked(values, runs["all"], groups)["picked"].number == 100
+    assert value_bounds(values, runs, COLUMNS) == {
+        "own": (Fraction(2), Fraction(2)),
+        "picked": None,
+    }
+
+
 def test_and_and_or_read_every_input_so_missing_spreads_through_them() -> None:
     gone = many("div", 1, 0)
 
@@ -858,6 +878,40 @@ def test_folds_nested_in_folds_are_worked_out_once_each() -> None:
     assert time.monotonic() - started < 1
     assert outcomes["v"].number == 10**6
     assert outcomes["w"].number == 10**7
+
+
+def test_runs_picked_inside_picks_inside_a_fold_are_picked_once_each() -> None:
+    def highest(by: object) -> dict[str, Any]:
+        return {"run": [{"block": "highest", "from": {"runs": "all"}, "by": by}, "score"]}
+
+    score = {"run": ["all", "score"]}
+    picked = highest(many("add", highest(score), score))
+    runs = [run(f"r{index}", score=index % 7) for index in range(1_000)]
+
+    started = time.monotonic()
+    outcome = worked({"v": {"block": "sum", "over": {"runs": "all"}, "of": picked}}, runs=runs)["v"]
+
+    assert time.monotonic() - started < 1
+    assert outcome.number == 6_000
+    assert len(outcome.runs) == 1_000
+
+
+def test_a_pick_read_in_two_folds_counts_a_missing_report_as_each_says() -> None:
+    least = {
+        "run": [
+            {"block": "lowest", "from": {"runs": "all"}, "by": {"run": ["all", "score"]}},
+            "time_ms",
+        ]
+    }
+    runs = [run("r1", time_ms=5), run("r2", score=1, time_ms=7)]
+
+    def summed(missing: object) -> dict[str, Any]:
+        return {"block": "sum", "over": {"runs": "all"}, "of": least, "missing": missing}
+
+    outcomes = worked({"skips": summed("skip"), "counts": summed(0)}, runs=runs)
+
+    assert outcomes["skips"].number == 14
+    assert outcomes["counts"].number == 10
 
 
 def test_a_number_past_4096_bits_is_missing_so_squaring_values_stay_quick() -> None:

@@ -5,6 +5,7 @@ from typing import Any
 from unicon.domain.blocks.catalogue import ALL, EXEC, EXEC_MEMORY_LIMIT, SHOWN_FACTS
 from unicon.domain.blocks.check import ValuesCheck, check_names, check_values
 from unicon.domain.blocks.evaluate import blocks_in
+from unicon.domain.checks import TaskCheck
 from unicon.domain.content import has_path
 from unicon.domain.definitions import (
     CONTESTANT,
@@ -14,6 +15,7 @@ from unicon.domain.definitions import (
     TaskDefinition,
     form_limits,
     form_problems,
+    unicon_writes,
 )
 from unicon.domain.port_values import scalar_to_text, type_in_words
 from unicon.domain.primitives import Port
@@ -32,6 +34,7 @@ from unicon.domain.run_task.task_helpers import (
     _contestant_form,
     _described,
     _read_manifest,
+    _unicons,
     _value_problem,
 )
 from unicon.domain.run_workflow import (
@@ -44,7 +47,7 @@ from unicon.domain.run_workflow import (
     WallLimit,
     value_ports,
 )
-from unicon.domain.types import Type
+from unicon.domain.types import FILES, Type
 from unicon.domain.workflow_definition import (
     RunInput,
     RunWorkflow,
@@ -223,6 +226,26 @@ class _Binder:
                     ("inputs", name, CONTESTANT, "parts", number - 1),
                     f"No run takes part {number} of {name}. Give it a run, or remove it.",
                 )
+
+    def unicon_files(self, checks: Sequence[TaskCheck]) -> None:
+        """Refused only at a save, so a task already live is still graded."""
+        named: list[tuple[Path, object]] = [
+            (self.where[name], given) for name, given in self.settings.items() if self._files(name)
+        ]
+        for name, values in self.repeated.items():
+            if self._files(name):
+                named += [(("runs", index, name), given) for index, given in enumerate(values)]
+        for check in checks:
+            for name, submitted in check.given.items():
+                at: Path = ("checks", check.index - 1, "submit", name)
+                named += [(at, path) for path in submitted.paths]
+        for at, path in named:
+            # One not there is refused already.
+            if isinstance(path, str) and unicon_writes(path) and has_path(self.paths, path):
+                self.refuse_at_save(at, _unicons(path))
+
+    def _files(self, name: str) -> bool:
+        return self.workflow.inputs[name].type in FILES
 
     # the runs
 

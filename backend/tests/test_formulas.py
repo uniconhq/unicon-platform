@@ -2,6 +2,7 @@
 each problem pointed at its text, printed back, and read out in words.
 """
 
+import time
 from collections.abc import Mapping
 from decimal import Decimal
 from typing import Any
@@ -411,6 +412,93 @@ def test_an_unknown_block_underlines_its_name() -> None:
     checked = value("st1 + nope(1)")
     assert underlined("st1 + nope(1)", checked) == ["nope"]
     assert checked.problems[0].message.startswith("nope is not a block Unicon has.")
+
+
+def test_a_column_adding_up_a_tasks_text_underlines_it() -> None:
+    text = "sum(islands.grade)"
+    checked = check_column_formula(
+        text,
+        leaderboard="main",
+        column="c",
+        leaderboards={"main": {}},
+        tasks=["islands"],
+        task_values={"islands": {"grade": {"text": "gold"}}},
+    )
+
+    assert underlined(text, checked) == ["islands.grade"]
+    assert checked.problems[0].message == (
+        "grade of islands is text, and this reads a number. A leaderboard can show it in a "
+        "column of its own."
+    )
+
+
+NO_TASK = (
+    "A formula reads a name that starts with a digit as a number, so it cannot read the task {}. "
+    "Make the task again under a name that starts with a letter."
+)
+NO_LEADERBOARD = (
+    "A formula reads a name that starts with a digit as a number, so it cannot read the "
+    "leaderboard 3-days. Give the leaderboard a name that starts with a letter."
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "named", "message"),
+    [
+        ("sum(2_sum.score)", "2_sum", NO_TASK.format("2-sum")),
+        ("sum(2-sum.score) + 1", "2-sum", NO_TASK.format("2-sum")),
+        ("count(2_sum)", "2_sum", NO_TASK.format("2-sum")),
+        ("sum(2_sum_b.score)", "2_sum_b", NO_TASK.format("2-sum-b")),
+        ("sum(7.score)", "7", NO_TASK.format("7")),
+        ("3_days.total", "3_days", NO_LEADERBOARD),
+        ("3-days.total * 2", "3-days", NO_LEADERBOARD),
+    ],
+)
+def test_a_task_or_leaderboard_named_with_a_digit_first_says_why_no_formula_reads_it(
+    text: str, named: str, message: str
+) -> None:
+    checked = digits(text)
+
+    assert [each.message for each in checked.problems] == [message]
+    assert underlined(text, checked) == [named]
+
+
+def test_a_number_that_is_also_a_tasks_name_is_still_a_number() -> None:
+    assert digits("total * 7 - 2").problems == ()
+    assert digits("2-total").problems == ()
+    assert digits("nope(7)").problems[0].message.startswith("nope is not a block")
+
+
+@pytest.mark.parametrize("name", ["", "1(", "1(a+)+$", "1[", "2\\"])
+def test_a_name_no_task_can_have_is_never_read_as_a_pattern(name: str) -> None:
+    text = "1" + "a" * 5_000 + "!"
+
+    started = time.perf_counter()
+    checked = digits(text, name)
+
+    assert time.perf_counter() - started < 1
+    assert "starts with a digit" not in checked.problems[0].message
+    assert underlined("sum(2_sum.score)", digits("sum(2_sum.score)", name)) == ["2_sum"]
+
+
+def test_many_tasks_and_a_long_line_of_digits_are_checked_at_once() -> None:
+    many = [f"{number}-{'a' * 20}" for number in range(20_000)]
+
+    started = time.perf_counter()
+    checked = digits("2-" * 4_990 + "2_sum.score", *many)
+
+    assert time.perf_counter() - started < 2
+    assert checked.problems[0].message == NO_TASK.format("2-sum")
+
+
+def digits(text: str, *others: str) -> FormulaCheck:
+    return check_column_formula(
+        text,
+        leaderboard="main",
+        column="c",
+        leaderboards={"main": {"total": 1}, "3-days": {"total": 1}},
+        tasks=["2-sum", "2-sum-b", "7", "2-total", *others],
+    )
 
 
 def test_a_hole_says_something_goes_there() -> None:

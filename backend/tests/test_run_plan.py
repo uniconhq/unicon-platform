@@ -1888,6 +1888,29 @@ def test_a_check_giving_more_than_the_contestant_may_is_refused(
     }
 
 
+def test_a_checks_part_is_measured_against_the_most_that_part_may_hold(
+    primitives: dict[str, PrimitiveDeclaration],
+) -> None:
+    task = TITLED.replace("{title: Small grid}", "{title: Small grid, max_size: 1MB}") + (
+        "checks:\n  - submit: {route: [checks/1.out, checks/2.out]}\n    expect: {total: 2}\n"
+    )
+    paths = TOUR_PATHS | {"checks/1.out", "checks/2.out"}
+
+    def saved(small: int, big: int) -> RunPlanCheck:
+        sizes = {"checks/1.out": small * 1024 * 1024, "checks/2.out": big * 1024 * 1024}
+        return planned(primitives, task, TOUR, TOUR_FILES, paths, sizes=sizes)
+
+    assert ok(saved(1, 20)).checks() == (1,)
+    assert refused(saved(5, 60)) == {
+        "checks[0].submit.route": [
+            "checks/1.out holds 5242880 bytes, more than the 1048576 the contestant may give "
+            "as part 1 of route.",
+            "checks/2.out holds 62914560 bytes, more than the 52428800 the contestant may give "
+            "as part 2 of route.",
+        ]
+    }
+
+
 def _long_keyed(stem: str) -> tuple[str, frozenset[str]]:
     """CHECKED with 16 more runs whose files' names start with `stem`, 20 in
     all, as many as a failed check keeps."""

@@ -13,7 +13,7 @@ takes over with no save to check the leaderboards again. A task with neither
 is checked at its first save instead.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -25,6 +25,8 @@ from unicon.domain.blocks.catalogue import (
     PICKS,
     RESULTS,
     SKIP,
+    Form,
+    Kind,
 )
 from unicon.domain.blocks.check import Found, direct_reads, form_of, leaf_of
 from unicon.domain.blocks.evaluate import using
@@ -33,18 +35,21 @@ from unicon.domain.blocks.leaderboard_shape_check import (
     LeaderboardsCheck,
     check_leaderboards,
     column_at,
+    sorts_text,
 )
 from unicon.domain.blocks.tree_reads import leaves
-from unicon.domain.definitions import ContestDefinition, ContestTask
+from unicon.domain.definitions import ContestDefinition, ContestTask, Leaderboard
 from unicon.domain.release import in_words
 from unicon.domain.yaml_models import Path
 
 
 @dataclass(frozen=True, slots=True)
 class Scored:
-    """A task's values' trees in one publication of it, by name."""
+    """A task's values' trees in one publication of it, by name, and the
+    values known to give text."""
 
     values: Mapping[str, object]
+    texts: Collection[str] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,13 +145,21 @@ def across(
     """Only leaderboards whose own check found nothing; a task not among
     `tasks` is not resolved."""
     marked = {name: using(scored.values, ENTERED) for name, scored in tasks.items()}
+    texts: dict[ColumnRef, tuple[str, str]] = {}
+    for key, column in checked.order:
+        tree = settings.leaderboards[key].columns[column]
+        read = _Walk(checked, tasks, marked, texts, key, key, column, settings).text_in(tree)
+        if read is not None:
+            texts[(key, column)] = read
     found: list[Across] = []
     for key, leaderboard in settings.leaderboards.items():
         if any(path[:2] == ("leaderboards", key) for path, _ in checked.problems):
             continue
         for column, tree in leaderboard.columns.items():
-            walk = _Walk(checked, tasks, marked, key, leaderboard.title_or(key), column, settings)
+            title = leaderboard.title_or(key)
+            walk = _Walk(checked, tasks, marked, texts, key, title, column, settings)
             walk.node(("leaderboards", key, "columns", column), tree)
+            walk.sorted_by(leaderboard)
             found += walk.found
     return found
 
@@ -170,6 +183,7 @@ class _Walk:
         checked: LeaderboardsCheck,
         tasks: Mapping[str, Scored],
         marked: Mapping[str, frozenset[str]],
+        texts: Mapping[ColumnRef, tuple[str, str]],
         leaderboard: str,
         title: str,
         column: str,
@@ -178,6 +192,8 @@ class _Walk:
         self.checked = checked
         self.tasks = tasks
         self.marked = marked
+        self.texts = texts
+        """The task's value each column showing text shows."""
         self.leaderboard = leaderboard
         self.title = title
         self.column = column
@@ -216,6 +232,8 @@ class _Walk:
         for key in chooses:
             if key in node:
                 self.choice(name, (*at, key), node[key])
+        if form is not None:
+            self.numbers(at, node, form)
         skipped = {"block"}
         if name == "best_each":
             self.best_each(at, node)
@@ -223,6 +241,66 @@ class _Walk:
         for key, given in node.items():
             if key not in skipped:
                 self.node((*at, key), given)
+
+    def numbers(self, at: Path, node: Mapping[str, object], form: Form) -> None:
+        for key, wanted in form.inputs.items():
+            if key not in node or not (wanted.kind is Kind.NUMBER or key == "test"):
+                continue
+            given = node[key]
+            each_at = (
+                [((*at, key, index), each) for index, each in enumerate(given)]
+                if isinstance(given, list)
+                else [((*at, key), given)]
+            )
+            for path, each in each_at:
+                read = self.text_in(each)
+                if read is None:
+                    continue
+                task, value = read
+                self.refuse(
+                    path,
+                    task,
+                    value,
+                    f"{value} of {task} is text, and this reads a number. A leaderboard can show "
+                    "it in a column of its own.",
+                    f"The leaderboard {self.title} reads {value} of {task} as a number in its "
+                    f"column {self.column}, so {value} cannot give text. Change that column "
+                    "first.",
+                )
+
+    def sorted_by(self, leaderboard: Leaderboard) -> None:
+        read = self.texts.get((self.leaderboard, self.column))
+        for index, (name, _) in enumerate(leaderboard.sort):
+            if read is None or name != self.column:
+                continue
+            task, value = read
+            self.refuse(
+                ("leaderboards", self.leaderboard, "sort", index),
+                task,
+                value,
+                sorts_text(name),
+                f"The leaderboard {self.title} sorts by its column {name}, which shows {value} of "
+                f"{task}, so {value} cannot give text. Take that column out of its sort first.",
+            )
+
+    def text_in(self, node: object) -> tuple[str, str] | None:
+        """The task and its value whose text `node` gives, or may give."""
+        if not isinstance(node, dict):
+            return None
+        if node.get("block") in ("if", "otherwise"):
+            of = node.get("of")
+            handed = of if isinstance(of, list) else [node.get("then"), node.get("else")]
+            return next((read for each in handed if (read := self.text_in(each))), None)
+        leaf = leaf_of(node)
+        if leaf is not None and leaf[0] == "column":
+            return self.texts.get(column_at(self.leaderboard, leaf[1]))
+        if leaf is None or leaf[0] != "value" or not isinstance(leaf[1], list):
+            return None
+        of, name = leaf[1]
+        for task in sorted(self.given(of)):
+            if task in self.tasks and name in self.tasks[task].texts:
+                return task, str(name)
+        return None
 
     def given(self, of: object) -> frozenset[str]:
         """`of` is the first part of a `{value: [...]}` leaf."""
@@ -362,6 +440,18 @@ class _Walk:
                 f"{works}, which gives no direction for {listed}. Give it one there first.",
             )
             return
+        for each in sorted(direct):
+            if each in scored.texts:
+                self.refuse(
+                    (*at, "value"),
+                    task,
+                    each,
+                    f"best_each works {value} out again from the best of each value it reads "
+                    f"directly, but {each} is text, which has no best. Give best_each a value "
+                    "that reads only numbers.",
+                    f"{works}, so {each} cannot give text. Change that column first.",
+                )
+                return
         for each in [*sorted(direct), value]:
             if each in self.marked.get(task, frozenset()):
                 self.refuse(
