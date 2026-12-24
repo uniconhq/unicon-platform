@@ -1,8 +1,4 @@
-# The API image. The build is given `../forge` as the named context `forge`,
-# which lands at /opt/unicon/forge, the path the lockfile's `../forge` means
-# from /opt/unicon/backend:
-#
-#     docker build --build-context forge=../forge .
+# The API image: docker build .
 
 
 # npm resolves a task's npm packages and Coursier its Maven packages, while
@@ -34,7 +30,6 @@ COPY --from=ghcr.io/astral-sh/uv:0.12.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /opt/unicon/backend
-COPY --from=forge / /opt/unicon/forge/
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY unicon ./unicon

@@ -9,10 +9,10 @@ from decimal import Decimal
 from fractions import Fraction
 
 import pytest
-from forge.api.submissions import GradingStatus, Result, SubmissionState, ValueShown
-from forge.api.submissions import SubmittedFiles as SubmittedFilesRecord
-from forge.api.types import TaskId
 
+from unicon.api.submissions import GradingStatus, Result, SubmissionState, ValueShown
+from unicon.api.submissions import SubmittedFiles as SubmittedFilesRecord
+from unicon.api.types import TaskId
 from unicon.http.downloads import attachment, submitted
 from unicon.http.schemas.submissions import OrganisedResult, SubmittedFiles
 from unicon.http.schemas.submissions import Result as ResultAnswer

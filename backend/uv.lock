@@ -153,6 +153,15 @@ wheels = [
 ]
 
 [[package]]
+name = "botocore-stubs"
+version = "1.43.126"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/8c/7a/717e3dec2e4721f76621ddb397b4035ec1aff0c174b80f5c439512a352e9/botocore_stubs-1.43.126.tar.gz", hash = "sha256:15b14ba9066f6eec50a5861407fede151b4395e986036c8d564f4b908835f820", size = 42882, upload-time = "2026-11-06T22:57:14.723Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/66/23/10b0f6ce12d3d85cfaf24d2e420f76e8e744970289e447d43846e51db32d/botocore_stubs-1.43.126-py3-none-any.whl", hash = "sha256:07f1b96c89d787b95ebf0cc5f22fc2b7f61c179e704c289b377505d8d61d5d49", size = 67248, upload-time = "2026-11-06T22:57:12.732Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.7.22"
 source = { registry = "https://pypi.org/simple" }
@@ -1313,12 +1322,69 @@ wheels = [
 ]
 
 [[package]]
+name = "types-boto3"
+version = "1.44.23"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "botocore-stubs" },
+    { name = "types-s3transfer" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b9/07/97e892009ef3689c1c598aa0019caedb68aefa3f6513d76704b266785672/types_boto3-1.44.23.tar.gz", hash = "sha256:d7f1e6d1939a7f58a94aade33d09ab9c68991c7e70f44a21696e2c47ebf4d3a7", size = 109753, upload-time = "2026-12-11T09:44:43.876Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/04/29/ad6a465d9c0d4623a32ad29bc54dc3d464599019aeeff618b8776ddac862/types_boto3-1.44.23-py3-none-any.whl", hash = "sha256:d69656202b8b0d45d666c13b5c77518f2bb97d9e9cf2445b7ea9b657bf4669f9", size = 74065, upload-time = "2026-12-11T09:44:39.197Z" },
+]
+
+[package.optional-dependencies]
+s3 = [
+    { name = "types-boto3-s3" },
+]
+
+[[package]]
+name = "types-boto3-s3"
+version = "1.44.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/f0/1e/8450978ea83f4bfc49fc5e0f9d15945956ad50f973e19cc8a64edc26f591/types_boto3_s3-1.44.6.tar.gz", hash = "sha256:f47f262e0de6559ea65f7bc160cb8963b9b7378f9be5f8ae2c107e99b851f5bf", size = 79678, upload-time = "2026-11-19T01:14:36.334Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/28/cf/cd42cd2adacd9fd1eef83bbcfb111205ae068157cb8da02e8474bbef7d34/types_boto3_s3-1.44.6-py3-none-any.whl", hash = "sha256:f2025cd9191b43c17d6c7926eb28bfc50c301772c5588d306b63d906515b76c3", size = 87050, upload-time = "2026-11-19T01:14:33.86Z" },
+]
+
+[[package]]
+name = "types-jsonschema"
+version = "4.26.0.20261223"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "referencing" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/3c/7a/cb53cfec12495372054826ecda070e5a5056d3928b05fc402d6385fbb570/types_jsonschema-4.26.0.20261223.tar.gz", hash = "sha256:5bce92265d78c84d883e10af814007c84646e5b22f309a2acf851007c2373aeb", size = 17032, upload-time = "2026-12-23T07:59:19.811Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/44/07aba2b0a2dac43a62fd037fc9bdf1f841e73793e1552b1ca5d8220be26a/types_jsonschema-4.26.0.20261223-py3-none-any.whl", hash = "sha256:4e38dfcf2b43f85566371f9be0f7a4c20e34b72bc0d9f07e1d1d255ad7e637ba", size = 16195, upload-time = "2026-12-23T07:59:19.014Z" },
+]
+
+[[package]]
 name = "types-pyyaml"
 version = "6.0.12.20261111"
 source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/80/49/96041fdb54de08a5b47bcfcbb4881873b25bae367d1e4dec79d19dfeb84b/types_pyyaml-6.0.12.20261111.tar.gz", hash = "sha256:c511f563eaf820b948c4ff6f43fe0b9d48b227be442a69058d9f68f139cae1fb", size = 18970, upload-time = "2026-11-11T08:32:30.036Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/ec/b23dd6911cd0e870e9396b48929ef7c92b58a551c3651d184bb573f371eb/types_pyyaml-6.0.12.20261111-py3-none-any.whl", hash = "sha256:b7e46cbc847dc235305e95e3e3570792d72e6ccf64bf9b831306f48da490322d", size = 21317, upload-time = "2026-11-11T08:32:29.148Z" },
+]
+
+[[package]]
+name = "types-regex"
+version = "2026.12.19.20261222"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/5f/aa/8ca493500e5f6cb2af99c5f79ab100d552bc90a7552b5e60f64a6d5fe9f5/types_regex-2026.12.19.20261222.tar.gz", hash = "sha256:e28052f1ecaece24e6d95d75fe59f03db0fb03847e4817337901dce87acdab25", size = 14986, upload-time = "2026-12-22T08:06:59.136Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/63/98/d224cec6b654e4204f4c14992832df3f5dc865ceab6a985326c73993172e/types_regex-2026.12.19.20261222-py3-none-any.whl", hash = "sha256:999fa4270132d42af7df636a12ab91bb6995a4c2615221ea384977c81d7c9c79", size = 11279, upload-time = "2026-12-22T08:06:58.162Z" },
+]
+
+[[package]]
+name = "types-s3transfer"
+version = "0.19.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/89/b2/4f2d72b5d234c81caa07dee688cacee2c8dc5bd793e9ae70a573f00d6425/types_s3transfer-0.19.3.tar.gz", hash = "sha256:99422ef028a5f854cd92d1e72cf4208bd0569f68a87936ca02fb9f91a68cdcd3", size = 13780, upload-time = "2026-10-20T02:24:19.016Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f5/98/972fa03c9a6e1cc9184a28ea0354af50a6764bb172fe2d0751798a295f07/types_s3transfer-0.19.3-py3-none-any.whl", hash = "sha256:6843143f3b79e3cb73e58b6f45738e28e88d9f681fd32cc5ef7fa16f0c193356", size = 19476, upload-time = "2026-10-20T02:24:17.682Z" },
 ]
 
 [[package]]
@@ -1356,54 +1422,10 @@ name = "unicon-backend"
 version = "0.16.0"
 source = { editable = "." }
 dependencies = [
-    { name = "fastapi" },
-    { name = "pydantic" },
-    { name = "unicon-forge" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "import-linter" },
-    { name = "mypy" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-    { name = "types-pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "fastapi", specifier = ">=0.141.1" },
-    { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "unicon-forge", directory = "../forge" },
-    { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = ">=0.28.1" },
-    { name = "import-linter", specifier = ">=2.15" },
-    { name = "mypy", specifier = ">=2.3.1" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.5" },
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "pytest-asyncio", specifier = ">=1.4.0" },
-    { name = "pytest-xdist", specifier = ">=3.8" },
-    { name = "ruff", specifier = ">=0.16.7" },
-    { name = "types-pyyaml", specifier = ">=6.0.12.20260906" },
-]
-
-[[package]]
-name = "unicon-forge"
-version = "0.31.0"
-source = { directory = "../forge" }
-dependencies = [
     { name = "alembic" },
     { name = "boto3" },
     { name = "cryptography" },
+    { name = "fastapi" },
     { name = "httpx" },
     { name = "itsdangerous" },
     { name = "jsonschema" },
@@ -1420,6 +1442,21 @@ dependencies = [
     { name = "sniffio" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "uv" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "import-linter" },
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+    { name = "types-boto3", extra = ["s3"] },
+    { name = "types-jsonschema" },
+    { name = "types-pyyaml" },
+    { name = "types-regex" },
 ]
 
 [package.metadata]
@@ -1427,6 +1464,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.20.0" },
     { name = "boto3", specifier = ">=1.43.104" },
     { name = "cryptography", specifier = ">=50.0.1" },
+    { name = "fastapi", specifier = ">=0.141.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "itsdangerous", specifier = ">=2.2.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },
@@ -1443,6 +1481,7 @@ requires-dist = [
     { name = "sniffio", specifier = ">=1.3" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.1" },
     { name = "uv", specifier = ">=0.11.28" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.52.4" },
 ]
 
 [package.metadata.requires-dev]

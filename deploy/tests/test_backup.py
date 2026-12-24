@@ -326,7 +326,7 @@ def test_a_restore_puts_the_files_back_then_the_databases_then_starts(
             "pg_restore",
             "pg_restore",
             "--profile app up -d --wait",
-            "unicon-forge reconcile",
+            "unicon reconcile",
         ),
     ), calls
     for name in (".env", ".env.generated"):

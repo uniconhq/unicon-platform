@@ -1,9 +1,9 @@
 """The marks a contestant holds on a task, and marking or unmarking a submission."""
 
 from fastapi import APIRouter
-from forge.api import marks, tasks
-from forge.api.types import ScopeKind
 
+from unicon.api import marks, tasks
+from unicon.api.types import ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, TaskAtPath, TaskReleased
 from unicon.http.schemas.marks import Marks

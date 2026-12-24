@@ -1,0 +1,238 @@
+"""Released, visible and open, late and revealed, and who sees a contest at
+all, worked out from `contest.yaml`, a contestant's extension and the clock. A
+task's timeline is its entry in the contest's `tasks`.
+"""
+
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
+
+from unicon.domain.definitions import ContestDefinition, parse_contest
+from unicon.domain.release import (
+    NONE,
+    Closed,
+    Extension,
+    Openness,
+    close_of,
+    contest_visible_to,
+    due_of,
+    has_started,
+    in_words,
+    leaderboards_visible_to,
+    openness,
+    reached,
+    released,
+    reveal_of,
+    visible,
+    withdrawn,
+)
+from unicon.domain.yaml_models import InvalidDefinition
+
+START = datetime(2026, 6, 1, 9, tzinfo=UTC)
+END = START + timedelta(hours=5)
+DURING = START + timedelta(hours=1)
+AFTER = END + timedelta(minutes=1)
+LATER = START + timedelta(hours=2)
+SECOND = timedelta(seconds=1)
+
+
+def contest(
+    state: str = "published", *, visibility: str = "everyone", tasks: str = "[{id: a}]"
+) -> ContestDefinition:
+    return parse_contest(
+        f"name: C\nstart: {START.isoformat()}\nend: {END.isoformat()}\nstate: {state}\n"
+        f"visibility: {visibility}\ntasks: {tasks}\n"
+    )
+
+
+TIMELINE = contest(
+    tasks=(
+        "[{id: a}, "
+        f"{{id: b, release_at: {LATER.isoformat()}, due: {(END - timedelta(hours=1)).isoformat()}, "
+        f"closes: {(END - timedelta(minutes=30)).isoformat()}}}]"
+    )
+)
+
+
+def test_a_listed_task_is_released_at_its_entrys_release_at() -> None:
+    assert released(TIMELINE, "a", START)
+    assert not released(TIMELINE, "b", LATER - SECOND)
+    assert released(TIMELINE, "b", LATER)
+    assert openness(TIMELINE, "b", LATER - SECOND) == Openness(False, Closed.NOT_RELEASED)
+
+
+def test_a_task_the_contest_does_not_list_is_never_released() -> None:
+    assert not released(TIMELINE, "c", DURING)
+    assert not visible(TIMELINE, "c", DURING)
+    assert openness(TIMELINE, "c", DURING) == Openness(False, Closed.NOT_RELEASED)
+
+
+@pytest.mark.parametrize(
+    ("the_contest", "now"),
+    [(contest("draft"), DURING), (contest(), START - SECOND)],
+    ids=["contest-draft", "before-start"],
+)
+def test_a_task_is_not_released_before_its_contest_is_published_and_started(
+    the_contest: ContestDefinition, now: datetime
+) -> None:
+    assert not released(the_contest, "a", now)
+    assert not visible(the_contest, "a", now)
+    assert openness(the_contest, "a", now) == Openness(False, Closed.NOT_RELEASED)
+
+
+def test_a_withdrawn_task_is_neither_released_nor_open_though_its_timeline_reached_it() -> None:
+    out = contest(tasks="[{id: a, withdrawn: true}, {id: b}]")
+
+    assert (released(out, "a", DURING), visible(out, "a", DURING)) == (False, False)
+    assert reached(out, "a", DURING)
+    assert withdrawn(out, "a") and not withdrawn(out, "b")
+    assert openness(out, "a", DURING) == Openness(False, Closed.WITHDRAWN)
+    assert openness(out, "a", START - SECOND) == Openness(False, Closed.WITHDRAWN)
+    assert released(out, "b", DURING)
+    assert out.label_of("b") == "B"
+    with pytest.raises(InvalidDefinition):
+        contest(tasks="[{id: a, withdrawn: yes}]")
+
+
+def test_a_released_task_stays_visible_after_the_end_until_archived() -> None:
+    assert visible(contest(), "a", AFTER)
+    assert released(contest("archived"), "a", AFTER)
+    assert not visible(contest("archived"), "a", AFTER)
+    assert openness(contest("archived"), "a", DURING) == Openness(False, Closed.ARCHIVED)
+
+
+def test_a_task_is_open_until_its_own_close() -> None:
+    assert openness(TIMELINE, "a", END - SECOND) == Openness(True, None)
+    assert openness(TIMELINE, "a", END) == Openness(False, Closed.CLOSED)
+    closes = END - timedelta(minutes=30)
+    assert openness(TIMELINE, "b", closes - SECOND).open
+    assert openness(TIMELINE, "b", closes) == Openness(False, Closed.CLOSED)
+
+
+def test_an_extension_on_some_tasks_moves_the_contestants_close_on_those_only() -> None:
+    extension = Extension(timedelta(hours=1), frozenset({"b"}))
+    closes = END - timedelta(minutes=30)
+
+    assert openness(TIMELINE, "b", closes + timedelta(minutes=59), extension).open
+    assert openness(TIMELINE, "b", closes + timedelta(hours=1), extension).reason is Closed.CLOSED
+    assert openness(TIMELINE, "a", END, extension) == Openness(False, Closed.CLOSED)
+    assert openness(TIMELINE, "a", END) == Openness(False, Closed.CLOSED)
+    assert extension.on("a") == timedelta(0)
+    assert extension.on("b") == timedelta(hours=1)
+
+
+def test_an_extension_on_every_task_moves_every_close() -> None:
+    everything = Extension(timedelta(minutes=30))
+
+    assert openness(TIMELINE, "a", AFTER, everything).open
+    assert close_of(TIMELINE, TIMELINE.tasks[0], everything) == END + timedelta(minutes=30)
+    assert close_of(TIMELINE, TIMELINE.tasks[0], NONE) == END
+
+
+def test_the_first_reason_that_applies_is_given() -> None:
+    assert openness(contest("draft"), "a", AFTER).reason is Closed.NOT_RELEASED
+    assert openness(contest("archived"), "a", AFTER).reason is Closed.ARCHIVED
+    assert openness(contest(), "a", AFTER).reason is Closed.CLOSED
+
+
+def test_a_contestants_due_is_the_entrys_due_with_their_extension() -> None:
+    a, b = TIMELINE.tasks
+    due = END - timedelta(hours=1)
+
+    assert due_of(a, Extension(timedelta(hours=1))) is None
+    assert due_of(b, NONE) == due
+    assert due_of(b, Extension(timedelta(hours=1), frozenset({"b"}))) == (due + timedelta(hours=1))
+    assert due_of(b, Extension(timedelta(hours=1), frozenset({"a"}))) == due
+
+
+def test_a_task_reveals_when_it_has_closed_for_every_contestant() -> None:
+    a, b = TIMELINE.tasks
+    extensions = [
+        Extension(timedelta(hours=1)),
+        Extension(timedelta(hours=3), frozenset({"b"})),
+        NONE,
+    ]
+
+    assert reveal_of(TIMELINE, a, extensions) == END + timedelta(hours=1)
+    assert reveal_of(TIMELINE, b, extensions) == END - timedelta(minutes=30) + timedelta(hours=3)
+    assert reveal_of(TIMELINE, a, []) == END
+
+
+READERS = {
+    "visitor": {"has_session": False, "approved": False, "is_organiser": False},
+    "signed-in": {"has_session": True, "approved": False, "is_organiser": False},
+    "invited": {"has_session": True, "approved": False, "invited": True, "is_organiser": False},
+    "contestant": {"has_session": True, "approved": True, "is_organiser": False},
+    "organiser": {"has_session": True, "approved": False, "is_organiser": True},
+}
+
+
+@pytest.mark.parametrize(
+    ("state", "visibility", "sees"),
+    [
+        ("published", "everyone", {"visitor", "signed-in", "invited", "contestant", "organiser"}),
+        ("published", "signed-in", {"signed-in", "invited", "contestant", "organiser"}),
+        ("published", "hidden", {"invited", "contestant", "organiser"}),
+        ("archived", "everyone", {"contestant", "organiser"}),
+        ("archived", "hidden", {"contestant", "organiser"}),
+        ("draft", "everyone", {"organiser"}),
+    ],
+)
+def test_a_contest_is_seen_by_exactly_the_readers_its_state_and_visibility_name(
+    state: str, visibility: str, sees: set[str]
+) -> None:
+    the_contest = contest(state, visibility=visibility)
+    assert {
+        reader for reader, flags in READERS.items() if contest_visible_to(the_contest, **flags)
+    } == sees
+
+
+LEADERBOARDS = (
+    "leaderboards:\n"
+    "  standings:\n"
+    "    audience: {who: everyone}\n"
+    "    columns: {n: {block: count, over: {results: a}}}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("state", "visibility", "who", "reach"),
+    [
+        ("archived", "everyone", "everyone", set(READERS)),
+        ("archived", "signed-in", "everyone", set(READERS) - {"visitor"}),
+        ("archived", "hidden", "everyone", {"invited", "contestant", "organiser"}),
+        ("archived", "everyone", "contestants", {"contestant", "organiser"}),
+        ("published", "hidden", "everyone", {"invited", "contestant", "organiser"}),
+        ("draft", "everyone", "everyone", {"organiser"}),
+    ],
+)
+def test_an_archived_contests_leaderboards_for_everyone_are_read_by_whoever_its_visibility_lets_in(
+    state: str, visibility: str, who: str, reach: set[str]
+) -> None:
+    the_contest = parse_contest(
+        f"name: C\nstart: {START.isoformat()}\nend: {END.isoformat()}\nstate: {state}\n"
+        f"visibility: {visibility}\ntasks: [{{id: a}}]\n" + LEADERBOARDS.replace("everyone", who)
+    )
+    assert {
+        reader for reader, flags in READERS.items() if leaderboards_visible_to(the_contest, **flags)
+    } == reach
+
+
+def test_a_contest_has_started_once_published_and_past_its_start() -> None:
+    assert has_started(contest(), START)
+    assert has_started(contest(), AFTER)
+    assert not has_started(contest(), START - SECOND)
+    assert not has_started(contest("draft"), DURING)
+    assert not has_started(contest("archived"), DURING)
+
+
+def test_a_moment_is_said_in_words_in_the_offset_it_was_written_with() -> None:
+    eight = timezone(timedelta(hours=8))
+
+    assert in_words(datetime(2026, 9, 26, 15, tzinfo=UTC)) == "26 September 2026 at 15:00 UTC"
+    assert in_words(datetime(2026, 10, 12, 3, 4, tzinfo=eight)) == (
+        "12 October 2026 at 03:04 UTC+08:00"
+    )
+    assert in_words(
+        datetime(2026, 1, 2, 9, 5, tzinfo=timezone(-timedelta(hours=3, minutes=30)))
+    ) == ("2 January 2026 at 09:05 UTC-03:30")

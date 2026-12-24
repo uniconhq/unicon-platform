@@ -9,10 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-from forge.api import leaderboards, regrades
-from forge.api.leaderboards import ContestantOwner
-from forge.api.types import PublicationId, Role, Scope, TaskId
-from forge.testing import FakeAdapters, Setup
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -25,6 +21,10 @@ from tests.http.integration.conftest import (
     sign_in_as,
     upload,
 )
+from unicon.api import leaderboards, regrades
+from unicon.api.leaderboards import ContestantOwner
+from unicon.api.types import PublicationId, Role, Scope, TaskId
+from unicon.testing import FakeAdapters, Setup
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 REGRADES = f"{CONTEST}/gradings/regrades"

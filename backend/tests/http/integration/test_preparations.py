@@ -5,14 +5,14 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-import forge.api
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.api.blocks import languages
-from forge.testing import FakeAdapters, Setup
 
+import unicon.api
 from tests.http.integration.conftest import ORIGIN, TASK, read, starting
+from unicon.api.blocks import languages
+from unicon.testing import FakeAdapters, Setup
 
 CPP, PYTHON = (languages()[each].versions[0] for each in ("cpp", "python"))
 ENVIRONMENT = {"cpp": {"version": CPP}, "python": {"packages": ["numpy"]}}
@@ -117,8 +117,8 @@ async def test_forge_is_stopped_when_the_last_processs_preparations_cannot_be_in
     async def stop() -> None:
         stopped.append(True)
 
-    monkeypatch.setattr(forge.api, "start", lambda **_: None)
-    monkeypatch.setattr(forge.api, "stop", stop)
+    monkeypatch.setattr(unicon.api, "start", lambda **_: None)
+    monkeypatch.setattr(unicon.api, "stop", stop)
     monkeypatch.setattr("unicon.http.main.interrupt_preparations", down)
 
     with pytest.raises(RuntimeError, match="did not answer"):

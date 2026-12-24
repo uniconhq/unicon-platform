@@ -3,7 +3,6 @@ contestant's and the organiser's path refusing a request with no session.
 """
 
 import httpx
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -14,6 +13,7 @@ from tests.http.integration.conftest import (
     publish,
     run_contest,
 )
+from unicon.testing import FakeAdapters
 
 PUBLIC = "/api/v1/public/contests"
 

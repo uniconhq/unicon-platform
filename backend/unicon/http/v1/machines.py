@@ -5,10 +5,10 @@ at the CI and keeps none of its own.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from forge.api import machines
-from forge.api.access import Organiser
-from forge.api.types import OrgId, Role, ScopeKind
 
+from unicon.api import machines
+from unicon.api.access import Organiser
+from unicon.api.types import OrgId, Role, ScopeKind
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.machines import AddMachine
 

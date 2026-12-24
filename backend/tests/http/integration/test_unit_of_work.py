@@ -7,11 +7,11 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.api import sessions
-from forge.testing import APP_URL, FakeAdapters
 
 from tests.http.integration.conftest import ORIGIN, sign_in
+from unicon.api import sessions
 from unicon.http.cookies import SESSION_COOKIE
+from unicon.testing import APP_URL, FakeAdapters
 
 
 @pytest.fixture

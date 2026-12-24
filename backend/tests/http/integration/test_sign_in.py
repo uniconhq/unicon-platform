@@ -4,10 +4,10 @@ cookie carries the flags it must, and one that no longer holds is cleared.
 """
 
 import httpx
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import ORIGIN, query_of, sign_in
 from unicon.http.cookies import SESSION_COOKIE, SIGN_IN_COOKIE
+from unicon.testing import FakeAdapters
 
 
 async def test_a_sign_in_round_trip(client: httpx.AsyncClient, fake: FakeAdapters) -> None:

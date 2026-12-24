@@ -4,9 +4,9 @@ operator's command still does.
 
 import httpx
 import pytest
-from forge.testing import FakeAdapters, Settings
 
 from tests.http.integration.conftest import ORIGIN, Command, sign_in
+from unicon.testing import FakeAdapters, Settings
 
 
 @pytest.fixture

@@ -6,8 +6,6 @@ with nothing else changed, and the refusals a save meets.
 from typing import Any
 
 import httpx
-from forge.api.types import Role
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -18,6 +16,8 @@ from tests.http.integration.conftest import (
     read,
     sign_in_as,
 )
+from unicon.api.types import Role
+from unicon.testing import FakeAdapters
 
 
 async def _put(client: httpx.AsyncClient, values: dict[str, Any], token: str | None) -> Any:

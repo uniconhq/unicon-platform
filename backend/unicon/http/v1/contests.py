@@ -3,12 +3,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import contests
-from forge.api.access import Organiser
-from forge.api.contests import Listed
-from forge.api.types import Named as NamedRecord
-from forge.api.types import OrgId, Role, ScopeKind
 
+from unicon.api import contests
+from unicon.api.access import Organiser
+from unicon.api.contests import Listed
+from unicon.api.types import Named as NamedRecord
+from unicon.api.types import OrgId, Role, ScopeKind
 from unicon.http.guard import PREFIX, listing, require
 from unicon.http.schemas.contests import CreateContest, ListedContest, Named
 

@@ -7,7 +7,9 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from forge.testing import (
+
+from tests.http.integration.conftest import ORIGIN, TASK, sign_in_as, stuck, swept, upload
+from unicon.testing import (
     APP_URL,
     FORGEJO_URL,
     FakeAdapters,
@@ -15,8 +17,6 @@ from forge.testing import (
     Settings,
     settings_for_tests,
 )
-
-from tests.http.integration.conftest import ORIGIN, TASK, sign_in_as, stuck, swept, upload
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 

@@ -5,9 +5,9 @@ nothing as them.
 
 import httpx
 import pytest
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import CONTEST, ORIGIN, TASK, read, sign_in_as
+from unicon.testing import FakeAdapters
 
 QUESTION = {"idempotency_key": "one-press-of-the-button", "title": "Input", "body": "How long?"}
 

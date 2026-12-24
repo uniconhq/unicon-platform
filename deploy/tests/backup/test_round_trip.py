@@ -111,9 +111,9 @@ def test_a_site_comes_back_from_its_backup(
         return 0
 
     monkeypatch.setattr(restore, "bootstrap", bootstrap)
-    # The stand-in has no `unicon-forge`, which is the last thing run.
+    # The stand-in has no `unicon`, which is the last thing run.
     assert run(restore, folder) == 1
-    assert "unicon-forge" in capsys.readouterr().err
+    assert "unicon" in capsys.readouterr().err
 
     for name, text in settings.items():
         assert (folder / name).read_text() == text

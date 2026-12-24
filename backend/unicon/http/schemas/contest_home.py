@@ -8,12 +8,12 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from forge.api import leaderboards
-from forge.api.contest_home import ContestVisibility, Option, State
-from forge.api.contestants import Status
-from forge.api.release import TaskRelease
 from pydantic import BaseModel, field_validator, model_validator
 
+from unicon.api import leaderboards
+from unicon.api.contest_home import ContestVisibility, Option, State
+from unicon.api.contestants import Status
+from unicon.api.release import TaskRelease
 from unicon.http.schemas.contestants import MyEntry
 from unicon.http.schemas.exact import Exact, exactly
 from unicon.http.schemas.leaderboards import Leaderboard, leaderboard_of

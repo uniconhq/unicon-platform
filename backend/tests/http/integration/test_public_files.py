@@ -9,7 +9,6 @@ from typing import Any
 import httpx
 import pytest
 import yaml
-from forge.testing import FakeAdapters, request_text
 
 from tests.http.integration.conftest import (
     ORIGIN,
@@ -21,6 +20,7 @@ from tests.http.integration.conftest import (
     sign_in_as,
 )
 from unicon.http.cookies import SESSION_COOKIE
+from unicon.testing import FakeAdapters, request_text
 
 PNG = b"\x89PNG\r\n\x1a\n not really a picture"
 SVG = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>\n'

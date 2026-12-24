@@ -11,11 +11,11 @@ with no origin to claim, and a signature over the request admits it.
 
 from urllib.parse import urlsplit
 
-from forge.api import public_url
-from forge.api.errors import UniconError
-from forge.api.events import EVENTS_PATH
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from unicon.api import public_url
+from unicon.api.errors import UniconError
+from unicon.api.events import EVENTS_PATH
 from unicon.http.errors import problem_for
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})

@@ -95,22 +95,15 @@ services:
         target: /etc/tinyproxy.conf
     networks: [grading]
 
-  # Same build and same tag as backend, so the image is built once. The forge
-  # checkout is the named context `forge`: while the backend develops against
-  # ../forge by path, that is where its forge package comes from; while it
-  # pins a release, the copy goes unused.
+  # Same build and same tag as backend, so the image is built once.
   backend-migrate:
     build:
       context: ../backend
-      additional_contexts:
-        forge: ../forge
     image: unicon/backend:dev
 
   backend:
     build:
       context: ../backend
-      additional_contexts:
-        forge: ../forge
     image: unicon/backend:dev
     environment:
       UNICON_MAIL_SMTP_ADDR: mailpit

@@ -35,7 +35,7 @@ FLAGS = [
     *("--security-opt", f"apparmor={APPARMOR}"),
     *("--security-opt", "systempaths=unconfined"),
 ]
-"""The line's own (forge/domain/machines.py), but for its name and its volume,
+"""The line's own (backend/unicon/domain/machines.py), but for its name and its volume,
 which are the test's, so that a real machine on this computer is left alone."""
 ONLINE_SECONDS = 90
 FILES = [COMPOSE[n + 1] for n, word in enumerate(COMPOSE) if word == "-f"]

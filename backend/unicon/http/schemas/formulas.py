@@ -5,9 +5,9 @@ is not whole as a JSON number.
 
 from typing import Literal, Self
 
-from forge.api.formulas import ColumnKind, FormulaCheck, Kind, StoredFormula
 from pydantic import BaseModel, Field, model_validator
 
+from unicon.api.formulas import ColumnKind, FormulaCheck, Kind, StoredFormula
 from unicon.http.schemas.exact import Tree
 
 VALUES_BOUND = 1_000

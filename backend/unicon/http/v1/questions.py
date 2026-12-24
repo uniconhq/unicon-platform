@@ -6,10 +6,10 @@ contest."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import contests, questions
-from forge.api.access import Organiser
-from forge.api.types import Role, ScopeKind
 
+from unicon.api import contests, questions
+from unicon.api.access import Organiser
+from unicon.api.types import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestSeen, require
 from unicon.http.schemas.threads import (

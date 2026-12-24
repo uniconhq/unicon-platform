@@ -10,7 +10,6 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.http.integration.conftest import (
     ORIGIN,
@@ -21,6 +20,7 @@ from tests.http.integration.conftest import (
     sign_in_as,
     upload,
 )
+from unicon.testing import FakeAdapters, FakeClock, Setup
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 MIB = 1024 * 1024

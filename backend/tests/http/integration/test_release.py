@@ -5,7 +5,6 @@ publication, and its page once it is published in a running contest.
 import re
 
 import httpx
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -16,6 +15,7 @@ from tests.http.integration.conftest import (
     run_contest,
     sign_in_as,
 )
+from unicon.testing import FakeAdapters
 
 
 async def test_a_task_is_released_to_a_person_once_it_is_published_scheduled_and_the_contest_runs(

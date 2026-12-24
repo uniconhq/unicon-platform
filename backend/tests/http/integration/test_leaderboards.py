@@ -9,7 +9,6 @@ from typing import Any
 
 import httpx
 import pytest
-from forge.testing import FakeAdapters, FakeClock
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -23,6 +22,7 @@ from tests.http.integration.conftest import (
     upload,
 )
 from tests.http.integration.test_runs import STARTER_RUN
+from unicon.testing import FakeAdapters, FakeClock
 
 PUBLIC = "/api/v1/public/contests/acme/spring/leaderboards"
 LEADERBOARDS = f"{CONTEST}/leaderboards"

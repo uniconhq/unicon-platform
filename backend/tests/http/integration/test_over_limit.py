@@ -3,7 +3,6 @@ retried once its contestant has no room left ends `over_limit`.
 """
 
 import httpx
-from forge.testing import FakeAdapters, FakeClock
 
 from tests.http.integration.conftest import (
     MACHINES,
@@ -14,6 +13,7 @@ from tests.http.integration.conftest import (
     stuck,
     upload,
 )
+from unicon.testing import FakeAdapters, FakeClock
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 

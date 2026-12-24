@@ -14,9 +14,9 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Header, Response, status
-from forge.api import uploads
-from forge.api.errors import Forbidden
 
+from unicon.api import uploads
+from unicon.api.errors import Forbidden
 from unicon.http.deps import CurrentSession
 
 PATH = "/-/uploads/door"

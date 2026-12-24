@@ -6,10 +6,10 @@ removing them. The same routes are served under each kind of scope, made by
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from forge.api import roles
-from forge.api.access import Organiser
-from forge.api.types import Role, ScopeKind
 
+from unicon.api import roles
+from unicon.api.access import Organiser
+from unicon.api.types import Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.roles import Abilities, GrantRequest, Holder

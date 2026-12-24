@@ -10,8 +10,6 @@ from datetime import timedelta
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.api.types import Role
-from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -24,6 +22,8 @@ from tests.http.integration.conftest import (
     sign_in_as,
     starting,
 )
+from unicon.api.types import Role
+from unicon.testing import FakeAdapters, FakeClock, Setup
 
 CONTEST_INVITES = f"{CONTEST}/invites"
 

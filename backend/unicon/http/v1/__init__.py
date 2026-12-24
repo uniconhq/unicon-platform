@@ -4,8 +4,8 @@ copy of `openapi.json` and moves with it in the same change.
 """
 
 from fastapi import APIRouter
-from forge.api.types import ScopeKind
 
+from unicon.api.types import ScopeKind
 from unicon.http.v1 import (
     announcements,
     auth,

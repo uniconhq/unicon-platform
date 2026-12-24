@@ -6,10 +6,10 @@ import json
 import logging
 
 import pytest
-from forge.testing import logged
 from httpx import ASGITransport, AsyncClient
 
 from unicon.http.main import create_app
+from unicon.testing import logged
 
 
 async def test_a_request_produces_exactly_one_record_without_the_cookie(

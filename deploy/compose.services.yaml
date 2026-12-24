@@ -249,19 +249,17 @@ services:
 
   # Runs the migrations and exits. The backend image does not migrate on its
   # own; two copies of the API racing each other through Alembic on a rollout
-  # is the failure this avoids. The migrations belong to the forge package,
-  # whose `unicon-forge` command the backend image installs.
+  # is the failure this avoids.
   backend-migrate:
     image: &backend-image ghcr.io/uniconhq/backend:main
     profiles: [app]
     restart: "no"
     logging: *logging
-    entrypoint: ["unicon-forge"]
     command: ["migrate"]
     depends_on:
       postgres:
         condition: service_healthy
-    # `unicon-forge migrate` reads only the database URL, and giving a
+    # `unicon migrate` reads only the database URL, and giving a
     # migration job the OAuth client secret and the token encryption key
     # spreads them over a second container for nothing.
     environment:

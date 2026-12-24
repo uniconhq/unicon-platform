@@ -6,9 +6,9 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from forge.api.contest_home import Field, Type
 from pydantic import TypeAdapter
 
+from unicon.api.contest_home import Field, Type
 from unicon.http.schemas.contest_home import InputField
 
 DIGITS = "0.123456789012345678901234567891"

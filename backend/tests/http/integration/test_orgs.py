@@ -5,11 +5,11 @@ only its admin changes it.
 
 import httpx
 import pytest
-from forge.api.errors import Unavailable
-from forge.api.types import Role, Scope
-from forge.testing import FakeAdapters, OrgId, Setup, name_places
 
 from tests.http.integration.conftest import ACME, ORG, ORIGIN, sign_in
+from unicon.api.errors import Unavailable
+from unicon.api.types import Role, Scope
+from unicon.testing import FakeAdapters, OrgId, Setup, name_places
 
 AS_MADE = {"display_name": None, "description": "Acme"}
 """What the org says when a test changes it, as the page read it."""

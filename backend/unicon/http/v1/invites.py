@@ -8,10 +8,10 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import invites
-from forge.api.access import Organiser
-from forge.api.types import Grant, Role, ScopeKind
 
+from unicon.api import invites
+from unicon.api.access import Organiser
+from unicon.api.types import Grant, Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, require
 from unicon.http.schemas.invites import (

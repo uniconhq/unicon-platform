@@ -5,9 +5,9 @@ in, and the two ways to leave.
 import uuid
 
 from fastapi import APIRouter, Response, status
-from forge.api import account, identity, sessions
-from forge.api.errors import NotFound
 
+from unicon.api import account, identity, sessions
+from unicon.api.errors import NotFound
 from unicon.http import cookies
 from unicon.http.deps import CurrentSession
 from unicon.http.schemas.account import Me, SessionInfo

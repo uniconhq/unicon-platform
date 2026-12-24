@@ -7,10 +7,10 @@ from typing import Any
 import httpx
 import pytest
 from fastapi import FastAPI
-from forge.api.types import Role
-from forge.testing import FakeAdapters, Setup
 
 from tests.http.integration.conftest import ORIGIN, SUM, TASK, run_contest, sign_in_as, starting
+from unicon.api.types import Role
+from unicon.testing import FakeAdapters, Setup
 
 
 async def _sent(client: httpx.AsyncClient, fake: FakeAdapters, base: str, body: bytes) -> str:

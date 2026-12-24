@@ -2,9 +2,9 @@
 
 import pytest
 from fastapi import FastAPI
-from forge.api.errors import NotFound
 from httpx import ASGITransport, AsyncClient
 
+from unicon.api.errors import NotFound
 from unicon.http.main import create_app
 from unicon.http.schemas.problem import PROBLEM_CONTENT_TYPE
 

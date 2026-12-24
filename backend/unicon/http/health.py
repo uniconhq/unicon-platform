@@ -2,10 +2,10 @@
 connection of its own.
 """
 
-import forge.api
 from fastapi import APIRouter, Response
-from forge.api.errors import NotReady as NotReadyError
 
+import unicon.api
+from unicon.api.errors import NotReady as NotReadyError
 from unicon.http.schemas.health import Health, NotReady, Ready
 
 router = APIRouter(tags=["health"])
@@ -25,7 +25,7 @@ async def healthz() -> Health:
 )
 async def readyz() -> Response | Ready:
     try:
-        await forge.api.ready()
+        await unicon.api.ready()
     except NotReadyError:
         body = NotReady(status="not_ready")
         return Response(

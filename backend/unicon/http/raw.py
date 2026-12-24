@@ -4,7 +4,8 @@ bound, since nothing checks who sent it until it is read.
 """
 
 from fastapi import Request
-from forge.api.errors import UniconError
+
+from unicon.api.errors import UniconError
 
 
 class PayloadTooLarge(UniconError):

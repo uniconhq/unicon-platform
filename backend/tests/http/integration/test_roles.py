@@ -3,8 +3,6 @@ forge's three refusals through with their codes.
 """
 
 import httpx
-from forge.api.types import ContestId, Role, Scope
-from forge.testing import FakeAdapters, Setup, register_contestant
 
 from tests.http.integration.conftest import (
     ACME,
@@ -17,6 +15,8 @@ from tests.http.integration.conftest import (
     sign_in,
     sign_in_as,
 )
+from unicon.api.types import ContestId, Role, Scope
+from unicon.testing import FakeAdapters, Setup, register_contestant
 
 ORG_ROLES = f"{ORG}/roles"
 CONTEST_ROLES = f"{CONTEST}/roles"

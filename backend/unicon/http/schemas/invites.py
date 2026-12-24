@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from forge.api.names import ScopeNames
-from forge.api.types import Grant, InviteStatus, MailStatus
 from pydantic import BaseModel, Field
 
+from unicon.api.names import ScopeNames
+from unicon.api.types import Grant, InviteStatus, MailStatus
 from unicon.http.schemas.account import Person
 from unicon.http.schemas.contestants import ContestantRef, Entered
 

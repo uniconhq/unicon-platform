@@ -7,11 +7,11 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from forge.api import orgs
-from forge.testing import APP_URL, FakeAdapters, Setup, seed_classic
 
 from tests.http.integration.conftest import ORIGIN, sign_in, sign_in_as
+from unicon.api import orgs
 from unicon.http.main import create_app
+from unicon.testing import APP_URL, FakeAdapters, Setup, seed_classic
 
 ORG = "/api/v1/orgs/acme"
 CONTEST = f"{ORG}/contests/spring"

@@ -2,9 +2,9 @@
 other clock for deadlines.
 """
 
-import forge.api
 from fastapi import APIRouter
 
+import unicon.api
 from unicon.http.schemas.server_time import ServerTime
 
 router = APIRouter(tags=["time"])
@@ -12,4 +12,4 @@ router = APIRouter(tags=["time"])
 
 @router.get("/time", operation_id="getServerTime", summary="Server time in UTC")
 async def get_server_time() -> ServerTime:
-    return ServerTime(now=forge.api.now())
+    return ServerTime(now=unicon.api.now())

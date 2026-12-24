@@ -19,7 +19,7 @@ from the repo root.
 uv sync
 cp .env.example .env          # then fill in the empty values
 set -a; . ./.env; set +a
-uv run unicon-forge migrate   # forge's command; this repo has no migrations
+uv run unicon migrate   # forge's command; this repo has no migrations
 uv run unicon api             # http://localhost:8000
 ```
 
@@ -73,7 +73,7 @@ otherwise at `main`.
 ## Release
 
 1. Once forge is released, pin it in `pyproject.toml`: set
-   `unicon-forge==<version>` in `dependencies`, and point
+   `unicon==<version>` in `dependencies`, and point
    `[tool.uv.sources]` at the wheel:
    `https://github.com/uniconhq/forge/releases/download/v<version>/unicon_forge-<version>-py3-none-any.whl`.
    Then run `uv lock`.
@@ -85,10 +85,10 @@ otherwise at `main`.
 
 ## Don't break
 
-- The backend and its tests import forge only through `forge.api` (and the
-  tests also `forge.testing`). `lint-imports` enforces this. If something is
-  missing, add it to `forge.api` in forge.
-- The app under `unicon/` never imports `forge.testing`.
+- The backend and its tests import forge only through `unicon.api` (and the
+  tests also `unicon.testing`). `lint-imports` enforces this. If something is
+  missing, add it to `unicon.api` in forge.
+- The app under `unicon/` never imports `unicon.testing`.
 - The app has no tables, migrations or settings of its own. Those live in
   forge.
 - Error codes map to HTTP statuses in `unicon/http/errors.py` only.

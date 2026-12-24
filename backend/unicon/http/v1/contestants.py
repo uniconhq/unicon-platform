@@ -9,10 +9,10 @@ from datetime import timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from forge.api import contestants, contests, invites
-from forge.api.access import Organiser
-from forge.api.types import ContestId, Role, ScopeKind
 
+from unicon.api import contestants, contests, invites
+from unicon.api.access import Organiser
+from unicon.api.types import ContestId, Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestAtPath, ContestSeen, require
 from unicon.http.schemas.contestants import (

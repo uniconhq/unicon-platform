@@ -8,7 +8,6 @@ from typing import Any
 
 import httpx
 import yaml
-from forge.testing import FakeAdapters, Setup, request_text
 
 from tests.http.integration.conftest import (
     ORIGIN,
@@ -24,6 +23,7 @@ from tests.http.integration.conftest import (
     turned_away,
     upload,
 )
+from unicon.testing import FakeAdapters, Setup, request_text
 
 DOWNLOADS = "/-/downloads/acme/spring/sum"
 SOURCE = b"print(sum(map(int, input().split())))\n"

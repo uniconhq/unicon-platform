@@ -6,10 +6,10 @@ no such leaderboard, the same as one that is not there.
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Path
-from forge.api import contests, leaderboards
-from forge.api.errors import NotFound
-from forge.api.types import ScopeKind
 
+from unicon.api import contests, leaderboards
+from unicon.api.errors import NotFound
+from unicon.api.types import ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, ContestAtPath
 from unicon.http.schemas.leaderboards import Leaderboard, leaderboard_of

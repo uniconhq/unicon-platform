@@ -4,8 +4,9 @@ straight into Forgejo's large-file store through the upload door.
 
 import uuid
 
-from forge.api.uploads import Slot, UploadStatus
 from pydantic import BaseModel, Field
+
+from unicon.api.uploads import Slot, UploadStatus
 
 
 class UploadRequest(BaseModel):

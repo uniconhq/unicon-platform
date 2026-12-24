@@ -18,7 +18,7 @@ STEPS = ("bootstrap", "pull", "up -d", "reconcile")
 
 def steps() -> str:
     blocks = re.findall(r"```sh\n(.*?)```", (DEPLOY / "README.md").read_text(), re.S)
-    [upgrade] = [block for block in blocks if "unicon-forge reconcile" in block]
+    [upgrade] = [block for block in blocks if "unicon reconcile" in block]
     return str(upgrade)
 
 

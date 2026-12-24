@@ -7,8 +7,6 @@ import uuid
 
 import httpx
 import pytest
-from forge.api.types import Role, Scope
-from forge.testing import FakeAdapters, FakeClock, Setup, name_places
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -22,6 +20,8 @@ from tests.http.integration.conftest import (
     stuck,
     upload,
 )
+from unicon.api.types import Role, Scope
+from unicon.testing import FakeAdapters, FakeClock, Setup, name_places
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 REASON = {"reason": "The checker crashed on this one; it is not counted."}

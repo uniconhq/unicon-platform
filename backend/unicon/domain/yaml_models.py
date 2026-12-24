@@ -1,0 +1,677 @@
+"""How a definition file written in YAML becomes a model, and how what is wrong
+with it is reported. A file is read as YAML 1.2 with its core schema, every
+file alike whatever `%YAML` line it starts with: only `true` and `false` are
+true and false, so a group named `no` or the country code `NO` is text, and
+`1_000`, `1:30` and a date are text too. Every number with a point or an
+exponent is read as the exact `Decimal` it is written as, never a float, so
+no digit of a bound is lost on its way to a score.
+"""
+
+import io
+import math
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Annotated, Any, NoReturn, NotRequired, TypedDict, TypeGuard, override
+
+from pydantic import BaseModel, ConfigDict, PlainValidator, ValidationError
+from pydantic_core import ErrorDetails, PydanticCustomError
+from ruamel.yaml import YAML
+from ruamel.yaml.composer import Composer, ComposerError
+from ruamel.yaml.constructor import ConstructorError, SafeConstructor
+from ruamel.yaml.error import YAMLError as YAMLError
+from ruamel.yaml.events import AliasEvent
+from ruamel.yaml.nodes import ScalarNode
+from ruamel.yaml.representer import SafeRepresenter
+from ruamel.yaml.resolver import BaseResolver, implicit_resolvers
+
+from unicon.domain.errors import InvalidName, ServiceError
+from unicon.domain.names import validate_name
+
+Path = tuple[str | int, ...]
+
+
+def joined(items: Sequence[str]) -> str:
+    if len(items) == 1:
+        return items[0]
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+class Problem(TypedDict):
+    """One thing wrong with a definition file. `step` is the flat step a
+    problem inside a box belongs to, when the path can only name the box.
+    """
+
+    path: Path
+    message: str
+    step: NotRequired[str]
+
+
+class InvalidDefinition(ServiceError):
+    """A definition file that does not validate. `extra["errors"]` lists every
+    problem found as a `Problem`.
+    """
+
+    code = "invalid_definition"
+
+    def __init__(self, what: str, errors: Sequence[Problem]) -> None:
+        listed = list(errors)
+        first = listed[0] if listed else Problem(path=(), message="Check them and save again.")
+        named = settings_words(what)
+        if len(listed) > 1:
+            detail = (
+                f"There are {len(listed)} problems with {named}. The first is: {first['message']}"
+            )
+        else:
+            detail = f"There is a problem with {named}: {first['message']}"
+        super().__init__(detail, errors=listed)
+
+    @property
+    def errors(self) -> list[Problem]:
+        errors: list[Problem] = self.extra["errors"]
+        return errors
+
+
+_SETTINGS_WORDS = {
+    "contest.yaml": "the contest's settings",
+    "task.yaml": "the task's settings",
+    "primitive.yaml": "the primitive's settings",
+}
+
+
+def settings_words(what: str) -> str:
+    return _SETTINGS_WORDS.get(what, what)
+
+
+def path_text(path: Iterable[str | int]) -> str:
+    text = ""
+    for part in path:
+        if isinstance(part, int):
+            text += f"[{part}]"
+        else:
+            text += f".{part}" if text else part
+    return text
+
+
+TAG = "tag:yaml.org,2002:"
+_DIGITS = list("0123456789")
+_CORE: tuple[tuple[str, str, list[str]], ...] = (
+    ("null", r"^(?:~|null|Null|NULL|)$", ["~", "n", "N", ""]),
+    ("bool", r"^(?:true|True|TRUE|false|False|FALSE)$", list("tTfF")),
+    ("int", r"^(?:[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$", ["-", "+", *_DIGITS]),
+    (
+        "float",
+        r"^(?:[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?"
+        r"|[-+]?\.(?:inf|Inf|INF)|\.(?:nan|NaN|NAN))$",
+        ["-", "+", ".", *_DIGITS],
+    ),
+)
+
+
+class CoreResolver(BaseResolver):
+    """YAML 1.2's core schema and nothing else, whatever version a file
+    names: no timestamps, no merge key, no `yes`, no `1_000`. Every
+    resolver is filed under the characters it can start with, since the
+    library adds the ones filed under none to a list it keeps.
+    """
+
+    yaml_implicit_resolvers: dict[Any, list[tuple[str, re.Pattern[str]]]] = {}  # noqa: RUF012
+
+    @override
+    def __init__(self, version: Any = None, loader: Any = None) -> None:
+        super().__init__(loader)
+
+    @property
+    def processing_version(self) -> tuple[int, int]:
+        return (1, 2)
+
+
+for _name, _pattern, _first in _CORE:
+    for _char in _first:
+        CoreResolver.yaml_implicit_resolvers.setdefault(_char, []).append(
+            (TAG + _name, re.compile(_pattern))
+        )
+
+
+class _ExactConstructor(SafeConstructor):
+    @override
+    def check_mapping_key(
+        self, node: Any, key_node: Any, mapping: Any, key: Any, value: Any
+    ) -> bool:
+        if key in mapping:
+            raise ConstructorError(
+                None, None, f"the setting {key!r} is given twice", key_node.start_mark
+            )
+        return True
+
+    def construct_exact_float(self, node: ScalarNode) -> Decimal:
+        text = str(self.construct_scalar(node))
+        bare = text.lstrip("+-").lower()
+        if bare == ".inf":
+            return Decimal("-Infinity" if text.startswith("-") else "Infinity")
+        if bare == ".nan":
+            return Decimal("NaN")
+        return Decimal(text)
+
+    def construct_not_core(self, node: Any) -> Any:
+        raise ConstructorError(
+            None,
+            None,
+            f"the tag {node.tag} is not one Unicon reads",
+            node.start_mark,
+        )
+
+    def construct_core_int(self, node: ScalarNode) -> int:
+        text = str(self.construct_scalar(node))
+        if text.startswith(("0o", "0x")):
+            return int(text[2:], 8 if text[1] == "o" else 16)
+        # By way of a Decimal, which Python's limit on turning more than 4300
+        # digits of text into an int does not cover.
+        return int(Decimal(text))
+
+
+_ExactConstructor.add_constructor(TAG + "float", _ExactConstructor.construct_exact_float)
+_ExactConstructor.add_constructor(TAG + "int", _ExactConstructor.construct_core_int)
+for _other in ("timestamp", "binary", "set", "omap", "pairs", "merge", "value"):
+    _ExactConstructor.add_constructor(TAG + _other, _ExactConstructor.construct_not_core)
+
+
+MOST_NESTED = 150
+"""The most mappings and lists inside one another a file, or a value sent as
+JSON, may hold: more than the deepest formula writes (`blocks.check.MOST_DEPTH`,
+two to a block), and less than Python's own recursion takes."""
+
+
+class _PlainComposer(Composer):
+    """The composer, refusing more than `MOST_NESTED` parts inside one another,
+    an anchor (`&`) and an alias (`*`): an alias makes two parts of the file
+    one object, so what is read of one, such as the mark entered for a value,
+    would be read of the other, and a few aliases of aliases could stand for
+    millions of parts."""
+
+    @override
+    def __init__(self, loader: Any = None) -> None:
+        super().__init__(loader=loader)
+        self.nested = 0
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        event = self.parser.peek_event()
+        if isinstance(event, AliasEvent) or event.anchor is not None:
+            raise ComposerError(
+                None,
+                None,
+                "a part is named with & or repeated with *, which Unicon does not read; "
+                "write each part out in full",
+                event.start_mark,
+            )
+        if self.nested > MOST_NESTED:
+            raise ComposerError(
+                None, None, f"parts are nested more than {MOST_NESTED} deep", event.start_mark
+            )
+        self.nested += 1
+        try:
+            return super().compose_node(parent, index)
+        finally:
+            self.nested -= 1
+
+
+def _reader() -> YAML:
+    reader = YAML(typ="safe", pure=True)
+    reader.Resolver = CoreResolver
+    reader.Constructor = _ExactConstructor
+    reader.Composer = _PlainComposer
+    return reader
+
+
+def load_yaml(text: bytes | str) -> object:
+    """Raises `YAMLError` when it does not parse."""
+    return _reader().load(text)
+
+
+class _ExactRepresenter(SafeRepresenter):
+    """The safe representer, writing a part given twice out in full each
+    time, since the reader refuses an alias."""
+
+    @override
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
+
+    def represent_text(self, data: str) -> ScalarNode:
+        """Quoted where it holds a line end only some readers of YAML know."""
+        style = '"' if re.search("[\x85\u2028\u2029]", data) else None
+        node: ScalarNode = self.represent_scalar(TAG + "str", str(data), style=style)
+        return node
+
+    def represent_decimal(self, data: Decimal) -> ScalarNode:
+        """Its digits with no exponent, which YAML 1.1 would read as text,
+        under the int tag when they are a whole number with no point, so
+        they are written bare rather than tagged.
+        """
+        text = format(data, "f")
+        whole = re.fullmatch(r"-?[0-9]+", text) is not None
+        node: ScalarNode = self.represent_scalar(TAG + ("int" if whole else "float"), text)
+        return node
+
+
+_ExactRepresenter.add_representer(Decimal, _ExactRepresenter.represent_decimal)
+_ExactRepresenter.add_representer(str, _ExactRepresenter.represent_text)
+_ExactRepresenter.add_multi_representer(str, _ExactRepresenter.represent_text)
+_ExactRepresenter.add_representer(tuple, _ExactRepresenter.represent_list)
+
+
+class _QuotingResolver(CoreResolver):
+    """The core schema, then every other reading YAML 1.1 or 1.2 gives a
+    plain scalar, so the writer quotes a text any reader would take for
+    something else, such as `yes` or `2026-11-14`."""
+
+    yaml_implicit_resolvers: dict[Any, list[tuple[str, Any]]] = {  # noqa: RUF012
+        char: list(each) for char, each in CoreResolver.yaml_implicit_resolvers.items()
+    }
+
+
+for _versions, _tag, _regexp, _first in implicit_resolvers:
+    for _char in _first:
+        _QuotingResolver.yaml_implicit_resolvers.setdefault(_char, []).append((_tag, _regexp))
+
+
+def dump_yaml(document: Mapping[str, Any]) -> bytes:
+    """`document` as a YAML file in block style, read back by `load_yaml` as
+    the same values."""
+    writer = YAML(typ="safe", pure=True)
+    writer.Resolver = _QuotingResolver
+    writer.Representer = _ExactRepresenter
+    writer.default_flow_style = False
+    writer.allow_unicode = True
+    writer.width = 1 << 30
+    writer.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
+    written = io.StringIO()
+    writer.dump(dict(document), written)
+    return written.getvalue().encode()
+
+
+def load_mapping(what: str, text: bytes | str) -> dict[str, Any]:
+    try:
+        document = load_yaml(text)
+    except YAMLError as error:
+        raise InvalidDefinition(
+            what, [Problem(path=(), message=_yaml_message(what, error))]
+        ) from None
+    if not isinstance(document, dict):
+        message = (
+            f"Unicon could not read {settings_words(what)}: write them as named settings, "
+            "one to a line, such as `name: ...`."
+        )
+        raise InvalidDefinition(what, [Problem(path=(), message=message)])
+    return document
+
+
+def mapping_or_empty(text: bytes | str | None) -> dict[str, Any]:
+    if text is None:
+        return {}
+    try:
+        document = load_yaml(text)
+    except YAMLError:
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _yaml_message(what: str, error: YAMLError) -> str:
+    mark = getattr(error, "problem_mark", None)
+    problem = getattr(error, "problem", None) or "the text is not written the way settings are"
+    named = settings_words(what)
+    if mark is None:
+        return f"Unicon could not read {named}: {problem}."
+    return (
+        f"Unicon could not read {named}, because of a mistake on line {mark.line + 1}: {problem}."
+    )
+
+
+class Model(BaseModel):
+    """Refusing unknown keys, so a typo is an error rather than a setting
+    silently left out."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+UNKNOWN_SETTING = "Unicon does not know this setting. Check its spelling, or remove it."
+
+
+def unknown_keys(document: Mapping[str, Any], model: type[BaseModel]) -> list[Problem]:
+    return [
+        Problem(path=(key,), message=UNKNOWN_SETTING)
+        for key in document
+        if key not in model.model_fields
+    ]
+
+
+def validate[M: Model](model: type[M], what: str, document: dict[str, Any]) -> M:
+    try:
+        return model.model_validate(document)
+    except ValidationError as error:
+        raise InvalidDefinition(what, problems_of(error)) from None
+
+
+SHAPES = frozenset(
+    {
+        "extra_forbidden",
+        "string_type",
+        "int_type",
+        "float_type",
+        "bool_type",
+        "list_type",
+        "tuple_type",
+        "dict_type",
+        "model_type",
+        "model_attributes_type",
+    }
+)
+"""pydantic's errors for a key the format has not, or a value of another
+kind than its place takes."""
+
+
+def shape_problems(document: object, model: type[BaseModel], at: Path = ()) -> list[Problem]:
+    """A problem at each place where `document` holds a key `model` has not
+    or a value of another kind than it takes there. A value left out or
+    written empty, or of the right kind but wrong, is not one."""
+    try:
+        model.model_validate(document)
+    except ValidationError as error:
+        return [
+            Problem(
+                path=(*at, *(part for part in detail["loc"] if part != "[key]")),
+                message=_message(detail),
+            )
+            for detail in error.errors()
+            if detail["type"] in SHAPES and detail.get("input") is not None
+        ]
+    return []
+
+
+def problems_of(error: ValidationError) -> list[Problem]:
+    """Every problem pydantic found, each at its YAML path. A list that is
+    too short only because some of its entries failed is not reported
+    again.
+    """
+    details = error.errors()
+    failed_entries = {tuple(detail["loc"]) for detail in details}
+    problems: list[Problem] = []
+    for detail in details:
+        # A mapping's key that fails is reported at the key itself; pydantic
+        # adds a `[key]` part no YAML path has.
+        loc = tuple(part for part in detail["loc"] if part != "[key]")
+        if detail["type"] == "too_short" and any(
+            place[: len(loc)] == loc and len(place) > len(loc) for place in failed_entries
+        ):
+            continue
+        if detail["type"] == "at_paths":
+            for sub, message in detail.get("ctx", {})["problems"]:
+                problems.append(Problem(path=loc + tuple(sub), message=message))
+        else:
+            problems.append(Problem(path=loc, message=_message(detail)))
+    return problems
+
+
+def _listed(expected: str) -> str:
+    return expected.replace("'", "")
+
+
+def _message(detail: ErrorDetails) -> str:
+    kind = detail["type"]
+    ctx: dict[str, Any] = dict(detail.get("ctx") or {})
+    match kind:
+        case "missing":
+            return "This is required."
+        case "extra_forbidden":
+            return UNKNOWN_SETTING
+        case "string_type":
+            return "This must be text."
+        case "int_type" | "int_from_float" | "int_parsing":
+            return "This must be a whole number."
+        case "bool_type" | "bool_parsing":
+            return "This must be true or false."
+        case "list_type" | "tuple_type":
+            return "This must be a list."
+        case "model_type" | "model_attributes_type" | "dict_type":
+            return "This must be a set of named settings, not a single value."
+        case "enum" | "literal_error":
+            return f"This must be one of {_listed(str(ctx.get('expected', '')))}."
+        case "greater_than_equal":
+            return f"This must be at least {ctx.get('ge')}."
+        case "greater_than":
+            return f"This must be more than {ctx.get('gt')}."
+        case "less_than_equal":
+            return f"This must be at most {ctx.get('le')}."
+        case "string_too_short":
+            return "This cannot be empty."
+        case "too_short":
+            count = ctx.get("min_length")
+            return "Give at least one." if count == 1 else f"Give at least {count}."
+        case "value_error":
+            return str(ctx.get("error", detail["msg"]))
+        case _:
+            return detail["msg"]
+
+
+def fail(problems: Sequence[tuple[Path, str]]) -> NoReturn:
+    """Refuse from inside a model validator, naming paths below the model."""
+    raise PydanticCustomError(
+        "at_paths", "{count} problems", {"count": len(problems), "problems": list(problems)}
+    )
+
+
+class Problems:
+    def __init__(self) -> None:
+        self.found: list[tuple[Path, str]] = []
+
+    def add(self, path: Path, message: str) -> None:
+        self.found.append((path, message))
+
+    def raise_any(self) -> None:
+        if self.found:
+            fail(self.found)
+
+    def duplicates(self, ids: Sequence[str], at: Path, key: str = "id") -> None:
+        seen: set[str] = set()
+        for index, value in enumerate(ids):
+            if value in seen:
+                self.add((*at, index, key), already_listed(value))
+            seen.add(value)
+
+
+def already_listed(value: object) -> str:
+    return f"{value!r} is already listed above. Remove this one, or change it."
+
+
+def _options(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list | tuple):
+        raise PydanticCustomError("list_type", "This must be a list.")
+    if not value:
+        raise ValueError("Give at least one option.")
+    found: list[str] = []
+    for option in value:
+        if not isinstance(option, str) or not option.strip() or "\n" in option:
+            raise ValueError("Each option must be one line of text.")
+        if option in found:
+            raise ValueError(already_listed(option))
+        found.append(option)
+    return tuple(found)
+
+
+Options = Annotated[tuple[str, ...], PlainValidator(_options)]
+
+
+def name_rule(value: object, longest: int) -> str:
+    return (
+        f"{value!r} cannot be used as a name. Use at most {longest} lower case letters, "
+        "digits, hyphens (-) and underscores (_), starting with a letter or a digit."
+    )
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("This must be text.")
+    if not value.strip():
+        raise ValueError("This cannot be empty.")
+    return value
+
+
+def _handle(value: object) -> str:
+    text = _text(value)
+    try:
+        return validate_name(text)
+    except InvalidName:
+        raise ValueError(name_rule(text, 40)) from None
+
+
+def _number(value: object) -> int | Decimal:
+    if not is_number(value):
+        raise ValueError("This must be a number.")
+    return exact_number(value)
+
+
+def exact_number(value: int | Decimal | float) -> int | Decimal:
+    """A float is taken as the shortest decimal that reads back as it."""
+    return Decimal(repr(value)) if isinstance(value, float) else value
+
+
+def is_number(value: object) -> TypeGuard[int | Decimal | float]:
+    """Not a true-or-false, and not an infinity or NaN, which YAML and JSON
+    can spell but no limit, input or plan holds.
+    """
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, int):
+        return True
+    if isinstance(value, Decimal):
+        return value.is_finite()
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def same_number(a: object, b: object) -> bool:
+    """A number with more digits than a float holds is the float nearest it,
+    which is what JSON makes of it."""
+    if not (is_number(a) and is_number(b)):
+        return False
+    return exact_number(a) == exact_number(b) or _nearest(a) == _nearest(b)
+
+
+def _nearest(value: int | Decimal | float) -> float:
+    try:
+        return float(value)
+    except OverflowError:
+        return math.inf if value > 0 else -math.inf
+
+
+_TIME_EXAMPLE = "such as 2026-06-01T09:00:00Z"
+
+
+_DATE = re.compile(r"^(?P<year>\d{4})-(?P<month>\d\d?)-(?P<day>\d\d?)$")
+_TIME = re.compile(
+    r"^(?P<year>\d{4})-(?P<month>\d\d?)-(?P<day>\d\d?)(?:[Tt]|[ \t]+)"
+    r"(?P<hour>\d\d?):(?P<minute>\d\d):(?P<second>\d\d)(?:\.(?P<fraction>\d*))?"
+    r"(?:[ \t]*(?P<zone>[Zz]|(?P<sign>[-+])(?P<zone_hour>\d\d?)(?::?(?P<zone_minute>\d\d))?))?$"
+)
+
+
+def read_time(text: str) -> date | None:
+    """A date, or a date and time, in every spelling a definition file has
+    been read in: ISO 8601 as `datetime.fromisoformat` reads it, such as
+    `2026-06-01T09:00:00Z` or `2026-06-01T09:00+08:00`, and the spellings
+    YAML 1.1 read as a time besides, with a space or a lower case `t`, one
+    digit for a month, a day or an hour, and a zone such as ` -5`. None for
+    any other text, or one naming no real moment.
+    """
+    text = text.strip()
+    try:
+        if (found := _DATE.match(text)) is not None:
+            return date(int(found["year"]), int(found["month"]), int(found["day"]))
+        if (found := _TIME.match(text)) is None:
+            return _iso_time(text)
+        zone = None
+        if found["zone"] is not None:
+            zone = UTC
+            if found["sign"] is not None:
+                offset = timedelta(
+                    hours=int(found["zone_hour"]), minutes=int(found["zone_minute"] or 0)
+                )
+                zone = timezone(-offset if found["sign"] == "-" else offset)
+        return datetime(
+            int(found["year"]),
+            int(found["month"]),
+            int(found["day"]),
+            int(found["hour"]),
+            int(found["minute"]),
+            int(found["second"]),
+            int((found["fraction"] or "0")[:6].ljust(6, "0")),
+            tzinfo=zone,
+        )
+    except ValueError:
+        return None
+
+
+def _iso_time(text: str) -> datetime | None:
+    if not text[:1].isdigit():
+        return None
+    try:
+        return datetime.fromisoformat(text)
+    except ValueError:
+        return None
+
+
+def aware_time(value: object) -> datetime:
+    if isinstance(value, str):
+        read = read_time(value)
+        if read is None:
+            raise ValueError(f"Give a date and a time, {_TIME_EXAMPLE}.")
+        value = read
+    if not isinstance(value, datetime):
+        if isinstance(value, date):
+            raise ValueError(f"Give a time and a time zone as well as the date, {_TIME_EXAMPLE}.")
+        raise ValueError(f"Give a date and a time, {_TIME_EXAMPLE}.")
+    if value.tzinfo is None or value.utcoffset() is None:
+        raise ValueError(f"Give the time zone with the time, {_TIME_EXAMPLE}.")
+    return value
+
+
+def _line(value: object) -> str:
+    text = _text(value)
+    if "\n" in text or "\r" in text:
+        raise ValueError("This must fit on one line.")
+    return text
+
+
+Text = Annotated[str, PlainValidator(_text)]
+
+Line = Annotated[str, PlainValidator(_line)]
+
+Handle = Annotated[str, PlainValidator(_handle)]
+
+Number = Annotated[int | Decimal, PlainValidator(_number)]
+
+AwareTime = Annotated[datetime, PlainValidator(aware_time)]
+
+_SIZE = re.compile(r"^\s*(\d+)\s*(B|KB|MB|GB)\s*$", re.IGNORECASE)
+_SIZE_UNITS = {"b": 1, "kb": 1024, "mb": 1024**2, "gb": 1024**3}
+
+
+def parse_size(value: object) -> int:
+    """A kilobyte is 1024 bytes."""
+    match = _SIZE.match(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError("Give a size such as 512KB, 10MB or 1GB.")
+    size = int(match.group(1)) * _SIZE_UNITS[match.group(2).lower()]
+    if size < 1:
+        raise ValueError("The size must be more than 0.")
+    return size
+
+
+def size_in_words(size: int) -> str:
+    for unit in ("GB", "MB", "KB"):
+        factor = _SIZE_UNITS[unit.lower()]
+        if size >= factor:
+            return f"{size / factor:.1f}".removesuffix(".0") + f" {unit}"
+    return f"{size} B"
+
+
+Size = Annotated[int, PlainValidator(parse_size)]

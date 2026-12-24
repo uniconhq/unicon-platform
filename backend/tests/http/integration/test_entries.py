@@ -9,12 +9,12 @@ from typing import Any
 
 import httpx
 import pytest
-from forge.api import entries
-from forge.api.errors import InvalidMark, MarkChanged
-from forge.api.leaderboards import ContestantOwner
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import ORIGIN, TASK, publish
+from unicon.api import entries
+from unicon.api.errors import InvalidMark, MarkChanged
+from unicon.api.leaderboards import ContestantOwner
+from unicon.testing import FakeAdapters
 
 AT = datetime(2026, 9, 26, 14, 0, tzinfo=UTC)
 CONTESTANT = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")

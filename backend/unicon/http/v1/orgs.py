@@ -6,11 +6,11 @@ the deployment's setting.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
-from forge.api import orgs
-from forge.api.access import Organiser
-from forge.api.types import Named as NamedRecord
-from forge.api.types import OrgId, Role, ScopeKind
 
+from unicon.api import orgs
+from unicon.api.access import Organiser
+from unicon.api.types import Named as NamedRecord
+from unicon.api.types import OrgId, Role, ScopeKind
 from unicon.http.deps import CurrentSession
 from unicon.http.guard import PREFIX, anywhere, require
 from unicon.http.schemas.contests import Named

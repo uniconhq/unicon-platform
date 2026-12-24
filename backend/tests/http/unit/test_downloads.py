@@ -3,10 +3,10 @@ its keys, which the download's route would not find; and each address is one
 route's."""
 
 import pytest
-from forge.api.types import Scope
 from starlette.routing import compile_path
 
 from tests.conftest import served_routes
+from unicon.api.types import Scope
 from unicon.http.downloads import submitted, task_downloads, task_file
 from unicon.http.main import create_app
 

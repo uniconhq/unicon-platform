@@ -7,9 +7,9 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
-from forge.api import sessions, sign_in
-from forge.api.errors import SignInDenied, UniconError
 
+from unicon.api import sessions, sign_in
+from unicon.api.errors import SignInDenied, UniconError
 from unicon.http import cookies
 from unicon.http.deps import CurrentSession
 from unicon.http.schemas.auth import ForgejoUrl, RegisterUrl

@@ -8,13 +8,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from importlib.metadata import version
 
-import forge.api
 from fastapi import FastAPI
-from forge.api.gradings import sweeping
-from forge.api.invites import fail_waiting
-from forge.api.part_uploads import reopen_finishing
-from forge.api.publications import interrupt_preparations
 
+import unicon.api
+from unicon.api.gradings import sweeping
+from unicon.api.invites import fail_waiting
+from unicon.api.part_uploads import reopen_finishing
+from unicon.api.publications import interrupt_preparations
 from unicon.http import door, downloads, health
 from unicon.http.errors import register_error_handlers
 from unicon.http.middleware.origin import OriginCheck
@@ -49,7 +49,7 @@ def create_app() -> FastAPI:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    forge.api.start(callback_path=CALLBACK_PATH)
+    unicon.api.start(callback_path=CALLBACK_PATH)
     try:
         await interrupt_preparations()
         await reopen_finishing()
@@ -62,4 +62,4 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
             with suppress(asyncio.CancelledError):
                 await sweep
     finally:
-        await forge.api.stop()
+        await unicon.api.stop()

@@ -8,12 +8,12 @@ import dataclasses
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import contests, publications, results, submissions, tasks
-from forge.api.access import Organiser
-from forge.api.publications import Draft, Preparing, Published
-from forge.api.types import ConflictToken, Edit, Role, ScopeKind, VersionId
-from forge.api.types import Named as NamedRecord
 
+from unicon.api import contests, publications, results, submissions, tasks
+from unicon.api.access import Organiser
+from unicon.api.publications import Draft, Preparing, Published
+from unicon.api.types import ConflictToken, Edit, Role, ScopeKind, VersionId
+from unicon.api.types import Named as NamedRecord
 from unicon.http.guard import PREFIX, TaskAtPath, listing, require
 from unicon.http.schemas.contests import (
     CreateTask,

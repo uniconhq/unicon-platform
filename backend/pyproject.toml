@@ -1,15 +1,36 @@
 [project]
 name = "unicon-backend"
 version = "0.16.0"
-description = "The Unicon HTTP shell: routes, cookies and the OpenAPI document over the forge package"
+description = "Unicon's API: the rules of a contest, the database, and the routes over them"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.14"
 dependencies = [
-    "unicon-forge",
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.52.4",
     "pydantic>=2.13.5",
+    "pydantic-settings>=2.15.0",
+    "sqlalchemy[asyncio]>=2.1.1",
+    "psycopg[binary]>=3.3.5",
+    "alembic>=1.20.0",
+    "httpx>=0.28.1",
+    # httpcore looks for it at every request, and longer when it is not there.
+    "sniffio>=1.3",
+    "uv>=0.11.28",
+    "packaging>=26.0",
+    "cryptography>=50.0.1",
+    "itsdangerous>=2.2.0",
+    "pyyaml>=6.0.3",
+    "regex>=2026.1",
+    "boto3>=1.43.104",
+    # The contract schemas check `uri` and `date-time` (and `uuid`, which
+    # needs nothing more): only those two validators, not the whole format
+    # extra, whose IRI grammar takes a second to load in every process.
+    "jsonschema>=4.26.0",
+    "rfc3339-validator>=0.1.4",
+    "rfc3986-validator>=0.1.1",
+    "ruamel-yaml>=0.19.1",
+    "py-rattler==0.28.1",
 ]
 
 [project.scripts]
@@ -22,14 +43,12 @@ dev = [
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "import-linter>=2.15",
-    "httpx>=0.28.1",
-    "psycopg[binary]>=3.3.5",
-    "pytest-xdist>=3.8",
     "types-pyyaml>=6.0.12.20260906",
+    "types-regex>=2026.9.10.20260911",
+    "types-boto3[s3]>=1.43.104",
+    "types-jsonschema>=4.26.0.20260518",
+    "pytest-xdist>=3.8",
 ]
-
-[tool.uv.sources]
-unicon-forge = { path = "../forge" }
 
 [build-system]
 requires = ["hatchling"]
@@ -43,12 +62,22 @@ line-length = 100
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ARG", "ASYNC", "BLE", "DTZ", "ERA", "S110"]
+preview = true
+explicit-preview-rules = true
+select = [
+    "E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ARG", "ASYNC", "BLE", "DTZ", "ERA", "S110",
+    "C901", "PLR0912", "PLR0915", "SLF001", "PLC2701",
+]
 
 [tool.ruff.lint.per-file-ignores]
+"unicon/db/alembic/versions/*" = ["E501", "I001"]
 # A test asks for a fixture by naming it, and a stand-in takes what the real
 # one takes. A test has the event loop to itself, so blocking it holds up nothing.
 "tests/*" = ["ARG", "ASYNC"]
+# What one of these imports is what it offers.
+"unicon/{api/*,testing,**/__init__}.py" = ["F401"]
+# Only these are held to short functions and to no private name of another module.
+"!unicon/{adapters/registries/{__init__,no_wheel,pypi}.py,domain/{ci_files,run_plan}/**,services/{grading,publications,results,submissions,tasks,workflows}/**}" = ["C901", "PLR0912", "PLR0915", "SLF001", "PLC2701"]
 
 [tool.mypy]
 python_version = "3.14"
@@ -66,33 +95,47 @@ files = ["unicon", "tests"]
 
 [[tool.mypy.overrides]]
 # What one of these imports is what it offers.
-module = ["forge.api.*", "forge.testing"]
+module = [
+    "unicon.api.*",
+    "unicon.db.tables",
+    "unicon.domain.definitions",
+    "unicon.domain.run_plan",
+    "unicon.domain.run_task",
+    "unicon.port",
+    "unicon.services.contestants",
+    "unicon.services.grading",
+    "unicon.services.submissions",
+    "unicon.services.tasks",
+    "unicon.services.tasks.save",
+    "unicon.services.workflows",
+    "unicon.testing",
+]
 implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-q -p forge.testing"
+addopts = "-q -p unicon.testing"
+markers = ["live: needs a running Forgejo, named by UNICON_LIVE_FORGEJO_URL"]
 
 [tool.importlinter]
-root_packages = ["unicon", "tests", "forge"]
+root_packages = ["unicon", "tests"]
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "the backend and its tests reach forge only through forge.api, and never the database"
+name = "the routes and their tests reach the rest only through unicon.api, and never the database"
 type = "forbidden"
-source_modules = ["unicon", "tests"]
+source_modules = ["unicon.http", "tests.http"]
 forbidden_modules = [
-    "forge.services",
-    "forge.runtime",
-    "forge.settings",
-    "forge.log",
-    "forge.cli",
-    "forge.domain",
-    "forge.port",
-    "forge.db",
-    "forge.adapters",
+    "unicon.services",
+    "unicon.runtime",
+    "unicon.settings",
+    "unicon.log",
+    "unicon.domain",
+    "unicon.port",
+    "unicon.db",
+    "unicon.adapters",
     "sqlalchemy",
 ]
 allow_indirect_imports = true
@@ -100,5 +143,98 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "the running app never loads the test kit"
 type = "forbidden"
-source_modules = ["unicon"]
-forbidden_modules = ["forge.testing"]
+source_modules = ["unicon.http", "unicon.cli"]
+forbidden_modules = ["unicon.testing"]
+
+[[tool.importlinter.contracts]]
+name = "domain, services and db never import an adapter"
+type = "forbidden"
+source_modules = ["unicon.domain", "unicon.services", "unicon.db"]
+forbidden_modules = ["unicon.adapters"]
+
+[[tool.importlinter.contracts]]
+name = "only runtime and testing build the adapters"
+type = "forbidden"
+source_modules = [
+    "unicon.api",
+    "unicon.cli",
+    "unicon.db",
+    "unicon.domain",
+    "unicon.log",
+    "unicon.port",
+    "unicon.services",
+    "unicon.settings",
+]
+forbidden_modules = ["unicon.adapters"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "the git host's, the CI's, the store's and mail's adapters never import each other"
+type = "independence"
+modules = [
+    "unicon.adapters.git_host",
+    "unicon.adapters.ci",
+    "unicon.adapters.objects",
+    "unicon.adapters.mail",
+    "unicon.adapters.registries",
+]
+
+[[tool.importlinter.contracts]]
+name = "the shared adapter modules import no group, so only build and the fakes join them"
+type = "forbidden"
+source_modules = [
+    "unicon.adapters.fake_world",
+    "unicon.adapters.forgejo_http",
+    "unicon.adapters.http",
+    "unicon.adapters.ids",
+]
+forbidden_modules = [
+    "unicon.adapters.git_host",
+    "unicon.adapters.ci",
+    "unicon.adapters.objects",
+    "unicon.adapters.mail",
+    "unicon.adapters.registries",
+]
+
+[[tool.importlinter.contracts]]
+name = "the adapters never import services or db"
+type = "forbidden"
+source_modules = [
+    "unicon.adapters.git_host",
+    "unicon.adapters.ci",
+    "unicon.adapters.objects",
+    "unicon.adapters.mail",
+    "unicon.adapters.registries",
+]
+forbidden_modules = ["unicon.services", "unicon.db"]
+
+[[tool.importlinter.contracts]]
+name = "the in-memory adapters never import services, db or runtime"
+type = "forbidden"
+source_modules = [
+    "unicon.adapters.git_host.fake",
+    "unicon.adapters.ci.fake",
+    "unicon.adapters.objects.fake",
+    "unicon.adapters.mail.fake",
+    "unicon.adapters.registries.fake",
+    "unicon.adapters.fake_world",
+    "unicon.adapters.fakes",
+]
+forbidden_modules = ["unicon.services", "unicon.db", "unicon.runtime"]
+
+[[tool.importlinter.contracts]]
+name = "domain imports nothing else in the package"
+type = "forbidden"
+source_modules = ["unicon.domain"]
+forbidden_modules = ["unicon.services", "unicon.db", "unicon.port", "unicon.adapters", "unicon.log"]
+
+[[tool.importlinter.contracts]]
+name = "Services import each other in no new ring"
+type = "acyclic_siblings"
+ancestors = ["unicon.services"]
+ignore_imports = [
+  "unicon.services.invites -> unicon.services.contestants",
+  # A new grading is started, a refused start ends it, and an end may add the
+  # next attempt. Closed by the one import made where it is used.
+  "unicon.services.grading.attempts -> unicon.services.grading.starting",
+]

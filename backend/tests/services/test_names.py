@@ -1,0 +1,206 @@
+"""Orgs, contests and tasks are filed under keys, and their names are labels.
+Most tests file things under their names; these make random keys, as a
+deployment does, so a name and its key can be told apart.
+"""
+
+import pytest
+from sqlalchemy import update
+
+from tests.services.conftest import Acme, checked, organiser, signed_in
+from unicon.adapters.fakes import FakeAdapters
+from unicon.db.tables import Name
+from unicon.domain.content import Edit
+from unicon.domain.errors import Forbidden, NotFound
+from unicon.domain.identity import PLATFORM, AsUser
+from unicon.domain.ids import OrgId, TaskId
+from unicon.domain.names import Named, ScopeNames
+from unicon.domain.roles import Role, Scope, contest_id_of, task_id_of
+from unicon.domain.workflow_definition import parse_workflow_ref
+from unicon.domain.yaml_models import load_mapping, path_text
+from unicon.runtime.setup import Setup
+from unicon.services import contests, identity, names, orgs, roles, tasks
+from unicon.services.tasks.save import Draft, Published
+from unicon.testing import CLASSIC, head_request, prepared, request_text, save_task
+
+KEY_LENGTH = 26
+
+
+async def _org(setup: Setup, fake: FakeAdapters) -> Scope:
+    await orgs.create_by_operator(setup, "acme", description="Acme", admin_username="ada")
+    return await names.scope_at(setup, "acme")
+
+
+async def _contest_and_task(setup: Setup, fake: FakeAdapters) -> tuple[Scope, Scope]:
+    org = await _org(setup, fake)
+    ada = await organiser(setup, fake, 7, org, Role.ADMIN)
+    await contests.create(setup, ada, OrgId(org.org), "spring")
+    contest = await names.scope_at(setup, "acme", "spring")
+    await tasks.create(setup, ada, contest_id_of(contest), "sum")
+    return contest, await names.scope_at(setup, "acme", "spring", "sum")
+
+
+async def test_an_org_a_contest_and_a_task_are_filed_under_keys_and_named_by_labels(
+    setup_with_random_keys: Setup, fake: FakeAdapters
+) -> None:
+    setup = setup_with_random_keys
+    contest, task = await _contest_and_task(setup, fake)
+
+    assert task.label == "acme/spring/sum"
+    assert all(len(part or "") == KEY_LENGTH for part in (task.org, task.contest, task.task))
+    assert "acme" not in fake.state.orgs
+    assert task.org in fake.state.orgs
+    assert (task.org, f"{task.contest}.{task.task}.task") in fake.state.repos
+    ada = await organiser(setup, fake, 7, contest, Role.OBSERVER)
+    assert [
+        Named(each.id, each.name)
+        for each in await contests.list_contests(setup, ada, OrgId(task.org))
+    ] == [Named(contest_id_of(contest), "spring")]
+    assert [
+        Named(each.id, each.name)
+        for each in await tasks.list_tasks(setup, ada, contest_id_of(contest))
+    ] == [Named(task_id_of(task), "sum")]
+    listed = fake.state.repos[(task.org, f"{task.contest}.contest")].files["contest.yaml"]
+    assert b"id: sum" in listed
+
+
+async def test_the_names_of_a_role_and_of_where_it_is_held_are_shown(
+    setup_with_random_keys: Setup, fake: FakeAdapters
+) -> None:
+    setup = setup_with_random_keys
+    contest, _ = await _contest_and_task(setup, fake)
+    ada = await organiser(setup, fake, 7, contest, Role.OBSERVER)
+
+    (held,) = await roles.holders(setup, ada, contest)
+    me = await identity.whoami(setup, await signed_in(setup, fake, 7))
+
+    assert (held.at, held.at_names) == (Scope(contest.org), ScopeNames("acme"))
+    assert [(role.names, role.role) for role in me.roles] == [(ScopeNames("acme"), Role.ADMIN)]
+
+
+async def test_a_name_freed_and_taken_again_names_a_new_contest(
+    setup_with_random_keys: Setup, fake: FakeAdapters
+) -> None:
+    setup = setup_with_random_keys
+    org = await _org(setup, fake)
+    ada = await organiser(setup, fake, 7, org, Role.ADMIN)
+    await contests.create(setup, ada, OrgId(org.org), "spring")
+    first = await names.scope_at(setup, "acme", "spring")
+    async with setup.unit_of_work() as ctx:
+        await ctx.db.execute(
+            update(Name).where(Name.id == contest_id_of(first)).values(name="spring-2025")
+        )
+
+    await contests.create(setup, ada, OrgId(org.org), "spring")
+    second = await names.scope_at(setup, "acme", "spring")
+
+    assert second != first
+    assert (await names.scope_at(setup, "acme", "spring-2025")) == first
+    assert await fake.content.exists(contest_id_of(first))
+
+
+@pytest.mark.parametrize(
+    ("address", "missing"),
+    [
+        (("nowhere", "spring"), "There is no such contest."),
+        (("acme", "autumn"), "There is no such contest."),
+        (("nowhere", "spring", "sum"), "There is no such task."),
+        (("acme", "autumn", "sum"), "There is no such task."),
+        (("acme", "spring", "product"), "There is no such task."),
+    ],
+)
+async def test_an_address_with_a_part_not_there_is_refused_in_the_words_a_hidden_one_gets(
+    setup_with_random_keys: Setup, fake: FakeAdapters, address: tuple[str, ...], missing: str
+) -> None:
+    await _contest_and_task(setup_with_random_keys, fake)
+
+    with pytest.raises(NotFound, match=missing):
+        await names.scope_at(setup_with_random_keys, *address)
+
+
+async def test_a_refusal_names_the_scope_by_its_names_not_its_keys(
+    setup_with_random_keys: Setup, fake: FakeAdapters
+) -> None:
+    setup = setup_with_random_keys
+    contest, _ = await _contest_and_task(setup, fake)
+
+    with pytest.raises(
+        Forbidden,
+        match=r"observer role at acme/spring\. Ask an admin of acme/spring if you need it\.$",
+    ):
+        await organiser(setup, fake, 8, contest, Role.OBSERVER)
+
+
+async def _bob_workflow(fake: FakeAdapters) -> None:
+    """bob's own public workflow `bob/sorting` at `v1`, the built-in one under
+    his name.
+    """
+    bob = AsUser(8, fake.mint(8))
+    made = await fake.workflows.create_workflow(
+        bob,
+        "bob",
+        "sorting",
+        CLASSIC,
+    )
+    await fake.workflows.create_workflow_version(bob, made, "v1")
+
+
+async def _save_with(
+    setup: Setup, acme: Acme, task: TaskId, workflow: str, time_limit: int = 2
+) -> object:
+    head = await acme.fake.content.list_files(PLATFORM, task)
+    request = load_mapping("task.yaml", await head_request(setup, task))
+    request["workflow"] = workflow
+    request["inputs"]["time_limit"] = time_limit
+    saved = await save_task(
+        setup, acme.ada, task, {"task.yaml": Edit(request_text(request), head.tokens["task.yaml"])}
+    )
+    saved = await prepared(setup, acme.ada, task, saved)
+    if isinstance(saved, Published):
+        await checked(setup, task)
+    return saved
+
+
+async def test_a_workflow_name_that_comes_to_mean_another_workflow_is_refused_at_its_line(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _bob_workflow(acme.fake)
+    first = await _save_with(setup, acme, sum_task, "bob/sorting@v1")
+    assert isinstance(first, Published)
+    (publication,) = await acme.fake.workspaces.list_publications(sum_task)
+    assert set(publication.workflows) == {"bob/sorting"}
+
+    del acme.fake.state.repos[("bob", "sorting.workflow")]
+    await _bob_workflow(acme.fake)
+    again = await _save_with(setup, acme, sum_task, "bob/sorting@v1")
+
+    assert isinstance(again, Draft)
+    (error,) = again.errors
+    assert path_text(error["path"]) == "workflow"
+    assert "bob/sorting is now a different workflow" in error["message"]
+
+
+async def test_the_same_workflow_saved_again_publishes(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _bob_workflow(acme.fake)
+    assert isinstance(await _save_with(setup, acme, sum_task, "bob/sorting@v1"), Published)
+
+    again = await _save_with(setup, acme, sum_task, "bob/sorting@v1", time_limit=3)
+
+    assert isinstance(again, Published)
+    assert again.number == 2
+
+
+async def test_a_workflow_named_by_its_org_is_read_from_the_org_key(
+    setup_with_random_keys: Setup, fake: FakeAdapters
+) -> None:
+    setup = setup_with_random_keys
+    org = await _org(setup, fake)
+    made = await fake.workflows.create_workflow(PLATFORM, org.org, "sorting", CLASSIC)
+
+    async with setup.unit_of_work() as ctx:
+        found = await names.workflow_id(ctx, parse_workflow_ref("acme/sorting@v1"))
+        platform = await names.workflow_id(ctx, parse_workflow_ref("unicon/classic@v6"))
+        person = await names.workflow_id(ctx, parse_workflow_ref("bob/mine@v1"))
+
+    assert (found, platform, person) == (made, "unicon/classic", "bob/mine")

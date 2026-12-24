@@ -3,10 +3,10 @@ token, lists the org's machines, and removes one, through the routes; a
 name forge refuses comes back with forge's reason."""
 
 import httpx
-from forge.api.types import Role
-from forge.testing import FakeAdapters, OrgId, Setup, name_places
 
 from tests.http.integration.conftest import ACME, ORG, ORIGIN, sign_in
+from unicon.api.types import Role
+from unicon.testing import FakeAdapters, OrgId, Setup, name_places
 
 MACHINES = f"{ORG}/machines"
 LAB = "Lab PC 3 (RTX 4090)"

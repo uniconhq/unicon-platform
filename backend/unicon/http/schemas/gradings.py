@@ -8,10 +8,10 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from forge.api.gradings import GradingMay, GradingStatus, Submitter
-from forge.api.regrades import ChangeKind, RegradeCause
 from pydantic import BaseModel, Field, field_validator
 
+from unicon.api.gradings import GradingMay, GradingStatus, Submitter
+from unicon.api.regrades import ChangeKind, RegradeCause
 from unicon.http.schemas.contestants import ContestantRef
 from unicon.http.schemas.exact import Exact
 from unicon.http.schemas.leaderboards import Counted, Header, SortKey

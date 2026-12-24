@@ -2,9 +2,8 @@
 largest of a number over a programs port, and that port's inputs and outputs.
 """
 
-from forge.api.workflows import Primitive as ForgePrimitive
-from forge.api.workflows import PrimitiveDeclaration
-
+from unicon.api.workflows import Primitive as ForgePrimitive
+from unicon.api.workflows import PrimitiveDeclaration
 from unicon.http.schemas.workflows import Primitive
 
 PROGRAMS = {

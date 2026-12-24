@@ -10,8 +10,6 @@ import json
 from typing import Any
 
 import httpx
-from forge.api.events import EVENTS_PATH
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     COMPILE_LOG,
@@ -26,6 +24,8 @@ from tests.http.integration.conftest import (
     upload,
     written_by,
 )
+from unicon.api.events import EVENTS_PATH
+from unicon.testing import FakeAdapters
 
 SOURCE = b"print(sum(map(int, input().split())))\n"
 STARTER_RUN = "1704e1d77872"

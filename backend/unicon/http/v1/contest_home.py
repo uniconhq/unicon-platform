@@ -13,10 +13,10 @@ from typing import Annotated, Final
 from urllib.parse import quote
 
 from fastapi import APIRouter, Path, Request, Response
-from forge.api import contest_home, landing, tasks
-from forge.api.contest_home import ShownInput
-from forge.api.types import ScopeKind
 
+from unicon.api import contest_home, landing, tasks
+from unicon.api.contest_home import ShownInput
+from unicon.api.types import ScopeKind
 from unicon.http.deps import CurrentSession, OptionalSession
 from unicon.http.downloads import INPUTS, RUNS, quoted, shown_input, task_downloads
 from unicon.http.guard import PREFIX, ContestSeen, TaskAtPath, TaskSeen

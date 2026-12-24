@@ -4,9 +4,9 @@ import uuid
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from forge.api.contestants import EntryMay, Locks, Status, WayKind
 from pydantic import BaseModel, Field, PlainSerializer
 
+from unicon.api.contestants import EntryMay, Locks, Status, WayKind
 from unicon.http.schemas.account import Account, Person
 
 SECONDS_BOUND = 10**9

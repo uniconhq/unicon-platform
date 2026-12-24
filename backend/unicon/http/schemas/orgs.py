@@ -2,8 +2,9 @@
 description is held to the 255 characters Forgejo takes.
 """
 
-from forge.api.orgs import OrgProfile
 from pydantic import BaseModel, Field
+
+from unicon.api.orgs import OrgProfile
 
 DESCRIPTION_MAX = 255
 

@@ -8,8 +8,9 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
-from forge.api.events import EVENTS_PATH
-from forge.testing import Setup
+
+from unicon.api.events import EVENTS_PATH
+from unicon.testing import Setup
 
 BODY = b'{"ref": "refs/heads/main"}'
 MIB = 1024 * 1024

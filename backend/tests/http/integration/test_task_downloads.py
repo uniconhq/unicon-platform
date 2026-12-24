@@ -8,9 +8,6 @@ from urllib.parse import quote
 
 import httpx
 import pytest
-from forge.api.errors import NotFound
-from forge.api.types import Role, Scope
-from forge.testing import FakeAdapters, Setup
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -23,6 +20,9 @@ from tests.http.integration.conftest import (
     sign_in_as,
     turned_away,
 )
+from unicon.api.errors import NotFound
+from unicon.api.types import Role, Scope
+from unicon.testing import FakeAdapters, Setup
 
 DOWNLOADS = "/-/downloads/acme/spring/sum/versions"
 DATA = b"a test's answer, pretend it is gigabytes\n" * 64

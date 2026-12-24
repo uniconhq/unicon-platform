@@ -199,7 +199,7 @@ COMPOSE="docker compose --profile app"
 uv run bootstrap &&
   $COMPOSE pull backend-migrate backend frontend &&
   $COMPOSE up -d &&
-  $COMPOSE exec -T backend unicon-forge reconcile
+  $COMPOSE exec -T backend unicon reconcile
 ```
 
 If a step fails, those after it do not run: put right what it says and run the

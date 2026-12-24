@@ -101,7 +101,7 @@ def start(site: Site, files: list[str]) -> None:
         raise BackupFailed("bootstrap did not finish; its output says why")
     site.compose("--profile", "app", "up", "-d", "--wait")
     step("storing the submissions only Forgejo holds")
-    site.execute("backend", "unicon-forge", "reconcile")
+    site.execute("backend", "unicon", "reconcile")
 
 
 def step(what: str) -> None:

@@ -6,9 +6,9 @@ import re
 from datetime import timedelta
 
 import httpx
-from forge.testing import FakeAdapters, FakeClock, Setup
 
 from tests.http.integration.conftest import CONTEST, ORIGIN, run_contest, sign_in_as
+from unicon.testing import FakeAdapters, FakeClock, Setup
 
 CONTESTANTS = f"{CONTEST}/contestants"
 MINE = f"{CONTESTANTS}/mine"

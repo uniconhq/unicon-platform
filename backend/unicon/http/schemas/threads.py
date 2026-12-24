@@ -2,8 +2,9 @@
 forge's own `Announcement`, `Question` and `PublicAnswer`.
 """
 
-from forge.api.announcements import AnnouncementText
 from pydantic import BaseModel
+
+from unicon.api.announcements import AnnouncementText
 
 
 class AnnouncementRequest(BaseModel):

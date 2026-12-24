@@ -26,7 +26,7 @@ CONTAINER_FLAGS = (
     "--security-opt seccomp=unconfined --security-opt apparmor=rootlesskit "
     "--security-opt systempaths=unconfined"
 )
-"""As in forge (forge/domain/machines.py)."""
+"""As in forge (backend/unicon/domain/machines.py)."""
 HELD = "sha256:" + "a" * 64
 LINE = ["--server", "http://forgejo.test", "--uuid", "one", "--owner", "org-acme"]
 

@@ -4,8 +4,8 @@ same as one that is not there.
 """
 
 from fastapi import APIRouter
-from forge.api import contests, landing, tasks
 
+from unicon.api import contests, landing, tasks
 from unicon.http.guard import ContestAtPath, TaskAtPath
 from unicon.http.schemas.landing import PublicContest, PublicStatement
 

@@ -6,10 +6,10 @@ stays readable, and one closed by mistake is reopened.
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import announcements
-from forge.api.access import Organiser
-from forge.api.types import Role, ScopeKind
 
+from unicon.api import announcements
+from unicon.api.access import Organiser
+from unicon.api.types import Role, ScopeKind
 from unicon.http.guard import PREFIX, ContestSeen, TaskSeen, require
 from unicon.http.schemas.threads import AnnouncementRequest, EditAnnouncementRequest
 

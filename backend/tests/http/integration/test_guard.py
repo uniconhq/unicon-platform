@@ -10,9 +10,6 @@ import httpx
 import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
-from forge.api.errors import Unavailable
-from forge.api.types import ContestId, Role, Scope
-from forge.testing import FakeAdapters, Setup, register_contestant
 from starlette.routing import compile_path
 
 from tests.conftest import served_routes
@@ -28,8 +25,11 @@ from tests.http.integration.conftest import (
     run_contest,
     sign_in_as,
 )
+from unicon.api.errors import Unavailable
+from unicon.api.types import ContestId, Role, Scope
 from unicon.http.deps import current_session
 from unicon.http.main import create_app
+from unicon.testing import FakeAdapters, Setup, register_contestant
 
 BELOW = {Role.ADMIN: Role.MANAGER, Role.MANAGER: Role.OBSERVER, Role.OBSERVER: None}
 CAROL = {"username": "carol", "role": "observer"}

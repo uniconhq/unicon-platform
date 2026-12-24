@@ -7,11 +7,11 @@ from datetime import timedelta
 
 import httpx
 from fastapi import FastAPI
-from forge.api.types import Role, Scope
-from forge.testing import AsUser, FakeAdapters, FakeClock, OrgId, Setup, name_places
 
 from tests.http.integration.conftest import ORIGIN, sign_in, sign_in_as
+from unicon.api.types import Role, Scope
 from unicon.http.cookies import SESSION_COOKIE
+from unicon.testing import AsUser, FakeAdapters, FakeClock, OrgId, Setup, name_places
 
 
 async def test_me_lists_roles_at_every_scope(

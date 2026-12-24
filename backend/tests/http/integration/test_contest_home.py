@@ -5,7 +5,6 @@ contests, a contest's home and a released task's page.
 from dataclasses import dataclass
 
 import httpx
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -18,6 +17,7 @@ from tests.http.integration.conftest import (
     sign_in_as,
 )
 from unicon.http.schemas.contest_home import InputField
+from unicon.testing import FakeAdapters
 
 
 async def test_a_signed_in_person_reads_the_home_and_a_released_task(

@@ -8,11 +8,11 @@ from typing import Any
 
 import httpx
 import pytest
-from forge.api import publications
-from forge.api.types import PublicationId, VersionId
-from forge.testing import FakeAdapters, Setup
 
 from tests.http.integration.conftest import CONTEST, ORG, ORIGIN, TASK, publish, read, sign_in
+from unicon.api import publications
+from unicon.api.types import PublicationId, VersionId
+from unicon.testing import FakeAdapters, Setup
 
 STANDINGS = f"{CONTEST}/organise/tasks"
 FORM = f"{TASK}/workflow-form"

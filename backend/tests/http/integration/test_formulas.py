@@ -5,9 +5,9 @@ leaderboard's column, and a stored formula read back with forge's text.
 from typing import Any
 
 import httpx
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import CONTEST, ORIGIN, TASK, prepared, read, sign_in_as
+from unicon.testing import FakeAdapters
 
 CHECK = "/api/v1/formulas/check"
 TASK_PLACE: dict[str, Any] = {

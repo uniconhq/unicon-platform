@@ -6,8 +6,6 @@ import base64
 import re
 
 import httpx
-from forge.api.types import Role
-from forge.testing import FakeAdapters
 
 from tests.http.integration.conftest import (
     CONTEST,
@@ -18,6 +16,8 @@ from tests.http.integration.conftest import (
     read,
     sign_in_as,
 )
+from unicon.api.types import Role
+from unicon.testing import FakeAdapters
 
 BINARY = b"\x89PNG\r\n\x1a\n\x00\xff\xfe"
 
