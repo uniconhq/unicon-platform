@@ -4,10 +4,9 @@ version = "0.16.0"
 description = "The Unicon HTTP shell: routes, cookies and the OpenAPI document over the forge package"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
-    "unicon-forge==0.31.0",
+    "unicon-forge",
     "fastapi>=0.141.1",
     "uvicorn[standard]>=0.52.4",
     "pydantic>=2.13.5",

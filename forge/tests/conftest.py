@@ -17,8 +17,8 @@ from forge.domain.primitives import exec_declaration
 
 pytest_plugins = ["forge.testing"]
 
-EXEC_REPO = Path(__file__).resolve().parents[2] / "primitive-exec"
-"""exec's checkout beside this one. A test reads only what exec's README
+EXEC_REPO = Path(__file__).resolve().parents[3] / "primitive-exec"
+"""exec's checkout beside this repo's. A test reads only what exec's README
 lists there for other repos."""
 RUN_WORKFLOWS = {
     "unicon/classic@v6": Path(forge.__file__).parent / "testing_data" / "classic",

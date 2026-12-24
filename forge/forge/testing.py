@@ -97,10 +97,10 @@ def settings_for_tests(**overrides: Any) -> Settings:
 
 
 os.environ.setdefault(
-    EXEC_DECLARATION, str(Path.cwd().parent / "primitive-exec" / DECLARATION_FILE)
+    EXEC_DECLARATION, str(Path.cwd().parents[1] / "primitive-exec" / DECLARATION_FILE)
 )
-# exec's own file, from its checkout beside the repo whose tests run, so no
-# copy of it can fall behind.
+# exec's own file, from its checkout beside this repo, so no copy of it can
+# fall behind. Tests run from forge/ or backend/.
 
 _FORMATTER = JsonFormatter()
 

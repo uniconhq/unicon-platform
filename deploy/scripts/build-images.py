@@ -1,5 +1,5 @@
 """Build the image every grading job runs in from the primitive-exec checkout
-beside this one, and on it the image of a Standard grading machine. Push both
+beside this repo, and on it the image of a Standard grading machine. Push both
 to a registry on localhost to learn their digests, and write images.local.json,
 which bootstrap reads instead of images.json.
 
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         _ensure_registry()
-        checkout = directory.parent / "primitive-exec"
+        checkout = directory.parents[1] / "primitive-exec"
         exec_image = build.image(
             "primitive-exec", context=checkout, dockerfile=checkout / "Dockerfile"
         )
@@ -148,7 +148,7 @@ class Build:
     ) -> str:
         if not dockerfile.is_file():
             raise BuildFailed(
-                f"{dockerfile} is missing; is the checkout beside deploy?"
+                f"{dockerfile} is missing; is primitive-exec beside this repo?"
             )
         repository = f"{REGISTRY}/{NAMESPACE}/{name}"
         print(f"building {repository}")

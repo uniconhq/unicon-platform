@@ -1,6 +1,6 @@
 """A program's manifest, its `program.yaml`: what parses, what is refused, and the
 file forge hands a primitive checked against the primitive's own `read_manifest`
-in the `exec` checkout beside this one.
+in exec's checkout beside this repo's.
 """
 
 from collections.abc import Collection

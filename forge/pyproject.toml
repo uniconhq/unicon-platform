@@ -4,7 +4,6 @@ version = "0.31.0"
 description = "The Unicon contest API as a Python package: domain, services, tables, and the port with its adapters"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
 requires-python = ">=3.14"
 dependencies = [
     "pydantic>=2.13.5",

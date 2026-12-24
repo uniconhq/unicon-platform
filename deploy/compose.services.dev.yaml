@@ -1,5 +1,5 @@
 # What the development version changes in compose.services.yaml; compose.dev.yaml
-# includes both. It builds backend and frontend from the sibling checkouts,
+# includes both. It builds backend and frontend from their folders in this repo,
 # publishes the internal services on loopback, catches Forgejo's mail in
 # Mailpit, and runs the grading on this laptop with one exec runner.
 #

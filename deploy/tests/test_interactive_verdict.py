@@ -20,8 +20,8 @@ WORKFLOW = (
     Path(__file__).resolve().parent.parent / "devseed/workflows/judgekit/interactive/v1"
 )
 VERDICT = WORKFLOW / "verdict"
-SIBLINGS = Path(__file__).resolve().parents[2]
-"""Where primitive-exec's checkout sits beside deploy's."""
+EXEC = Path(__file__).resolve().parents[3] / "primitive-exec"
+"""primitive-exec's checkout beside this repo."""
 
 
 def load_verdict() -> ModuleType:
@@ -138,9 +138,9 @@ def test_every_ending_of_the_programs_form_is_a_verdict() -> None:
     """Each way a program may end besides `finished`, as the sibling exec
     checkout's programs form names them, is a verdict: a limit by its name,
     a crash `runtime_error`."""
-    exec_yaml = SIBLINGS / "primitive-exec" / "primitive.yaml"
+    exec_yaml = EXEC / "primitive.yaml"
     if not exec_yaml.is_file():
-        pytest.skip("no primitive-exec checkout beside deploy")
+        pytest.skip("no primitive-exec checkout beside this repo")
     declared = YAML(typ="safe").load(exec_yaml)
     programs = declared["forms"]["programs"]
     ended = list(programs["inputs"]["programs"]["outputs"]["ended"]["outcomes"])
