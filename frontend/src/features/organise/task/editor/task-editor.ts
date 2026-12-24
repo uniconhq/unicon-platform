@@ -119,7 +119,7 @@ function withoutFile(values: TaskValues, { input, was }: StagedFile): TaskValues
   return withValueAt(values, { kind: 'input', input }, was);
 }
 
-/** Whether a file waits for a setting that the entrant or each run gives now. */
+/** Whether a file waits for a setting that the contestant or each run gives now. */
 function isGivenAway({ inputs }: TaskValues, { kind, input }: StagedFile): boolean {
   const give = inputs.find(({ id }) => id === input)?.give ?? 'setting';
   return kind === 'input' && give !== 'setting';

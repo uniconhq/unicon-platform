@@ -50,7 +50,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
     )
     async def create_invite(organiser: Manager, body: InviteRequest) -> invites.Invite:
         """By username or by email address, to an organiser role here, or to
-        a place at a contest, on their own or straight into the `entrant`
+        a place at a contest, on their own or straight into the `contestant`
         named, while its ways include `invite` (`no_invite_way`). The mail
         goes out after the answer.
         """
@@ -61,7 +61,7 @@ def router_at(kind: ScopeKind) -> APIRouter:
             username=body.username,
             email=body.email,
             lifetime=timedelta(days=body.days) if body.days is not None else None,
-            entrant=body.entrant,
+            contestant=body.contestant,
         )
 
     @router.post(
@@ -125,8 +125,8 @@ async def accept_my_invite(
     session: CurrentSession, invite_id: uuid.UUID, body: AcceptRequest | None = None
 ) -> invites.Accepted:
     """A role is granted; a place in a contest registers the caller, puts
-    them in the entrant it names, or finds them in the one they are in
-    already, and the answer says which and where the entrant stands. Joining
+    them in the contestant it names, or finds them in the one they are in
+    already, and the answer says which and where the contestant stands. Joining
     by a member's invite may ask for the contest's `code`.
     """
     return await invites.accept(session, invite_id, code=body.code if body is not None else None)

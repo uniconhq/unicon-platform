@@ -106,14 +106,20 @@ function checksWithoutPart(
   });
 }
 
-/** The input given by someone else: the task, the entrant, or each run, as a column. */
+/** The input given by someone else: the task, the contestant, or each run, as a column.
+ * */
 export function givenBy(values: TaskValues, id: string, give: Give): TaskValues {
   const cleared = withoutColumn(values.runs, id);
   return {
     ...values,
     inputs: values.inputs.map((input) =>
       input.id === id
-        ? { ...input, give, kind: give === 'entrant' ? 'details' : 'value', parts: [] }
+        ? {
+            ...input,
+            give,
+            kind: give === 'contestant' ? 'details' : 'value',
+            parts: [],
+          }
         : input,
     ),
     runs: give === 'per-run' ? withColumn(cleared, id) : cleared,
@@ -123,7 +129,7 @@ export function givenBy(values: TaskValues, id: string, give: Give): TaskValues 
 }
 
 /**
- * An entrant's input in `parts`, `removed` the number of one taken out. In
+ * A contestant's input in `parts`, `removed` the number of one taken out. In
  * parts it is a column of the runs, every row first naming part 1; the runs,
  * groups and checks name parts by number, so they move as the numbers do.
  */

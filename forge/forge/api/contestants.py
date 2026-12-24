@@ -1,12 +1,12 @@
-"""Entrants: an entrant registering one, inviting people in, leaving and
+"""Contestants: a contestant registering one, inviting people in, leaving and
 renaming it; and organisers listing, deciding, extending and mending them.
 """
 
 from forge.domain.definitions import Locks
 from forge.domain.registration import Status, WayKind
-from forge.services.entrants import (
+from forge.services.contestants import (
+    Contestant,
     Entered,
-    Entrant,
     EntryMay,
     Mine,
     approve,
@@ -14,7 +14,7 @@ from forge.services.entrants import (
     extend,
     invite,
     leave,
-    list_entrants,
+    list_contestants,
     mine,
     move_member,
     organise_rename,

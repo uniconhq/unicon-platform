@@ -12,4 +12,4 @@ from forge.services.landing import (
     shown_input,
     statement,
 )
-from forge.services.publications.entrant_view import PublicFile
+from forge.services.publications.contestant_view import PublicFile

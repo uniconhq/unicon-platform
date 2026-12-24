@@ -2,7 +2,7 @@
 export const VISIBILITY_CHOICES = [
   { value: 'everyone', label: 'Anyone, signed in or not' },
   { value: 'signed-in', label: 'Anyone signed in' },
-  { value: 'hidden', label: 'Only its entrants and organisers' },
+  { value: 'hidden', label: 'Only its contestants and organisers' },
 ];
 
 export function teamsSentence(values: {
@@ -30,7 +30,7 @@ export function visibilitySentence(visibility: string): string {
     case 'everyone':
       return 'Anyone can see it, signed in or not.';
     case 'hidden':
-      return 'Only its entrants and organisers can see it.';
+      return 'Only its contestants and organisers can see it.';
     default:
       return 'Anyone signed in can see it.';
   }

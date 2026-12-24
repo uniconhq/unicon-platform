@@ -36,8 +36,9 @@ export function FreezeFields({
         <div className={shared.stack}>
           <SectionTitle>Freeze</SectionTitle>
           <BodyText tone="secondary">
-            From the time you pick, leaderboards stop changing for entrants. They still
-            see their own results. Everyone’s new results show when the freeze ends.
+            From the time you pick, leaderboards stop changing for contestants. They
+            still see their own results. Everyone’s new results show when the freeze
+            ends.
           </BodyText>
           {locked && (
             <BodyText>The freeze cannot be read. Set it again to replace it.</BodyText>

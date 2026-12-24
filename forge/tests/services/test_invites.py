@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import pytest
 
-from forge.db.tables import EntrantMember
+from forge.db.tables import ContestantMember
 from forge.db.tables import Invite as InviteRow
 from forge.domain.errors import (
     AlreadyInvited,
@@ -28,7 +28,7 @@ from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.sessions import Session
 from forge.port.mail import Mail
 from forge.runtime.setup import Setup
-from forge.services import entrants, invites, names, release
+from forge.services import contestants, invites, names, release
 from forge.services.access import Organiser
 from forge.testing import APP_URL, FakeClock, logged
 from tests.services.conftest import RUNNING, Acme, organiser, signed_in, write_contest
@@ -43,7 +43,7 @@ state: published
 visibility: {visibility}
 registration:
   ways: [{{invite: {{approval: {approval}}}}}]
-entrants: {{most: {most}}}
+contestants: {{most: {most}}}
 """
 
 
@@ -110,7 +110,7 @@ async def test_an_invite_by_email_waits_for_the_account_and_accepting_it_registe
     acme = people
     await write_contest(acme.fake, invite_only("everyone"))
     manager = await _manager(setup, acme)
-    made = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, email="  Dan@Uni.Test ")
+    made = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, email="  Dan@Uni.Test ")
     assert made.email == "dan@uni.test"
     await setup.settle()
     assert acme.fake.mail.sent[-1].to == "dan@uni.test"
@@ -118,7 +118,7 @@ async def test_an_invite_by_email_waits_for_the_account_and_accepting_it_registe
     # Someone else is refused, as before invites existed.
     bob = await signed_in(setup, acme.fake, 8)
     with pytest.raises(InviteRequired):
-        await entrants.register(setup, await release.seen(setup, bob, ContestId("acme/spring")))
+        await contestants.register(setup, await release.seen(setup, bob, ContestId("acme/spring")))
 
     # dan makes an account with the address, confirms it and signs in.
     acme.fake.add_user(21, "dan", email="DAN@uni.test")
@@ -130,11 +130,11 @@ async def test_an_invite_by_email_waits_for_the_account_and_accepting_it_registe
 
     assert accepted.entered is not None
     assert (accepted.entered.how, accepted.entered.status.value) == ("made", "pending")
-    assert accepted.entered.entrant.name == "dan"
+    assert accepted.entered.contestant.name == "dan"
     row = await _row(setup, 21)
     assert (row.way, row.way_kind, row.eligibility) == (0, "invite", {"invited": True})
     with pytest.raises(AlreadyRegistered):
-        await entrants.register(setup, await release.seen(setup, dan, ContestId("acme/spring")))
+        await contestants.register(setup, await release.seen(setup, dan, ContestId("acme/spring")))
 
 
 async def test_a_hidden_contest_shows_itself_to_whoever_accepted_an_invite_to_it(
@@ -143,23 +143,25 @@ async def test_a_hidden_contest_shows_itself_to_whoever_accepted_an_invite_to_it
     acme = people
     await write_contest(acme.fake, invite_only("hidden", "auto"))
     manager = await _manager(setup, acme)
-    made = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
+    made = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
     carol = await signed_in(setup, acme.fake, 20)
     bob = await signed_in(setup, acme.fake, 8)
     with pytest.raises(NotFound):
-        await entrants.register(setup, await release.seen(setup, carol, ContestId("acme/spring")))
+        await contestants.register(
+            setup, await release.seen(setup, carol, ContestId("acme/spring"))
+        )
 
     accepted = await invites.accept(setup, carol, made.id)
 
     assert accepted.entered is not None and accepted.entered.status.value == "approved"
     person = await _seen(setup, carol)
-    assert person.entrant is not None and not person.invited
-    await entrants.leave(setup, carol, ContestId("acme/spring"))
+    assert person.contestant is not None and not person.invited
+    await contestants.leave(setup, carol, ContestId("acme/spring"))
     person = await _seen(setup, carol)
     assert person.invited
-    await entrants.register(setup, await release.seen(setup, carol, ContestId("acme/spring")))
+    await contestants.register(setup, await release.seen(setup, carol, ContestId("acme/spring")))
     with pytest.raises(NotFound):
-        await entrants.register(setup, await release.seen(setup, bob, ContestId("acme/spring")))
+        await contestants.register(setup, await release.seen(setup, bob, ContestId("acme/spring")))
 
 
 async def test_an_address_the_git_host_has_not_confirmed_never_matches(
@@ -233,7 +235,7 @@ async def test_who_may_invite_and_to_what(setup: Setup, people: Acme) -> None:
     with pytest.raises(AlreadyInvited):
         await invites.create(setup, manager, CONTEST, Grant.OBSERVER, username="carol")
     with pytest.raises(InvalidInvite):
-        await invites.create(setup, manager, Scope("acme"), Grant.ENTRANT, username="carol")
+        await invites.create(setup, manager, Scope("acme"), Grant.CONTESTANT, username="carol")
     with pytest.raises(InvalidInvite):
         await invites.create(setup, manager, CONTEST, Grant.OBSERVER, email="not an address")
     with pytest.raises(InvalidInvite):
@@ -399,9 +401,9 @@ async def test_a_withdrawn_invite_cannot_be_accepted(setup: Setup, people: Acme)
         await invites.withdraw(setup, manager, Scope("acme"), made.id)
 
 
-async def _row(setup: Setup, user_id: int) -> EntrantMember:
+async def _row(setup: Setup, user_id: int) -> ContestantMember:
     async with setup.unit_of_work() as ctx:
-        row = await entrants.membership(ctx, ContestId("acme/spring"), user_id)
+        row = await contestants.membership(ctx, ContestId("acme/spring"), user_id)
         assert row is not None
         return row
 
@@ -417,11 +419,11 @@ async def test_a_registration_decides_once_there_is_one_and_an_accepted_place_ca
     await write_contest(acme.fake, invite_only("hidden"))
     manager = await _manager(setup, acme)
     carol = await signed_in(setup, acme.fake, 20)
-    made = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
+    made = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
     accepted = await invites.accept(setup, carol, made.id)
     assert accepted.entered is not None
-    await entrants.reject(
-        setup, manager, ContestId("acme/spring"), accepted.entered.entrant.id, "No."
+    await contestants.reject(
+        setup, manager, ContestId("acme/spring"), accepted.entered.contestant.id, "No."
     )
 
     # Rejected, she no longer sees the hidden contest, invite or not.
@@ -430,13 +432,13 @@ async def test_a_registration_decides_once_there_is_one_and_an_accepted_place_ca
 
     acme.fake.add_user(21, "dan", email="dan@uni.test")
     dan = await signed_in(setup, acme.fake, 21)
-    offered = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="dan")
+    offered = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="dan")
     await invites.accept(setup, dan, offered.id)
-    await entrants.leave(setup, dan, ContestId("acme/spring"))
+    await contestants.leave(setup, dan, ContestId("acme/spring"))
     withdrawn = await invites.withdraw(setup, manager, CONTEST, offered.id)
     assert withdrawn.status is InviteStatus.WITHDRAWN
     with pytest.raises(NotFound):
-        await entrants.register(setup, await release.seen(setup, dan, ContestId("acme/spring")))
+        await contestants.register(setup, await release.seen(setup, dan, ContestId("acme/spring")))
 
 
 @pytest.mark.parametrize(
@@ -510,14 +512,14 @@ async def test_a_place_and_a_role_are_refused_to_whoever_could_not_take_them(
     await write_contest(acme.fake, RUNNING.format(visibility="everyone") + WAYS)
     manager = await _manager(setup, acme)
     carol = await signed_in(setup, acme.fake, 20)
-    await entrants.register(setup, await release.seen(setup, carol, ContestId("acme/spring")))
+    await contestants.register(setup, await release.seen(setup, carol, ContestId("acme/spring")))
 
     with pytest.raises(InvalidInvite):
         await invites.create(setup, manager, Scope("acme"), Grant.OBSERVER, username="carol")
     with pytest.raises(InvalidInvite):
-        await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="ada")
+        await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="ada")
     with pytest.raises(InvalidInvite):
-        await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
+        await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
     with pytest.raises(InvalidInvite):
         await invites.create(setup, manager, CONTEST, Grant.MEMBER, username="bob")
 
@@ -529,7 +531,7 @@ async def test_a_place_is_taken_only_while_its_sender_may_still_offer_it(
     await write_contest(acme.fake, invite_only("everyone"))
     await acme.fake.orgs.grant_role(20, CONTEST, Role.MANAGER)
     carol = await organiser(setup, acme.fake, 20, CONTEST, Role.MANAGER)
-    made = await invites.create(setup, carol, CONTEST, Grant.ENTRANT, username="bob")
+    made = await invites.create(setup, carol, CONTEST, Grant.CONTESTANT, username="bob")
     await acme.fake.orgs.revoke_role(20, CONTEST, Role.MANAGER)
     bob = await signed_in(setup, acme.fake, 8)
 
@@ -562,11 +564,11 @@ async def test_a_place_is_offered_only_while_the_contest_takes_people_by_invite(
     manager = await _manager(setup, acme)
 
     with pytest.raises(NoInviteWay) as refused:
-        await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
+        await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
     assert refused.value.code == "no_invite_way"
 
     await write_contest(acme.fake, invite_only("everyone"))
-    made = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
+    made = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
     carol = await signed_in(setup, acme.fake, 20)
 
@@ -577,7 +579,7 @@ async def test_a_place_is_offered_only_while_the_contest_takes_people_by_invite(
     assert still.id == made.id
 
 
-async def test_accepting_a_place_names_the_entrant_after_its_person_and_finds_one_already_in(
+async def test_accepting_a_place_names_the_contestant_after_its_person_and_finds_one_already_in(
     setup: Setup, people: Acme
 ) -> None:
     acme = people
@@ -590,44 +592,47 @@ async def test_accepting_a_place_names_the_entrant_after_its_person_and_finds_on
     acme.fake.add_user(21, "dan", email="dan@uni.test")
     dan = await signed_in(setup, acme.fake, 21)
     bob = await signed_in(setup, acme.fake, 8)
-    await entrants.register(setup, await release.seen(setup, bob, CONTEST_ID), name="Carol")
-    first = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="carol")
-    second = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="dan")
+    await contestants.register(setup, await release.seen(setup, bob, CONTEST_ID), name="Carol")
+    first = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="carol")
+    second = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="dan")
 
     made = await invites.accept(setup, carol, first.id)
     assert made.entered is not None
-    assert (made.entered.how, made.entered.entrant.name) == ("made", "carol (2)")
-    into = made.entered.entrant.id
+    assert (made.entered.how, made.entered.contestant.name) == ("made", "carol (2)")
+    into = made.entered.contestant.id
     moved_in = await invites.create(
-        setup, manager, CONTEST, Grant.ENTRANT, username="dan", entrant=into
+        setup, manager, CONTEST, Grant.CONTESTANT, username="dan", contestant=into
     )
     joined = await invites.accept(setup, dan, moved_in.id)
     assert joined.entered is not None and joined.entered.how == "joined"
     found = await invites.accept(setup, dan, second.id)
 
     assert found.entered is not None
-    assert (found.entered.how, found.entered.entrant.id) == ("already", made.entered.entrant.id)
+    assert (found.entered.how, found.entered.contestant.id) == (
+        "already",
+        made.entered.contestant.id,
+    )
     assert found.invite.status is InviteStatus.ACCEPTED
 
 
-async def test_a_members_invite_is_mailed_as_an_invite_to_join_the_entrant(
+async def test_a_members_invite_is_mailed_as_an_invite_to_join_the_contestant(
     setup: Setup, people: Acme
 ) -> None:
     acme = people
     await write_contest(acme.fake, invite_only("everyone", "auto", most=2))
     manager = await _manager(setup, acme)
     bob = await signed_in(setup, acme.fake, 8)
-    offered = await invites.create(setup, manager, CONTEST, Grant.ENTRANT, username="bob")
+    offered = await invites.create(setup, manager, CONTEST, Grant.CONTESTANT, username="bob")
     accepted = await invites.accept(setup, bob, offered.id)
     assert accepted.entered is not None
-    await entrants.organise_rename(
-        setup, manager, CONTEST_ID, accepted.entered.entrant.id, "Adders"
+    await contestants.organise_rename(
+        setup, manager, CONTEST_ID, accepted.entered.contestant.id, "Adders"
     )
 
-    asked = await entrants.invite(setup, bob, CONTEST_ID, email="carol@example.test")
+    asked = await contestants.invite(setup, bob, CONTEST_ID, email="carol@example.test")
     await setup.settle()
 
-    assert (asked.grants, asked.entrant is not None and asked.entrant.name) == (
+    assert (asked.grants, asked.contestant is not None and asked.contestant.name) == (
         Grant.MEMBER,
         "Adders",
     )

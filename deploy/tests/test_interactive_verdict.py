@@ -59,28 +59,28 @@ OK, WRONG = "accepted", "wrong_answer"
 CASES = [
     # Rule 3: the judge's accepted.
     ("accepted", ran(), ran(verdict=OK), OK),
-    # Rule 1: the judge's wrong answer stands, however the entrant ended.
+    # Rule 1: the judge's wrong answer stands, however the contestant ended.
     ("wrong", ran(), ran(verdict=WRONG), WRONG),
-    ("wrong, entrant crashed", ran("crashed"), ran(verdict=WRONG), WRONG),
-    ("wrong, entrant over time", ran("time_limit"), ran(verdict=WRONG), WRONG),
+    ("wrong, contestant crashed", ran("crashed"), ran(verdict=WRONG), WRONG),
+    ("wrong, contestant over time", ran("time_limit"), ran(verdict=WRONG), WRONG),
     ("judge names a word", ran(), ran(verdict="memory_limit"), "memory_limit"),
-    # Rule 2: the entrant's limit or crash.
-    ("entrant crashed", ran("crashed"), ran(verdict=OK), "runtime_error"),
-    ("entrant over time", ran("time_limit"), ran(verdict=OK), "time_limit"),
-    ("entrant over memory", ran("memory_limit"), ran(verdict=OK), "memory_limit"),
-    ("entrant over output", ran("output_limit"), ran(verdict=OK), "output_limit"),
+    # Rule 2: the contestant's limit or crash.
+    ("contestant crashed", ran("crashed"), ran(verdict=OK), "runtime_error"),
+    ("contestant over time", ran("time_limit"), ran(verdict=OK), "time_limit"),
+    ("contestant over memory", ran("memory_limit"), ran(verdict=OK), "memory_limit"),
+    ("contestant over output", ran("output_limit"), ran(verdict=OK), "output_limit"),
 ]
 
 
 @pytest.mark.parametrize(
-    ("entrant", "judge", "expected"),
+    ("contestant", "judge", "expected"),
     [case[1:] for case in CASES],
     ids=[case[0] for case in CASES],
 )
 def test_the_rules(
-    entrant: dict[str, Any], judge: dict[str, Any], expected: str
+    contestant: dict[str, Any], judge: dict[str, Any], expected: str
 ) -> None:
-    assert verdict.decide(entrant, judge) == expected
+    assert verdict.decide(contestant, judge) == expected
 
 
 def run_script(
@@ -103,7 +103,7 @@ def test_an_accepted_run_scores_1(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     judge = ran() | {"values": {"verdict": OK, "guesses": 10}}
-    facts = {"entrant": ran(), "judge": judge}
+    facts = {"contestant": ran(), "judge": judge}
     written = run_script(tmp_path, monkeypatch, encoded(facts))
     assert written == {"verdict": "accepted\n", "score": "1\n"}
 
@@ -111,7 +111,7 @@ def test_an_accepted_run_scores_1(
 def test_any_other_verdict_scores_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    facts = {"entrant": ran("time_limit"), "judge": ran(verdict=OK)}
+    facts = {"contestant": ran("time_limit"), "judge": ran(verdict=OK)}
     written = run_script(tmp_path, monkeypatch, encoded(facts))
     assert written == {"verdict": "time_limit\n", "score": "0\n"}
 
@@ -120,9 +120,9 @@ def test_any_other_verdict_scores_0(
     "facts",
     [
         {},
-        {"entrant": b"not json", "judge": b"not json"},
-        encoded({"entrant": ran()}),
-        encoded({"entrant": ran(), "judge": ran()}),
+        {"contestant": b"not json", "judge": b"not json"},
+        encoded({"contestant": ran()}),
+        encoded({"contestant": ran(), "judge": ran()}),
     ],
 )
 def test_facts_it_cannot_read_end_it_with_an_error_and_no_values(
@@ -156,7 +156,7 @@ def test_every_ending_of_the_programs_form_is_a_verdict() -> None:
 
 def test_the_manifest_declares_the_verdict_and_the_score() -> None:
     """The verdict is an outcome listing every word the rules give: the
-    judge's two and the entrant's limits and crash."""
+    judge's two and the contestant's limits and crash."""
     assert YAML(typ="safe").load(VERDICT / "program.yaml") == {
         "values": {
             "verdict": {
@@ -175,35 +175,35 @@ def test_the_manifest_declares_the_verdict_and_the_score() -> None:
     }
 
 
-def test_the_workflow_links_an_entrant_and_a_judge_and_hands_on_their_facts() -> None:
+def test_the_workflow_links_a_contestant_and_a_judge_and_hands_on_their_facts() -> None:
     workflow = YAML(typ="safe").load(WORKFLOW / "request.yaml")
     assert "test" not in workflow
     steps = {step["id"]: step for step in workflow["steps"]}
-    assert list(steps) == ["entrant", "judge", "decide"]
-    assert workflow["links"] == ["entrant <-> judge"]
-    entrant, judge = steps["entrant"]["with"], steps["judge"]["with"]
+    assert list(steps) == ["contestant", "judge", "decide"]
+    assert workflow["links"] == ["contestant <-> judge"]
+    contestant, judge = steps["contestant"]["with"], steps["judge"]["with"]
     assert {steps[name]["use"] for name in steps} == {"unicon/exec"}
-    assert entrant["program"] == ["${{ inputs.code }}"]
-    assert entrant["language"] == "${{ inputs.language }}"
+    assert contestant["program"] == ["${{ inputs.code }}"]
+    assert contestant["language"] == "${{ inputs.language }}"
     assert judge["program"] == ["${{ inputs.judge }}"]
     assert judge["language"] == "${{ inputs.judge_language }}"
-    assert "manifest" not in entrant
+    assert "manifest" not in contestant
     assert "manifest" in judge
     decide = steps["decide"]
     assert decide["with"]["program"] == ["${{ workflow.verdict/ }}"]
     assert decide["with"]["language"] == "python"
     assert decide["with"]["manifest"] == "${{ workflow.verdict/program.yaml }}"
     assert decide["with"]["data"] == {
-        "entrant": "${{ steps.entrant.facts }}",
+        "contestant": "${{ steps.contestant.facts }}",
         "judge": "${{ steps.judge.facts }}",
     }
     outputs = workflow["outputs"]
     assert outputs["verdict"]["from"] == "${{ steps.decide.verdict }}"
     assert outputs["score"]["from"] == "${{ steps.decide.score }}"
-    assert outputs["time_ms"]["from"] == "${{ steps.entrant.time_ms }}"
-    assert outputs["memory_kb"]["from"] == "${{ steps.entrant.memory_kb }}"
-    assert outputs["ended"]["from"] == "${{ steps.entrant.ended }}"
-    assert outputs["log"]["from"] == "${{ steps.entrant.log }}"
+    assert outputs["time_ms"]["from"] == "${{ steps.contestant.time_ms }}"
+    assert outputs["memory_kb"]["from"] == "${{ steps.contestant.memory_kb }}"
+    assert outputs["ended"]["from"] == "${{ steps.contestant.ended }}"
+    assert outputs["log"]["from"] == "${{ steps.contestant.log }}"
 
 
 def test_the_script_has_no_dependency() -> None:

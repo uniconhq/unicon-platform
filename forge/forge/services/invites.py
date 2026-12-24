@@ -1,6 +1,6 @@
-"""Invites to a place in a contest, into an entrant, or to an organiser's role.
-An invite is a row of the platform's own, because it may name an address with
-no account behind it, which the git host has nothing to hold.
+"""Invites to a place in a contest, into a contestant, or to an organiser's
+role. An invite is a row of the platform's own, because it may name an address
+with no account behind it, which the git host has nothing to hold.
 
 Making, sending again, withdrawing, accepting and declining take the org's
 lock on role changes, so two organisers cannot both make the same invite and
@@ -22,14 +22,14 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, update
 
-from forge.db.tables import Entrant as EntrantRow
+from forge.db.tables import Contestant as ContestantRow
 from forge.db.tables import Invite as InviteRow
-from forge.domain import entrants as entrant_rules
+from forge.domain import contestants as contestant_rules
 from forge.domain import invites as rules
-from forge.domain.entrants import EntrantRef
+from forge.domain.contestants import ContestantRef
 from forge.domain.errors import (
     AlreadyInvited,
-    EntrantConflict,
+    ContestantConflict,
     Forbidden,
     InvalidInvite,
     InviteLimit,
@@ -49,9 +49,9 @@ from forge.log import get_logger
 from forge.port.mail import Mail
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, names, roles, users
+from forge.services import contestants, names, roles, users
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.services.turns import Turns
 
 log = get_logger(__name__)
@@ -80,7 +80,7 @@ class Invite:
     where: ScopeNames
     contest_title: str | None
     grants: Grant
-    entrant: EntrantRef | None
+    contestant: ContestantRef | None
     username: str | None
     email: str | None
     invited_by: User | None
@@ -96,10 +96,10 @@ class Invite:
 
 @dataclass(frozen=True, slots=True)
 class Accepted:
-    """`entered` is the entrant the person is in now, for a place in a contest."""
+    """`entered` is the contestant the person is in now, for a place in a contest."""
 
     invite: Invite
-    entered: entrants.Entered | None
+    entered: contestants.Entered | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,27 +120,33 @@ async def create(
     username: str | None = None,
     email: str | None = None,
     lifetime: timedelta | None = None,
-    entrant: uuid.UUID | None = None,
+    contestant: uuid.UUID | None = None,
 ) -> Invite:
     """Needs the manager role at the scope, and admin to invite an admin."""
     _require_to_grant(organiser, scope, grants)
     if grants is Grant.MEMBER:
         raise InvalidInvite("Only a member of a team can invite someone into it.")
-    if entrant is not None and grants is not Grant.ENTRANT:
+    if contestant is not None and grants is not Grant.CONTESTANT:
         raise InvalidInvite("An invite into a team can only offer a place in the contest.")
     rules.checked_target(username, email)
     standing = rules.checked_lifetime(lifetime)
     await roles.one_change_at_a_time(ctx, scope.org)
     await roles.require_scope(ctx, scope)
-    if grants is Grant.ENTRANT:
+    if grants is Grant.CONTESTANT:
         await _refuse_no_invite_way(ctx, contest_id_of(scope))
     named = await target(ctx, username, email)
     if named.user is not None:
-        await _refuse_held(ctx, named.user, scope, grants, entrant)
-    if entrant is not None:
-        await _refuse_full_entrant(ctx, contest_id_of(scope), entrant)
+        await _refuse_held(ctx, named.user, scope, grants, contestant)
+    if contestant is not None:
+        await _refuse_full_contestant(ctx, contest_id_of(scope), contestant)
     made = await make(
-        ctx, scope, grants, named, invited_by=organiser.user.id, entrant=entrant, lifetime=standing
+        ctx,
+        scope,
+        grants,
+        named,
+        invited_by=organiser.user.id,
+        contestant=contestant,
+        lifetime=standing,
     )
     return _as_read_by(organiser, made)
 
@@ -158,13 +164,13 @@ async def make(
     named: Target,
     *,
     invited_by: int,
-    entrant: uuid.UUID | None = None,
+    contestant: uuid.UUID | None = None,
     lifetime: timedelta | None = None,
 ) -> Invite:
     """The caller has checked who may make it, and a member's invite against
-    its entrant's own limit.
+    its contestant's own limit.
     """
-    await refuse_twice(ctx, scope, grants, named, entrant)
+    await refuse_twice(ctx, scope, grants, named, contestant)
     if grants is not Grant.MEMBER:
         await _refuse_too_many(ctx, scope.org)
     token = rules.new_token()
@@ -180,7 +186,7 @@ async def make(
         created_at=ctx.now,
         expires_at=ctx.now + (lifetime or rules.LIFETIME),
         mail_status=MailStatus.WAITING if ctx.adapters.mail.configured else MailStatus.OFF,
-        entrant_id=entrant,
+        contestant_id=contestant,
     )
     ctx.db.add(row)
     await ctx.db.flush()
@@ -191,7 +197,7 @@ async def make(
         invite=str(row.id),
         scope=scope.path,
         grants=grants.value,
-        entrant=str(entrant) if entrant is not None else None,
+        contestant=str(contestant) if contestant is not None else None,
         by_user_id=invited_by,
         to_user_id=row.user_id,
     )
@@ -251,7 +257,7 @@ async def withdraw(ctx: Context, organiser: Organiser, scope: Scope, invite: uui
     since it lets its person in by the invite way when they register again.
     """
     row = await _organisers(ctx, organiser, scope, invite)
-    accepted_place = row.status == InviteStatus.ACCEPTED and row.grants == Grant.ENTRANT
+    accepted_place = row.status == InviteStatus.ACCEPTED and row.grants == Grant.CONTESTANT
     if row.status != InviteStatus.PENDING and not accepted_place:
         rules.refuse_closed(row.status, row.expires_at, ctx.now, "withdrawn")
     row.status = InviteStatus.WITHDRAWN
@@ -308,18 +314,18 @@ async def accept(
     row = await _persons(ctx, session, invite, "accepted")
     grants = Grant(row.grants)
     role = grants.role
-    entered: entrants.Entered | None = None
+    entered: contestants.Entered | None = None
     if role is not None:
         user = User(id=session.user_id, username=session.username)
         await roles.grant_invited(
             ctx, row.invited_by_user_id, scope_of(row.scope), user, role, invite=str(row.id)
         )
     else:
-        if grants is Grant.ENTRANT:
+        if grants is Grant.CONTESTANT:
             await roles.refuse_unless_may_grant(
                 ctx, row.invited_by_user_id, scope_of(row.scope), Role.MANAGER
             )
-        entered = await entrants.take_place(ctx, session, row, code=code)
+        entered = await contestants.take_place(ctx, session, row, code=code)
     row.status = InviteStatus.ACCEPTED
     row.decided_at = ctx.now
     await ctx.db.flush()
@@ -340,14 +346,14 @@ async def decline(ctx: Context, session: Session, invite: uuid.UUID) -> Invite:
 
 async def accepted_place(ctx: Context, contest: str, user_id: int) -> bool:
     """Such an invite lets them in by the invite way, and shows them a hidden
-    contest while they are in no entrant there.
+    contest while they are in no contestant there.
     """
     found = await ctx.db.scalar(
         select(InviteRow.id)
         .where(
             InviteRow.user_id == user_id,
             InviteRow.status == InviteStatus.ACCEPTED,
-            InviteRow.grants == Grant.ENTRANT,
+            InviteRow.grants == Grant.CONTESTANT,
             InviteRow.scope == contest,
         )
         .limit(1)
@@ -360,7 +366,7 @@ async def accepted_places(ctx: Context, user_id: int) -> frozenset[str]:
         select(InviteRow.scope).where(
             InviteRow.user_id == user_id,
             InviteRow.status == InviteStatus.ACCEPTED,
-            InviteRow.grants == Grant.ENTRANT,
+            InviteRow.grants == Grant.CONTESTANT,
         )
     )
     return frozenset(found.scalars())
@@ -384,7 +390,7 @@ def _require_to_grant(organiser: Organiser, scope: Scope, grants: Grant) -> None
 
 
 async def _refuse_no_invite_way(ctx: Context, contest: ContestId) -> None:
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     if settings.registration.invite_way is None:
         raise NoInviteWay(
             "This contest has no way in by invite, so nobody invited could enter it. Add a way "
@@ -393,7 +399,7 @@ async def _refuse_no_invite_way(ctx: Context, contest: ContestId) -> None:
 
 
 async def _refuse_held(
-    ctx: Context, user: User, scope: Scope, grants: Grant, entrant: uuid.UUID | None
+    ctx: Context, user: User, scope: Scope, grants: Grant, contestant: uuid.UUID | None
 ) -> None:
     """Refuse inviting someone to what they hold already, or could not take."""
     role = grants.role
@@ -401,50 +407,51 @@ async def _refuse_held(
         if holds(await ctx.adapters.orgs.roles_of_user(user.id), scope, role):
             raise InvalidInvite(f"{user.username} already has that role at {scope.name}.")
         try:
-            await roles.refuse_if_entrant(ctx, user, scope)
-        except EntrantConflict as exc:
+            await roles.refuse_if_contestant(ctx, user, scope)
+        except ContestantConflict as exc:
             raise InvalidInvite(exc.detail) from None
         return
     contest = contest_id_of(scope)
-    found = await entrants.of_person(ctx, contest, user.id)
-    if found is not None and entrant is not None and found.id == entrant:
+    found = await contestants.of_person(ctx, contest, user.id)
+    if found is not None and contestant is not None and found.id == contestant:
         raise InvalidInvite(f"{user.username} is in that team already.")
-    if found is not None and entrant is None and found.status in REGISTERED:
+    if found is not None and contestant is None and found.status in REGISTERED:
         raise InvalidInvite(f"{user.username} has already entered this contest.")
     if await roles.holds_role_in_contest(ctx, user.id, contest):
         raise InvalidInvite(f"{user.username} has a role at this contest, so they cannot enter it.")
 
 
-async def _refuse_full_entrant(ctx: Context, contest: ContestId, entrant: uuid.UUID) -> None:
+async def _refuse_full_contestant(ctx: Context, contest: ContestId, contestant: uuid.UUID) -> None:
     """Its members and the invites waiting to join it are counted with its
     row held.
     """
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     row = (
         await ctx.db.execute(
-            select(EntrantRow)
-            .where(EntrantRow.id == entrant, EntrantRow.contest_id == contest)
+            select(ContestantRow)
+            .where(ContestantRow.id == contestant, ContestantRow.contest_id == contest)
             .with_for_update()
         )
     ).scalar_one_or_none()
     if row is None:
-        raise NotFound(entrants.NO_SUCH_ENTRANT)
+        raise NotFound(contestants.NO_SUCH_CONTESTANT)
     waiting = await ctx.db.scalar(
         select(func.count())
         .select_from(InviteRow)
         .where(
-            InviteRow.entrant_id == entrant,
+            InviteRow.contestant_id == contestant,
             InviteRow.status == InviteStatus.PENDING,
             InviteRow.expires_at > ctx.now,
         )
     )
-    entrant_rules.refuse_full(
-        len(await entrants.member_ids(ctx, entrant)) + (waiting or 0), settings.entrants.most
+    contestant_rules.refuse_full(
+        len(await contestants.member_ids(ctx, contestant)) + (waiting or 0),
+        settings.contestants.most,
     )
 
 
 async def refuse_twice(
-    ctx: Context, scope: Scope, grants: Grant, named: Target, entrant: uuid.UUID | None
+    ctx: Context, scope: Scope, grants: Grant, named: Target, contestant: uuid.UUID | None
 ) -> None:
     """Refused, since the invite waiting already can be sent again instead."""
     target = (
@@ -457,7 +464,7 @@ async def refuse_twice(
         .where(
             InviteRow.scope == scope.path,
             InviteRow.grants == grants,
-            InviteRow.entrant_id.is_not_distinct_from(entrant),
+            InviteRow.contestant_id.is_not_distinct_from(contestant),
             InviteRow.status == InviteStatus.PENDING,
             InviteRow.expires_at > ctx.now,
             target,
@@ -471,8 +478,8 @@ async def refuse_twice(
 
 
 async def _refuse_too_many(ctx: Context, org: str) -> None:
-    """Members' invites into their entrants count under their own limit, so
-    no entrant can spend the org's.
+    """Members' invites into their contestants count under their own limit, so
+    no contestant can spend the org's.
     """
     since = ctx.now - timedelta(days=1)
     made = await ctx.db.scalar(
@@ -605,7 +612,9 @@ async def _send(ctx: Context, invite: uuid.UUID, hashed: bytes, token: str) -> N
             or row.mail_status != MailStatus.WAITING
         ):
             return
-        entrant = await ctx.db.get(EntrantRow, row.entrant_id) if row.entrant_id else None
+        contestant = (
+            await ctx.db.get(ContestantRow, row.contestant_id) if row.contestant_id else None
+        )
         draft = _Draft(
             invite=row.id,
             scope=scope_of(row.scope),
@@ -614,7 +623,7 @@ async def _send(ctx: Context, invite: uuid.UUID, hashed: bytes, token: str) -> N
             user_id=row.user_id,
             invited_by=row.invited_by_user_id,
             expires_at=row.expires_at,
-            entrant=entrant,
+            contestant=contestant,
         )
         await ctx.db.commit()
         status = MailStatus.FAILED
@@ -646,7 +655,7 @@ class _Draft:
     user_id: int | None
     invited_by: int
     expires_at: datetime
-    entrant: EntrantRow | None
+    contestant: ContestantRow | None
 
 
 async def _mail(ctx: Context, draft: _Draft, token: str) -> Mail | None:
@@ -662,7 +671,11 @@ async def _mail(ctx: Context, draft: _Draft, token: str) -> Mail | None:
     where = await _where_in_words(ctx, draft.scope)
     inviter = await users.find_or_none(ctx, draft.invited_by)
     by = inviter.username if inviter is not None else "An organiser"
-    into = (await entrants.ref(ctx, draft.entrant)).name if draft.entrant is not None else None
+    into = (
+        (await contestants.ref(ctx, draft.contestant)).name
+        if draft.contestant is not None
+        else None
+    )
     what = _offer(draft.grants, where, into)
     link = f"{str(ctx.settings.public_url).rstrip('/')}/invites#{token}"
     text = (
@@ -678,7 +691,7 @@ async def _mail(ctx: Context, draft: _Draft, token: str) -> Mail | None:
 def _offer(grants: Grant, where: str, into: str | None) -> str:
     if into is not None:
         return f"join {into} in {where}"
-    if grants is Grant.ENTRANT:
+    if grants is Grant.CONTESTANT:
         return f"take part in {where}"
     article = "an" if grants is Grant.ADMIN or grants is Grant.OBSERVER else "a"
     return f"be {article} {grants.value} of {where}"
@@ -693,7 +706,7 @@ async def _contest_title(ctx: Context, contest: ContestId) -> str | None:
     title shown is never worth a refusal.
     """
     try:
-        return (await entrant_view.contest(ctx, contest)).name
+        return (await contestant_view.contest(ctx, contest)).name
     except PortError:
         return None
 
@@ -718,13 +731,13 @@ async def view(ctx: Context, row: InviteRow) -> Invite:
 async def _views(ctx: Context, rows: list[InviteRow]) -> tuple[Invite, ...]:
     scopes = {row.scope: scope_of(row.scope) for row in rows}
     named = await names.scopes_named(ctx, scopes.values())
-    wanted = sorted({row.entrant_id for row in rows if row.entrant_id is not None})
+    wanted = sorted({row.contestant_id for row in rows if row.contestant_id is not None})
     into = (
-        (await ctx.db.scalars(select(EntrantRow).where(EntrantRow.id.in_(wanted)))).all()
+        (await ctx.db.scalars(select(ContestantRow).where(ContestantRow.id.in_(wanted)))).all()
         if wanted
         else []
     )
-    shown = await entrants.display_names(ctx, into)
+    shown = await contestants.display_names(ctx, into)
     titles: dict[ContestId, str | None] = {}
     for scope in scopes.values():
         contest = _contest_of(scope)
@@ -741,9 +754,9 @@ async def _views(ctx: Context, rows: list[InviteRow]) -> tuple[Invite, ...]:
             where=named.get(scopes[row.scope]) or ScopeNames(org=scopes[row.scope].org),
             contest_title=titles.get(_contest_of(scopes[row.scope]) or ContestId("")),
             grants=Grant(row.grants),
-            entrant=(
-                EntrantRef(row.entrant_id, shown[row.entrant_id])
-                if row.entrant_id is not None and row.entrant_id in shown
+            contestant=(
+                ContestantRef(row.contestant_id, shown[row.contestant_id])
+                if row.contestant_id is not None and row.contestant_id in shown
                 else None
             ),
             username=row.username,

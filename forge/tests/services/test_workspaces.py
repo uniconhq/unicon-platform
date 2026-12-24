@@ -1,5 +1,5 @@
-"""An entrant's workspace at the git host, made when it is first needed: an
-entrant's first submit to a task makes its place to submit it.
+"""A contestant's workspace at the git host, made when it is first needed: a
+contestant's first submit to a task makes its place to submit it.
 """
 
 import uuid
@@ -8,11 +8,11 @@ import pytest
 
 from forge.domain.errors import NotApproved
 from forge.domain.ids import TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrants, release, submissions
+from forge.services import contestants, release, submissions
 from forge.services.access import Organiser
 from tests.services.conftest import (
     RUNNING,
@@ -50,17 +50,19 @@ async def two_tasks(setup: Setup, acme: Acme, sum_task: TaskId, manager: Organis
 
 async def _approve(setup: Setup, acme: Acme, manager: Organiser, user_id: int) -> uuid.UUID:
     session = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, await release.seen(setup, session, SPRING))
-    await entrants.approve(setup, manager, SPRING, entrant.id)
-    return entrant.id
+    contestant = await contestants.register(setup, await release.seen(setup, session, SPRING))
+    await contestants.approve(setup, manager, SPRING, contestant.id)
+    return contestant.id
 
 
-def _place(entrant: uuid.UUID, task: str) -> str:
-    return f"spring.{task}.{EntrantOwner(entrant).segment}.sub"
+def _place(contestant: uuid.UUID, task: str) -> str:
+    return f"spring.{task}.{ContestantOwner(contestant).segment}.sub"
 
 
-def _made_for(acme: Acme, entrant: uuid.UUID) -> list[str]:
-    return [repo for (_, repo) in acme.fake.state.repos if EntrantOwner(entrant).segment in repo]
+def _made_for(acme: Acme, contestant: uuid.UUID) -> list[str]:
+    return [
+        repo for (_, repo) in acme.fake.state.repos if ContestantOwner(contestant).segment in repo
+    ]
 
 
 async def _submit(setup: Setup, acme: Acme, user_id: int, task: TaskId) -> None:
@@ -105,14 +107,14 @@ async def test_a_first_submit_makes_the_place_to_submit_that_task_alone(
     assert ("acme", _place(bob, "diff")) not in acme.fake.state.repos
 
 
-async def test_a_removed_entrant_keeps_what_was_made_without_access(
+async def test_a_removed_contestant_keeps_what_was_made_without_access(
     setup: Setup, acme: Acme, manager: Organiser, two_tasks: list[TaskId]
 ) -> None:
     sum_task, diff = two_tasks
     bob = await _approve(setup, acme, manager, 8)
     await _submit(setup, acme, 8, sum_task)
 
-    await entrants.remove(setup, manager, SPRING, bob)
+    await contestants.remove(setup, manager, SPRING, bob)
 
     assert 8 not in _writers(acme, _place(bob, "sum"))
     assert acme.fake.state.repos[("acme", _place(bob, "sum"))].versions
@@ -124,12 +126,12 @@ async def test_a_removed_entrant_keeps_what_was_made_without_access(
     assert ("acme", _place(bob, "diff")) not in acme.fake.state.repos
 
 
-async def test_an_entrant_removed_before_submitting_has_nothing_to_close(
+async def test_a_contestant_removed_before_submitting_has_nothing_to_close(
     setup: Setup, acme: Acme, manager: Organiser, two_tasks: list[TaskId]
 ) -> None:
     bob = await _approve(setup, acme, manager, 8)
 
-    removed = await entrants.remove(setup, manager, SPRING, bob)
+    removed = await contestants.remove(setup, manager, SPRING, bob)
 
     assert removed.status.value == "removed"
     assert _made_for(acme, bob) == []

@@ -32,7 +32,7 @@ class Submissions(Model):
 
 DEFAULT_MAX_SIZE = parse_size("10MB")
 FILE_CEILING = parse_size("2GB")
-"""Forge's ceiling on an entrant input's `max_size`, whatever a task asks.
+"""Forge's ceiling on a contestant input's `max_size`, whatever a task asks.
 nginx's upload door, at 2g, matches it, so a task allowing more would only
 promise what the door then refuses."""
 SUBMISSION_CEILING = parse_size("2GB")
@@ -51,7 +51,7 @@ class Form(Model):
     parts: list[PartForm] | None = Field(default=None, min_length=1)
 
 
-ENTRANT = "entrant"
+CONTESTANT = "contestant"
 
 
 def _row_value_problem(value: object) -> str | None:
@@ -105,7 +105,7 @@ class Shown(Model):
 
 class ShowTimes(Model):
     """`always` is as soon as a grading ends and, for inputs, whenever the
-    statement is visible. An entrant sees the lists of every moment that
+    statement is visible. A contestant sees the lists of every moment that
     has come.
     """
 
@@ -132,7 +132,7 @@ class Scoring(Model):
 
 
 class Check(Model):
-    """A made-up submission, `submit`, giving each entrant input by its
+    """A made-up submission, `submit`, giving each contestant input by its
     name, a list in part order for one given in parts; and what it must
     get, `expect`: a number or text for each value named.
     """

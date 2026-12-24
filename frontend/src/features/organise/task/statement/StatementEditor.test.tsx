@@ -87,12 +87,12 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('textbox', { name: 'Statement source' })).toBeNull();
   });
 
-  it('lets an admin edit the statement and shows it as entrants will', async () => {
+  it('lets an admin edit the statement and shows it as contestants will', async () => {
     const { sent, puts } = statementBackend(() => HttpResponse.json(published()));
     renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
-    const preview = screen.getByRole('region', { name: 'What entrants see' });
+    const preview = screen.getByRole('region', { name: 'What contestants see' });
     expect(within(preview).getByRole('heading', { name: 'Sum' })).toBeVisible();
 
     fireEvent.change(source, { target: { value: '# Sum of two\n\nAdd **both**.\n' } });
@@ -172,7 +172,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
     renderApp('/orgs/acme/contests/spring/tasks/sum?card=statement');
 
     const source = await screen.findByRole('textbox', { name: 'Statement source' });
-    const preview = screen.getByRole('region', { name: 'What entrants see' });
+    const preview = screen.getByRole('region', { name: 'What contestants see' });
     fireEvent.change(source, {
       target: { value: '![the tree](public/tree.png) ![afar](https://a.test/x.png)\n' },
     });
@@ -300,7 +300,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
         '# Sum\n\nWrite the sum of two numbers.\n\n![my diagram](public/my-diagram-2.png)\n',
       );
       expect(
-        within(screen.getByRole('region', { name: 'What entrants see' })).getByRole(
+        within(screen.getByRole('region', { name: 'What contestants see' })).getByRole(
           'img',
           { name: 'my diagram' },
         ),
@@ -363,7 +363,7 @@ describe('the statement beside its preview', { timeout: 20_000 }, () => {
 
       const asked = await screen.findByRole('alert');
       expect(asked).toHaveTextContent(
-        'What entrants readThe statement changes.The pictures and files beside the statement change.',
+        'What contestants readThe statement changes.The pictures and files beside the statement change.',
       );
       await user.click(within(asked).getByRole('button', { name: /Publish/ }));
 

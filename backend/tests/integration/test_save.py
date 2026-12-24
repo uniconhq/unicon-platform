@@ -196,7 +196,7 @@ async def test_a_grading_change_while_the_contest_runs_asks_first(
             SOLUTION,
         ],
         "scores": ["No score changes."],
-        "reading": ["Nothing entrants read changes."],
+        "reading": ["Nothing contestants read changes."],
     }
     assert len((await client.get(f"{TASK}/publications")).json()) == 1
 
@@ -275,8 +275,8 @@ async def test_a_change_to_the_statement_or_what_is_shown_while_the_contest_runs
     ]
     shown = await _request(client, STARTER_RUNS, f"{STARTER_RUNS}{SHOWN}")
     assert (await _save(client, request=shown)).json()["reading"] == [
-        "Entrants now read input of all after the deadline.",
-        "Entrants now read answer of all after the deadline.",
+        "Contestants now read input of all after the deadline.",
+        "Contestants now read answer of all after the deadline.",
     ]
     # Saved as the latest publication holds it, nothing new: no question.
     same = await _request(client, STARTER_RUNS, STARTER_RUNS)

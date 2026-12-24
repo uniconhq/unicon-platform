@@ -4,8 +4,8 @@ environment:
   typescript:
     packages: [chai@6, "@types/chai@5", "@types/node@26"]
 inputs:
-  code: entrant
-  language: {entrant: {options: [typescript], default: typescript}}
+  code: contestant
+  language: {contestant: {options: [typescript], default: typescript}}
   time_limit: 2
   memory_limit: 256
 runs:

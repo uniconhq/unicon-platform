@@ -19,16 +19,16 @@ import tableClasses from '@/ui/table.module.css';
 import classes from './invites.module.css';
 
 /**
- * The organisers', on the people section, or the entrants', on the contest's
- * How people enter. A contest's one list holds both. The entrants' list also
+ * The organisers', on the people section, or the contestants', on the contest's
+ * How people enter. A contest's one list holds both. The contestants' list also
  * holds the invites members of a team made into it, which organisers see,
  * send again and withdraw.
  */
-type Audience = 'organisers' | 'entrants';
+type Audience = 'organisers' | 'contestants';
 
 const GRANT_LABEL: Record<Grant, string> = {
   ...ROLE_LABEL,
-  entrant: 'A place in the contest',
+  contestant: 'A place in the contest',
   member: 'A place in a team',
 };
 
@@ -46,16 +46,16 @@ const BEHIND = new Set(['wrong_status', 'invite_expired']);
 const STANDS_DAYS = 14;
 
 function shownTo(audience: Audience, invite: Invite): boolean {
-  const place = invite.grants === 'entrant' || invite.grants === 'member';
-  return place === (audience === 'entrants');
+  const place = invite.grants === 'contestant' || invite.grants === 'member';
+  return place === (audience === 'contestants');
 }
 
 /** Into a team by name, or a place of their own. */
 function intoText(invite: Invite): string {
-  if (invite.entrant !== null) {
+  if (invite.contestant !== null) {
     return invite.grants === 'member'
-      ? `${invite.entrant.name}, from a member`
-      : invite.entrant.name;
+      ? `${invite.contestant.name}, from a member`
+      : invite.contestant.name;
   }
   return 'An entry of their own';
 }
@@ -218,7 +218,7 @@ function InviteSomeone({
   const queryClient = useQueryClient();
   const { create } = useInviteChanges(place);
   const [grant, setGrant] = useState<OfferedGrant>(
-    grants.includes('manager') ? 'manager' : (grants[0] ?? 'entrant'),
+    grants.includes('manager') ? 'manager' : (grants[0] ?? 'contestant'),
   );
   const [tried, setTried] = useState('');
   const [made, setMade] = useState<string | null>(null);
@@ -236,7 +236,7 @@ function InviteSomeone({
   };
 
   const meansOf = (offer: OfferedGrant) =>
-    offer === 'entrant' ? 'Accepting registers them for this contest. ' : '';
+    offer === 'contestant' ? 'Accepting registers them for this contest. ' : '';
 
   return (
     <InviteForm
@@ -293,8 +293,8 @@ export function InvitesSection({
 }) {
   const view = queryView(useInvites(place));
   const grants: OfferedGrant[] =
-    audience === 'entrants'
-      ? ['entrant']
+    audience === 'contestants'
+      ? ['contestant']
       : giveAdmin
         ? ['admin', 'manager', 'observer']
         : ['manager', 'observer'];

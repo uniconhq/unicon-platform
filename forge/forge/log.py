@@ -26,7 +26,7 @@ Fields = dict[str, Any]
 
 
 class Logger:
-    """`log.info("workspace.opened", entrant=id)`: an event name and fields,
+    """`log.info("workspace.opened", contestant=id)`: an event name and fields,
     never a formatted sentence.
     """
 

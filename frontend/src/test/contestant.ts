@@ -1,10 +1,10 @@
 import { http, HttpResponse } from 'msw';
 import type {
   ContestHome,
-  Entrant,
+  Contestant,
   InputField,
   MyEntry,
-  OrganisedEntrant,
+  OrganisedContestant,
   PublicContest,
   RunShown,
   Submission,
@@ -15,7 +15,7 @@ import type {
 import type { GradingResult } from '@/api/types';
 
 /**
- * The entrant's world for the tests: acme/spring running around the fake
+ * The contestant's world for the tests: acme/spring running around the fake
  * server clock's 10:00, its one released task, and the registrations an
  * organiser decides. Each handler answers for any org and contest name, so a
  * test only overrides what it is about, at the addresses below.
@@ -26,15 +26,15 @@ export const PUBLIC_API = '/api/v1/public/contests';
 
 const OPEN: TaskRelease = { released: true, visible: true, open: true, closed: null };
 
-const ENTRANT_ID = '0e000000-0000-4000-8000-000000000007';
+const CONTESTANT_ID = '0e000000-0000-4000-8000-000000000007';
 
 /**
- * The signed-in kenny's entrant: kenny alone, signed up, pending, until a
+ * The signed-in kenny's contestant: kenny alone, signed up, pending, until a
  * test says otherwise.
  */
-export function entrant(overrides: Partial<Entrant> = {}): Entrant {
+export function contestant(overrides: Partial<Contestant> = {}): Contestant {
   return {
-    id: ENTRANT_ID,
+    id: CONTESTANT_ID,
     name: null,
     display_name: 'kenny',
     status: 'pending',
@@ -62,11 +62,11 @@ export function entrant(overrides: Partial<Entrant> = {}): Entrant {
 
 /**
  * The caller's part in a contest where everyone enters alone and anyone may
- * sign up: in no entrant, free to register, until a test says otherwise.
+ * sign up: in no contestant, free to register, until a test says otherwise.
  */
 export function entry(overrides: Partial<MyEntry> = {}): MyEntry {
   return {
-    entrant: null,
+    contestant: null,
     invitations: [],
     registration_open: true,
     can_register: true,
@@ -81,9 +81,9 @@ export function entry(overrides: Partial<MyEntry> = {}): MyEntry {
   };
 }
 
-/** The caller registered, their entrant as `overrides` says. */
-export function registration(overrides: Partial<Entrant> = {}): MyEntry {
-  return entry({ entrant: entrant(overrides), can_register: false });
+/** The caller registered, their contestant as `overrides` says. */
+export function registration(overrides: Partial<Contestant> = {}): MyEntry {
+  return entry({ contestant: contestant(overrides), can_register: false });
 }
 
 export function home(overrides: Partial<ContestHome> = {}): ContestHome {
@@ -113,7 +113,7 @@ export function home(overrides: Partial<ContestHome> = {}): ContestHome {
 }
 
 /**
- * An entrant input, a file input for the solution unless told otherwise, as
+ * A contestant input, a file input for the solution unless told otherwise, as
  * the task's page serves it.
  */
 export function inputField(overrides: Partial<InputField> = {}): InputField {
@@ -163,12 +163,13 @@ export const publicContest: PublicContest = {
   tasks: [{ name: 'sum', label: 'A', title: 'Sum of Two' }],
 };
 
-/** An entrant as organisers read it: carol alone, signed up, pending, until a test says otherwise. */
-export function organisedEntrant(
-  overrides: Partial<OrganisedEntrant> = {},
-): OrganisedEntrant {
+/** A contestant as organisers read it: carol alone, signed up, pending, until a test
+ * says otherwise. */
+export function organisedContestant(
+  overrides: Partial<OrganisedContestant> = {},
+): OrganisedContestant {
   return {
-    ...entrant(),
+    ...contestant(),
     id: '0e000000-0000-4000-8000-000000000020',
     display_name: 'carol',
     members: [
@@ -204,12 +205,13 @@ export function homesInTurn(records: ContestHome[]) {
 
 export const DOOR_URL = '/-/uploads/';
 
-/** An entrant who has not submitted to the task yet. */
+/** A contestant who has not submitted to the task yet. */
 export const noSubmissions = http.get(`${TASK_API}/submissions`, () =>
   HttpResponse.json([]),
 );
 
-/** A submission's grading as the entrant sees it: queued, nothing shown yet. */
+/** A submission's grading as the contestant sees it: queued, nothing shown yet.
+ * */
 export function grading(overrides: Partial<GradingResult> = {}): GradingResult {
   return {
     id: '5d2f0c1e-0000-4000-8000-000000000001',

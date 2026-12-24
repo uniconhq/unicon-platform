@@ -1,7 +1,7 @@
 """How a task's `submissions.max` is kept. It counts submissions, however
 often each is graded: one with no result whose latest attempt is delayed,
 cancelled or over the limit uses up none, and a delayed one is graded again
-only while its entrant has room.
+only while its contestant has room.
 """
 
 from collections import defaultdict
@@ -15,7 +15,7 @@ from forge.domain.grading import UNFINISHED, GradingStatus, Place, room
 from forge.domain.ids import TaskId
 from forge.runtime.context import Context
 from forge.services.grading.rows import latest_with_result, submissions_of
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 
 def place_of(submission: Submission) -> Place:
@@ -31,7 +31,7 @@ def place_of(submission: Submission) -> Place:
 
 
 def waits_for_room(submission: Submission) -> bool:
-    """Whether a submission is graded again only while its entrant has room
+    """Whether a submission is graded again only while its contestant has room
     under the task's `submissions.max`."""
     if latest_with_result(submission.gradings) is not None:
         return False
@@ -40,7 +40,7 @@ def waits_for_room(submission: Submission) -> bool:
 
 
 async def task_limit(ctx: Context, task: TaskId) -> int | None:
-    found = await entrant_view.task(ctx, task)
+    found = await contestant_view.task(ctx, task)
     return found.definition.submissions.max if found is not None else None
 
 
@@ -64,13 +64,13 @@ async def retry_limits(ctx: Context, submissions: Iterable[Submission]) -> dict[
     waiting = [each for each in submissions if waits_for_room(each)]
     if not waiting:
         return {}
-    entrants = {(each.workspace_id, each.task_id) for each in waiting}
+    contestants = {(each.workspace_id, each.task_id) for each in waiting}
     own: defaultdict[tuple[str, str], list[Submission]] = defaultdict(list)
     for each in await submissions_of(
-        ctx, tuple_(Submission.workspace_id, Submission.task_id).in_(sorted(entrants))
+        ctx, tuple_(Submission.workspace_id, Submission.task_id).in_(sorted(contestants))
     ):
         own[each.workspace_id, each.task_id].append(each)
-    limits = {task: await task_limit(ctx, task) for task in {task for _, task in entrants}}
+    limits = {task: await task_limit(ctx, task) for task in {task for _, task in contestants}}
     return {
         each.id: limit
         for each in waiting
@@ -83,19 +83,20 @@ def without_room(
     submissions: Sequence[Submission], regraded: Collection[str], limit: int
 ) -> frozenset[str]:
     """Which of the `regraded` of a task's `submissions` wait for room and
-    find none, all of an entrant's asking at once."""
-    entrants: defaultdict[str, list[Submission]] = defaultdict(list)
+    find none, all of a contestant's asking at once."""
+    contestants: defaultdict[str, list[Submission]] = defaultdict(list)
     for each in submissions:
-        entrants[each.workspace_id].append(each)
+        contestants[each.workspace_id].append(each)
     refused: set[str] = set()
-    for own in entrants.values():
+    for own in contestants.values():
         asking = [each for each in own if each.id in regraded and waits_for_room(each)]
         refused |= _without_room(own, asking, limit)
     return frozenset(refused)
 
 
 def _without_room(own: Sequence[Submission], asking: Sequence[Submission], limit: int) -> set[str]:
-    """Which of `asking` find no room among one entrant's `own` submissions."""
+    """Which of `asking` find no room among one contestant's `own`
+    submissions."""
     places = {each.number: place_of(each) for each in own}
     admitted = room(places, limit, [each.number for each in asking])
     return {each.id for each in asking if each.number not in admitted}

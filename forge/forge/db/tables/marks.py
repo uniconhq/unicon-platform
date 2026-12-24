@@ -1,7 +1,7 @@
-"""The submissions an entrant has marked for the `marked` leaderboards, one set
-per entrant and task, shared by every leaderboard and by every member of the
-entrant. A mark is the submission's, so it is kept whatever becomes of its
-gradings.
+"""The submissions a contestant has marked for the `marked` leaderboards, one
+set per contestant and task, shared by every leaderboard and by every member of
+the contestant. A mark is the submission's, so it is kept whatever becomes of
+its gradings.
 """
 
 from sqlalchemy import BigInteger, ForeignKey
@@ -18,4 +18,4 @@ class Mark(Base, Timestamped):
         ForeignKey("submissions.id"), primary_key=True
     )
     marked_by: Mapped[int] = mapped_column(BigInteger)
-    """Who marked it, a member of the entrant."""
+    """Who marked it, a member of the contestant."""

@@ -446,7 +446,7 @@ describe('editing the draft’s values', () => {
       ],
       outputs: {
         time_ms: {
-          from: '${{ steps.game.entrant.time_ms }}',
+          from: '${{ steps.game.contestant.time_ms }}',
           title: 'Run time',
           unit: 'ms',
         },
@@ -462,7 +462,7 @@ describe('editing the draft’s values', () => {
       name: 'time_ms',
       title: 'Run time',
       unit: 'ms',
-      from: { kind: 'steps', name: 'game', output: 'entrant.time_ms' },
+      from: { kind: 'steps', name: 'game', output: 'contestant.time_ms' },
     });
   });
 
@@ -484,7 +484,7 @@ describe('editing the draft’s values', () => {
 
 describe('links between steps', () => {
   const steps: Values = {
-    steps: ['entrant', 'judge', 'decide'].map((id) => ({
+    steps: ['contestant', 'judge', 'decide'].map((id) => ({
       id,
       use: 'unicon/exec',
       with: {},
@@ -493,34 +493,34 @@ describe('links between steps', () => {
   };
 
   it('writes a link after the steps, and one the other way makes it both ways', () => {
-    const one = addLink(steps, 'entrant', 'judge');
+    const one = addLink(steps, 'contestant', 'judge');
     expect(Object.keys(one)).toEqual(['steps', 'links', 'outputs']);
-    expect(one.links).toEqual(['entrant -> judge']);
-    expect(addLink(one, 'judge', 'entrant').links).toEqual(['entrant <-> judge']);
-    expect(addLink(one, 'entrant', 'judge').links).toEqual(['entrant -> judge']);
+    expect(one.links).toEqual(['contestant -> judge']);
+    expect(addLink(one, 'judge', 'contestant').links).toEqual(['contestant <-> judge']);
+    expect(addLink(one, 'contestant', 'judge').links).toEqual(['contestant -> judge']);
   });
 
   it('turns a link round, makes it both ways, or removes it, and the last removes links', () => {
-    const one = { ...steps, links: ['entrant -> judge', 'odd'] };
+    const one = { ...steps, links: ['contestant -> judge', 'odd'] };
     expect(
-      setLink(one, 0, { from: 'judge', to: 'entrant', both: false }).links,
-    ).toEqual(['judge -> entrant', 'odd']);
-    expect(setLink(one, 0, { from: 'entrant', to: 'judge', both: true }).links).toEqual(
-      ['entrant <-> judge', 'odd'],
-    );
+      setLink(one, 0, { from: 'judge', to: 'contestant', both: false }).links,
+    ).toEqual(['judge -> contestant', 'odd']);
+    expect(
+      setLink(one, 0, { from: 'contestant', to: 'judge', both: true }).links,
+    ).toEqual(['contestant <-> judge', 'odd']);
     expect(setLink(one, 0, null).links).toEqual(['odd']);
     expect(
-      setLink({ ...steps, links: ['entrant -> judge'] }, 0, null),
+      setLink({ ...steps, links: ['contestant -> judge'] }, 0, null),
     ).not.toHaveProperty('links');
   });
 
   it('renames a step in its links, and removing a step removes its links', () => {
-    const linked = { ...steps, links: ['entrant <-> judge', 'judge -> decide'] };
+    const linked = { ...steps, links: ['contestant <-> judge', 'judge -> decide'] };
     expect(renameStep(linked, 1, 'referee').links).toEqual([
-      'entrant <-> referee',
+      'contestant <-> referee',
       'referee -> decide',
     ]);
-    expect(removeStep(linked, 2).links).toEqual(['entrant <-> judge']);
+    expect(removeStep(linked, 2).links).toEqual(['contestant <-> judge']);
     expect(
       readWorkflow(removeStep(linked, 2)).steps.map((step) => step.linked),
     ).toEqual([true, true]);

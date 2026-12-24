@@ -1,14 +1,16 @@
 import type { MyEntry } from '@/api/schema';
-import type { EntrantMember, EntrantStatus } from '@/api/types';
+import type { ContestantMember, ContestantStatus } from '@/api/types';
 
-/** A contest says "team" only when an entrant may hold more than one person. */
+/** A contest says "team" only when a contestant may hold more than one person.
+ * */
 export function inTeams(sizes: Pick<MyEntry, 'most'>): boolean {
   return sizes.most > 1;
 }
 
-/** `adder` is who added them, as the reader knows them: "an organiser" to an entrant. */
+/** `adder` is who added them, as the reader knows them: "an organiser" to a contestant.
+ * */
 export function wayText(
-  member: Pick<EntrantMember, 'way_kind' | 'way_name'>,
+  member: Pick<ContestantMember, 'way_kind' | 'way_name'>,
   adder: 'an organiser' | 'a manager',
 ): string {
   switch (member.way_kind) {
@@ -40,14 +42,13 @@ export function lockSentence(locks: MyEntry['locks'], locked: boolean): string {
     : 'Until your team first submits, any member may invite others, rename the team or leave it. From that submission, the team is fixed.';
 }
 
-export const STATUS_WORD: Record<EntrantStatus, string> = {
+export const STATUS_WORD: Record<ContestantStatus, string> = {
   pending: 'Waiting for approval',
   approved: 'Approved',
   rejected: 'Rejected',
-  withdrawn: 'Withdrawn',
   removed: 'Removed',
 };
 
-export function memberName(member: Pick<EntrantMember, 'user'>): string {
+export function memberName(member: Pick<ContestantMember, 'user'>): string {
   return member.user?.username ?? 'Deleted account';
 }

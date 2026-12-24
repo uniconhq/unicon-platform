@@ -50,7 +50,7 @@ class QuestionRequest(BaseModel):
 
 
 class CommentRequest(BaseModel):
-    """One message under a question: an entrant's follow-up or an
+    """One message under a question: a contestant's follow-up or an
     organiser's reply. `idempotency_key` is made once for each message, as a
     submit's is, so one sent again is posted once.
     """

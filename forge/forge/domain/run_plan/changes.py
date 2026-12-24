@@ -1,6 +1,6 @@
 from collections.abc import Collection, Mapping, Sequence
 
-from forge.domain.run_plan.models import EntrantEntry, RunPlan, RunStep
+from forge.domain.run_plan.models import ContestantEntry, RunPlan, RunStep
 from forge.domain.run_plan.records import PIPELINES
 
 
@@ -143,8 +143,8 @@ def _sizes(before: RunPlan, after: RunPlan) -> list[str]:
     nothing here.
     """
     found: list[str] = []
-    for name in sorted(set(before.entrant) | set(after.entrant)):
-        was, now = before.entrant.get(name), after.entrant.get(name)
+    for name in sorted(set(before.contestant) | set(after.contestant)):
+        was, now = before.contestant.get(name), after.contestant.get(name)
         if was is None or now is None:
             continue
         count = max(_count(was), _count(now))
@@ -161,13 +161,13 @@ def _sizes(before: RunPlan, after: RunPlan) -> list[str]:
     return found
 
 
-def _count(entry: EntrantEntry) -> int:
+def _count(entry: ContestantEntry) -> int:
     if entry.part_details:
         return len(entry.part_details)
     return 1 if entry.max_size is not None else 0
 
 
-def _part_sizes(entry: EntrantEntry, count: int) -> tuple[int | None, ...]:
+def _part_sizes(entry: ContestantEntry, count: int) -> tuple[int | None, ...]:
     """An entry with no part details gives its one size to every part,
     which is what a reader that knows nothing of parts uses. A shorter list
     of parts is filled out so a save that adds a part can say which one

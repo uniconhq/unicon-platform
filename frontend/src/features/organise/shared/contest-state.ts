@@ -2,7 +2,7 @@ import { formatDateTime, formatShortDuration } from '@/lib/time';
 
 /**
  * Where a contest stands, in one word, as its organisers see it: a draft only
- * they see; live, opened to entrants, whether it has started or not;
+ * they see; live, opened to contestants, whether it has started or not;
  * finished once a live contest's end has passed; or archived.
  */
 export type ContestStanding = 'draft' | 'live' | 'finished' | 'archived';

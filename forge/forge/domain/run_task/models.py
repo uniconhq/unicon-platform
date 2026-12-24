@@ -37,7 +37,7 @@ class Run:
 
 
 @dataclass(frozen=True, slots=True)
-class EntrantInput:
+class ContestantInput:
     """`parts` is none when given once."""
 
     id: str
@@ -76,7 +76,7 @@ class ProgramValue:
 @dataclass(frozen=True, slots=True)
 class RunTask:
     """A task as its save checked it. `ids` is the id of every key it has
-    had. `shared_box` is whether the entrant's code runs in the same box as
+    had. `shared_box` is whether the contestant's code runs in the same box as
     a program given the organiser's manifest.
     """
 
@@ -84,7 +84,7 @@ class RunTask:
     groups: Mapping[str, tuple[str, ...]]
     values: ValuesCheck
     show: ShowTimes
-    entrant: Mapping[str, EntrantInput]
+    contestant: Mapping[str, ContestantInput]
     settings: Mapping[str, object]
     self_reported: Mapping[str, frozenset[str]]
     ids: Mapping[str, str] = field(default_factory=dict)
@@ -95,7 +95,7 @@ class RunTask:
 
     @property
     def columns(self) -> frozenset[str]:
-        """The entrant's inputs given in parts are not among them."""
+        """The contestant's inputs given in parts are not among them."""
         if not self.runs:
             return frozenset()
         return frozenset(
@@ -151,7 +151,7 @@ class RunTask:
                 if sooner and read & set(runs):
                     found.append(
                         f"{of}, shown {shown_when(sooner)}, holds runs {name} reads, so "
-                        f"entrants see those runs before a release shows {name}."
+                        f"contestants see those runs before a release shows {name}."
                     )
         return found
 
@@ -186,7 +186,7 @@ class RunTaskCheck:
 
 
 def self_reported_question(task: RunTask, previous: RunTask | None) -> str | None:
-    """What a save asks before it publishes `task` when a column the entrant
+    """What a save asks before it publishes `task` when a column the contestant
     could set is new, or set through other inputs than under `previous`, the
     live publication's task, or when a value reading such a column is
     new or newly listed in `show`, so it asks once per version that changes
@@ -207,8 +207,8 @@ def self_reported_question(task: RunTask, previous: RunTask | None) -> str | Non
         one = len(fresh) == 1
         return (
             f"{joined(fresh)} {'reads' if one else 'read'} {joined(columns)}, which what "
-            f"the entrant gives as {joined(inputs)} could set, and {'is' if one else 'are'} "
-            f"new or newly shown, so {'it is' if one else 'they are'} self-reported: entrants "
+            f"the contestant gives as {joined(inputs)} could set, and {'is' if one else 'are'} "
+            f"new or newly shown, so {'it is' if one else 'they are'} self-reported: contestants "
             f"could give themselves any result there.{_shared(task)} Confirm the task means it."
         )
     if not moved:
@@ -216,7 +216,7 @@ def self_reported_question(task: RunTask, previous: RunTask | None) -> str | Non
     inputs = sorted({each for name in moved for each in task.self_reported[name]})
     one = len(moved) == 1
     said = (
-        f"What the entrant gives as {joined(inputs)} could set {joined(moved)}, so "
+        f"What the contestant gives as {joined(inputs)} could set {joined(moved)}, so "
         f"{'it is' if one else 'they are'} self-reported"
     )
     if values:
@@ -225,7 +225,7 @@ def self_reported_question(task: RunTask, previous: RunTask | None) -> str | Non
             f"{'it' if one else 'them'}"
         )
     return (
-        f"{said}: entrants could give themselves any result there.{_shared(task)} Confirm the "
+        f"{said}: contestants could give themselves any result there.{_shared(task)} Confirm the "
         "task means it."
     )
 
@@ -234,6 +234,6 @@ def _shared(task: RunTask) -> str:
     if not task.shared_box:
         return ""
     return (
-        " The entrant's code runs in the same box as the organiser's files, so it can read "
+        " The contestant's code runs in the same box as the organiser's files, so it can read "
         "them and change the results."
     )

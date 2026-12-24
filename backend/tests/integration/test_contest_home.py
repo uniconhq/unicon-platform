@@ -37,7 +37,7 @@ async def test_a_signed_in_person_reads_the_home_and_a_released_task(
     body = home.json()
     assert (body["where"], body["state"]) == ({"org": "acme", "contest": "spring"}, "published")
     panel = body["registration"]
-    assert (panel["entrant"], body["organises"], panel["registration_open"]) == (
+    assert (panel["contestant"], body["organises"], panel["registration_open"]) == (
         None,
         False,
         True,
@@ -85,8 +85,8 @@ async def test_an_input_the_task_gives_no_label_reads_as_its_key(
     await sign_in_as(client, world, 7)
     await edit_task(
         client,
-        "  code:\n    entrant:\n      label: Your solution\n",
-        "  code:\n    entrant: {}\n",
+        "  code:\n    contestant:\n      label: Your solution\n",
+        "  code:\n    contestant: {}\n",
     )
     await sign_in_as(client, world, 20)
 
@@ -103,12 +103,12 @@ async def test_the_home_carries_the_callers_registration(
 ) -> None:
     await run_contest(client, visibility="everyone")
     await sign_in_as(client, world, 20)
-    await client.post(f"{CONTEST}/entrants", json={}, headers=ORIGIN)
+    await client.post(f"{CONTEST}/contestants", json={}, headers=ORIGIN)
 
     home = await client.get(f"{CONTEST}/home")
     listed = await client.get("/api/v1/contests")
 
-    assert home.json()["registration"]["entrant"]["status"] == "pending"
+    assert home.json()["registration"]["contestant"]["status"] == "pending"
     assert home.json()["registration"]["refused"]["code"] == "already_registered"
     assert listed.json()[0]["status"] == "pending"
 
@@ -170,7 +170,7 @@ def test_a_task_page_keeps_each_parts_title_and_largest_size() -> None:
     assert shown["max_size"] == 50 * 1024 * 1024
 
 
-async def test_the_entrant_reads_need_a_session(
+async def test_the_contestant_reads_need_a_session(
     client: httpx.AsyncClient, world: FakeAdapters
 ) -> None:
     client.cookies.clear()

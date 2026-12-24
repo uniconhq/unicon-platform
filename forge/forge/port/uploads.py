@@ -1,6 +1,6 @@
 """A file's bytes going into the verified large-file store of their place.
 
-An entrant's bytes go through the proxy directly to the host, which checks
+A contestant's bytes go through the proxy directly to the host, which checks
 that the person may write to the place, hashes the body as it stores it,
 refuses anything that is not the size and digest the address names, and
 records that the object belongs to the place.
@@ -23,7 +23,7 @@ from forge.domain.uploads import Door
 
 @dataclass(frozen=True, slots=True)
 class SubmissionPlace:
-    """Where one entrant's submissions to one task are kept."""
+    """Where one contestant's submissions to one task are kept."""
 
     workspace: WorkspaceId
     task: TaskId

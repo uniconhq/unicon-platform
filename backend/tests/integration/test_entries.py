@@ -11,13 +11,13 @@ import httpx
 import pytest
 from forge.api import entries
 from forge.api.errors import InvalidMark, MarkChanged
-from forge.api.leaderboards import EntrantOwner
+from forge.api.leaderboards import ContestantOwner
 from forge.testing import FakeAdapters
 
 from tests.integration.conftest import ORIGIN, TASK, publish
 
 AT = datetime(2026, 9, 26, 14, 0, tzinfo=UTC)
-ENTRANT = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
+CONTESTANT = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c31")
 ENTER = f"{TASK}/organise/submissions/3/entries"
 QUEUE = f"{TASK}/organise/queue"
 LIMITS = {"at_least": "0", "at_most": "10"}
@@ -42,7 +42,7 @@ async def test_the_route_hands_forge_the_mark_as_text_and_answers_what_was_kept(
 
     answer = await client.post(
         ENTER,
-        params={"entrant": str(ENTRANT)},
+        params={"contestant": str(CONTESTANT)},
         json={"value": "review", "mark": "7.50", "seen": "4"},
         headers=ORIGIN,
     )
@@ -54,7 +54,7 @@ async def test_the_route_hands_forge_the_mark_as_text_and_answers_what_was_kept(
         "by": 7,
         "at": "2026-09-26T14:00:00Z",
     }
-    assert handed == [("acme/spring/sum", EntrantOwner(ENTRANT), 3, "review", "7.50", "4")]
+    assert handed == [("acme/spring/sum", ContestantOwner(CONTESTANT), 3, "review", "7.50", "4")]
 
 
 async def test_a_mark_forge_refuses_is_invalid_mark_with_its_words(
@@ -67,7 +67,7 @@ async def test_a_mark_forge_refuses_is_invalid_mark_with_its_words(
 
     answer = await client.post(
         ENTER,
-        params={"entrant": str(ENTRANT)},
+        params={"contestant": str(CONTESTANT)},
         json={"value": "review", "mark": "11", "seen": None},
         headers=ORIGIN,
     )
@@ -86,7 +86,7 @@ async def test_a_mark_changed_since_the_page_was_read_answers_with_what_it_is_no
 
     answer = await client.post(
         ENTER,
-        params={"entrant": str(ENTRANT)},
+        params={"contestant": str(CONTESTANT)},
         json={"value": "review", "mark": "5", "seen": None},
         headers=ORIGIN,
     )
@@ -122,7 +122,9 @@ async def test_a_null_or_empty_mark_clears_it(
     if sent is not None:
         body["mark"] = sent
 
-    answer = await client.post(ENTER, params={"entrant": str(ENTRANT)}, json=body, headers=ORIGIN)
+    answer = await client.post(
+        ENTER, params={"contestant": str(CONTESTANT)}, json=body, headers=ORIGIN
+    )
 
     assert answer.status_code == 200, answer.text
     assert answer.json()["mark"] is None
@@ -138,7 +140,7 @@ async def test_a_mark_sent_as_a_number_or_too_long_is_not_read(
         {"value": "review", "mark": "5"},
     ):
         answer = await client.post(
-            ENTER, params={"entrant": str(ENTRANT)}, json=body, headers=ORIGIN
+            ENTER, params={"contestant": str(CONTESTANT)}, json=body, headers=ORIGIN
         )
         assert answer.status_code == 422
 
@@ -150,7 +152,7 @@ async def test_a_value_with_no_entered_block_takes_no_mark(
 
     answer = await client.post(
         ENTER,
-        params={"entrant": str(ENTRANT)},
+        params={"contestant": str(CONTESTANT)},
         json={"value": "review", "mark": "5", "seen": None},
         headers=ORIGIN,
     )
@@ -161,17 +163,17 @@ async def test_a_value_with_no_entered_block_takes_no_mark(
     )
 
 
-async def test_the_queue_hands_forge_the_task_and_answers_each_entrants_counted_submissions(
+async def test_the_queue_hands_forge_the_task_and_answers_each_contestants_counted_submissions(
     client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handed: list[str] = []
 
-    async def queue(organiser: Any, task: str) -> tuple[entries.QueuedEntrant, ...]:
+    async def queue(organiser: Any, task: str) -> tuple[entries.QueuedContestant, ...]:
         handed.append(task)
         counted = (("gradebook", "review"), ("main", "review"))
         return (
-            entries.QueuedEntrant(
-                EntrantOwner(ENTRANT),
+            entries.QueuedContestant(
+                ContestantOwner(CONTESTANT),
                 "alice",
                 AT,
                 (
@@ -188,7 +190,7 @@ async def test_the_queue_hands_forge_the_task_and_answers_each_entrants_counted_
     assert answer.status_code == 200
     assert answer.json() == [
         {
-            "entrant": {"id": str(ENTRANT), "name": "alice"},
+            "contestant": {"id": str(CONTESTANT), "name": "alice"},
             "closed_at": "2026-09-26T14:00:00Z",
             "submissions": [
                 {

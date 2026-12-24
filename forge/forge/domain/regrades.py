@@ -3,7 +3,7 @@
 Each submission's latest attempt is set beside the result that counted for
 it when the regrade began. `failed` is no result yet, its latest attempt a
 system error or cancelled; `over_limit` ended without being graded since
-its entrant had no room left under `submissions.max`.
+its contestant had no room left under `submissions.max`.
 
 A changed value has no direction: up and down are a row's place on a
 leaderboard, which the leaderboard's sort says.

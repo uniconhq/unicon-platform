@@ -36,14 +36,14 @@ function TaskCell({ path, entry }: { path: ContestPath; entry: FeedEntry }) {
 /**
  * While a latest attempt is graded, after it failed or once it was
  * cancelled, the submission keeps the result of its latest earlier attempt
- * that finished with one, on the leaderboards and for its entrant.
+ * that finished with one, on the leaderboards and for its contestant.
  */
 function standsLine(grading: Grading): string | null {
   if (grading.last_good === null) return null;
   const earlier = `attempt ${String(grading.last_good)}'s result`;
   return grading.status === 'cancelled'
-    ? `The entrant and the leaderboards keep ${earlier}.`
-    : `The entrant and the leaderboards see ${earlier} until a newer attempt finishes with one.`;
+    ? `The contestant and the leaderboards keep ${earlier}.`
+    : `The contestant and the leaderboards see ${earlier} until a newer attempt finishes with one.`;
 }
 
 function StatusCell({ entry }: { entry: FeedEntry }) {
@@ -54,13 +54,13 @@ function StatusCell({ entry }: { entry: FeedEntry }) {
       <span>{STATUS[grading.status]}</span>
       {grading.status === 'over_limit' && (
         <BodyText tone="secondary">
-          {overLimitSentence('the entrant', grading.limit)}
+          {overLimitSentence('the contestant', grading.limit)}
         </BodyText>
       )}
       {grading.error !== null && <BodyText tone="secondary">{grading.error}</BodyText>}
       {grading.cancel_reason !== null && (
         <BodyText tone="secondary">
-          Told the entrant: &ldquo;{grading.cancel_reason}&rdquo;
+          Told the contestant: &ldquo;{grading.cancel_reason}&rdquo;
         </BodyText>
       )}
       {stands !== null && <BodyText tone="secondary">{stands}</BodyText>}

@@ -1,20 +1,20 @@
 """What each reader sees of a task's result, and when: the one function every
 path that serves one reads (`shown`), so there is one place to get it wrong.
 
-An entrant sees what `show` lists under a moment that has come. The moments
+A contestant sees what `show` lists under a moment that has come. The moments
 are separate: a release before the deadline shows `always` and
 `after_release`, and `after_deadline`'s list waits for the deadline.
 Anything not named is never shown.
 
-Until the deadline, a release, or a hidden run's results shown, an entrant
+Until the deadline, a release, or a hidden run's results shown, a contestant
 reads the row's shown runs alone, as if no other run were graded. A fault on
 a hidden run alone is not told then: with nothing they read waiting, their
 submission reads as graded. A value a save moved to `always` that reads a
 run this grading's plan did not show is missing until then, not worked out
 with that run as never run.
 
-A text is a reference to a stored output, which may be another entrant's of
-the same org, and whose id says when it was made. So an entrant is never
+A text is a reference to a stored output, which may be another contestant's of
+the same org, and whose id says when it was made. So a contestant is never
 sent one (`bare`): a text is read by where it is shown and its name
 (`TextAt`), which the server turns into the output (`addresses`).
 """
@@ -41,7 +41,7 @@ from forge.domain.types import Type
 
 
 class TextAt(NamedTuple):
-    """Where an entrant is shown a text: its run's group and place are both
+    """Where a contestant is shown a text: its run's group and place are both
     none for the steps done once."""
 
     group: str | None
@@ -169,7 +169,7 @@ def shown(
     `groups_of`; `early` gives the grading from
     its shown runs alone, called only before the deadline and the release;
     `hidden` the runs the grading's plan did not show. Texts are as stored:
-    `bare` takes them out for an entrant.
+    `bare` takes them out for a contestant.
     """
     words = _Words(meanings or {}, colours or {}, value_colours or {})
     given = settings or {}
@@ -303,7 +303,7 @@ def texts(runs: Sequence[Mapping[str, Any]], once: Mapping[str, Any]) -> set[tup
 def addresses(
     runs: Sequence[Mapping[str, Any]], once: Mapping[str, Any]
 ) -> dict[TextAt, tuple[str, str]]:
-    """Every text an entrant may read, by where it is shown."""
+    """Every text a contestant may read, by where it is shown."""
     found: dict[TextAt, tuple[str, str]] = {}
 
     def add(at: TextAt, each: object) -> None:
@@ -323,7 +323,7 @@ def addresses(
 def bare(
     runs: Sequence[Mapping[str, Any]], once: Mapping[str, Any]
 ) -> tuple[tuple[dict[str, Any], ...], dict[str, Any]]:
-    """`runs` and `once` as an entrant is sent them: each text with no
+    """`runs` and `once` as a contestant is sent them: each text with no
     output or name."""
     plain = tuple(
         {**run, **({"texts": {name: {} for name in run["texts"]}} if run.get("texts") else {})}

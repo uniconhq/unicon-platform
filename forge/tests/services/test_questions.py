@@ -12,12 +12,12 @@ import pytest
 
 from forge.domain.errors import Forbidden, InvalidIdempotencyKey, NotApproved, NotFound, Unavailable
 from forge.domain.identity import PLATFORM, AsUser
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, Scope
 from forge.domain.sessions import Session
 from forge.domain.threads import ThreadKind
 from forge.runtime.setup import Setup
-from forge.services import announcements, entrants, questions, release
+from forge.services import announcements, contestants, questions, release
 from tests.services.conftest import (
     SPRING,
     Acme,
@@ -44,7 +44,7 @@ async def _ask(setup: Setup, entered: Entered, title: str = "Input size?") -> in
     return asked.number
 
 
-async def test_an_entrant_asks_from_their_own_workspace_and_reads_it_back(
+async def test_a_contestant_asks_from_their_own_workspace_and_reads_it_back(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
@@ -60,7 +60,7 @@ async def test_an_entrant_asks_from_their_own_workspace_and_reads_it_back(
     )
     assert (mine.contest.path, mine.asker, mine.answered, mine.closed) == (
         "acme/spring",
-        segment(entered.entrant),
+        segment(entered.contestant),
         False,
         False,
     )
@@ -71,15 +71,15 @@ async def test_an_entrant_asks_from_their_own_workspace_and_reads_it_back(
     assert len(acme.fake.calls_to("open_workspace")) == 1
 
 
-async def test_another_entrant_never_sees_a_question(
+async def test_another_contestant_never_sees_a_question(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
     acme.fake.add_user(50, "carol")
     carol = await signed_in(setup, acme.fake, 50)
-    theirs = await entrants.register(setup, await release.seen(setup, carol, SPRING))
+    theirs = await contestants.register(setup, await release.seen(setup, carol, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, theirs.id)
+    await contestants.approve(setup, manager, SPRING, theirs.id)
 
     assert await questions.mine(setup, await release.seen(setup, carol, SPRING)) == ()
     with pytest.raises(NotFound):
@@ -104,7 +104,7 @@ async def test_a_reply_leaves_it_open_and_marking_closes_it_once(
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         body="Up to 10^5.",
         idempotency_key=KEY,
@@ -115,14 +115,14 @@ async def test_a_reply_leaves_it_open_and_marking_closes_it_once(
     ]
     assert len(await questions.inbox(setup, ada, "acme")) == 1
 
-    marked = await questions.mark(setup, acme.ada, SPRING, segment(entered.entrant), number)
-    again = await questions.mark(setup, acme.ada, SPRING, segment(entered.entrant), number)
+    marked = await questions.mark(setup, acme.ada, SPRING, segment(entered.contestant), number)
+    again = await questions.mark(setup, acme.ada, SPRING, segment(entered.contestant), number)
     assert (marked.answered, marked.closed) == (True, True)
     assert again == marked
     assert len(acme.fake.calls_to("mark_answered")) == 1
     assert await questions.inbox(setup, ada, "acme") == ()
 
-    unmarked = await questions.unmark(setup, acme.ada, SPRING, segment(entered.entrant), number)
+    unmarked = await questions.unmark(setup, acme.ada, SPRING, segment(entered.contestant), number)
     assert (unmarked.answered, unmarked.closed) == (False, False)
     assert len(await questions.inbox(setup, ada, "acme")) == 1
 
@@ -136,8 +136,8 @@ async def test_marking_needs_no_reply_and_a_manager(
     observer = await organiser(setup, acme.fake, 50, Scope("acme", "spring"), Role.OBSERVER)
 
     with pytest.raises(Forbidden):
-        await questions.mark(setup, observer, SPRING, segment(entered.entrant), number)
-    marked = await questions.mark(setup, acme.ada, SPRING, segment(entered.entrant), number)
+        await questions.mark(setup, observer, SPRING, segment(entered.contestant), number)
+    marked = await questions.mark(setup, acme.ada, SPRING, segment(entered.contestant), number)
 
     assert (marked.answered, marked.messages) == (True, ())
     assert len(await questions.of_contest(setup, observer, SPRING)) == 1
@@ -148,9 +148,15 @@ async def test_a_follow_up_on_an_answered_question_opens_it_again(
 ) -> None:
     number = await _ask(setup, entered)
     await questions.reply(
-        setup, acme.ada, SPRING, segment(entered.entrant), number, body="Yes.", idempotency_key=KEY
+        setup,
+        acme.ada,
+        SPRING,
+        segment(entered.contestant),
+        number,
+        body="Yes.",
+        idempotency_key=KEY,
     )
-    await questions.mark(setup, acme.ada, SPRING, segment(entered.entrant), number)
+    await questions.mark(setup, acme.ada, SPRING, segment(entered.contestant), number)
 
     followed = await questions.follow_up(
         setup,
@@ -178,7 +184,7 @@ async def test_an_answer_made_public_points_at_the_question_which_stays_private(
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         title="On n",
         body="n is at most 10^5.",
@@ -187,7 +193,7 @@ async def test_an_answer_made_public_points_at_the_question_which_stays_private(
     posted = public.announcement
     assert (posted.where.path, posted.answers_question) == ("acme/spring/sum", True)
     assert posted.answers is not None and (posted.answers.asker, posted.answers.number) == (
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
     )
     [read] = await announcements.task(
@@ -197,7 +203,7 @@ async def test_an_answer_made_public_points_at_the_question_which_stays_private(
     assert len(await questions.mine(setup, await release.seen(setup, entered.session, SPRING))) == 1
 
 
-async def test_a_public_answer_about_a_withdrawn_task_goes_on_the_contest_where_entrants_read_it(
+async def test_a_public_answer_about_a_withdrawn_task_goes_on_the_contest_where_contestants_read_it(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
@@ -210,7 +216,7 @@ async def test_a_public_answer_about_a_withdrawn_task_goes_on_the_contest_where_
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         title="On sum",
         body="sum was withdrawn: its tests were wrong.",
@@ -233,7 +239,7 @@ async def test_a_public_answer_leaves_a_message_naming_it_and_marks_the_question
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         title="On n",
         body="n is at most 10^5.",
@@ -246,7 +252,7 @@ async def test_a_public_answer_leaves_a_message_naming_it_and_marks_the_question
         at=mine.messages[0].at,
         announcement=questions.AnnouncementLink("sum", public.announcement.number, "On n"),
     )
-    # The asker's entrant reads it with the question; the organisers too.
+    # The asker's contestant reads it with the question; the organisers too.
     assert mine.messages == (said,)
     assert (mine.answered, mine.closed) == (True, True)
     assert public.question.messages == (said,)
@@ -255,7 +261,7 @@ async def test_a_public_answer_leaves_a_message_naming_it_and_marks_the_question
     # The message is on the question, in the asker's desk, posted as the
     # organiser who answered; the announcement is the only public part.
     [comment] = acme.fake.calls_to("comment")
-    workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(entered.entrant))
+    workspace = acme.fake.workspaces.workspace_of(SPRING, ContestantOwner(entered.contestant))
     assert comment.arguments["thread"] == acme.fake.threads.thread_of(workspace, number)
     assert comment.identity == acme.ada.identity
 
@@ -269,7 +275,7 @@ async def test_a_public_answer_may_leave_the_question_open(
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         title="On n",
         body="n is at most 10^5.",
@@ -287,7 +293,7 @@ async def test_a_public_answer_that_failed_part_way_is_finished_on_retry_not_pos
     setup: Setup, acme: Acme, entered: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     number = await _ask(setup, entered)
-    asker = segment(entered.entrant)
+    asker = segment(entered.contestant)
 
     async def down(*_: object, **__: object) -> None:
         raise Unavailable("The git host did not answer.")
@@ -328,7 +334,7 @@ async def test_a_public_answer_sent_twice_at_once_or_again_after_posts_one_annou
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
-    asker = segment(entered.entrant)
+    asker = segment(entered.contestant)
 
     async def send() -> questions.PublicAnswer:
         return await questions.answer_publicly(
@@ -356,7 +362,7 @@ async def test_a_link_the_asker_writes_into_their_own_message_is_not_trusted(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
-    workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(entered.entrant))
+    workspace = acme.fake.workspaces.workspace_of(SPRING, ContestantOwner(entered.contestant))
     thread = acme.fake.threads.thread_of(workspace, number)
     [asked] = acme.fake.calls_to("post_thread")
     await acme.fake.threads.comment(
@@ -374,7 +380,7 @@ async def test_a_public_answers_message_edited_at_the_git_host_still_links_with_
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
-    workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(entered.entrant))
+    workspace = acme.fake.workspaces.workspace_of(SPRING, ContestantOwner(entered.contestant))
     thread = acme.fake.threads.thread_of(workspace, number)
     await acme.fake.threads.comment(
         acme.ada.identity,
@@ -389,7 +395,7 @@ async def test_a_public_answers_message_edited_at_the_git_host_still_links_with_
     ]
 
 
-async def test_only_an_approved_entrant_asks_and_only_about_a_released_task(
+async def test_only_an_approved_contestant_asks_and_only_about_a_released_task(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await make_task(setup, acme, "hidden")
@@ -432,7 +438,7 @@ async def test_the_asker_only_reads_their_desk_so_the_label_is_not_theirs_to_cha
 ) -> None:
     number = await _ask(setup, entered)
     [asked] = acme.fake.calls_to("post_thread")
-    workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(entered.entrant))
+    workspace = acme.fake.workspaces.workspace_of(SPRING, ContestantOwner(entered.contestant))
     thread = acme.fake.threads.thread_of(workspace, number)
 
     with pytest.raises(Forbidden):
@@ -443,7 +449,7 @@ async def test_a_task_the_asker_writes_into_their_question_at_the_git_host_is_no
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     number = await _ask(setup, entered)
-    workspace = acme.fake.workspaces.workspace_of(SPRING, EntrantOwner(entered.entrant))
+    workspace = acme.fake.workspaces.workspace_of(SPRING, ContestantOwner(entered.contestant))
     thread = acme.fake.threads.thread_of(workspace, number)
     acme.fake.state.threads[thread] = replace(
         acme.fake.state.threads[thread],
@@ -455,7 +461,7 @@ async def test_a_task_the_asker_writes_into_their_question_at_the_git_host_is_no
         setup,
         acme.ada,
         SPRING,
-        segment(entered.entrant),
+        segment(entered.contestant),
         number,
         title="Sizes",
         body="n is at most 10.",
@@ -531,7 +537,7 @@ async def test_a_follow_up_sent_again_after_its_answer_was_lost_is_posted_once(
     setup: Setup, acme: Acme, entered: Entered, lost: Callable[[str], None]
 ) -> None:
     number = await _ask(setup, entered)
-    asker = segment(entered.entrant)
+    asker = segment(entered.contestant)
     await questions.mark(setup, acme.ada, SPRING, asker, number)
 
     async def send() -> questions.Question:
@@ -559,7 +565,7 @@ async def test_a_reply_that_marks_sent_again_after_a_lost_answer_is_posted_once_
     setup: Setup, acme: Acme, entered: Entered, lost: Callable[[str], None], call: str
 ) -> None:
     number = await _ask(setup, entered)
-    asker = segment(entered.entrant)
+    asker = segment(entered.contestant)
 
     async def send() -> questions.Question:
         return await questions.reply(

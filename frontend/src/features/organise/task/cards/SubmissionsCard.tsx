@@ -23,7 +23,7 @@ export function SubmissionsCard({
     <BuildCard
       id="submissions"
       title="Submissions"
-      line="How many times each entrant may submit, and how often."
+      line="How many times each contestant may submit, and how often."
     >
       <div className={classes.grid}>
         <FieldBox name="max">

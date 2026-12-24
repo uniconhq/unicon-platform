@@ -1,9 +1,9 @@
 """The people who enter a contest together, and what they and organisers do.
 
-An entrant is one row, with a member row for each time someone was in it.
+A contestant is one row, with a member row for each time someone was in it.
 """
 
-from forge.services.entrants.entrant_actions import (
+from forge.services.contestants.contestant_actions import (
     invite,
     leave,
     mine,
@@ -11,15 +11,15 @@ from forge.services.entrants.entrant_actions import (
     rename,
     withdraw_invite,
 )
-from forge.services.entrants.joining import (
+from forge.services.contestants.joining import (
     forget_person,
     take_place,
 )
-from forge.services.entrants.organiser_actions import (
+from forge.services.contestants.organiser_actions import (
     approve,
     delete,
     extend,
-    list_entrants,
+    list_contestants,
     move_member,
     organise_rename,
     reject,
@@ -27,10 +27,10 @@ from forge.services.entrants.organiser_actions import (
     remove_member,
     reopen,
 )
-from forge.services.entrants.queries import (
+from forge.services.contestants.queries import (
     approved_contests,
+    contestant_ids,
     display_names,
-    entrant_ids,
     everyone_in,
     hold_for_reading,
     membership,
@@ -40,8 +40,14 @@ from forge.services.entrants.queries import (
     username_of,
     workspaces_of,
 )
-from forge.services.entrants.records import NO_SUCH_ENTRANT, Entered, Entrant, EntryMay, Mine
-from forge.services.entrants.views import panel
+from forge.services.contestants.records import (
+    NO_SUCH_CONTESTANT,
+    Contestant,
+    Entered,
+    EntryMay,
+    Mine,
+)
+from forge.services.contestants.views import panel
 from forge.services.member_lookup import (
     member_ids,
     of_person,

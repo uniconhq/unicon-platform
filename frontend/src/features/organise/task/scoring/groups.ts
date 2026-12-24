@@ -19,7 +19,7 @@ export type ScoreGroup = {
 export type RunRow = {
   id: string;
   title: string;
-  /** Each input the run gives, an entrant's by its part's number. */
+  /** Each input the run gives, a contestant's by its part's number. */
   cells: Record<string, string>;
 };
 

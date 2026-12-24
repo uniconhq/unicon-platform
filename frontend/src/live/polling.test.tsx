@@ -2,7 +2,13 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { focusManager } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CONTEST_API, grading, submission, TASK_API, taskPage } from '@/test/entrant';
+import {
+  CONTEST_API,
+  grading,
+  submission,
+  TASK_API,
+  taskPage,
+} from '@/test/contestant';
 import { dropStream, fakeLiveStream, openStream, realLiveStream } from '@/test/live';
 import { taskList } from '@/test/organiser';
 import { renderApp } from '@/test/render';
@@ -17,7 +23,7 @@ const finished = submission(1, grading({ status: 'graded' }));
 const entry = {
   task: 'sum',
   label: 'B',
-  by: { entrant: 'e-ada', entrant_name: 'ada', user_id: 11, username: 'ada' },
+  by: { contestant: 'e-ada', contestant_name: 'ada', user_id: 11, username: 'ada' },
   grading: {
     id: 'g1',
     submission_number: 1,
@@ -127,7 +133,7 @@ afterEach(() => {
 
 const PAGES = [
   {
-    page: 'an entrant’s submissions',
+    page: 'a contestant’s submissions',
     at: '/contests/acme/spring/tasks/sum?submission=1',
     reads: [`${CONTEST}/tasks/sum/submissions`, `${CONTEST}/tasks/sum/submissions/1`],
   },

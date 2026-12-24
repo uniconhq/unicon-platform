@@ -1,5 +1,5 @@
 """The rules on who holds a role: who lists and changes holders, a scope
-always keeping an admin, and nobody both an organiser and an entrant of one
+always keeping an admin, and nobody both an organiser and a contestant of one
 contest.
 """
 
@@ -9,8 +9,8 @@ import logging
 import pytest
 
 from forge.adapters.fakes import FakeAdapters
-from forge.db.tables import Entrant, EntrantMember
-from forge.domain.errors import EntrantConflict, Forbidden, NotFound, SoleAdmin
+from forge.db.tables import Contestant, ContestantMember
+from forge.domain.errors import ContestantConflict, Forbidden, NotFound, SoleAdmin
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, OrgId
 from forge.domain.names import ScopeNames
@@ -58,13 +58,13 @@ async def _organiser(
 
 
 async def _register(ctx: Context, user_id: int, contest: str, status: str) -> None:
-    """The user alone in an entrant of the contest with `status`."""
-    entrant = Entrant(contest_id=contest, status=status, registered_at=ctx.now)
-    ctx.db.add(entrant)
+    """The user alone in a contestant of the contest with `status`."""
+    contestant = Contestant(contest_id=contest, status=status, registered_at=ctx.now)
+    ctx.db.add(contestant)
     await ctx.db.flush()
     ctx.db.add(
-        EntrantMember(
-            entrant_id=entrant.id,
+        ContestantMember(
+            contestant_id=contestant.id,
             contest_id=contest,
             user_id=user_id,
             status="member",
@@ -428,7 +428,7 @@ async def test_a_hand_over_the_other_way_round_is_refused(ctx: Context, acme: Fa
 
 @pytest.mark.parametrize("status", ["pending", "approved"])
 @pytest.mark.parametrize("scope", [SPRING, SUM, ACME])
-async def test_an_entrant_is_given_no_role_in_their_contest_or_its_org(
+async def test_a_contestant_is_given_no_role_in_their_contest_or_its_org(
     ctx: Context, acme: FakeAdapters, scope: Scope, status: str
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
@@ -436,15 +436,15 @@ async def test_an_entrant_is_given_no_role_in_their_contest_or_its_org(
     organiser = await _organiser(ctx, acme, 7, scope)
     acme.reset_calls()
 
-    with pytest.raises(EntrantConflict) as refused:
+    with pytest.raises(ContestantConflict) as refused:
         await roles.grant(ctx, organiser, scope, "bob", Role.OBSERVER)
 
-    assert refused.value.code == "entrant_conflict"
+    assert refused.value.code == "contestant_conflict"
     assert refused.value.extra["contests"] == ["acme/spring"]
     assert _writes(acme) == []
 
 
-async def test_an_entrant_moving_roles_is_refused_before_either_write(
+async def test_a_contestant_moving_roles_is_refused_before_either_write(
     ctx: Context, acme: FakeAdapters
 ) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
@@ -453,13 +453,13 @@ async def test_an_entrant_moving_roles_is_refused_before_either_write(
     organiser = await _organiser(ctx, acme, 7, SPRING)
     acme.reset_calls()
 
-    with pytest.raises(EntrantConflict):
+    with pytest.raises(ContestantConflict):
         await roles.grant(ctx, organiser, SPRING, "bob", Role.MANAGER)
 
     assert _writes(acme) == []
 
 
-@pytest.mark.parametrize("status", ["rejected", "withdrawn", "removed"])
+@pytest.mark.parametrize("status", ["rejected", "removed"])
 async def test_someone_no_longer_registered_may_be_given_a_role(
     ctx: Context, acme: FakeAdapters, status: str
 ) -> None:
@@ -472,7 +472,7 @@ async def test_someone_no_longer_registered_may_be_given_a_role(
     assert _held(acme, 8) == {RoleGrant(SPRING, Role.OBSERVER)}
 
 
-async def test_an_entrant_elsewhere_may_be_given_a_role(ctx: Context, acme: FakeAdapters) -> None:
+async def test_a_contestant_elsewhere_may_be_given_a_role(ctx: Context, acme: FakeAdapters) -> None:
     await acme.orgs.grant_role(7, ACME, Role.ADMIN)
     await _register(ctx, 8, "acme/autumn", "approved")
     await _register(ctx, 8, "acme_x/spring", "approved")
@@ -480,7 +480,7 @@ async def test_an_entrant_elsewhere_may_be_given_a_role(ctx: Context, acme: Fake
     organiser = await _organiser(ctx, acme, 7, SPRING)
 
     await roles.grant(ctx, organiser, SPRING, "bob", Role.OBSERVER)
-    with pytest.raises(EntrantConflict) as refused:
+    with pytest.raises(ContestantConflict) as refused:
         await roles.grant(ctx, organiser, ACME, "bob", Role.OBSERVER)
 
     assert refused.value.extra["contests"] == ["acme/autumn"]

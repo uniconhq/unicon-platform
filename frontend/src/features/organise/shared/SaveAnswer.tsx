@@ -57,7 +57,7 @@ export function Notes({ label, notes }: { label: string; notes: string[] }) {
 const PARTS = [
   ['runs_again', 'Runs again'],
   ['scores', 'Scores'],
-  ['reading', 'What entrants read'],
+  ['reading', 'What contestants read'],
 ] as const;
 
 /**
@@ -124,7 +124,7 @@ export function Question({
         </>
       )}
       <Notes
-        label="Entrants have already seen this"
+        label="Contestants have already seen this"
         notes={stringsOf(error, 'hiding')}
       />
       <Group gap="xs">
@@ -144,7 +144,7 @@ export function Question({
       </Group>
       {onKeepAsDraft !== undefined && (
         <BodyText tone="secondary">
-          A draft keeps the change without publishing it: entrants see no difference
+          A draft keeps the change without publishing it: contestants see no difference
           until it is published.
         </BodyText>
       )}

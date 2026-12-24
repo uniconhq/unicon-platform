@@ -3,7 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import type { Marks } from '@/api/schema';
-import { gradedSamples, grading, submission, TASK_API, taskPage } from '@/test/entrant';
+import {
+  gradedSamples,
+  grading,
+  submission,
+  TASK_API,
+  taskPage,
+} from '@/test/contestant';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
 import { passTime, withFakeTimers } from '@/test/timers';
@@ -17,7 +23,7 @@ const listed = [
 ];
 
 /**
- * The marks routes over the one set of marks the entrant has, refusing a mark past `most`
+ * The marks routes over the one set of marks the contestant has, refusing a mark past `most`
  * with its limit, and any change once `frozen`, as the server does.
  */
 function marksHeld(start: Partial<Marks> = {}) {
@@ -54,7 +60,7 @@ function marksHeld(start: Partial<Marks> = {}) {
   ];
 }
 
-describe("an entrant's marks", () => {
+describe("a contestant's marks", () => {
   it('marks up to the most the task counts, a grading one alike, and refuses one more', async () => {
     server.use(signedIn, ...marksHeld());
     const user = userEvent.setup();

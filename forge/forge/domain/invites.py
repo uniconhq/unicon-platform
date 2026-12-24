@@ -1,7 +1,7 @@
 """An invite: an organiser asking one person, by their username or by an
-email address, into a contest or an organiser's role, or a member of an entrant
-asking someone into it. An address matches only the addresses the git host has
-confirmed for an account, so an address nobody confirmed never matches.
+email address, into a contest or an organiser's role, or a member of a
+contestant asking someone into it. An address matches only the addresses the git
+host has confirmed for an account, so an address nobody confirmed never matches.
 """
 
 import hashlib
@@ -26,11 +26,11 @@ ADDRESS = re.compile(
 
 
 class Grant(StrEnum):
-    """What an invite gives once accepted. An entrant place registers the
-    person or puts them in the entrant it names, and lets them in by the
+    """What an invite gives once accepted. A contestant place registers the
+    person or puts them in the contestant it names, and lets them in by the
     contest's invite way."""
 
-    ENTRANT = "entrant"
+    CONTESTANT = "contestant"
     MEMBER = "member"
     ADMIN = "admin"
     MANAGER = "manager"
@@ -38,7 +38,7 @@ class Grant(StrEnum):
 
     @property
     def role(self) -> Role | None:
-        return None if self in (Grant.ENTRANT, Grant.MEMBER) else Role(self.value)
+        return None if self in (Grant.CONTESTANT, Grant.MEMBER) else Role(self.value)
 
 
 class InviteStatus(StrEnum):

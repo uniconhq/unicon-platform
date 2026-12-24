@@ -75,7 +75,7 @@ class Context:
         """Start `work` once this unit of work has committed, on a unit of
         work of its own, and answer without waiting for it: for work the
         person who asked does not wait on, and that something else finishes
-        when it never runs, such as making entrants' places to submit
+        when it never runs, such as making contestants' places to submit
         before their first upload, which that upload makes itself when it
         finds one missing. Nothing starts when the unit of work rolls back.
         Work that fails is logged, and a process that stops cuts short what

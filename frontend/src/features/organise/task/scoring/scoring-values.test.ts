@@ -89,10 +89,10 @@ describe('an exec value and weights', () => {
 const CHECKED_TASK = `name: Sum
 workflow: unicon/checked@v1
 inputs:
-  code: {entrant: {label: Solution}}
-  n: {entrant: {label: N}}
-  strict: {entrant: {label: Strict}}
-  mode: {entrant: {label: Mode}}
+  code: {contestant: {label: Solution}}
+  n: {contestant: {label: N}}
+  strict: {contestant: {label: Strict}}
+  mode: {contestant: {label: Mode}}
 checks:
   - submit: {code: solutions/ok.py, n: 5, strict: true, mode: "7"}
     expect: {score: 1}
@@ -309,7 +309,7 @@ describe('what the server said of a group or a value', () => {
 const TYPED_TASK = `name: Typed
 workflow: unicon/checked@v1
 inputs:
-  code: {entrant: {label: Solution}}
+  code: {contestant: {label: Solution}}
 runs:
   - {seed: 1, name: "1"}
   - {seed: 2, name: x}
@@ -372,11 +372,11 @@ describe('a write of picks, weights and what a check expects', () => {
   });
 });
 
-it('writes a group’s pick by an entrant’s part as its number', () => {
+it('writes a group’s pick by a contestant’s part as its number', () => {
   const doc = open(`name: Tour
 workflow: unicon/tour@v1
 inputs:
-  route: {entrant: {parts: [{}, {}]}}
+  route: {contestant: {parts: [{}, {}]}}
 runs:
   - {route: 1}
   - {route: 2}

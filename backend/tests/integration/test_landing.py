@@ -1,5 +1,5 @@
 """The routes a visitor with no session calls, and every other route of the
-entrant's and the organiser's path refusing a request with no session.
+contestant's and the organiser's path refusing a request with no session.
 """
 
 import httpx
@@ -85,9 +85,9 @@ async def test_every_other_route_refuses_a_request_with_no_session(
         await client.get("/api/v1/contests"),
         await client.get(f"{CONTEST}/home"),
         await client.get(f"{TASK}/page"),
-        await client.get(f"{CONTEST}/entrants/mine"),
-        await client.post(f"{CONTEST}/entrants", json={}, headers=ORIGIN),
-        await client.get(f"{CONTEST}/organise/entrants"),
+        await client.get(f"{CONTEST}/contestants/mine"),
+        await client.post(f"{CONTEST}/contestants", json={}, headers=ORIGIN),
+        await client.get(f"{CONTEST}/organise/contestants"),
         await client.get(f"{ORG}/contests"),
     ]
 

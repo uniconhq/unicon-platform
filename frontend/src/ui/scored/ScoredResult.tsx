@@ -22,11 +22,13 @@ export type TextAsk = {
   group: string | null;
   place: number | null;
   name: string;
-  /** The stored output, which organisers read a text by. An entrant is not told it. */
+  /** The stored output, which organisers read a text by. A contestant is not told it.
+   * */
   output?: string | null;
 };
 
-/** What a result view reads: an entrant's result, or the one organisers read with everything filled in. */
+/** What a result view reads: a contestant's result, or the one organisers read with
+ * everything filled in. */
 type ShownResult = GradingResult | OrganisedResult;
 
 const SHOWN_AT: Record<NonNullable<RunValue['show']>, string> = {

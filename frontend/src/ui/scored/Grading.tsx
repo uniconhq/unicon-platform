@@ -7,7 +7,7 @@ import type { ReadFiles } from './ShownInputs';
 import { DELAYED_SENTENCE, cancelReason, overLimitSentence } from './scored-text';
 
 /**
- * What the grading holds for the entrant. A grading the organisers cancelled
+ * What the grading holds for the contestant. A grading the organisers cancelled
  * says the submission no longer counts against the task's limit: a cancel
  * with a sentence is the one the server leaves out of the limit, so one
  * without (made before cancels carried one) says nothing about the limit.
@@ -68,7 +68,7 @@ export function Grading({
     <>
       <Group gap={8}>
         <StatusBadge status={grading.status} />
-        {/* Entrants' pages speak of a submission, not of its gradings' attempts. */}
+        {/* Contestants' pages speak of a submission, not of its gradings' attempts. */}
         {grading.attempt > 1 && <BodyText tone="secondary">Graded again</BodyText>}
       </Group>
       <ScoredResult grading={grading} readText={readText} readFiles={readFiles} />

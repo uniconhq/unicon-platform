@@ -3,4 +3,4 @@ managers and admins, and the grading queue, for its observers.
 """
 
 from forge.services.results.entries import Entered, enter
-from forge.services.results.entry_queue import Queued, QueuedEntrant, QueuedMark, queue
+from forge.services.results.entry_queue import Queued, QueuedContestant, QueuedMark, queue

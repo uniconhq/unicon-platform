@@ -1,4 +1,4 @@
-"""What an entrant is answered with is what forge gives and nothing more,
+"""What a contestant is answered with is what forge gives and nothing more,
 its numbers as exact decimal strings.
 """
 
@@ -66,7 +66,7 @@ def test_a_grading_carries_each_run_with_exact_numbers_outcomes_texts_and_reveal
             {"title": "Verdict", "word": "accepted", "colour": "green"},
             {"title": "How it ended", "word": "stopped", "colour": "grey"},
         ],
-        # An entrant is sent where a text is, never the output holding it.
+        # A contestant is sent where a text is, never the output holding it.
         "texts": {"log": {}, "detail": {}},
     }
     result = Result(GRADING, 1, SubmissionState.GRADED, runs=(run,), reveal_at=REVEAL)

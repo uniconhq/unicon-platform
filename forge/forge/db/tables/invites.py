@@ -39,17 +39,19 @@ class Invite(Base, Timestamped):
     decided_at: Mapped[datetime | None]
     mail_status: Mapped[MailStatus]
     mailed_at: Mapped[datetime | None]
-    entrant_id: Mapped[uuid.UUID | None]
+    contestant_id: Mapped[uuid.UUID | None]
 
     __table_args__ = (
         CheckConstraint(f"grants in {GRANTS}", name="grants"),
         CheckConstraint(f"status in {STATUSES}", name="status"),
         CheckConstraint(f"mail_status in {MAIL_STATUSES}", name="mail_status"),
         CheckConstraint("(username IS NULL) <> (email IS NULL)", name="target"),
-        CheckConstraint("grants <> 'member' OR entrant_id IS NOT NULL", name="member_entrant"),
+        CheckConstraint(
+            "grants <> 'member' OR contestant_id IS NOT NULL", name="member_contestant"
+        ),
         Index("ix_invites_scope_created_at", "scope", "created_at"),
         Index("ix_invites_user_id_status", "user_id", "status"),
-        Index("ix_invites_entrant_id_status", "entrant_id", "status"),
+        Index("ix_invites_contestant_id_status", "contestant_id", "status"),
         Index(
             "ix_invites_email_unattached",
             "email",

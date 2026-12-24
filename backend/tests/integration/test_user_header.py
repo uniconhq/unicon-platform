@@ -21,7 +21,7 @@ async def test_a_page_opened_for_somebody_else_changes_nothing(
     headers = ORIGIN if opened_for is None else ORIGIN | {"X-Unicon-User": opened_for}
 
     for method, path, body in (
-        ("POST", f"{CONTEST}/entrants", {}),
+        ("POST", f"{CONTEST}/contestants", {}),
         ("DELETE", f"{TASK}/marks/1", None),
         ("POST", "/api/v1/auth/logout", None),
     ):
@@ -29,7 +29,7 @@ async def test_a_page_opened_for_somebody_else_changes_nothing(
         assert (refused.status_code, refused.json()["code"]) == (409, "user_changed"), path
 
     assert (await read(client, "/api/v1/me"))["user"]["id"] == 8
-    assert (await read(client, f"{CONTEST}/entrants/mine"))["entrant"] is None
+    assert (await read(client, f"{CONTEST}/contestants/mine"))["contestant"] is None
 
 
 async def test_a_request_with_no_session_is_told_to_sign_in_whoever_the_page_was_opened_for(

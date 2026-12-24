@@ -1,5 +1,5 @@
 """A delayed submission held to the most submissions, over HTTP: one
-retried once its entrant has no room left ends `over_limit`.
+retried once its contestant has no room left ends `over_limit`.
 """
 
 import httpx

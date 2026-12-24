@@ -2,8 +2,8 @@
 close, on the running compose stack.
 
 The contest's leaderboard reads `total`, shown after the deadline, which is
-the task's close. Before the close an entrant sees a dash there, not the
-points so far, and organisers see the number. After the close the entrant sees it
+the task's close. Before the close a contestant sees a dash there, not the
+points so far, and organisers see the number. After the close the contestant sees it
 too.
 """
 
@@ -66,7 +66,7 @@ def until_shown(
 
 def cell(page: Page, table: str, who: str, index: int) -> Callable[[], Locator]:
     """The `index`th data cell of `who`'s row on `table`, after the place and
-    the entrant."""
+    the contestant."""
     row = (
         page.get_by_role("table", name=table, exact=True)
         .get_by_role("row")
@@ -98,9 +98,9 @@ def add_value(page: Page, scoring: Locator, text: str, name: str, when: str) -> 
 
 
 def moment(scoring: Locator, part: str, when: str) -> Locator:
-    """The box for `part` at the moment `when` in the grid of what entrants
+    """The box for `part` at the moment `when` in the grid of what contestants
     see: a value by its name, a run's field as `score of <group>`."""
-    return scoring.get_by_role("table", name="What entrants see").get_by_role(
+    return scoring.get_by_role("table", name="What contestants see").get_by_role(
         "checkbox", name=f"{part}, {when}", exact=True
     )
 
@@ -128,8 +128,8 @@ def add_group(
 
 
 def score_a_hidden_final(organiser: Page) -> None:
-    """Add a second run whose verdict, and the total it counts in, entrants see
-    only after the deadline."""
+    """Add a second run whose verdict, and the total it counts in, contestants
+    see only after the deadline."""
     runs = organiser.get_by_role("region", name="Runs")
     runs.get_by_role("button", name="Add a row").click()
     upload_run_file(organiser, 2, "input", "final.in", b"5 7\n")
@@ -163,7 +163,7 @@ def score_a_hidden_final(organiser: Page) -> None:
 
 
 def add_total_leaderboard(organiser: Page, org: str) -> None:
-    """A public leaderboard, `IOI`, of each entrant's latest total."""
+    """A public leaderboard, `IOI`, of each contestant's latest total."""
     open_page(organiser, f"{APP}/orgs/{org}/contests/spring/leaderboards")
     organiser.get_by_role("button", name="Add a leaderboard").click()
     organiser.get_by_role(
@@ -189,14 +189,14 @@ def test_a_hidden_total_is_a_dash_until_the_close_and_organisers_see_it(
     browser: Browser,
 ) -> None:
     stamp = secrets.token_hex(3)
-    organiser_name, entrant_name = f"e2e-o-{stamp}", f"e2e-c-{stamp}"
+    organiser_name, contestant_name = f"e2e-o-{stamp}", f"e2e-c-{stamp}"
     org = f"e2e-org-{stamp}"
     organiser_password = create_account(organiser_name)
-    entrant_password = create_account(entrant_name)
+    contestant_password = create_account(contestant_name)
 
     organiser = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-    entrant = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-    for page in (organiser, entrant):
+    contestant = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+    for page in (organiser, contestant):
         page.set_default_timeout(30_000)
 
     sign_in(organiser, organiser_name, organiser_password)
@@ -232,23 +232,25 @@ def test_a_hidden_total_is_a_dash_until_the_close_and_organisers_see_it(
     task_timeline(organiser, org, "spring", "A · sum", closes=now + timedelta(hours=2))
     open_contest(organiser, org, "spring")
 
-    sign_in(entrant, entrant_name, entrant_password)
-    register(entrant, org, "spring")
-    approve(organiser, org, "spring", entrant_name)
-    expect(entrant.get_by_text("You are in")).to_be_visible(timeout=CREATE_TIMEOUT_MS)
-    open_page(entrant, f"{APP}/contests/{org}/spring/tasks/sum")
-    submit(entrant, 1, SAMPLE)
-    assert status_of(entrant, 1) == "GRADED"
+    sign_in(contestant, contestant_name, contestant_password)
+    register(contestant, org, "spring")
+    approve(organiser, org, "spring", contestant_name)
+    expect(contestant.get_by_text("You are in")).to_be_visible(
+        timeout=CREATE_TIMEOUT_MS
+    )
+    open_page(contestant, f"{APP}/contests/{org}/spring/tasks/sum")
+    submit(contestant, 1, SAMPLE)
+    assert status_of(contestant, 1) == "GRADED"
 
     public = f"{APP}/contests/{org}/spring/leaderboards"
-    open_page(entrant, public)
-    until_shown(entrant, cell(entrant, "IOI", entrant_name, 0), "\u2013")
+    open_page(contestant, public)
+    until_shown(contestant, cell(contestant, "IOI", contestant_name, 0), "\u2013")
     open_page(organiser, public)
-    until_shown(organiser, cell(organiser, "IOI", entrant_name, 0), "100")
+    until_shown(organiser, cell(organiser, "IOI", contestant_name, 0), "100")
 
     last = datetime.now(UTC)
     reveal = last.replace(second=0, microsecond=0) + timedelta(minutes=1)
     time.sleep(max(0.0, (reveal - datetime.now(UTC)).total_seconds()) + 1)
     task_timeline(organiser, org, "spring", "A · sum", closes=reveal)
-    open_page(entrant, public)
-    until_shown(entrant, cell(entrant, "IOI", entrant_name, 0), "100")
+    open_page(contestant, public)
+    until_shown(contestant, cell(contestant, "IOI", contestant_name, 0), "100")

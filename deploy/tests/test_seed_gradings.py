@@ -7,7 +7,7 @@ import devseed
 from devseed import all_graded
 
 
-class Entrant:
+class Contestant:
     """Answers each submission's grading from a list, one status a look,
     keeping the last."""
 
@@ -28,8 +28,8 @@ def test_waits_for_every_grading_together() -> None:
     callers = cast(
         Any,
         {
-            "bob": Entrant({"1": ["queued", "grading", "accepted"]}),
-            "carol": Entrant({"2": ["accepted"], "3": ["delayed", "wrong_answer"]}),
+            "bob": Contestant({"1": ["queued", "grading", "accepted"]}),
+            "carol": Contestant({"2": ["accepted"], "3": ["delayed", "wrong_answer"]}),
         },
     )
     sent = [("bob", "t", 1), ("carol", "t", 2), ("carol", "t", 3)]
@@ -43,7 +43,7 @@ def test_a_grading_still_going_after_the_wait_fails_the_seed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(devseed, "GRADINGS_WAIT", timedelta(0))
-    callers = cast(Any, {"bob": Entrant({"1": ["accepted"], "2": ["grading"]})})
+    callers = cast(Any, {"bob": Contestant({"1": ["accepted"], "2": ["grading"]})})
 
     with pytest.raises(AssertionError, match="1 of 2 gradings"):
         all_graded(callers, [("bob", "t", 1), ("bob", "t", 2)])

@@ -1,4 +1,4 @@
-"""An entrant's submissions and what their results show, any entrant's
+"""A contestant's submissions and what their results show, any contestant's
 submission as organisers read it, and the organisers' preview of a draft `show`
 at a moment.
 """

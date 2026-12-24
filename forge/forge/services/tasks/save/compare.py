@@ -1,4 +1,4 @@
-"""What a save would change: of the live publication, which entrants are
+"""What a save would change: of the live publication, which contestants are
 graded on, and of what only an admin may change.
 """
 
@@ -88,7 +88,7 @@ def _anticipated(planned: PlannedTask, previous: EnvironmentLock | None) -> RunP
             platform: {name: locked[platform] for name, locked in languages.items()}
             for platform in PLATFORMS
         }
-    return with_environment(planned.plan, EnvironmentLock(sets=sets), planned.task.entrant)
+    return with_environment(planned.plan, EnvironmentLock(sets=sets), planned.task.contestant)
 
 
 def save_effect(

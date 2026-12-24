@@ -1,6 +1,6 @@
-"""An entrant's marks: up to the task's `marks` of its own submissions, frozen at
+"""A contestant's marks: up to the task's `marks` of its own submissions, frozen at
 its close, and only while a leaderboard reads which of the task's submissions
-an entrant marks. And an organiser's read of an entrant's submission.
+a contestant marks. And an organiser's read of a contestant's submission.
 """
 
 import asyncio
@@ -27,7 +27,7 @@ from forge.domain.errors import (
 from forge.domain.grading import GradingStatus
 from forge.domain.identity import PLATFORM, User
 from forge.domain.ids import TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.sessions import Session
@@ -35,7 +35,7 @@ from forge.domain.submission_state import SubmissionState
 from forge.domain.submissions import SubmittedInput
 from forge.domain.yaml_models import InvalidDefinition, load_mapping, path_text
 from forge.runtime.setup import Setup
-from forge.services import contest_home, entrants, files, grading, identity, release, submissions
+from forge.services import contest_home, contestants, files, grading, identity, release, submissions
 from forge.services.access import Organiser
 from forge.services.results import marks
 from forge.services.tasks.save import Draft, Published
@@ -67,7 +67,7 @@ leaderboards:
     sort: [{points: desc}]
     display: [points]
 """
-"""A leaderboard reading which of sum's submissions an entrant marks."""
+"""A leaderboard reading which of sum's submissions a contestant marks."""
 
 TOTAL = {"block": "sum", "over": {"runs": "all"}, "of": {"run": ["all", "score"]}}
 """A value of sum's adding its runs' scores, shown once the task closes."""
@@ -164,12 +164,12 @@ async def ranked(setup: Setup, acme: Acme, entered: Entered, clock: FakeClock) -
     return entered
 
 
-async def _entrant(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
+async def _contestant(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
     acme.fake.add_user(user_id, name)
     session = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, await release.seen(setup, session, SPRING))
+    contestant = await contestants.register(setup, await release.seen(setup, session, SPRING))
     manager = await organiser(setup, acme.fake, 7, Scope("acme", "spring"), Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, entrant.id)
+    await contestants.approve(setup, manager, SPRING, contestant.id)
     return session
 
 
@@ -236,7 +236,7 @@ async def test_someone_not_approved_is_not_told_whether_a_task_takes_marks(
 async def test_another_persons_submission_is_not_theirs_to_mark(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
-    cyd = await _entrant(setup, acme, 30, "cyd")
+    cyd = await _contestant(setup, acme, 30, "cyd")
 
     with pytest.raises(NotFound):
         await marks.mark(setup, cyd, ranked.task, 1)
@@ -257,7 +257,7 @@ async def _refused(setup: Setup, acme: Acme, content: str) -> list[tuple[str, st
     return [(path_text(problem["path"]), problem["message"]) for problem in refused.value.errors]
 
 
-async def test_a_tasks_marks_are_not_lowered_below_what_an_entrant_holds(
+async def test_a_tasks_marks_are_not_lowered_below_what_a_contestant_holds(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     await write_contest(acme.fake, contest(LEADERBOARDS, "    marks: 2\n"))
@@ -267,7 +267,7 @@ async def test_a_tasks_marks_are_not_lowered_below_what_an_entrant_holds(
     refused = await _refused(setup, acme, contest(LEADERBOARDS, "    marks: 1\n"))
     dropped = await _refused(setup, acme, contest(LEADERBOARDS))
 
-    said = "1 entrant has marked 2 submissions on sum, so it cannot allow fewer marks."
+    said = "1 contestant has marked 2 submissions on sum, so it cannot allow fewer marks."
     assert refused == [("tasks[0].marks", said)]
     assert dropped == [("tasks[0]", said)]
     await _write(setup, acme, contest(LEADERBOARDS, "    marks: 3\n"))
@@ -284,13 +284,13 @@ def _observer_of(acme: Acme, scope: Scope) -> Organiser:
     )
 
 
-async def test_an_organiser_reads_a_value_its_entrant_is_shown_only_after_the_close(
+async def test_an_organiser_reads_a_value_its_contestant_is_shown_only_after_the_close(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     observer = _observer_of(acme, Scope("acme", "spring", "sum"))
 
     seen = await submissions.organised(
-        setup, observer, ranked.task, EntrantOwner(ranked.entrant), 1
+        setup, observer, ranked.task, ContestantOwner(ranked.contestant), 1
     )
     own = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
 
@@ -307,7 +307,7 @@ async def test_an_organiser_reads_a_value_its_entrant_is_shown_only_after_the_cl
     assert (seen.number, seen.submitted_at) == (own.number, own.submitted_at)
 
 
-async def test_an_entrants_own_read_is_unchanged_by_an_organisers(
+async def test_a_contestants_own_read_is_unchanged_by_an_organisers(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     before = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
@@ -316,7 +316,7 @@ async def test_an_entrants_own_read_is_unchanged_by_an_organisers(
         setup,
         _observer_of(acme, Scope("acme", "spring")),
         ranked.task,
-        EntrantOwner(ranked.entrant),
+        ContestantOwner(ranked.contestant),
         1,
     )
     after = await submissions.one(setup, await released(setup, ranked.session, ranked.task), 1)
@@ -333,22 +333,27 @@ async def test_an_organiser_without_the_observer_role_at_the_task_is_refused(
     elsewhere = _observer_of(acme, Scope("acme", "spring", "product"))
 
     with pytest.raises(Forbidden):
-        await submissions.organised(setup, elsewhere, ranked.task, EntrantOwner(ranked.entrant), 1)
+        await submissions.organised(
+            setup, elsewhere, ranked.task, ContestantOwner(ranked.contestant), 1
+        )
     with pytest.raises(Forbidden):
         await grading.list_gradings(setup, elsewhere, ranked.task)
 
 
-async def test_an_entrant_with_no_such_submission_is_no_such_submission(
+async def test_a_contestant_with_no_such_submission_is_no_such_submission(
     setup: Setup, acme: Acme, ranked: Entered
 ) -> None:
     observer = _observer_of(acme, Scope("acme", "spring"))
 
-    for owner, number in ((EntrantOwner(ranked.entrant), 3), (EntrantOwner(uuid.uuid4()), 1)):
+    for owner, number in (
+        (ContestantOwner(ranked.contestant), 3),
+        (ContestantOwner(uuid.uuid4()), 1),
+    ):
         with pytest.raises(NotFound):
             await submissions.organised(setup, observer, ranked.task, owner, number)
 
 
-async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_an_entrant_over_them(
+async def test_a_mark_in_flight_and_a_save_lowering_marks_never_leave_a_contestant_over_them(
     setup: Setup, acme: Acme, ranked: Entered, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A mark holds the contest's rules before it reads how many marks the

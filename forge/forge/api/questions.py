@@ -1,4 +1,4 @@
-"""An entrant's private question and the organisers' answer, the organisers'
+"""A contestant's private question and the organisers' answer, the organisers'
 inbox across an org, and an answer made public.
 """
 

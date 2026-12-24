@@ -1,7 +1,7 @@
 import { Link, useLocation, useParams } from 'react-router';
 import { $api } from '@/api/query';
 import { useSession } from '@/session';
-import { contestHomePath, isEntrantPath, taskPagePath } from '@/lib/contest-paths';
+import { contestHomePath, isContestantPath, taskPagePath } from '@/lib/contest-paths';
 import {
   NEW_ORG_PATH,
   ORGS_PATH,
@@ -151,7 +151,7 @@ function organiserTrail(
   ];
 }
 
-function entrantTrail(
+function contestantTrail(
   pathname: string,
   { org, contest, task }: Params,
   names: Names,
@@ -187,7 +187,7 @@ function belowHome(pathname: string, params: Params, names: Names): Segment[] {
   // Only the not-found route matches `*`.
   if (params['*'] !== undefined) return [{ label: 'Page not found' }];
   if (isOrganiserPath(pathname)) return organiserTrail(pathname, params, names);
-  if (isEntrantPath(pathname)) return entrantTrail(pathname, params, names);
+  if (isContestantPath(pathname)) return contestantTrail(pathname, params, names);
   const { owner, name } = params;
   if (
     pathname.startsWith(`${WORKFLOWS_PATH}/`) &&

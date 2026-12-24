@@ -10,11 +10,11 @@ from typing import Any, Literal
 
 from forge.api import leaderboards
 from forge.api.contest_home import ContestVisibility, Option, State
-from forge.api.entrants import Status
+from forge.api.contestants import Status
 from forge.api.release import TaskRelease
 from pydantic import BaseModel, field_validator, model_validator
 
-from unicon.schemas.entrants import MyEntry
+from unicon.schemas.contestants import MyEntry
 from unicon.schemas.exact import Exact, exactly
 from unicon.schemas.leaderboards import Leaderboard, leaderboard_of
 from unicon.schemas.submissions import Value
@@ -28,7 +28,7 @@ class ContestNames(BaseModel):
 
 
 class ContestSummary(BaseModel):
-    """A contest the caller sees, with the status of the caller's entrant,
+    """A contest the caller sees, with the status of the caller's contestant,
     null when they are in none.
     """
 
@@ -56,9 +56,9 @@ class TaskEntry(BaseModel):
 class ContestHome(BaseModel):
     """A contest's home for the caller. `organises` says the caller holds a
     role at the contest, which keeps them from registering; `registration`
-    is their registration panel, as `entrants/mine` answers it. `standing`
+    is their registration panel, as `contestants/mine` answers it. `standing`
     is their own row of each leaderboard they read, empty unless they are in
-    an approved entrant.
+    an approved contestant.
     """
 
     where: ContestNames
@@ -99,7 +99,7 @@ class Submissions(BaseModel):
 
 
 InputType = Literal["text", "number", "boolean", "enum", "file", "folder"]
-"""The types an entrant input has."""
+"""The types a contestant input has."""
 
 
 class InputPart(BaseModel):
@@ -117,7 +117,7 @@ class InputPart(BaseModel):
 
 
 class InputField(BaseModel):
-    """One input the entrant gives, with what its form shows: its
+    """One input the contestant gives, with what its form shows: its
     `label`, the task's, else its key, and `max_size`, the most its files
     may total in bytes. A number input's default is served as its exact
     digits, as its bounds are.
@@ -163,10 +163,10 @@ class TaskRun(BaseModel):
 
 class TaskPage(BaseModel):
     """A task as the caller reads it, with its statement in Markdown.
-    `marks`, how many of their entrant's submissions they may mark, is null
+    `marks`, how many of their contestant's submissions they may mark, is null
     unless the contest's entry for the task gives `marks` or a leaderboard
-    reads which of the task's submissions an entrant marks, and their
-    entrant is approved. `shown_inputs` are the task's settings its `show`
+    reads which of the task's submissions a contestant marks, and their
+    contestant is approved. `shown_inputs` are the task's settings its `show`
     shows now, by name, a number or text as it is and a file or folder as
     `{"file": <path>}` or `{"folder": <path>}`, each fetched by its own
     route.

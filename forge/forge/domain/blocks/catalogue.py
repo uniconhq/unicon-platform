@@ -132,7 +132,7 @@ show."""
 FACTS = (*ROW_FACTS, *SHOWN_FACTS)
 TASK_FACTS = ("seconds_late", "seconds", "compiled")
 """The facts a task's value may read: not `attempt`, which depends on the
-entrant's other submissions, nor `marked`, which changes until the close."""
+contestant's other submissions, nor `marked`, which changes until the close."""
 LEAVES = ("runs", "run", "value", "fact", "text", "results", "column", "name")
 TASK_LEAVES = ("runs", "run", "value", "fact", "text")
 LEADERBOARD_LEAVES = ("value", "results", "column", "name")

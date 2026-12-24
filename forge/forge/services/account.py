@@ -17,7 +17,7 @@ from forge.log import get_logger
 from forge.port import Adapters
 from forge.runtime.actions import action
 from forge.runtime.context import AfterRollback, Context
-from forge.services import entrants, invites, names, roles, sessions, users
+from forge.services import contestants, invites, names, roles, sessions, users
 from forge.services.passwords import new_password
 
 log = get_logger(__name__)
@@ -56,7 +56,7 @@ async def delete(ctx: Context, session: Session) -> None:
     await _refuse_if_owning_workflows(ctx.adapters, session.user_id)
     await sessions.revoke_all(ctx, session.user_id)
     await invites.forget_person(ctx, session.user_id)
-    await entrants.forget_person(ctx, session.user_id)
+    await contestants.forget_person(ctx, session.user_id)
     for grant in grants:
         await ctx.adapters.orgs.revoke_role(session.user_id, grant.scope, grant.role)
         # The git host refuses to delete someone who still holds a role, so the

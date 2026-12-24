@@ -16,7 +16,7 @@ from tests.services.test_leaderboards import (
     FREEZE_FROM,
     FROZEN,
     OPEN,
-    _entrant,
+    _contestant,
     _frozen_contest,
     _standings,
     at,
@@ -99,7 +99,7 @@ async def test_ending_a_freeze_before_its_from_adds_nothing_and_it_still_starts_
 ) -> None:
     clock.set(at(13, 0))
     islands = await _checked(setup, acme, contest=FROZEN)
-    await _entrant(setup, acme, islands, 20)
+    await _contestant(setup, acme, islands, 20)
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
 
     # The freeze has not started, so there is nothing to end: it answers as

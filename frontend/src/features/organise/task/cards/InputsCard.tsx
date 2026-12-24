@@ -23,7 +23,7 @@ import type { FileChoices } from '../files/staged-files';
 import classes from '../task.module.css';
 
 type Change = (change: Partial<InputValues>) => void;
-/** An entrant's parts, `removed` the number of one taken out. */
+/** A contestant's parts, `removed` the number of one taken out. */
 type ChangeParts = (parts: PartValues[], removed?: number) => void;
 
 /**
@@ -112,11 +112,11 @@ function ValueField({
 }
 
 /**
- * What entrants see of an input they give, as its type takes it: the label
+ * What contestants see of an input they give, as its type takes it: the label
  * shown to them, and for a choice the options they may pick from; a default
  * for a choice, text, yes or no, or a number, with a number's least and most; the most a file or folder may hold.
  */
-function EntrantFields({
+function ContestantFields({
   declared,
   input,
   onChange,
@@ -146,7 +146,7 @@ function EntrantFields({
     <>
       <div className={classes.grid}>
         <TextInput
-          label="Label shown to entrants"
+          label="Label shown to contestants"
           value={input.label}
           onChange={(label) => onChange({ label })}
           placeholder={declared.title ?? declared.id}
@@ -206,7 +206,7 @@ function EntrantFields({
       {type === 'enum' && (
         <fieldset className={classes.item}>
           <legend className={classes.partTitle}>
-            Entrants can choose from (all of them, if none are ticked)
+            Contestants can choose from (all of them, if none are ticked)
           </legend>
           {strays.length > 0 && (
             <BodyText tone="secondary">
@@ -238,7 +238,7 @@ function EntrantFields({
 }
 
 /**
- * An entrant's input given in parts: the entrant gives one for each part,
+ * A contestant's input given in parts: the contestant gives one for each part,
  * and each run names the part it uses. A part's title is the label on the
  * submit form; a file or folder's part may hold up to its own size.
  */
@@ -261,8 +261,8 @@ function Parts({
       <legend className={classes.partTitle}>Parts</legend>
       <BodyText size="sm" tone="secondary">
         {parts.length === 0
-          ? 'Given once. Add parts to have the entrant give one for each, each run naming the part it uses.'
-          : 'The entrant gives one for each part, and each run names the part it uses.'}
+          ? 'Given once. Add parts to have the contestant give one for each, each run naming the part it uses.'
+          : 'The contestant gives one for each part, and each run names the part it uses.'}
       </BodyText>
       {parts.map((part, index) => {
         const number = String(index + 1);
@@ -337,8 +337,8 @@ function DeclaredItem({
   files: FileChoices;
   disabled: boolean;
 }) {
-  const give = input.give ?? (input.kind === 'details' ? 'entrant' : 'setting');
-  const entrant = give === 'entrant';
+  const give = input.give ?? (input.kind === 'details' ? 'contestant' : 'setting');
+  const contestant = give === 'contestant';
   const perRun = give === 'per-run';
   return (
     <FieldBox name={declared.id}>
@@ -347,7 +347,7 @@ function DeclaredItem({
           <Group gap={4} wrap="nowrap">
             <h4 className={classes.itemTitle}>{declared.title ?? declared.id}</h4>
             {/* A value's field carries its help; the others have it here. */}
-            {(entrant || perRun) && declared.help !== null && (
+            {(contestant || perRun) && declared.help !== null && (
               <InfoTip about={declared.title ?? declared.id}>{declared.help}</InfoTip>
             )}
           </Group>
@@ -359,7 +359,7 @@ function DeclaredItem({
             value={give}
             options={[
               { value: 'setting', label: 'You set one value' },
-              { value: 'entrant', label: 'The entrant gives it' },
+              { value: 'contestant', label: 'The contestant gives it' },
               { value: 'per-run', label: 'You set one for each run' },
             ]}
             onChange={(next) => onGive(next as Give)}
@@ -370,8 +370,8 @@ function DeclaredItem({
           <BodyText size="sm" tone="secondary">
             A column in Runs.
           </BodyText>
-        ) : entrant ? (
-          <EntrantFields
+        ) : contestant ? (
+          <ContestantFields
             declared={declared}
             input={input}
             onChange={onChange}
@@ -394,7 +394,7 @@ function DeclaredItem({
 
 /**
  * The Inputs card: the form the workflow's inputs make, in the order the
- * workflow declares them, each saying who gives it: the task, the entrant,
+ * workflow declares them, each saying who gives it: the task, the contestant,
  * or each run, as a column in Runs. Inputs the task has that the workflow
  * does not are listed to remove.
  */
@@ -413,7 +413,7 @@ export function InputsCard({
 }) {
   const { inputs } = values;
   const line =
-    'What the workflow needs, and who gives each: you once, the entrant when they submit, or a different one for every run.';
+    'What the workflow needs, and who gives each: you once, the contestant when they submit, or a different one for every run.';
   if (declared === null) {
     return (
       <BuildCard id="inputs" title="Inputs" line={line}>

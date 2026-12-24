@@ -30,7 +30,8 @@ export type ContestValues = {
   capacity: string;
   /** The ways in; null for none written, the default of one manual sign-up. */
   ways: WayValues[] | null;
-  /** The most and the fewest people in one entrant, and when its members are fixed. */
+  /** The most and the fewest people in one contestant, and when its members are fixed.
+   * */
   most: string;
   fewest: string;
   locks: string;
@@ -98,7 +99,7 @@ function markedTasks(node: unknown): string[] {
 }
 
 export function readContest(values: Values): ContestRead {
-  const unreadable = ['registration', 'entrants'].filter((key) => {
+  const unreadable = ['registration', 'contestants'].filter((key) => {
     const value = valueAt(values, [key]);
     return value !== undefined && !isRecord(value);
   });
@@ -134,9 +135,9 @@ export function readContest(values: Values): ContestRead {
       closes: time('registration', 'closes'),
       capacity: at('registration', 'capacity'),
       ways: ways === 'unreadable' ? null : ways,
-      most: at('entrants', 'most'),
-      fewest: at('entrants', 'fewest'),
-      locks: at('entrants', 'locks'),
+      most: at('contestants', 'most'),
+      fewest: at('contestants', 'fewest'),
+      locks: at('contestants', 'locks'),
       tasks: tasks.map((entry, index) => ({
         id: textOf(entry['id']),
         at: index,
@@ -187,7 +188,7 @@ export function writeContest(
   }
   put(['start'], before.start, after.start, isoOf);
   put(['end'], before.end, after.end, isoOf);
-  const team = (key: string) => ['entrants', key];
+  const team = (key: string) => ['contestants', key];
   put(team('most'), before.most, after.most, numberValue, true);
   put(team('fewest'), before.fewest, after.fewest, numberValue, true);
   put(team('locks'), before.locks, after.locks, text, true);

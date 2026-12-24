@@ -1,7 +1,7 @@
 from collections.abc import Collection, Mapping
 
 from forge.domain.content import has_path, path_problem
-from forge.domain.definitions import ENTRANT, Part
+from forge.domain.definitions import CONTESTANT, Part
 from forge.domain.port_values import scalar_to_text
 from forge.domain.program_manifest import ProgramManifest, parse_program
 from forge.domain.run_workflow import Program
@@ -10,14 +10,14 @@ from forge.domain.workflow_definition import RunInput
 from forge.domain.yaml_models import InvalidDefinition, is_number
 
 
-def _entrant_form(given: object) -> object:
-    """The form details of an input made the entrant's, `{}` for none, or
+def _contestant_form(given: object) -> object:
+    """The form details of an input made the contestant's, `{}` for none, or
     none for a setting.
     """
-    if given == ENTRANT:
+    if given == CONTESTANT:
         return {}
-    if isinstance(given, dict) and set(given) == {ENTRANT}:
-        return {} if given[ENTRANT] is None else given[ENTRANT]
+    if isinstance(given, dict) and set(given) == {CONTESTANT}:
+        return {} if given[CONTESTANT] is None else given[CONTESTANT]
     return None
 
 

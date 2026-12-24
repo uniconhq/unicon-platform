@@ -269,7 +269,7 @@ describe('a file chosen', () => {
     ).toEqual([]);
   });
 
-  it.each(['entrant', 'per-run'] as const)(
+  it.each(['contestant', 'per-run'] as const)(
     'goes once its input is no longer a setting but %s, which names again what it did',
     (give) => {
       const waiting = after(opened(onServer()), ...choose(chosen('a.py')));
@@ -502,7 +502,7 @@ describe('another workflow chosen', () => {
   it('gives the groups and checks back what they had of its inputs once the saved one is chosen again, and keeps one added', () => {
     const settings = `name: Sum
 workflow: unicon/checked@v1
-inputs: {language: {entrant: {parts: [{}, {}]}}}
+inputs: {language: {contestant: {parts: [{}, {}]}}}
 runs: [{language: 1}, {language: 2}]
 scoring: {groups: {small: {language: 1}}, values: {}}
 checks: [{submit: {language: [a, b]}, expect: {}}]
@@ -530,7 +530,7 @@ checks: [{submit: {language: [a, b]}, expect: {}}]
   it('takes what a check submits for an input it has not', () => {
     const settings = `name: Sum
 workflow: unicon/checked@v1
-inputs: {language: {entrant: {}}, size: {entrant: {}}}
+inputs: {language: {contestant: {}}, size: {contestant: {}}}
 checks: [{submit: {language: python, size: 1}, expect: {}}]
 `;
     const asks = [declared('language', 'text'), declared('size', 'number')];
@@ -557,11 +557,11 @@ scoring: {groups: {small: {seed: 1}}, values: {}}
   });
 });
 
-describe('an entrant’s input made a setting', () => {
+describe('a contestant’s input made a setting', () => {
   it('leaves nothing of it in what the checks submit', () => {
     const settings = `name: Sum
 workflow: unicon/checked@v1
-inputs: {language: {entrant: {}}}
+inputs: {language: {contestant: {}}}
 checks: [{submit: {language: python}, expect: {}}]
 `;
     const { values } = opened(onServer(settings));

@@ -1,6 +1,6 @@
 """What the submission routes take and answer with. A submitted number is the
 text of its plain decimal digits, `2.5`, never a JSON number. A submission
-comes back carrying only what the task's `show` lets its entrant see now.
+comes back carrying only what the task's `show` lets its contestant see now.
 """
 
 import uuid
@@ -23,7 +23,7 @@ has closed for everyone, and while its results are released. Each shows its
 own list once it has come, so a release before the deadline shows
 `after_release`'s and not `after_deadline`'s."""
 Value = str | bool
-"""A value an entrant gives: text, a number as its exact decimal digits, or
+"""A value a contestant gives: text, a number as its exact decimal digits, or
 true or false. A number travels as its digits both ways, so one of 30
 significant digits is never read into a float."""
 
@@ -60,8 +60,8 @@ class SubmitRequest(BaseModel):
 class TextRef(BaseModel):
     """A text a step wrote, read apart and only while the result shows it.
     Organisers are told the stored output that holds it and that output's
-    name, and read it by them. An entrant is told neither, both null, since
-    the output may be another entrant's and its id says when it was made:
+    name, and read it by them. A contestant is told neither, both null, since
+    the output may be another contestant's and its id says when it was made:
     they read it by where it is shown, its run's group and place, or
     neither for what is given once, and the text's name.
     """
@@ -96,14 +96,14 @@ class ShownOutcome(Outcome):
 
 
 class RunShown(BaseModel):
-    """One run of a grading as its entrant sees it: its place in its group
+    """One run of a grading as its contestant sees it: its place in its group
     from 1 ("Test 3"), and of its result only the outputs the entry of
     `show` names. A run two entries show is shown under each; a run no entry
     shows is never shown, even when a value shown reads it.
     Organisers read every run, under `all` in the task's order, and every
-    output; `id` and `state` are null for an entrant. A run a row holds
+    output; `id` and `state` are null for a contestant. A run a row holds
     that the task's latest publication no longer has is `dropped`, listed
-    to organisers after the rest; never to an entrant.
+    to organisers after the rest; never to a contestant.
     """
 
     group: str
@@ -121,12 +121,12 @@ class RunValue(BaseModel):
     """One value of a task's scoring as its reader sees it: its `number`,
     null when it is missing, waiting or text; its `text`, null when it is a
     number, missing or waiting, or an outcome; whether it is `waiting` for
-    organisers, which an entrant reads as "being checked", told only once the
+    organisers, which a contestant reads as "being checked", told only once the
     runs it waits on are shown; and whether it is `self_reported`, reading a
-    column the entrant could set. Organisers also read the first moment
+    column the contestant could set. Organisers also read the first moment
     `show` lists it under, null when never, what it read, and, for a value
-    whose program gave no number, why (`error`); each is null for an
-    entrant.
+    whose program gave no number, why (`error`); each is null for a
+    contestant.
     """
 
     name: str
@@ -144,8 +144,8 @@ class RunValue(BaseModel):
 
 class OnceShown(BaseModel):
     """What a grading's steps done once reported, and what a step done per
-    run gives once for all its runs, the compile log among them; for an
-    entrant, only the reports `show` lists under `outputs`, by name."""
+    run gives once for all its runs, the compile log among them; for a
+    contestant, only the reports `show` lists under `outputs`, by name."""
 
     reports: dict[str, Exact] = {}
     outcomes: dict[str, Outcome] = {}
@@ -169,29 +169,29 @@ class Scored(BaseModel):
 
 
 class Result(Scored):
-    """The attempt of a submission's grading that counts, as its entrant
+    """The attempt of a submission's grading that counts, as its contestant
     sees it: the latest that finished with a result, as the leaderboards
     count it, so a regrade under way, a failure or a cancel leaves the
     result as it was, and while none has, the latest. Its status is in the
-    entrant's words: `delayed` while it has no result and its grading
+    contestant's words: `delayed` while it has no result and its grading
     failed on the platform's side; organisers read the grading's own status
     in the gradings routes. A `delayed` one is tried again once by itself,
     and then waits for a manager, who grades it again or ends it: then it is
     `cancelled`, with `reason`, the sentence they gave. A delayed one is
-    graded again only while its entrant's submissions with a result, those
+    graded again only while its contestant's submissions with a result, those
     waiting that are not delayed, and the delayed ones made before it are
     fewer than the task's most, so the first ones to get a result count,
     and otherwise it is `over_limit`, with `limit`, the most it reached.
 
     The moments of `show` are separate, so a release before the deadline
     shows `after_release`'s and not `after_deadline`'s. `compiled` is 1, or
-    0 when the entrant's code did not compile, while `outputs` lists it,
+    0 when the contestant's code did not compile, while `outputs` lists it,
     null while its compile is still to run. A task with nothing shown during
     the contest is `submitted` until the reveal. A grading whose runs failed
     for the platform is `delayed` with the runs it gave, a value reading one
     of them `waiting`; before the reveal, one that failed only on runs its
-    entrant is not shown is `graded`. `reveal_at` is when the task reveals,
-    until then, as what its entrant reads changes then with no grading's
+    contestant is not shown is `graded`. `reveal_at` is when the task reveals,
+    until then, as what its contestant reads changes then with no grading's
     change to say so, so a page open on it reads it again then; null once
     it has revealed.
     """
@@ -202,7 +202,7 @@ class Result(Scored):
 
 class OrganisedResult(Scored):
     """A submission's grading as organisers read it beside the grading
-    itself: the payload its entrant reads, with everything filled in as
+    itself: the payload its contestant reads, with everything filled in as
     once the task has revealed. `status` is the grading's own, as in the
     gradings routes.
     """
@@ -212,7 +212,7 @@ class OrganisedResult(Scored):
 
 
 class Numbered(BaseModel):
-    """A submission's number among its entrant's and when it was taken."""
+    """A submission's number among its contestant's and when it was taken."""
 
     number: int
     submitted_at: datetime
@@ -225,7 +225,7 @@ class Submission(Numbered):
 
 
 class OrganisedSubmission(Numbered):
-    """One submission of an entrant, as organisers read it."""
+    """One submission of a contestant, as organisers read it."""
 
     grading: OrganisedResult | None
 
@@ -239,9 +239,9 @@ class ShowPreviewRequest(BaseModel):
 
 
 class ShowPreview(BaseModel):
-    """What an entrant would be shown at `moment` of a made-up graded
+    """What a contestant would be shown at `moment` of a made-up graded
     submission under the draft (`result`). `hidden` counts the runs organisers
-    read that the entrant would not be shown, which no entrant is told.
+    read that the contestant would not be shown, which no contestant is told.
     """
 
     moment: Moment
@@ -257,7 +257,7 @@ class ShowHiddenRequest(BaseModel):
 
 
 class ShowHidden(BaseModel):
-    """What a draft `show` hides of what entrants are shown now, or shows
+    """What a draft `show` hides of what contestants are shown now, or shows
     later: values, settings and outputs by name, and each field of a run
     hidden of at least one run. Empty while nothing has been shown.
     """

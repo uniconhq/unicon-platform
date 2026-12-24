@@ -3,8 +3,8 @@ workflow: judgekit/classic@v1
 environment:
   java: {version: "25"}
 inputs:
-  code: entrant
-  language: {entrant: {options: [java], default: java}}
+  code: contestant
+  language: {contestant: {options: [java], default: java}}
   time_limit: 2
   memory_limit: 256
 runs:

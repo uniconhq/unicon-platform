@@ -121,7 +121,7 @@ describe('the ways into a contest', () => {
         DEFAULTS,
       ),
     ).toBe(
-      'Anyone you invite can register from when the contest opens until the contest ends. A manager approves each one. At most 20 entrants can register.',
+      'Anyone you invite can register from when the contest opens until the contest ends. A manager approves each one. At most 20 contestants can register.',
     );
   });
 

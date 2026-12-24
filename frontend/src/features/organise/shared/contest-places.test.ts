@@ -14,12 +14,12 @@ describe('where a refused setting of the contest is changed', () => {
       '/orgs/acme/contests/spring/settings?field=end',
     ],
     [
-      ['entrants', 'most'],
+      ['contestants', 'most'],
       'Settings, Teams: Most people in a team',
       '/orgs/acme/contests/spring/settings?field=most',
     ],
     [
-      ['entrants', 'fewest'],
+      ['contestants', 'fewest'],
       'Settings, Teams: Fewest people in a team',
       '/orgs/acme/contests/spring/settings?field=fewest',
     ],
@@ -36,7 +36,7 @@ describe('where a refused setting of the contest is changed', () => {
     ],
     [
       ['registration', 'capacity'],
-      'How people enter: Most entrants',
+      'How people enter: Most contestants',
       '/orgs/acme/contests/spring/entry?field=capacity',
     ],
     [
@@ -96,13 +96,13 @@ describe('where a refused setting of the contest is changed', () => {
       '/orgs/acme/contests/spring/leaderboards?field=gradebook.display',
     ],
     [
-      ['entrants', 'locks'],
+      ['contestants', 'locks'],
       'Settings, Teams: Teams are fixed',
       '/orgs/acme/contests/spring/settings?field=locks',
     ],
     [
       ['tasks', 0, 'marks'],
-      'Tasks, A: Submissions each entrant may mark',
+      'Tasks, A: Submissions each contestant may mark',
       '/orgs/acme/contests/spring?part=tasks&field=marks&item=0',
     ],
     [

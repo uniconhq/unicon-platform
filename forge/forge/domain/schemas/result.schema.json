@@ -42,7 +42,7 @@
         },
         "once": { "$ref": "#/$defs/once_result" },
         "error": {
-          "description": "One sentence for organisers naming the first step that faulted or gave nothing for a run, when one did, otherwise null. Never shown to an entrant.",
+          "description": "One sentence for organisers naming the first step that faulted or gave nothing for a run, when one did, otherwise null. Never shown to a contestant.",
           "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }]
         },
         "run_log": {
@@ -51,7 +51,7 @@
           "format": "uri"
         },
         "checks": {
-          "description": "A save's pipeline's checks, one per check of the task in its order, each graded as an entrant's submission through the copies of the steps graded per submission, and left out when the task has none.",
+          "description": "A save's pipeline's checks, one per check of the task in its order, each graded as a contestant's submission through the copies of the steps graded per submission, and left out when the task has none.",
           "type": "array",
           "items": { "$ref": "#/$defs/check_result" }
         }

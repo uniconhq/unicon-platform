@@ -16,7 +16,7 @@ from forge.domain.types import Type
 from forge.domain.yaml_models import InvalidDefinition, path_text
 from forge.runtime.setup import Setup
 from forge.services import contest_home, landing, release, submissions
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.services.results import releases
 from forge.testing import FakeClock
 from tests.services.conftest import SPRING, Acme, make_task, released, signed_in
@@ -159,17 +159,17 @@ async def test_a_shown_folder_serves_the_files_it_holds_and_no_other_path(
     clock.set(BEFORE_CLOSE)
     islands = await _checked(setup, acme)
     async with setup.unit_of_work() as ctx:
-        published = await entrant_view.task(
-            ctx, islands.task, await entrant_view.contest(ctx, SPRING)
+        published = await contestant_view.task(
+            ctx, islands.task, await contestant_view.contest(ctx, SPRING)
         )
         assert published is not None
         folder = (Type.FOLDER, "samples")
 
-        listed = await entrant_view.shown_input(ctx, published, folder, None)
-        one = await entrant_view.shown_input(ctx, published, folder, "1.in")
+        listed = await contestant_view.shown_input(ctx, published, folder, None)
+        one = await contestant_view.shown_input(ctx, published, folder, "1.in")
         for path in ("9.in", "../tests/3.in", "samples/1.in"):
             with pytest.raises(NotFound, match=r"There is no such file\."):
-                await entrant_view.shown_input(ctx, published, folder, path)
+                await contestant_view.shown_input(ctx, published, folder, path)
 
     assert listed.files == ("1.ans", "1.in", "2.ans", "2.in") and listed.door is None
     assert listed.name is None
@@ -209,7 +209,7 @@ async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows(
             )
 
 
-async def test_the_preview_answers_the_entrants_page_of_a_made_up_submission_at_a_moment(
+async def test_the_preview_answers_the_contestants_page_of_a_made_up_submission_at_a_moment(
     setup: Setup, acme: Acme, spring: str, clock: FakeClock
 ) -> None:
     clock.set(BEFORE_CLOSE)
@@ -287,8 +287,8 @@ GAME = """\
 name: Guess
 workflow: unicon/game@v1
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
-  language: {entrant: {options: [python, cpp], default: python}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
+  language: {contestant: {options: [python, cpp], default: python}}
   judge: judge/
   judge_language: python
   judge_manifest: judge/program.yaml
@@ -307,7 +307,7 @@ scoring:
       values: [slowest]
 """
 """A task over `unicon/interactive@v4`, whose `log` is its step's
-`entrant.log`, given once for the batch."""
+`contestant.log`, given once for the batch."""
 
 
 async def test_the_preview_takes_an_output_given_once_under_its_ports_name(
@@ -336,7 +336,7 @@ async def test_the_preview_takes_an_output_given_once_under_its_ports_name(
     # Nothing is published yet: the preview reads the saved draft.
     assert (await submissions.preview(setup, acme.ada, task, {}, "always")).result.runs == ()
     [save] = await _rows(setup, "save")
-    for step in ("build-entrant+judge-judge", "build-decide"):
+    for step in ("build-contestant+judge-judge", "build-decide"):
         await _step(setup, acme, save.id, "save", step, _built())
     assert await _report(setup, save.id, "save") is GradingStatus.DONE
     await setup.settle()

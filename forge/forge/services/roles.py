@@ -11,9 +11,9 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
-from forge.db.tables import Entrant, EntrantMember
-from forge.domain.entrants import MemberStatus
-from forge.domain.errors import EntrantConflict, Forbidden, NotFound, SoleAdmin
+from forge.db.tables import Contestant, ContestantMember
+from forge.domain.contestants import MemberStatus
+from forge.domain.errors import ContestantConflict, Forbidden, NotFound, SoleAdmin
 from forge.domain.identity import User
 from forge.domain.ids import ContestId
 from forge.domain.names import ScopeNames
@@ -110,7 +110,7 @@ async def grant(
     if Role.ADMIN in replaced:
         _require_admin(organiser, scope, "demote an admin")
         await _refuse_if_last_admin(ctx, user.id, scope)
-    await refuse_if_entrant(ctx, user, scope)
+    await refuse_if_contestant(ctx, user, scope)
     if role not in held:
         await ctx.adapters.orgs.grant_role(user.id, scope, role)
         _logged("roles.granted", organiser, user.id, scope, role)
@@ -156,7 +156,7 @@ async def grant_invited(
             await ctx.adapters.orgs.revoke_role(user.id, scope, old)
         return
     replaced = direct - {role}
-    await refuse_if_entrant(ctx, user, scope)
+    await refuse_if_contestant(ctx, user, scope)
     await ctx.adapters.orgs.grant_role(user.id, scope, role)
     log.info(
         "roles.granted",
@@ -200,8 +200,8 @@ async def one_change_at_a_time(ctx: Context, org: str) -> None:
 
 
 async def holds_role_in_contest(ctx: Context, user_id: int, contest: ContestId) -> bool:
-    """What refuses their registering in it: nobody is an organiser and an
-    entrant of one contest.
+    """What refuses their registering in it: nobody is an organiser and a
+    contestant of one contest.
     """
     return reaches(await ctx.adapters.orgs.roles_of_user(user_id), contest_scope(contest))
 
@@ -260,27 +260,27 @@ async def _refuse_if_last_admin(ctx: Context, user_id: int, scope: Scope) -> Non
         )
 
 
-async def refuse_if_entrant(ctx: Context, user: User, scope: Scope) -> None:
+async def refuse_if_contestant(ctx: Context, user: User, scope: Scope) -> None:
     statement = (
-        select(Entrant.contest_id)
-        .join(EntrantMember, EntrantMember.entrant_id == Entrant.id)
+        select(Contestant.contest_id)
+        .join(ContestantMember, ContestantMember.contestant_id == Contestant.id)
         .where(
-            EntrantMember.user_id == user.id,
-            EntrantMember.status == MemberStatus.MEMBER,
-            Entrant.status.in_(REGISTERED),
+            ContestantMember.user_id == user.id,
+            ContestantMember.status == MemberStatus.MEMBER,
+            Contestant.status.in_(REGISTERED),
         )
     )
     if scope.kind is ScopeKind.ORG:
         statement = statement.where(
-            Entrant.contest_id.startswith(contest_id_prefix(scope.org), autoescape=True)
+            Contestant.contest_id.startswith(contest_id_prefix(scope.org), autoescape=True)
         )
     else:
-        statement = statement.where(Entrant.contest_id == contest_id_of(scope))
+        statement = statement.where(Contestant.contest_id == contest_id_of(scope))
     contests = sorted((await ctx.db.execute(statement)).scalars())
     if contests:
         where = await names.places_named(ctx, contests)
         named = sorted(where[contest].path if contest in where else contest for contest in contests)
-        raise EntrantConflict(
+        raise ContestantConflict(
             f"{user.username} has entered {', '.join(named)}, so they cannot also have a "
             f"role at {scope.name}.",
             contests=named,

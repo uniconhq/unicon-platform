@@ -13,13 +13,13 @@ in a fixed word that says what it is:
     <org>/<contest>.<task>.<owner>.sub
     <owner>/<name>.workflow
 
-The owner of a workspace is an entrant, `entrant.<id>`, its id as 32 hex
+The owner of a workspace is a contestant, `contestant<id>`, its id as 32 hex
 digits, and is read back as everything between the second dot and the final
 word. Never a username: a person can change theirs and someone else can
 then take it, and the workspace would follow the name. The longest name
 this makes, a place to submit in a contest and at a task filed under keys
-of 26 characters each, is 98 characters, within the 100 Forgejo allows a
-repository; the id with its hyphens would not fit.
+of 26 characters each, is 100 characters, all that Forgejo allows a
+repository: a dot before the id, or its hyphens, would not fit.
 A workspace is per contest, so its desk carries the contest too: the same
 person in two contests of one org has two desks, and closing one contest's
 workspace leaves the other's alone.
@@ -40,7 +40,7 @@ from forge.domain.ids import (
     WorkflowId,
     WorkspaceId,
 )
-from forge.domain.names import WorkspaceOwner, entrant_owner
+from forge.domain.names import WorkspaceOwner, contestant_owner
 from forge.domain.threads import ThreadChange, ThreadKind
 
 WORKSPACE_MARK = "@"
@@ -157,10 +157,10 @@ def parse_workspace(value: WorkspaceId) -> WorkspaceRef:
 
 
 def owner_from_segment(segment: str) -> WorkspaceOwner:
-    """The owner a workspace segment names: an entrant by its id after the
-    entrant prefix. Anything else names no workspace.
+    """The owner a workspace segment names: a contestant by its id after the
+    contestant prefix. Anything else names no workspace.
     """
-    found = entrant_owner(segment)
+    found = contestant_owner(segment)
     if found is None:
         raise MalformedId(f"{segment} is not a workspace owner")
     return found

@@ -211,9 +211,9 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
                 onConfirm={() => void setState('draft')}
               >
                 <BodyText>
-                  Only its organisers see it until it is opened again: entrants can no
-                  longer reach it, and nobody new can register. Those already registered
-                  stay registered.
+                  Only its organisers see it until it is opened again: contestants can
+                  no longer reach it, and nobody new can register. Those already
+                  registered stay registered.
                 </BodyText>
                 <BodyText tone="secondary">
                   Once the contest starts, it can no longer go back to draft.
@@ -230,7 +230,7 @@ export function StatusCard({ org, contest }: { org: string; contest: string }) {
               >
                 <BodyText>
                   Nobody can submit to its tasks any more, though they can still be
-                  read. Its entrants and their results stay as they are.
+                  read. Its contestants and their results stay as they are.
                 </BodyText>
                 <BodyText tone="secondary">
                   To undo it, open the contest’s Settings page, press Every change, and

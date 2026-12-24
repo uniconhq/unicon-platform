@@ -31,7 +31,7 @@ export type ScoreValue = BuiltLine & {
 /** One check: a made-up submission and what it should get. */
 export type CheckDraft = {
   key: string;
-  /** An entrant input's value. One given in parts is one entry per part, in order. */
+  /** A contestant input's value. One given in parts is one entry per part, in order. */
   submit: Record<string, string | string[]>;
   values: { name: string; expected: string }[];
 };
@@ -39,7 +39,7 @@ export type CheckDraft = {
 /**
  * A value typed into a field as the input `input` declares it: a number, a
  * boolean or text. With the type not known, whatever the text reads as. A
- * group's `pick` names a run's value, which for an entrant's input given
+ * group's `pick` names a run's value, which for a contestant's input given
  * in parts is its part's number.
  */
 export type Typed = (input: string, text: string, pick?: boolean) => unknown;

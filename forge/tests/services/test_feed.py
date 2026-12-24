@@ -24,7 +24,7 @@ from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.sessions import Session
 from forge.domain.submissions import SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrants, grading, release, submissions
+from forge.services import contestants, grading, release, submissions
 from forge.services.access import Organiser
 from forge.testing import FakeClock
 from tests.services.conftest import (
@@ -70,9 +70,9 @@ async def _enter(setup: Setup, acme: Acme, user_id: int, name: str) -> Session:
     """Someone else entered alone in acme/spring, and approved."""
     acme.fake.add_user(user_id, name)
     person = await signed_in(setup, acme.fake, user_id)
-    entrant = await entrants.register(setup, await release.seen(setup, person, SPRING))
+    contestant = await contestants.register(setup, await release.seen(setup, person, SPRING))
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
-    await entrants.approve(setup, manager, SPRING, entrant.id)
+    await contestants.approve(setup, manager, SPRING, contestant.id)
     return person
 
 
@@ -125,13 +125,15 @@ async def test_the_feed_lists_every_attempt_newest_first_with_who_submitted_it(
         busy["retried"],
         busy["first"],
     ]
-    assert [(entry.by.entrant_name, entry.by.user_id, entry.by.username) for entry in listed] == [
+    assert [
+        (entry.by.contestant_name, entry.by.user_id, entry.by.username) for entry in listed
+    ] == [
         ("carol", 20, "carol"),
         ("bob", 8, "bob"),
         ("bob", 8, "bob"),
         ("bob", 8, "bob"),
     ]
-    assert {entry.by.entrant for entry in listed[1:]} == {entered.entrant}
+    assert {entry.by.contestant for entry in listed[1:]} == {entered.contestant}
     first, retried = listed[3].grading, listed[2].grading
     # The two attempts of one submission group by its workspace and number.
     assert (first.workspace, first.submission_number, first.attempt) == (
@@ -332,40 +334,40 @@ async def test_the_failed_count_and_the_feed_filtered_to_failed_agree(
     assert (await grading.queue_depth(setup, of_max, SPRING)).failed == 1
 
 
-ENTRANTS_OF_TWO = RUNNING + "entrants: {{most: 2}}\n"
+CONTESTANTS_OF_TWO = RUNNING + "contestants: {{most: 2}}\n"
 
 
-async def test_an_entrants_submission_is_shown_as_the_entrant_and_its_member(
+async def test_a_contestants_submission_is_shown_as_the_contestant_and_its_member(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
-    await write_contest(acme.fake, ENTRANTS_OF_TWO.format(visibility="everyone"))
+    await write_contest(acme.fake, CONTESTANTS_OF_TWO.format(visibility="everyone"))
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
-    await entrants.organise_rename(setup, manager, SPRING, entered.entrant, "Adders")
+    await contestants.organise_rename(setup, manager, SPRING, entered.contestant, "Adders")
     made = await _submit(setup, acme, entered.session, entered.task, "key-0001-aaaa")
     observer = await organiser(setup, acme.fake, 7, CONTEST, Role.OBSERVER)
 
-    (entry,) = await grading.feed(setup, observer, SPRING, entrant=entered.entrant)
+    (entry,) = await grading.feed(setup, observer, SPRING, contestant=entered.contestant)
 
     assert (entry.grading.id, entry.by) == (
         made,
-        grading.Submitter(entered.entrant, "Adders", 8, "bob"),
+        grading.Submitter(entered.contestant, "Adders", 8, "bob"),
     )
     assert entry.grading.submitted_by == 8
-    assert await grading.feed(setup, observer, SPRING, entrant=uuid.uuid4()) == ()
+    assert await grading.feed(setup, observer, SPRING, contestant=uuid.uuid4()) == ()
 
 
-async def test_a_members_gradings_are_the_submissions_they_made_and_the_entrants_are_all(
+async def test_a_members_gradings_are_the_submissions_they_made_and_the_contestants_are_all(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
     carol = await _enter(setup, acme, 20, "carol")
-    await write_contest(acme.fake, ENTRANTS_OF_TWO.format(visibility="everyone"))
+    await write_contest(acme.fake, CONTESTANTS_OF_TWO.format(visibility="everyone"))
     manager = await organiser(setup, acme.fake, 7, CONTEST, Role.MANAGER)
     (hers,) = [
-        entrant
-        for entrant in await entrants.list_entrants(setup, manager, SPRING)
-        if entrant.id != entered.entrant
+        contestant
+        for contestant in await contestants.list_contestants(setup, manager, SPRING)
+        if contestant.id != entered.contestant
     ]
-    await entrants.move_member(setup, manager, SPRING, hers.id, 20, entered.entrant)
+    await contestants.move_member(setup, manager, SPRING, hers.id, 20, entered.contestant)
     by_bob = await _submit(setup, acme, entered.session, entered.task, "key-0001-aaaa")
     clock.advance(timedelta(seconds=31))
     by_carol = await _submit(setup, acme, carol, entered.task, "key-0002-bbbb")
@@ -377,7 +379,7 @@ async def test_a_members_gradings_are_the_submissions_they_made_and_the_entrants
 
     assert await ids(user="bob") == [by_bob]
     assert await ids(user="carol") == [by_carol]
-    assert await ids(entrant=entered.entrant) == [by_carol, by_bob]
+    assert await ids(contestant=entered.contestant) == [by_carol, by_bob]
 
 
 async def test_a_task_the_contest_no_longer_lists_keeps_its_name_and_has_no_label(
@@ -407,7 +409,7 @@ async def test_a_tasks_gradings_say_who_submitted_each_as_the_feed_does(
         (busy["retried"], "bob", "sum", "A"),
         (busy["first"], "bob", "sum", "A"),
     ]
-    assert (listed[0].by.entrant_name, listed[0].by.user_id) == ("carol", 20)
+    assert (listed[0].by.contestant_name, listed[0].by.user_id) == ("carol", 20)
 
 
 async def test_a_filter_by_status_finds_each_grading_as_its_row_stands(

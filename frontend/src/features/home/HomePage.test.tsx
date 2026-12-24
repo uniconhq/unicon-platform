@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { renderApp } from '@/test/render';
 import { problem, server, sessionList, signedIn, someone } from '@/test/server';
 import userEvent from '@/test/user-event';
-import { publicContest } from '@/test/entrant';
+import { publicContest } from '@/test/contestant';
 import { workflowItem } from '@/test/workflows';
 
 describe('HomePage', () => {

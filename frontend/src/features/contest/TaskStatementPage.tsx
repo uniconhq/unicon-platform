@@ -238,7 +238,7 @@ function PublicTask({
   );
 }
 
-/** A task's page for an entrant or a visitor, at one address for both. */
+/** A task's page for a contestant or a visitor, at one address for both. */
 export function TaskStatementPage() {
   const { org, contest, task } = useTaskParams();
   return (

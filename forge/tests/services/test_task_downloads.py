@@ -104,7 +104,7 @@ async def test_a_download_reads_the_file_as_it_was_at_the_version_named(
     assert await acme.fake.content.fetch(now) == b"second\n"
 
 
-async def test_an_entrant_and_a_stranger_reach_no_door(
+async def test_a_contestant_and_a_stranger_reach_no_door(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     acme.fake.add_user(31, "dee")

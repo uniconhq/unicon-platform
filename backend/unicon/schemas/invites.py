@@ -9,7 +9,7 @@ from forge.api.types import Grant, InviteStatus, MailStatus
 from pydantic import BaseModel, Field
 
 from unicon.schemas.account import Person
-from unicon.schemas.entrants import Entered, EntrantRef
+from unicon.schemas.contestants import ContestantRef, Entered
 
 LONGEST_DAYS = 90
 
@@ -17,20 +17,20 @@ LONGEST_DAYS = 90
 class InviteRequest(BaseModel):
     """Who to invite, by exactly one of `username` and `email`, for how many
     days the invite stands, 14 unless given, and, for a place in a contest,
-    the `entrant` it puts them straight into, or none to register them on
-    their own. A member's place in an entrant is offered by the entrant's
+    the `contestant` it puts them straight into, or none to register them on
+    their own. A member's place in a contestant is offered by the contestant's
     members, never here.
     """
 
-    grants: Literal["admin", "manager", "observer", "entrant"]
+    grants: Literal["admin", "manager", "observer", "contestant"]
     username: str | None = None
     email: str | None = None
     days: int | None = Field(default=None, ge=1, le=LONGEST_DAYS)
-    entrant: uuid.UUID | None = None
+    contestant: uuid.UUID | None = None
 
 
 class AcceptRequest(BaseModel):
-    """The code a sign-up asks for, when joining an entrant by a member's
+    """The code a sign-up asks for, when joining a contestant by a member's
     invite needs one.
     """
 
@@ -45,8 +45,8 @@ class OpenInviteRequest(BaseModel):
 
 class Invite(BaseModel):
     """An invite: the title of the contest it is at or under, null at an org;
-    what it grants, a place in a contest (`entrant`), a member's place in
-    an entrant (`member`) or an organiser role; and what became of its mail:
+    what it grants, a place in a contest (`contestant`), a member's place in
+    a contestant (`member`) or an organiser role; and what became of its mail:
     `waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.
     `may_change` says whether the caller may send it again or withdraw it.
     """
@@ -55,7 +55,7 @@ class Invite(BaseModel):
     where: ScopeNames
     contest_title: str | None
     grants: Grant
-    entrant: EntrantRef | None
+    contestant: ContestantRef | None
     username: str | None
     email: str | None
     invited_by: Person | None
@@ -71,7 +71,7 @@ class Invite(BaseModel):
 
 class AcceptedInvite(BaseModel):
     """What accepting an invite did: the invite as it stands now, and, for a
-    place in a contest, the entrant the caller is in now, null for a role.
+    place in a contest, the contestant the caller is in now, null for a role.
     """
 
     invite: Invite

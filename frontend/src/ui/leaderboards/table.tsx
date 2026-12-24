@@ -22,8 +22,9 @@ export function LeaderboardTable({
 }: {
   leaderboard: Leaderboard;
   titleTo?: string;
-  /** The address of one counted submission of a row's entrant, when the caller can open it. */
-  submissionTo?: (task: string, number: number, entrant: string) => string;
+  /** The address of one counted submission of a row's contestant, when the caller can
+   * open it. */
+  submissionTo?: (task: string, number: number, contestant: string) => string;
 }) {
   const partial = isPartial(leaderboard);
   return (
@@ -43,7 +44,7 @@ export function LeaderboardTable({
           <thead>
             <tr>
               <th>Place</th>
-              <th>Entrant</th>
+              <th>Contestant</th>
               {leaderboard.headers.map((header) => (
                 <th key={header.name}>
                   {header.name}
@@ -54,10 +55,10 @@ export function LeaderboardTable({
           </thead>
           <tbody>
             {leaderboard.rows.map((row) => (
-              <tr key={row.entrant.id}>
+              <tr key={row.contestant.id}>
                 <td>{row.place === null ? MISSING : String(row.place)}</td>
                 <td>
-                  {row.entrant.name === '' ? MISSING : row.entrant.name}
+                  {row.contestant.name === '' ? MISSING : row.contestant.name}
                   {row.frozen > 0 ? ` ${String(row.frozen)} since the freeze` : ''}
                   {row.grading !== null && row.grading > 0
                     ? ` ${String(row.grading)} grading`
@@ -76,12 +77,12 @@ export function LeaderboardTable({
                       />
                       <CountedLinks
                         counted={cell?.counted ?? null}
-                        entrant={row.entrant.id}
+                        contestant={row.contestant.id}
                         submissionTo={submissionTo}
                       />
                       <CountedLinks
                         counted={cell?.waiting ?? null}
-                        entrant={row.entrant.id}
+                        contestant={row.contestant.id}
                         submissionTo={submissionTo}
                         waiting
                       />
@@ -136,13 +137,13 @@ function HeaderNotes({ header }: { header: Header }) {
 
 function CountedLinks({
   counted,
-  entrant,
+  contestant,
   submissionTo,
   waiting = false,
 }: {
   counted: Counted[] | null;
-  entrant: string;
-  submissionTo?: (task: string, number: number, entrant: string) => string;
+  contestant: string;
+  submissionTo?: (task: string, number: number, contestant: string) => string;
   waiting?: boolean;
 }) {
   if (counted === null || counted.length === 0 || submissionTo === undefined)
@@ -152,7 +153,7 @@ function CountedLinks({
       {counted.map((item) => (
         <PageLink
           key={`${item.task}:${String(item.number)}`}
-          to={submissionTo(item.task, item.number, entrant)}
+          to={submissionTo(item.task, item.number, contestant)}
         >
           {waiting
             ? `Submission ${String(item.number)}, being checked`

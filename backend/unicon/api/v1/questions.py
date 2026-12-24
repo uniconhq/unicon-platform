@@ -1,7 +1,7 @@
-"""An entrant's private questions and the organisers' answers. A question is
-named by its desk, `asker`: the asking entrant's desk, `entrant.<id>` with the
-id's 32 hex digits, and its number among the desk's questions in the contest.
-"""
+"""A contestant's private questions and the organisers' answers. A question is
+named by its desk, `asker`: the asking contestant's desk, `contestant<id>` with
+the id's 32 hex digits, and its number among the desk's questions in the
+contest."""
 
 from typing import Annotated
 
@@ -145,7 +145,7 @@ async def unmark_question_answered(organiser: ContestManager, asker: str, number
 @router.post(
     f"{QUESTION}/announcement",
     operation_id="answerQuestionPublicly",
-    summary="Turn an answer into an announcement every entrant reads",
+    summary="Turn an answer into an announcement every contestant reads",
     status_code=status.HTTP_201_CREATED,
     response_model=questions.PublicAnswer,
 )

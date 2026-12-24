@@ -8,5 +8,5 @@ from forge.domain.leaderboards import (
     Header,
     LeaderboardView,
 )
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.services.results.leaderboards import seen

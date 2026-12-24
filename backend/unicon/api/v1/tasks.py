@@ -8,13 +8,13 @@ import dataclasses
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, status
-from forge.api import contests, publications, release, results, submissions, tasks
+from forge.api import contests, publications, results, submissions, tasks
 from forge.api.access import Organiser
 from forge.api.publications import Draft, Preparing, Published
 from forge.api.types import ConflictToken, Edit, Role, ScopeKind, VersionId
 from forge.api.types import Named as NamedRecord
 
-from unicon.api.guard import PREFIX, TaskAtPath, TaskReached, listing, require
+from unicon.api.guard import PREFIX, TaskAtPath, listing, require
 from unicon.api.v1.contest_home import PICTURES
 from unicon.schemas.contests import (
     CreateTask,
@@ -187,21 +187,12 @@ async def release_task_results(
 async def hide_task_results(organiser: TaskManager, body: ResultsRequest) -> results.ResultsState:
     """From now on the task works as if it had never been released. Without
     `confirm`, nothing changes and the answer is `confirmation_required`
-    with `action` `hide_again`, since entrants may already have seen the
+    with `action` `hide_again`, since contestants may already have seen the
     results. A task not released answers as it stands.
     """
     task = tasks.task_id_of(organiser.scope)
     await results.hide_again(organiser, task, confirmed=body.confirm)
     return await results.state(organiser, task)
-
-
-@router.get(
-    f"{TASK}/release",
-    operation_id="getTaskRelease",
-    summary="Whether the caller sees the task and may submit to it now",
-)
-async def get_task_release(seen: TaskReached) -> release.TaskRelease:
-    return await release.of_task(seen)
 
 
 @router.get(
@@ -221,7 +212,7 @@ async def list_task_publications(organiser: TaskObserver) -> tuple[publications.
 )
 async def get_task_workflow_form(organiser: TaskObserver) -> publications.WorkflowForm:
     """As the task is saved now, a draft included. A workflow declares no
-    defaults; an entrant input's `default` is the task's own. A request
+    defaults; a contestant input's `default` is the task's own. A request
     that names no workflow or one that cannot be read answers with
     `problem` and no inputs, so the form can mend it.
     """
@@ -301,13 +292,13 @@ async def restore_task(
 @router.post(
     f"{TASK}/show-preview",
     operation_id="previewTaskShow",
-    summary="What an entrant would be shown of a made-up submission under a draft show",
+    summary="What a contestant would be shown of a made-up submission under a draft show",
     response_model=ShowPreview,
 )
 async def preview_task_show(
     organiser: TaskObserver, body: ShowPreviewRequest
 ) -> submissions.ShowPreview:
-    """Read at the moment picked as its entrant would read it then. Nothing
+    """Read at the moment picked as its contestant would read it then. Nothing
     needs publishing and nothing is saved.
     """
     return await submissions.preview(
@@ -318,7 +309,7 @@ async def preview_task_show(
 @router.post(
     f"{TASK}/show-hidden",
     operation_id="readTaskShowHidden",
-    summary="What a draft show would hide of what entrants are shown now",
+    summary="What a draft show would hide of what contestants are shown now",
     response_model=ShowHidden,
 )
 async def task_show_hidden(

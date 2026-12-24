@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     FromStep,
     LockedSet,
     PerRun,
@@ -26,14 +26,17 @@ WRITTEN: list[tuple[Written | PerRun, str]] = [
     (WorkflowFile("diff/"), '{"workflow": "/diff/"}'),
     (WorkflowFile("diff/", 0), '{"workflow": "/diff/", "pin": 0}'),
     (WorkflowFile("diff/", 2), '{"workflow": "/diff/", "pin": 2}'),
-    (FromEntrant("code"), '{"entrant": "code"}'),
-    (FromEntrant("code", 2), '{"entrant": "code", "part": 2}'),
+    (FromContestant("code"), '{"contestant": "code"}'),
+    (FromContestant("code", 2), '{"contestant": "code", "part": 2}'),
     (FromStep("solution", "output"), '{"step": "solution", "output": "output"}'),
     (RunsFile(("r1", "r2")), '{"runs": ["r1", "r2"]}'),
     (LockedSet("task"), '{"task": "/lock.json", "set": "task"}'),
     (PerRun((Plain("1"), Plain("2.5"))), '{"value": ["1", "2.5"]}'),
     (PerRun((TaskFile("1.in"), TaskFile("2.in"))), '{"task": ["/1.in", "/2.in"]}'),
-    (PerRun((FromEntrant("a", 1), FromEntrant("a", 2))), '{"entrant": "a", "part": [1, 2]}'),
+    (
+        PerRun((FromContestant("a", 1), FromContestant("a", 2))),
+        '{"contestant": "a", "part": [1, 2]}',
+    ),
 ]
 
 
@@ -60,8 +63,8 @@ def _as_exec_holds(value: Written | PerRun) -> Any:
             return kinds.TaskFile(f"/{path}")
         case WorkflowFile(path, pin):
             return kinds.WorkflowFile(f"/{path}", pin)
-        case FromEntrant(name, part):
-            return kinds.FromEntrant(name, part)
+        case FromContestant(name, part):
+            return kinds.FromContestant(name, part)
         case FromStep(step, output):
             return kinds.FromStep(step, output)
         case RunsFile(runs):

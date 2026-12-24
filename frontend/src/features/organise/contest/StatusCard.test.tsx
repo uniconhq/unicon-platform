@@ -25,7 +25,7 @@ const OPENING: Blocker[] = [
     card: null,
   },
   {
-    text: 'The contest has no tasks yet, so entrants would find nothing in it. Add one from its Tasks card.',
+    text: 'The contest has no tasks yet, so contestants would find nothing in it. Add one from its Tasks card.',
     task: null,
     card: 'tasks',
   },
@@ -59,7 +59,7 @@ const DRAFT = {
   state: 'draft',
   visibility: 'signed-in',
   leaderboards: [
-    { key: 'standings', title: 'Standings', audience: { who: 'entrants' } },
+    { key: 'standings', title: 'Standings', audience: { who: 'contestants' } },
   ],
   tasks: [{ id: 'sort' }, { id: 'sum' }],
 };

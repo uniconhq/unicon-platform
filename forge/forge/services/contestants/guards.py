@@ -4,14 +4,14 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
-from forge.db.tables import Entrant as EntrantRow
+from forge.db.tables import Contestant as ContestantRow
 from forge.db.tables import Invite as InviteRow
-from forge.domain import entrants as rules
+from forge.domain import contestants as rules
 from forge.domain import registration
 from forge.domain.definitions import ContestDefinition, State
 from forge.domain.errors import (
+    ContestantChanged,
     ContestFull,
-    EntrantChanged,
     IsOrganiser,
     NotFound,
     PortError,
@@ -25,57 +25,57 @@ from forge.domain.sessions import Session
 from forge.runtime.context import Context
 from forge.services import locks, release, roles
 from forge.services.access import Organiser, require
-from forge.services.entrants.queries import membership
-from forge.services.entrants.records import (
-    NO_SUCH_ENTRANT,
+from forge.services.contestants.queries import membership
+from forge.services.contestants.records import (
+    NO_SUCH_CONTESTANT,
     NOT_IN_ONE,
 )
 from forge.services.member_lookup import member_ids
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 
 async def _own(
     ctx: Context, session: Session, contest: ContestId
 ) -> tuple[ContestDefinition, release.Reader]:
-    """Once the contest is one they see or one they are in an entrant of,
+    """Once the contest is one they see or one they are in a contestant of,
     whatever its visibility says of them now. `NotFound` otherwise.
     """
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     person = await release.reader(ctx, session, contest)
-    if not release.sees(settings, person) and person.entrant is None:
-        raise NotFound(entrant_view.NO_SUCH_CONTEST)
+    if not release.sees(settings, person) and person.contestant is None:
+        raise NotFound(contestant_view.NO_SUCH_CONTEST)
     return settings, person
 
 
-async def _held_own(ctx: Context, contest: ContestId, user_id: int) -> EntrantRow:
+async def _held_own(ctx: Context, contest: ContestId, user_id: int) -> ContestantRow:
     """Held until the unit of work ends, once they are found still in it."""
     member = await membership(ctx, contest, user_id)
     if member is None:
         raise NotFound(NOT_IN_ONE)
-    (row,) = await _hold_entrants(ctx, contest, [member.entrant_id])
+    (row,) = await _hold_contestants(ctx, contest, [member.contestant_id])
     if user_id not in await member_ids(ctx, row.id):
-        raise EntrantChanged("Your team changed in the meantime. Try again.")
+        raise ContestantChanged("Your team changed in the meantime. Try again.")
     return row
 
 
 async def _managed(ctx: Context, organiser: Organiser, contest: ContestId) -> ContestDefinition:
     require(organiser, contest_scope(contest), Role.MANAGER)
-    return await entrant_view.contest(ctx, contest)
+    return await contestant_view.contest(ctx, contest)
 
 
 async def _decided(
     ctx: Context,
     organiser: Organiser,
     contest: ContestId,
-    entrant: uuid.UUID,
+    contestant: uuid.UUID,
     allowed: tuple[Status, ...],
     doing: str,
-) -> tuple[ContestDefinition, EntrantRow]:
+) -> tuple[ContestDefinition, ContestantRow]:
     """Held until the unit of work ends, once the organiser manages the
-    contest and the entrant's status allows `doing`.
+    contest and the contestant's status allows `doing`.
     """
     settings = await _managed(ctx, organiser, contest)
-    (row,) = await _hold_entrants(ctx, contest, [entrant])
+    (row,) = await _hold_contestants(ctx, contest, [contestant])
     registration.refuse_undecidable(row.status, allowed, doing)
     return settings, row
 
@@ -94,10 +94,10 @@ def _refuse_shut(settings: ContestDefinition, now: datetime) -> None:
 
 
 def _refuse_fixed(settings: ContestDefinition, now: datetime) -> None:
-    """A new entrant would start with its roster locked and could never grow
-    to `entrants.fewest`, so it may not register.
+    """A new contestant would start with its roster locked and could never grow
+    to `contestants.fewest`, so it may not register.
     """
-    if settings.entrants.fewest > 1 and rules.locked(settings, now, submitted=False):
+    if settings.contestants.fewest > 1 and rules.locked(settings, now, submitted=False):
         raise RegistrationClosed(
             "Teams were fixed when the contest started, so no new team can register now. Ask "
             "the organisers to add you to one."
@@ -155,15 +155,15 @@ async def _hold_places(ctx: Context, contest: ContestId) -> None:
     await locks.hold(ctx, locks.Lock.PLACES, contest)
 
 
-async def _hold_invites_into(ctx: Context, entrants: Sequence[uuid.UUID]) -> None:
-    """A change that may leave an entrant empty withdraws these, so it takes
-    them before the entrant, as accepting or withdrawing one does, and the
+async def _hold_invites_into(ctx: Context, contestants: Sequence[uuid.UUID]) -> None:
+    """A change that may leave a contestant empty withdraws these, so it takes
+    them before the contestant, as accepting or withdrawing one does, and the
     two never wait on each other.
     """
     await ctx.db.execute(
         select(InviteRow.id)
         .where(
-            InviteRow.entrant_id.in_(sorted(set(entrants))),
+            InviteRow.contestant_id.in_(sorted(set(contestants))),
             InviteRow.status == InviteStatus.PENDING,
         )
         .order_by(InviteRow.id)
@@ -171,26 +171,26 @@ async def _hold_invites_into(ctx: Context, entrants: Sequence[uuid.UUID]) -> Non
     )
 
 
-async def _hold_entrants(
-    ctx: Context, contest: ContestId, entrants: Sequence[uuid.UUID]
-) -> list[EntrantRow]:
+async def _hold_contestants(
+    ctx: Context, contest: ContestId, contestants: Sequence[uuid.UUID]
+) -> list[ContestantRow]:
     """Taken in the order of their ids and given back in the order asked.
     `NotFound` for one that is not the contest's.
     """
-    held: dict[uuid.UUID, EntrantRow] = {}
-    for entrant in sorted(set(entrants)):
+    held: dict[uuid.UUID, ContestantRow] = {}
+    for contestant in sorted(set(contestants)):
         found = (
             await ctx.db.execute(
-                select(EntrantRow)
-                .where(EntrantRow.id == entrant, EntrantRow.contest_id == contest)
+                select(ContestantRow)
+                .where(ContestantRow.id == contestant, ContestantRow.contest_id == contest)
                 .with_for_update()
                 .execution_options(populate_existing=True)
             )
         ).scalar_one_or_none()
         if found is None:
-            raise NotFound(NO_SUCH_ENTRANT)
-        held[entrant] = found
-    return [held[entrant] for entrant in entrants]
+            raise NotFound(NO_SUCH_CONTESTANT)
+        held[contestant] = found
+    return [held[contestant] for contestant in contestants]
 
 
 async def _refuse_full(ctx: Context, contest: ContestId, settings: ContestDefinition) -> None:
@@ -199,19 +199,21 @@ async def _refuse_full(ctx: Context, contest: ContestId, settings: ContestDefini
         return
     taken = await ctx.db.scalar(
         select(func.count())
-        .select_from(EntrantRow)
-        .where(EntrantRow.contest_id == contest, EntrantRow.status.in_(registration.REGISTERED))
+        .select_from(ContestantRow)
+        .where(
+            ContestantRow.contest_id == contest, ContestantRow.status.in_(registration.REGISTERED)
+        )
     )
     if (taken or 0) >= capacity:
         raise ContestFull("Every place in this contest is taken.")
 
 
-async def _waiting(ctx: Context, entrant: uuid.UUID) -> int:
+async def _waiting(ctx: Context, contestant: uuid.UUID) -> int:
     found = await ctx.db.scalar(
         select(func.count())
         .select_from(InviteRow)
         .where(
-            InviteRow.entrant_id == entrant,
+            InviteRow.contestant_id == contestant,
             InviteRow.status == InviteStatus.PENDING,
             InviteRow.expires_at > ctx.now,
         )
@@ -219,14 +221,14 @@ async def _waiting(ctx: Context, entrant: uuid.UUID) -> int:
     return found or 0
 
 
-async def _sent_today(ctx: Context, entrant: uuid.UUID) -> int:
+async def _sent_today(ctx: Context, contestant: uuid.UUID) -> int:
     """The ones withdrawn since included."""
     since = ctx.now - timedelta(days=1)
     sent = await ctx.db.scalar(
         select(func.count())
         .select_from(InviteRow)
         .where(
-            InviteRow.entrant_id == entrant,
+            InviteRow.contestant_id == contestant,
             InviteRow.grants == Grant.MEMBER,
             InviteRow.created_at > since,
         )

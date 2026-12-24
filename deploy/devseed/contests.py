@@ -74,7 +74,7 @@ def spring(
                 },
                 "points": {
                     "title": "Points",
-                    "audience": {"who": "entrants", "rows": "all"},
+                    "audience": {"who": "contestants", "rows": "all"},
                     **points(
                         {
                             "sum_points": hundred_if_solved("sum-of-two"),
@@ -115,7 +115,7 @@ def relay(state: str, start: datetime, end: datetime) -> str:
             "end": at(end),
             "state": state,
             "visibility": "signed-in",
-            "entrants": {"most": 2, "locks": "first_submission"},
+            "contestants": {"most": 2, "locks": "first_submission"},
             "tasks": [{"id": task} for task in RELAY_TASKS],
             "leaderboards": {
                 "relay": {

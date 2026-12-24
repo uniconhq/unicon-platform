@@ -144,7 +144,7 @@
                 "description": { "$ref": "#/$defs/line" },
                 "outcomes": { "$ref": "#/$defs/outcomes" },
                 "once": {
-                  "description": "The outcomes that, when a batch step reports one, it reports for every item alike, as compile_error when the source given once did not compile. check_declaration.py checks each is among outcomes, which every outcome port lists.",
+                  "description": "The outcomes that, when a batch step reports one, it reports for every item alike, as compile_error when the source given once did not compile. Each is among outcomes, which every outcome port lists.",
                   "type": "array",
                   "minItems": 1,
                   "uniqueItems": true,
@@ -241,20 +241,20 @@
       "oneOf": [{ "required": ["input"] }, { "required": ["sum"] }, { "required": ["max"] }],
       "properties": {
         "input": {
-          "description": "The input the limit follows: a number, or an enum with values. check_declaration.py checks that it is declared.",
+          "description": "The input the limit follows: a number, or an enum with values. It is declared as an input.",
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*$"
         },
         "sum": {
-          "description": "<port>.<input>: the sum of an input over every program of a programs port, such as programs.memory_limit, since the programs run side by side. check_declaration.py checks that both names are declared.",
+          "description": "<port>.<input>: the sum of an input over every program of a programs port, such as programs.memory_limit, since the programs run side by side. Both names are declared.",
           "$ref": "#/$defs/program_input"
         },
         "max": {
-          "description": "<port>.<input>: the largest of an input over every program of a programs port, such as programs.cpu_time_limit. check_declaration.py checks that both names are declared.",
+          "description": "<port>.<input>: the largest of an input over every program of a programs port, such as programs.cpu_time_limit. Both names are declared.",
           "$ref": "#/$defs/program_input"
         },
         "values": {
-          "description": "For an enum input, the number each of its options stands for, such as the memory a language's compile needs; languages stands for each language's memory_mb. check_declaration.py checks that it names exactly the input's options.",
+          "description": "For an enum input, the number each of its options stands for, such as the memory a language's compile needs; languages stands for each language's memory_mb. It names exactly the input's options.",
           "if": { "type": "string" },
           "then": { "const": "languages" },
           "else": {
@@ -308,7 +308,7 @@
       "oneOf": [{ "required": ["uses"] }, { "required": ["tool", "versions"] }]
     },
     "input_port": {
-      "description": "One declared input. options on an enum and nowhere else. runs on every file, folder or named_files port and nowhere else: whether the primitive runs what arrives there as a program. inputs and outputs on a programs port and nowhere else. optional: the port may be left without a value. description: what the port takes, for the workflow editor. many on a file or folder port and nowhere else: the port takes a list of one or more, in order, each wired on its own. A programs port takes programs the step names, at most 8, each with the inputs the port declares, program among them, the folder it compiles and runs with runs: true, which the primitive runs side by side; a links port takes the links between them. check_declaration.py allows one programs port, and a links port only beside it.",
+      "description": "One declared input. options on an enum and nowhere else. runs on every file, folder or named_files port and nowhere else: whether the primitive runs what arrives there as a program. inputs and outputs on a programs port and nowhere else. optional: the port may be left without a value. description: what the port takes, for the workflow editor. many on a file or folder port and nowhere else: the port takes a list of one or more, in order, each wired on its own. A programs port takes programs the step names, at most 8, each with the inputs the port declares, program among them, the folder it compiles and runs with runs: true, which the primitive runs side by side; a links port takes the links between them. There is at most one programs port, called programs, and a links port only beside it.",
       "type": "object",
       "required": ["type"],
       "additionalProperties": false,
@@ -343,7 +343,7 @@
           "type": "number"
         },
         "default_from": {
-          "description": "On an optional number with no default, the value the primitive takes when the port is left out: input * scale + add, where input is another number input beside it, its default when that too is left out. check_declaration.py checks that input is declared.",
+          "description": "On an optional number with no default, the value the primitive takes when the port is left out: input * scale + add, where input is another number input beside it, its default when that too is left out. That input is declared.",
           "type": "object",
           "required": ["input", "scale", "add"],
           "additionalProperties": false,
@@ -397,7 +397,7 @@
       ]
     },
     "output_port": {
-      "description": "One declared output. optional: the primitive may leave it out of a finished result. once: a batch step gives the same value for every item, as a log of compiling the source it was given once. better, at_least and at_most on a number and nowhere else: which way is better, and the bounds every value lies within, both inclusive; check_declaration.py also refuses an at_least above at_most. description: what the port gives back, for the workflow editor.",
+      "description": "One declared output. optional: the primitive may leave it out of a finished result. once: a batch step gives the same value for every item, as a log of compiling the source it was given once. better, at_least and at_most on a number and nowhere else: which way is better, and the bounds every value lies within, both inclusive, at_least never above at_most. description: what the port gives back, for the workflow editor.",
       "type": "object",
       "required": ["type"],
       "additionalProperties": false,

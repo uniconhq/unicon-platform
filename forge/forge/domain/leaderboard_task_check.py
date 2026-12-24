@@ -79,7 +79,7 @@ def check_contest(
                 (
                     ("tasks", index, "marks"),
                     "This applies only when a leaderboard reads which of this task's "
-                    f"submissions an entrant marks, as {{value: [{entry.id}, marked]}}.",
+                    f"submissions a contestant marks, as {{value: [{entry.id}, marked]}}.",
                 )
             )
     if tasks:
@@ -129,7 +129,7 @@ def freeze_hiding(
     if freeze is not None and (old is None or old.from_ != freeze.from_) and freeze.from_ <= now:
         return (
             f"A freeze from {in_words(freeze.from_)} hides leaderboard submissions shown since "
-            "then. Other entrants may have seen or kept them.",
+            "then. Other contestants may have seen or kept them.",
         )
     return ()
 

@@ -17,17 +17,17 @@ def _rows(value: object) -> Literal["all", "own"] | int:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
         return value
     raise ValueError(
-        "Choose every row, only each entrant's own row, or a number of top rows of at least 1."
+        "Choose every row, only each contestant's own row, or a number of top rows of at least 1."
     )
 
 
 class LeaderboardAudience(Model):
     """Who reads a leaderboard, and which `rows` they are given: every row,
-    each entrant's own, or a number of top rows, those tied with the last
+    each contestant's own, or a number of top rows, those tied with the last
     and the viewer's own added.
     """
 
-    who: Literal["organisers", "entrants", "everyone"] = "organisers"
+    who: Literal["organisers", "contestants", "everyone"] = "organisers"
     rows: Annotated[Literal["all", "own"] | int, PlainValidator(_rows)] = "all"
 
     @model_validator(mode="after")
@@ -37,7 +37,7 @@ class LeaderboardAudience(Model):
                 [
                     (
                         ("rows",),
-                        "A leaderboard shown to everyone cannot show each entrant only their "
+                        "A leaderboard shown to everyone cannot show each contestant only their "
                         "own row, since a visitor has none. Show every row or the top rows.",
                     )
                 ]

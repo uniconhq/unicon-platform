@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import userEvent from '@/test/user-event';
-import { CONTEST_API, TASK_API, home, publicContest, taskPage } from '@/test/entrant';
+import {
+  CONTEST_API,
+  TASK_API,
+  home,
+  publicContest,
+  taskPage,
+} from '@/test/contestant';
 import { onlyAtSum, standingList } from '@/test/organiser';
 import { renderApp } from '@/test/render';
 import { server, signedIn } from '@/test/server';
@@ -90,7 +96,7 @@ describe('the breadcrumb', () => {
     ]);
   });
 
-  it('puts a contest its entrants see straight under Home', async () => {
+  it('puts a contest its contestants see straight under Home', async () => {
     server.use(
       http.get('/api/v1/public/contests/:org/:contest/leaderboards', () =>
         HttpResponse.json([]),
@@ -159,7 +165,8 @@ describe('the breadcrumb', () => {
       { label: 'Spring 2026', to: '/contests/acme/spring', current: false },
       { label: 'A. Sum of Two', to: '/contests/acme/spring/tasks/sum', current: true },
     ]);
-    // The trail asks nothing of its own: an entrant's pages never read the org.
+    // The trail asks nothing of its own: a contestant's pages never read the
+    // org.
     expect(askedOrg).toBe(0);
   });
 
@@ -242,7 +249,7 @@ describe("the breadcrumb's menus", () => {
 
   it("lists a contest's tasks and sections", async () => {
     server.use(signedIn, standingList);
-    renderApp('/orgs/acme/contests/spring/entrants');
+    renderApp('/orgs/acme/contests/spring/contestants');
 
     expect(await menuOf('spring')).toEqual([
       'Tasks',
@@ -304,7 +311,7 @@ describe("the breadcrumb's menus", () => {
     ]);
   });
 
-  it('lists the tasks and pages of a contest its entrants see', async () => {
+  it('lists the tasks and pages of a contest its contestants see', async () => {
     server.use(
       http.get('/api/v1/public/contests/:org/:contest', () =>
         HttpResponse.json(publicContest),

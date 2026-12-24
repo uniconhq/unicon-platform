@@ -1,5 +1,5 @@
 /**
- * Server time is the only time: entrant laptops are wrong by minutes often
+ * Server time is the only time: contestant laptops are wrong by minutes often
  * enough. The offset is measured once from GET /time and kept here.
  */
 

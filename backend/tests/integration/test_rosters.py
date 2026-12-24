@@ -1,6 +1,6 @@
-"""The routes of who is in an entrant: a member invites someone in, who joins
+"""The routes of who is in a contestant: a member invites someone in, who joins
 by accepting the invite; an organiser lists, renames, moves and takes out
-members, deletes an entrant and gives one more time.
+members, deletes a contestant and gives one more time.
 """
 
 import re
@@ -20,19 +20,19 @@ from tests.integration.conftest import (
     upload,
 )
 
-ENTRANTS = f"{CONTEST}/entrants"
-MINE = f"{ENTRANTS}/mine"
-ORGANISE = f"{CONTEST}/organise/entrants"
+CONTESTANTS = f"{CONTEST}/contestants"
+MINE = f"{CONTESTANTS}/mine"
+ORGANISE = f"{CONTEST}/organise/contestants"
 
 
-async def _entrants_of(
+async def _contestants_of(
     client: httpx.AsyncClient,
     fake: FakeAdapters,
     most: int = 2,
     *,
     ways: str = "[{invite: {}}, {signup: {approval: auto}}]",
 ) -> None:
-    """acme/spring taking entrants of up to `most`, their rosters locking at
+    """acme/spring taking contestants of up to `most`, their rosters locking at
     their first submission, by `ways`, written as an admin's change at
     Forgejo would leave it: the contest is running already, and a save through
     the API no longer moves a started contest from everyone alone to teams.
@@ -40,9 +40,12 @@ async def _entrants_of(
     """
     await sign_in_as(client, fake, 7)
     repo = fake.state.repos[("acme", "spring.contest")]
-    content = re.sub(r"(?m)^(registration|entrants):.*\n?", "", repo.files["contest.yaml"].decode())
+    content = re.sub(
+        r"(?m)^(registration|contestants):.*\n?", "", repo.files["contest.yaml"].decode()
+    )
     content = content.rstrip("\n") + (
-        f"\nregistration: {{ways: {ways}}}\nentrants: {{most: {most}, locks: first_submission}}\n"
+        f"\nregistration: {{ways: {ways}}}"
+        f"\ncontestants: {{most: {most}, locks: first_submission}}\n"
     )
     fake.state.commit(repo, {"contest.yaml": content.encode()}, "Settings", 7)
 
@@ -69,16 +72,16 @@ async def _join(client: httpx.AsyncClient, fake: FakeAdapters, user_id: int) -> 
     return await client.post(f"/api/v1/me/invites/{waiting['id']}/accept", headers=ORIGIN)
 
 
-async def test_an_entrant_forms_by_invite_and_submits_as_one(
+async def test_a_contestant_forms_by_invite_and_submits_as_one(
     client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup, clock: FakeClock
 ) -> None:
     await run_contest(client, visibility="everyone")
     await publish(client)
     world.add_user(21, "dan")
-    await _entrants_of(client, world)
+    await _contestants_of(client, world)
 
     await sign_in_as(client, world, 20)
-    made = await client.post(ENTRANTS, json={"name": "Adders"}, headers=ORIGIN)
+    made = await client.post(CONTESTANTS, json={"name": "Adders"}, headers=ORIGIN)
     assert made.status_code == 201, made.text
     adders = made.json()
     assert (adders["name"], adders["status"], [m["user_id"] for m in adders["members"]]) == (
@@ -88,19 +91,19 @@ async def test_an_entrant_forms_by_invite_and_submits_as_one(
     )
     asked = await client.post(f"{MINE}/invites", json={"username": "dan"}, headers=ORIGIN)
     assert asked.status_code == 201, asked.text
-    assert (asked.json()["grants"], asked.json()["entrant"]) == (
+    assert (asked.json()["grants"], asked.json()["contestant"]) == (
         "member",
         {"id": adders["id"], "name": "Adders"},
     )
 
     await sign_in_as(client, world, 21)
     panel = (await client.get(MINE)).json()
-    assert [each["entrant"]["name"] for each in panel["invitations"]] == ["Adders"]
+    assert [each["contestant"]["name"] for each in panel["invitations"]] == ["Adders"]
     joined = await _join(client, world, 21)
     assert joined.status_code == 200, joined.text
     assert joined.json()["invite"]["status"] == "accepted"
     assert joined.json()["entered"] == {
-        "entrant": {"id": adders["id"], "name": "Adders"},
+        "contestant": {"id": adders["id"], "name": "Adders"},
         "status": "approved",
         "how": "joined",
     }
@@ -110,7 +113,7 @@ async def test_an_entrant_forms_by_invite_and_submits_as_one(
     clock.advance(timedelta(seconds=31))
     await sign_in_as(client, world, 21)
     assert (await _submit(client, world, "key-0002-bbbb")).json()["number"] == 2
-    mine = (await client.get(MINE)).json()["entrant"]
+    mine = (await client.get(MINE)).json()["contestant"]
     assert sorted(m["user_id"] for m in mine["members"]) == [20, 21]
     assert mine["locked"] is True
     assert [made["number"] for made in (await client.get(f"{TASK}/submissions")).json()] == [2, 1]
@@ -123,7 +126,7 @@ async def test_a_member_leaves_before_the_roster_locks_and_withdraws_an_invite(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
-    await _entrants_of(client, entered)
+    await _contestants_of(client, entered)
     await sign_in_as(client, entered, 20)
     asked = await client.post(f"{MINE}/invites", json={"username": "dan"}, headers=ORIGIN)
     renamed = await client.put(f"{MINE}/name", json={"name": "Adders"}, headers=ORIGIN)
@@ -134,7 +137,7 @@ async def test_a_member_leaves_before_the_roster_locks_and_withdraws_an_invite(
     assert renamed.json()["display_name"] == "Adders"
     assert withdrawn.json()["status"] == "withdrawn"
     assert left.status_code == 204
-    assert (await client.get(MINE)).json()["entrant"] is None
+    assert (await client.get(MINE)).json()["contestant"] is None
 
 
 async def test_the_refusals_come_back_with_their_codes(
@@ -144,8 +147,8 @@ async def test_the_refusals_come_back_with_their_codes(
     entered.add_user(22, "erin")
     await sign_in_as(client, entered, 20)
     alone = await client.post(f"{MINE}/invites", json={"username": "dan"}, headers=ORIGIN)
-    assert (alone.status_code, alone.json()["code"]) == (409, "entrants_alone")
-    await _entrants_of(client, entered, most=2)
+    assert (alone.status_code, alone.json()["code"]) == (409, "contestants_alone")
+    await _contestants_of(client, entered, most=2)
 
     await sign_in_as(client, entered, 20)
     await client.put(f"{MINE}/name", json={"name": "Adders"}, headers=ORIGIN)
@@ -157,15 +160,15 @@ async def test_the_refusals_come_back_with_their_codes(
     assert (twice.status_code, twice.json()["code"]) == (409, "already_invited")
     assert (full.status_code, full.json()["code"], full.json()["limit"]) == (
         409,
-        "entrant_full",
+        "contestant_full",
         2,
     )
     assert (organiser.status_code, organiser.json()["code"]) == (403, "is_organiser")
 
     await sign_in_as(client, entered, 22)
-    taken = await client.post(ENTRANTS, json={"name": "adders"}, headers=ORIGIN)
+    taken = await client.post(CONTESTANTS, json={"name": "adders"}, headers=ORIGIN)
     outside = await client.post(f"{MINE}/leave", headers=ORIGIN)
-    assert (taken.status_code, taken.json()["code"]) == (409, "entrant_name_taken")
+    assert (taken.status_code, taken.json()["code"]) == (409, "contestant_name_taken")
     assert (outside.status_code, outside.json()["code"]) == (404, "not_found")
     assert (await client.get(ORGANISE)).status_code == 403
 
@@ -175,7 +178,7 @@ async def test_an_organiser_lists_renames_moves_takes_out_and_deletes(
 ) -> None:
     entered.add_user(21, "dan")
     await enter(client, entered, held_setup, 21)
-    await _entrants_of(client, entered)
+    await _contestants_of(client, entered)
 
     listed = (await client.get(ORGANISE)).json()
     carols, dans = (entry["id"] for entry in listed)
@@ -198,33 +201,33 @@ async def test_an_organiser_lists_renames_moves_takes_out_and_deletes(
     assert (await client.get(ORGANISE)).json() == []
 
 
-async def test_an_organiser_puts_someone_straight_into_an_entrant_by_invite(
+async def test_an_organiser_puts_someone_straight_into_a_contestant_by_invite(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     entered.add_user(21, "dan")
-    await _entrants_of(client, entered)
+    await _contestants_of(client, entered)
     [carols] = (await client.get(ORGANISE)).json()
 
     made = await client.post(
         f"{CONTEST}/invites",
-        json={"grants": "entrant", "username": "dan", "entrant": carols["id"]},
+        json={"grants": "contestant", "username": "dan", "contestant": carols["id"]},
         headers=ORIGIN,
     )
     joined = await _join(client, entered, 21)
 
     assert made.status_code == 201, made.text
-    assert made.json()["entrant"] == {"id": carols["id"], "name": "carol"}
+    assert made.json()["contestant"] == {"id": carols["id"], "name": "carol"}
     assert joined.json()["entered"]["how"] == "joined"
-    member = (await client.get(MINE)).json()["entrant"]["members"][1]
+    member = (await client.get(MINE)).json()["contestant"]["members"][1]
     assert (member["user_id"], member["way_kind"]) == (21, "organiser")
 
 
-async def test_an_organiser_gives_an_entrant_more_time_on_a_task(
+async def test_an_organiser_gives_a_contestant_more_time_on_a_task(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, entered, 7)
-    [entrant] = (await client.get(ORGANISE)).json()
-    one = f"{ORGANISE}/{entrant['id']}"
+    [contestant] = (await client.get(ORGANISE)).json()
+    one = f"{ORGANISE}/{contestant['id']}"
 
     extended = await client.put(
         f"{one}/extension", json={"seconds": 3600, "tasks": ["sum"]}, headers=ORIGIN

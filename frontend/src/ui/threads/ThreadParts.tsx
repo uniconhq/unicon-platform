@@ -59,7 +59,7 @@ function AnsweredPublicly({
 }
 
 /**
- * One announcement, as the entrant's lists and the organisers' section
+ * One announcement, as the contestant's lists and the organisers' section
  * both show it.
  */
 export function AnnouncementContent({
@@ -122,7 +122,7 @@ function QuestionBadge({
 /**
  * One question in its own box, as its asker or an organiser reads it. `asker`
  * is the name the asker's messages go under ("You", "Your team", or the
- * entrant's name for the organisers); `organisers` says the box is read by
+ * contestant's name for the organisers); `organisers` says the box is read by
  * them, whose badge says how long an open question has waited.
  */
 export function QuestionThread({

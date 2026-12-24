@@ -21,9 +21,9 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.create_table(
-        "entrant_members",
+        "contestant_members",
         sa.Column("id", sa.Uuid(), nullable=False),
-        sa.Column("entrant_id", sa.Uuid(), nullable=False),
+        sa.Column("contestant_id", sa.Uuid(), nullable=False),
         sa.Column("contest_id", sa.Text(), nullable=False),
         sa.Column("user_id", sa.BigInteger(), nullable=False),
         sa.Column("status", sa.String(), nullable=False),
@@ -52,33 +52,35 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "approval in ('auto', 'manual')", name=op.f("ck_entrant_members_approval")
+            "approval in ('auto', 'manual')", name=op.f("ck_contestant_members_approval")
         ),
-        sa.CheckConstraint("status in ('member', 'left')", name=op.f("ck_entrant_members_status")),
+        sa.CheckConstraint(
+            "status in ('member', 'left')", name=op.f("ck_contestant_members_status")
+        ),
         sa.CheckConstraint(
             "way_kind in ('invite', 'signup', 'organiser')",
-            name=op.f("ck_entrant_members_way_kind"),
+            name=op.f("ck_contestant_members_way_kind"),
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_entrant_members")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_contestant_members")),
     )
     op.create_index(
-        "ix_entrant_members_contest_id_user_id",
-        "entrant_members",
+        "ix_contestant_members_contest_id_user_id",
+        "contestant_members",
         ["contest_id", "user_id"],
         unique=False,
     )
     op.create_index(
-        "ix_entrant_members_entrant_id", "entrant_members", ["entrant_id"], unique=False
+        "ix_contestant_members_contestant_id", "contestant_members", ["contestant_id"], unique=False
     )
     op.create_index(
-        "ix_entrant_members_one_entrant",
-        "entrant_members",
+        "ix_contestant_members_one_contestant",
+        "contestant_members",
         ["contest_id", "user_id"],
         unique=True,
         postgresql_where=sa.text("status = 'member'"),
     )
     op.create_table(
-        "entrants",
+        "contestants",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("contest_id", sa.Text(), nullable=False),
         sa.Column("name", sa.Text(), nullable=True),
@@ -105,20 +107,20 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "status in ('pending', 'approved', 'rejected', 'withdrawn', 'removed')",
-            name=op.f("ck_entrants_status"),
+            "status in ('pending', 'approved', 'rejected', 'removed')",
+            name=op.f("ck_contestants_status"),
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_entrants")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_contestants")),
     )
     op.create_index(
-        "ix_entrants_contest_id_name",
-        "entrants",
+        "ix_contestants_contest_id_name",
+        "contestants",
         ["contest_id", sa.literal_column("lower(name)")],
         unique=True,
         postgresql_where=sa.text("name IS NOT NULL"),
     )
     op.create_index(
-        "ix_entrants_contest_id_status", "entrants", ["contest_id", "status"], unique=False
+        "ix_contestants_contest_id_status", "contestants", ["contest_id", "status"], unique=False
     )
     op.create_table(
         "submissions",
@@ -350,7 +352,7 @@ def upgrade() -> None:
         sa.Column("decided_at", sa.TIMESTAMP(timezone=True), nullable=True),
         sa.Column("mail_status", sa.String(), nullable=False),
         sa.Column("mailed_at", sa.TIMESTAMP(timezone=True), nullable=True),
-        sa.Column("entrant_id", sa.Uuid(), nullable=True),
+        sa.Column("contestant_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
             sa.TIMESTAMP(timezone=True),
@@ -364,10 +366,11 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "grants <> 'member' OR entrant_id IS NOT NULL", name=op.f("ck_invites_member_entrant")
+            "grants <> 'member' OR contestant_id IS NOT NULL",
+            name=op.f("ck_invites_member_contestant"),
         ),
         sa.CheckConstraint(
-            "grants in ('entrant', 'member', 'admin', 'manager', 'observer')",
+            "grants in ('contestant', 'member', 'admin', 'manager', 'observer')",
             name=op.f("ck_invites_grants"),
         ),
         sa.CheckConstraint(
@@ -390,7 +393,7 @@ def upgrade() -> None:
         postgresql_where=sa.text("user_id IS NULL AND status = 'pending'"),
     )
     op.create_index(
-        "ix_invites_entrant_id_status", "invites", ["entrant_id", "status"], unique=False
+        "ix_invites_contestant_id_status", "invites", ["contestant_id", "status"], unique=False
     )
     op.create_index("ix_invites_scope_created_at", "invites", ["scope", "created_at"], unique=False)
     op.create_index("ix_invites_user_id_status", "invites", ["user_id", "status"], unique=False)

@@ -3,9 +3,9 @@ submission repository per task. The desk is attached to the contest's role
 teams. A submission repository is attached to those and to its task's, so
 the task's organisers can read it. The members are collaborators: read on
 the desk, write on a submission repository, since a submit is recorded
-there as the entrant. Each is made on its own, and every part of making
+there as the contestant. Each is made on its own, and every part of making
 one checks before it acts, so a try that stopped halfway is finished by the
-next. Anyone on one who is not a member of the entrant now is taken off
+next. Anyone on one who is not a member of the contestant now is taken off
 first, and the members are given their access last, so a repository whose
 members all hold it is finished. A submission and a publication are tags
 under a reserved prefix that only the platform account may create, each
@@ -127,7 +127,7 @@ class ForgejoWorkspaces:
         repository still gets its task's teams, so one opened before those
         teams existed picks them up the next time.
 
-        Only the platform makes these repositories and only an entrant's
+        Only the platform makes these repositories and only a contestant's
         members are put on them, so a collaborator who is not one of the
         members now is a former member whose removal a change that failed
         halfway left undone, and is taken off first.
@@ -155,7 +155,7 @@ class ForgejoWorkspaces:
             await self._repos.add_collaborator(ref.org, repo, username, permission=permission)
 
     async def _shed_former_members(self, org: str, repo: str, usernames: list[str]) -> None:
-        """Take off an entrant's part everyone who is not a member now."""
+        """Take off a contestant's part everyone who is not a member now."""
         if not await self._repos.exists(org, repo):
             return
         members = {username.lower() for username in usernames}

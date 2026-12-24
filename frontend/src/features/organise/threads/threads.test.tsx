@@ -15,7 +15,7 @@ import {
   server,
   signedIn,
 } from '@/test/server';
-import { organisedEntrant } from '@/test/entrant';
+import { organisedContestant } from '@/test/contestant';
 import { taskRequestOf } from '@/test/organiser';
 import { nth } from '@/test/nth';
 
@@ -72,7 +72,7 @@ describe("a contest's announcements, for its organisers", () => {
       name: 'Close this announcement?',
     });
     expect(asked).toHaveTextContent(
-      'Entrants will no longer see “Welcome” on the contest’s page.',
+      'Contestants will no longer see “Welcome” on the contest’s page.',
     );
     expect(asked).toHaveTextContent('you can reopen it');
     const list = nth(screen.getAllByRole('list', { name: 'Announcements' }), 0);
@@ -109,19 +109,19 @@ describe("a contest's announcements, for its organisers", () => {
     await expectLeavesAtOnce(router);
   });
 
-  it('says closing a public answer takes it from the entrant who asked', async () => {
+  it('says closing a public answer takes it from the contestant who asked', async () => {
     server.use(
       signedIn,
       http.get(`${CONTEST_API}/announcements`, () =>
         HttpResponse.json([
           announcement({
             answers_question: true,
-            answers: { asker: 'entrant.0e000000000040008000000000000020', number: 3 },
+            answers: { asker: 'contestant0e000000000040008000000000000020', number: 3 },
           }),
         ]),
       ),
-      http.get(`${CONTEST_API}/organise/entrants`, () =>
-        HttpResponse.json([organisedEntrant({ display_name: 'Red' })]),
+      http.get(`${CONTEST_API}/organise/contestants`, () =>
+        HttpResponse.json([organisedContestant({ display_name: 'Red' })]),
       ),
     );
     renderApp('/orgs/acme/contests/spring/announcements');
@@ -402,7 +402,7 @@ describe('the inbox', () => {
       name: 'Mark it answered without a reply?',
     });
     expect(asked).toHaveTextContent(
-      'The entrant sees it answered with no answer from you',
+      'The contestant sees it answered with no answer from you',
     );
     expect(did).toEqual([]);
     await userEvent.click(
@@ -505,7 +505,7 @@ describe('what is being sent', () => {
     const form = within(screen.getByRole('form', { name: 'Reply to Input size?' }));
     const answer = form.getByRole('textbox', { name: 'Answer' });
     await userEvent.type(answer, 'Up to 10.');
-    await userEvent.click(form.getByRole('radio', { name: /^Every entrant/ }));
+    await userEvent.click(form.getByRole('radio', { name: /^Every contestant/ }));
     await expectNoWordsWhileSent(
       answer,
       form.getByRole('button', { name: 'Post the announcement' }),
@@ -639,7 +639,7 @@ describe('a reply being typed when a colleague answers first', () => {
 });
 
 describe('answering a question publicly', () => {
-  it('answers in the one form, for every entrant under a title, marks it answered and links the message to the announcement', async () => {
+  it('answers in the one form, for every contestant under a title, marks it answered and links the message to the announcement', async () => {
     const did = questionRoutes([question()], `${CONTEST_API}/organise/questions`);
     renderApp('/orgs/acme/contests/spring/questions');
 
@@ -660,7 +660,7 @@ describe('answering a question publicly', () => {
 
     await userEvent.click(
       within(readers).getByRole('radio', {
-        name: 'Every entrant (posted as an announcement)',
+        name: 'Every contestant (posted as an announcement)',
       }),
     );
     expect(
@@ -702,7 +702,7 @@ describe('answering a question publicly', () => {
     const form = await screen.findByRole('form', { name: 'Reply to Input size?' });
     await userEvent.click(
       within(form).getByRole('radio', {
-        name: 'Every entrant (posted as an announcement)',
+        name: 'Every contestant (posted as an announcement)',
       }),
     );
     await userEvent.click(
@@ -721,14 +721,14 @@ describe('answering a question publicly', () => {
 });
 
 describe("a contest's questions, for its organisers", () => {
-  it('names the entrant who asked each one', async () => {
+  it('names the contestant who asked each one', async () => {
     questionRoutes(
-      [question({ asker: 'entrant.0e000000000040008000000000000020' })],
+      [question({ asker: 'contestant0e000000000040008000000000000020' })],
       `${CONTEST_API}/organise/questions`,
     );
     server.use(
-      http.get(`${CONTEST_API}/organise/entrants`, () =>
-        HttpResponse.json([organisedEntrant({ display_name: 'Red' })]),
+      http.get(`${CONTEST_API}/organise/contestants`, () =>
+        HttpResponse.json([organisedContestant({ display_name: 'Red' })]),
       ),
     );
     renderApp('/orgs/acme/contests/spring/questions');

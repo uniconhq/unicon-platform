@@ -3,13 +3,13 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { expectNoWordsWhileSent } from '@/test/sending';
-import type { OrganisedEntrant } from '@/api/schema';
+import type { OrganisedContestant } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn, signedInAs } from '@/test/server';
-import { CONTEST_API, organisedEntrant } from '@/test/entrant';
+import { CONTEST_API, organisedContestant } from '@/test/contestant';
 
-const PAGE = '/orgs/acme/contests/spring/entrants';
-const ROWS = `${CONTEST_API}/organise/entrants`;
+const PAGE = '/orgs/acme/contests/spring/contestants';
+const ROWS = `${CONTEST_API}/organise/contestants`;
 
 const dee = {
   user_id: 21,
@@ -26,18 +26,18 @@ const dee = {
 };
 
 /** Red, carol and dee, approved, with 30 minutes on sum. */
-const red = organisedEntrant({
+const red = organisedContestant({
   id: 'e-red',
   name: 'Red',
   display_name: 'Red',
   status: 'approved',
   time_extension: 1800,
   extension_tasks: ['sum'],
-  members: [...organisedEntrant().members, dee],
+  members: [...organisedContestant().members, dee],
 });
 
 /** Blue, eve alone so far, waiting and short of people. */
-const blue = organisedEntrant({
+const blue = organisedContestant({
   id: 'e-blue',
   name: 'Blue',
   display_name: 'Blue',
@@ -54,7 +54,7 @@ const blue = organisedEntrant({
 });
 
 function row(name: string): HTMLElement {
-  const table = screen.getByRole('table', { name: 'Entrants' });
+  const table = screen.getByRole('table', { name: 'Contestants' });
   const found = within(table)
     .getAllByRole('row')
     .find((each) => within(each).queryByText(name) !== null);
@@ -62,11 +62,12 @@ function row(name: string): HTMLElement {
   return found;
 }
 
-/** The list as the actions change it, answering each with the entrant as it now stands. */
-function entrantsWith(start: OrganisedEntrant[]) {
+/** The list as the actions change it, answering each with the contestant as it now
+ * stands. */
+function contestantsWith(start: OrganisedContestant[]) {
   let rows = start;
   const sent: { path: string; body: unknown }[] = [];
-  const answer = (id: string, change: Partial<OrganisedEntrant>) => {
+  const answer = (id: string, change: Partial<OrganisedContestant>) => {
     rows = rows.map((found) => (found.id === id ? { ...found, ...change } : found));
     return HttpResponse.json(rows.find((found) => found.id === id));
   };
@@ -103,17 +104,17 @@ function entrantsWith(start: OrganisedEntrant[]) {
   return sent;
 }
 
-describe('the entrants page', () => {
-  it('lists each entrant with its members, how each came in, its status and extra time', async () => {
+describe('the contestants page', () => {
+  it('lists each contestant with its members, how each came in, its status and extra time', async () => {
     server.use(signedIn);
-    entrantsWith([red, blue]);
+    contestantsWith([red, blue]);
     renderApp(PAGE);
 
-    await screen.findByRole('table', { name: 'Entrants' });
-    expect(screen.getByText('2 entrants, 1 waiting for approval.')).toBeVisible();
+    await screen.findByRole('table', { name: 'Contestants' });
+    expect(screen.getByText('2 contestants, 1 waiting for approval.')).toBeVisible();
     expect(
       screen.getAllByRole('columnheader').map((header) => header.textContent),
-    ).toEqual(['Entrant', 'Registration', 'Extra time', 'Actions']);
+    ).toEqual(['Contestant', 'Registration', 'Extra time', 'Actions']);
     expect(row('Red')).toHaveTextContent('carol');
     expect(row('Red')).toHaveTextContent('carol@example.org');
     expect(row('Red')).toHaveTextContent('Signed up: NUS students');
@@ -129,18 +130,18 @@ describe('the entrants page', () => {
 
   it('says a manager added someone, as only managers can', async () => {
     server.use(signedIn);
-    entrantsWith([
+    contestantsWith([
       { ...red, members: [{ ...dee, way_kind: 'organiser', way_name: null }] },
     ]);
     renderApp(PAGE);
 
-    await screen.findByRole('table', { name: 'Entrants' });
+    await screen.findByRole('table', { name: 'Contestants' });
     expect(row('Red')).toHaveTextContent('Added by a manager');
   });
 
   it('filters by status, kept in the address', async () => {
     server.use(signedIn);
-    entrantsWith([red, blue]);
+    contestantsWith([red, blue]);
     const user = userEvent.setup();
     const { router } = renderApp(PAGE);
 
@@ -150,20 +151,20 @@ describe('the entrants page', () => {
     );
 
     expect(router.state.location.search).toBe('?status=approved');
-    const table = screen.getByRole('table', { name: 'Entrants' });
+    const table = screen.getByRole('table', { name: 'Contestants' });
     expect(within(table).getAllByRole('row')).toHaveLength(2);
     expect(table).not.toHaveTextContent('Blue');
   });
 
   it('approves, rejects with a reason and removes, asked first', async () => {
     server.use(signedIn);
-    const waiting = organisedEntrant();
-    const other = organisedEntrant({
+    const waiting = organisedContestant();
+    const other = organisedContestant({
       id: 'e-dee',
       display_name: 'dee',
       members: [dee],
     });
-    const sent = entrantsWith([
+    const sent = contestantsWith([
       waiting,
       other,
       {
@@ -197,15 +198,15 @@ describe('the entrants page', () => {
 
     expect(sent).toEqual([
       {
-        path: '/api/v1/orgs/acme/contests/spring/organise/entrants/0e000000-0000-4000-8000-000000000020/approve',
+        path: '/api/v1/orgs/acme/contests/spring/organise/contestants/0e000000-0000-4000-8000-000000000020/approve',
         body: null,
       },
       {
-        path: '/api/v1/orgs/acme/contests/spring/organise/entrants/e-dee/reject',
+        path: '/api/v1/orgs/acme/contests/spring/organise/contestants/e-dee/reject',
         body: { reason: 'No.' },
       },
       {
-        path: '/api/v1/orgs/acme/contests/spring/organise/entrants/e-red/remove',
+        path: '/api/v1/orgs/acme/contests/spring/organise/contestants/e-red/remove',
         body: null,
       },
     ]);
@@ -213,8 +214,8 @@ describe('the entrants page', () => {
 
   it('takes no more words of a reason while a rejection is sent', async () => {
     server.use(signedIn);
-    entrantsWith([
-      organisedEntrant({ id: 'e-dee', display_name: 'dee', members: [dee] }),
+    contestantsWith([
+      organisedContestant({ id: 'e-dee', display_name: 'dee', members: [dee] }),
     ]);
     server.use(http.post(`${ROWS}/:id/reject`, () => delay('infinite')));
     renderApp(PAGE);
@@ -227,7 +228,7 @@ describe('the entrants page', () => {
 
   it('sends extra time over a year and shows the refusal in the server’s words', async () => {
     server.use(signedIn);
-    entrantsWith([red, blue]);
+    contestantsWith([red, blue]);
     const sent: unknown[] = [];
     server.use(
       http.put(`${ROWS}/:id/extension`, async ({ request }) => {
@@ -262,7 +263,7 @@ describe('the entrants page', () => {
 
   it('shows hiding lines and confirms the exact extension that was asked about', async () => {
     server.use(signedIn);
-    entrantsWith([red, blue]);
+    contestantsWith([red, blue]);
     const sent: unknown[] = [];
     server.use(
       http.put(`${ROWS}/:id/extension`, async ({ request }) => {
@@ -293,7 +294,7 @@ describe('the entrants page', () => {
     );
     expect(
       await within(dialog).findByRole('list', {
-        name: 'Entrants have already seen this',
+        name: 'Contestants have already seen this',
       }),
     ).toHaveTextContent('Results shown since noon');
     await user.clear(minutes);
@@ -308,7 +309,7 @@ describe('the entrants page', () => {
       signedIn,
       http.get(`${CONTEST_API}/tasks`, () => HttpResponse.json([{ name: 'sum' }])),
     );
-    const sent = entrantsWith([red, blue]);
+    const sent = contestantsWith([red, blue]);
     const user = userEvent.setup();
     renderApp(PAGE);
 
@@ -339,20 +340,20 @@ describe('the entrants page', () => {
 
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[0]).toEqual({
-      path: '/api/v1/orgs/acme/contests/spring/organise/entrants/e-red/extension',
+      path: '/api/v1/orgs/acme/contests/spring/organise/contestants/e-red/extension',
       body: { seconds: 600, tasks: null, confirm: false },
     });
     expect(sent[1]).toEqual({
-      path: '/api/v1/orgs/acme/contests/spring/organise/entrants/e-red/members/21/move',
+      path: '/api/v1/orgs/acme/contests/spring/organise/contestants/e-red/members/21/move',
       body: { to: 'e-blue' },
     });
   });
 
-  it.each(['rejected' as const, 'removed' as const, 'withdrawn' as const])(
-    'offers no extra time for an entrant %s, and no move into it',
+  it.each(['rejected' as const, 'removed' as const])(
+    'offers no extra time for a contestant %s, and no move into it',
     async (status) => {
       server.use(signedIn);
-      entrantsWith([{ ...red, status }, blue]);
+      contestantsWith([{ ...red, status }, blue]);
       const user = userEvent.setup();
       renderApp(PAGE);
 
@@ -393,7 +394,7 @@ describe('the entrants page', () => {
         return HttpResponse.json({}, { status: 201 });
       }),
     );
-    entrantsWith([red, blue]);
+    contestantsWith([red, blue]);
     const user = userEvent.setup();
     renderApp(PAGE);
 
@@ -414,12 +415,16 @@ describe('the entrants page', () => {
     expect(
       await within(dialog).findByText('Invited finn. They join Blue once they accept.'),
     ).toBeVisible();
-    expect(body).toEqual({ grants: 'entrant', username: 'finn', entrant: 'e-blue' });
+    expect(body).toEqual({
+      grants: 'contestant',
+      username: 'finn',
+      contestant: 'e-blue',
+    });
   });
 
   it('keeps a team that has submitted from being deleted, saying why', async () => {
     server.use(signedIn);
-    entrantsWith([{ ...red, submitted: true }]);
+    contestantsWith([{ ...red, submitted: true }]);
     const user = userEvent.setup();
     renderApp(PAGE);
 
@@ -432,21 +437,21 @@ describe('the entrants page', () => {
       name: 'Red: name, members and extra time',
     });
     expect(
-      within(dialog).queryByRole('button', { name: 'Delete this entrant' }),
+      within(dialog).queryByRole('button', { name: 'Delete this contestant' }),
     ).toBeNull();
     expect(dialog).toHaveTextContent('It has submitted, so it stays with its results.');
   });
 
-  it('asks before approving an entrant whose extra time outlasts results shown, and approves once confirmed', async () => {
+  it('asks before approving a contestant whose extra time outlasts results shown, and approves once confirmed', async () => {
     server.use(signedIn);
-    const sent = entrantsWith([organisedEntrant()]);
+    const sent = contestantsWith([organisedContestant()]);
     server.use(
       http.post(`${ROWS}/:id/approve`, async ({ request }) => {
         const text = await request.text();
         const body = text === '' ? null : (JSON.parse(text) as { confirm: boolean });
         sent.push({ path: 'approve', body });
         return body?.confirm === true
-          ? HttpResponse.json(organisedEntrant({ status: 'approved' }))
+          ? HttpResponse.json(organisedContestant({ status: 'approved' }))
           : problem(409, 'confirmation_required', {
               hiding: ['Hidden results of sum were shown from 13:00.'],
             });
@@ -457,7 +462,7 @@ describe('the entrants page', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Approve carol' }));
     expect(
-      await screen.findByRole('list', { name: 'Entrants have already seen this' }),
+      await screen.findByRole('list', { name: 'Contestants have already seen this' }),
     ).toHaveTextContent('Hidden results of sum were shown from 13:00.');
     expect(row('carol')).not.toHaveTextContent('Approved');
 
@@ -465,7 +470,7 @@ describe('the entrants page', () => {
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent.map((each) => each.body)).toEqual([null, { confirm: true }]);
     expect(
-      screen.queryByRole('list', { name: 'Entrants have already seen this' }),
+      screen.queryByRole('list', { name: 'Contestants have already seen this' }),
     ).toBeNull();
   });
 
@@ -473,26 +478,26 @@ describe('the entrants page', () => {
     server.use(
       signedIn,
       http.post(`${ROWS}/:id/approve`, () =>
-        problem(409, 'entrant_incomplete', { fewest: 2 }),
+        problem(409, 'contestant_incomplete', { fewest: 2 }),
       ),
     );
-    server.use(http.get(ROWS, () => HttpResponse.json([organisedEntrant()])));
+    server.use(http.get(ROWS, () => HttpResponse.json([organisedContestant()])));
     const user = userEvent.setup();
     renderApp(PAGE);
 
     await user.click(await screen.findByRole('button', { name: 'Approve carol' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'entrant_incomplete detail',
+      'contestant_incomplete detail',
     );
   });
 
   it('shows an observer the list without actions', async () => {
     server.use(...signedInAs('observer'));
-    entrantsWith([red]);
+    contestantsWith([red]);
     renderApp(PAGE);
 
-    await screen.findByRole('table', { name: 'Entrants' });
+    await screen.findByRole('table', { name: 'Contestants' });
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
     expect(
       screen.queryByRole('button', {

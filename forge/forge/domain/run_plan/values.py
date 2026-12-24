@@ -36,7 +36,7 @@ class WorkflowFile:
 
 
 @dataclass(frozen=True, slots=True)
-class FromEntrant:
+class FromContestant:
     """What the submission gives for an input, or for one part of it."""
 
     name: str
@@ -94,7 +94,7 @@ class Programs:
     programs: Mapping[str, Inputs]
 
 
-type Written = Plain | TaskFile | WorkflowFile | FromEntrant | FromStep | RunsFile | LockedSet
+type Written = Plain | TaskFile | WorkflowFile | FromContestant | FromStep | RunsFile | LockedSet
 """One value, which one variable of a job holds."""
 type Value = Written | Several | NamedFiles | Links | Programs
 type Inputs = Mapping[str, Value]
@@ -144,7 +144,7 @@ def write(value: Written | PerRun) -> str:
     each = [_document(one) for one in value.values]
     if isinstance(value.values[0], Plain):
         return exact_json.dumps({"value": each})
-    key = "part" if isinstance(value.values[0], FromEntrant) else "task"
+    key = "part" if isinstance(value.values[0], FromContestant) else "task"
     return exact_json.dumps({**each[0], key: [one[key] for one in each]})
 
 
@@ -156,8 +156,8 @@ def _document(value: Written) -> Any:
             return {"task": f"/{path}"}
         case WorkflowFile(path, pin):
             return {"workflow": f"/{path}"} | ({} if pin is None else {"pin": pin})
-        case FromEntrant(name, part):
-            return {"entrant": name} | ({} if part is None else {"part": part})
+        case FromContestant(name, part):
+            return {"contestant": name} | ({} if part is None else {"part": part})
         case FromStep(step, output):
             return {"step": step, "output": output}
         case RunsFile(runs):
@@ -187,8 +187,8 @@ def _value(given: Any) -> Written:
             return TaskFile(path.removeprefix("/"))
         case {"workflow": str(path)}:
             return WorkflowFile(path.removeprefix("/"), given.get("pin"))
-        case {"entrant": str(name)}:
-            return FromEntrant(name, given.get("part"))
+        case {"contestant": str(name)}:
+            return FromContestant(name, given.get("part"))
         case {"step": str(step), "output": str(output)}:
             return FromStep(step, output)
         case {"runs": list(runs)}:

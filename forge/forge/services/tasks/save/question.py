@@ -19,7 +19,7 @@ PIN_MOVED = (
     "This save moves the workflow's pin, so its submissions are graded again on the new "
     "version. Once that regrade runs, its summary lists each value it changed."
 )
-HIDES = "This save hides things entrants may have seen or kept."
+HIDES = "This save hides things contestants may have seen or kept."
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,7 @@ class Answer:
 
 @dataclass(frozen=True, slots=True)
 class Question:
-    """`hiding` is what entrants were shown that the save hides, and
+    """`hiding` is what contestants were shown that the save hides, and
     `self_reported` the inputs that could set each column, when it asks about
     those. `at` is the head the save was made over, and `live` the publication it
     was compared with."""
@@ -65,8 +65,8 @@ def question_of(
 ) -> Question | None:
     """While its contest runs, before it publishes anything new; when it moves
     the workflow's pin with submissions to grade again; when a column the
-    entrant could set is new or set through other inputs than under the live
-    publication; and when it hides what entrants were shown."""
+    contestant could set is new or set through other inputs than under the live
+    publication; and when it hides what contestants were shown."""
     live = history.planned
     self_reported = self_reported_question(planned.task, live.task if live is not None else None)
     hiding = _hiding(history, planned)
@@ -96,7 +96,7 @@ def question_of(
 
 
 def _hiding(history: History, planned: PlannedTask) -> tuple[str, ...]:
-    """What entrants are shown now that the save hides again or shows later,
+    """What contestants are shown now that the save hides again or shows later,
     and each value shown during the contest that would read fewer runs. A
     take-back does not undo an earlier exposure.
     """
@@ -122,7 +122,7 @@ def refusal(
     return ConfirmationRequired(
         " ".join([*question.asks, "Publish it, or keep it as a draft."]),
         hiding=tuple(
-            f"Under the publication entrants are on, saved {in_words(since)}: {line}"
+            f"Under the publication contestants are on, saved {in_words(since)}: {line}"
             for line in question.hiding
         ),
         changes=[*comparison.changes],

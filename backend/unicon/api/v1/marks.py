@@ -1,4 +1,4 @@
-"""The marks an entrant holds on a task, and marking or unmarking a submission."""
+"""The marks a contestant holds on a task, and marking or unmarking a submission."""
 
 from fastapi import APIRouter
 from forge.api import marks, tasks
@@ -17,7 +17,7 @@ TASK = PREFIX[ScopeKind.TASK]
 @router.get(
     f"{TASK}/marks",
     operation_id="getMyMarks",
-    summary="The marks the caller's entrant holds on the task",
+    summary="The marks the caller's contestant holds on the task",
     response_model=Marks,
 )
 async def get_my_marks(seen: TaskReleased) -> marks.Marks:
@@ -27,7 +27,7 @@ async def get_my_marks(seen: TaskReleased) -> marks.Marks:
 @router.put(
     f"{TASK}/marks/{{number}}",
     operation_id="markSubmission",
-    summary="Mark one of the entrant's own submissions to the task",
+    summary="Mark one of the contestant's own submissions to the task",
     response_model=Marks,
 )
 async def mark_submission(
@@ -40,7 +40,7 @@ async def mark_submission(
 @router.delete(
     f"{TASK}/marks/{{number}}",
     operation_id="unmarkSubmission",
-    summary="Take the mark off one of the entrant's submissions to the task",
+    summary="Take the mark off one of the contestant's submissions to the task",
     response_model=Marks,
 )
 async def unmark_submission(

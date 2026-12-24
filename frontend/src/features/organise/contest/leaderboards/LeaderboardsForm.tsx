@@ -105,9 +105,9 @@ function LeaderboardsFields({
   const tasksRead = useTasksRead(org, contest, tasks);
   // Formulas are read once the blocks and what every task gives are in.
   const catalogue = tasksRead === null ? null : (blocks.data ?? null);
-  const entrants = $api.useQuery(
+  const contestants = $api.useQuery(
     'get',
-    '/api/v1/orgs/{org}/contests/{contest}/organise/entrants',
+    '/api/v1/orgs/{org}/contests/{contest}/organise/contestants',
     { params: { path: { org, contest } } },
   );
   // Each column's line is checked by the server among every leaderboard's
@@ -225,7 +225,7 @@ function LeaderboardsFields({
           answers={answers}
           checks={now}
           kinds={kinds}
-          entrants={entrants.data ?? []}
+          contestants={contestants.data ?? []}
           refused={refused}
           disabled={disabled}
           onChange={(change) => edit(leaderboard.id, change)}

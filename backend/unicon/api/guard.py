@@ -1,12 +1,12 @@
 """The one check in front of every route under an org, and the URL of each kind
 of scope beside it. An organiser's route asks for a role with `require`,
-`listing` or `anywhere`, and an entrant's for the contest or the task to be one
-the caller sees. The action a route calls takes what its guard read, so a
+`listing` or `anywhere`, and a contestant's for the contest or the task to be
+one the caller sees. The action a route calls takes what its guard read, so a
 request reads it once; forge checks an organiser's role again from it.
 
 For an organiser route a part of the path that is not there is `forbidden`
 like a scope the caller may not reach, so the routes tell nobody else what
-exists. For an entrant's route both are `not_found` in the same words.
+exists. For a contestant's route both are `not_found` in the same words.
 """
 
 from collections.abc import Awaitable, Callable

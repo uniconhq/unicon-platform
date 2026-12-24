@@ -22,7 +22,7 @@ from forge.adapters.ids import TaskRef, WorkspaceRef, publication_id, submission
 from forge.domain.ci_files.task_file import CONCURRENCY
 from forge.domain.grading import GRADE_FILE, Dispatch, PipelineInput
 from forge.domain.ids import OrgId, PipelineId, VersionId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.step_artifact import open_upload, read_artifact, zip_cap
 from forge.services.grading.read_artifacts import download
 from tests.live.conftest import ADMIN_TOKEN, LIVE, URL, delete_org, platform_account
@@ -86,11 +86,11 @@ def _files(admin: httpx.Client, org: str, repo: str, files: dict[str, str]) -> s
 
 @pytest.fixture(scope="module")
 def task(admin: httpx.Client, stamp: str) -> Iterator[tuple[TaskRef, WorkspaceRef, str]]:
-    """A task repo whose grading file is tagged `published/1`, and an
-    entrant's submission of it with its commit.
+    """A task repo whose grading file is tagged `published/1`, and a
+    contestant's submission of it with its commit.
     """
     ref = TaskRef(f"live-ci-{stamp}", "spring", "echo")
-    workspace = WorkspaceRef(ref.org, ref.contest, EntrantOwner(uuid.uuid4()))
+    workspace = WorkspaceRef(ref.org, ref.contest, ContestantOwner(uuid.uuid4()))
     made = admin.post("/api/v1/orgs", json={"username": ref.org, "visibility": "private"})
     assert made.status_code == 201, made.text
     _files(admin, ref.org, ref.repo, {f".forgejo/workflows/{GRADE_FILE}": FILE, "answer.txt": "42"})

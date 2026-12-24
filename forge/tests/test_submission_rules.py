@@ -1,5 +1,5 @@
 """The rules under uploads and submissions, with no database: file names and
-parts, the entrant's form, and what a submission lays out and refuses.
+parts, the contestant's form, and what a submission lays out and refuses.
 """
 
 import json
@@ -14,7 +14,7 @@ from forge.domain import exact_json
 from forge.domain.contracts import violation
 from forge.domain.definitions import DEFAULT_MAX_SIZE, Part
 from forge.domain.errors import InvalidInputs
-from forge.domain.run_plan.models import EntrantEntry
+from forge.domain.run_plan.models import ContestantEntry
 from forge.domain.run_task import Run
 from forge.domain.submissions import (
     Field,
@@ -120,32 +120,32 @@ def test_a_digest_is_lowercase_hex_of_the_right_length() -> None:
 # The form
 
 
-ENTRANT = {
-    "submission": EntrantEntry(type=Type.FILE),
-    "language": EntrantEntry(type=Type.ENUM, options=("c", "cpp", "java", "python")),
-    "alpha": EntrantEntry(type=Type.NUMBER),
-    "fast": EntrantEntry(type=Type.BOOLEAN),
-    "note": EntrantEntry(type=Type.TEXT),
-    "weights": EntrantEntry(type=Type.FOLDER),
+CONTESTANT = {
+    "submission": ContestantEntry(type=Type.FILE),
+    "language": ContestantEntry(type=Type.ENUM, options=("c", "cpp", "java", "python")),
+    "alpha": ContestantEntry(type=Type.NUMBER),
+    "fast": ContestantEntry(type=Type.BOOLEAN),
+    "note": ContestantEntry(type=Type.TEXT),
+    "weights": ContestantEntry(type=Type.FOLDER),
 }
-"""A plan's entrant inputs, one of every kind."""
+"""A plan's contestant inputs, one of every kind."""
 
 INPUTS: dict[str, Any] = {
     "time_limit": 2,
     "language": {
-        "entrant": {"options": ["python", "cpp"], "default": "python", "label": "Language"}
+        "contestant": {"options": ["python", "cpp"], "default": "python", "label": "Language"}
     },
-    "submission": {"entrant": {"label": "Your solution", "max_size": "1KB"}},
-    "alpha": {"entrant": {"min": 0, "max": 1, "default": 0.5}},
-    "fast": {"entrant": {"default": False}},
-    "weights": {"entrant": {"max_size": "1KB"}},
+    "submission": {"contestant": {"label": "Your solution", "max_size": "1KB"}},
+    "alpha": {"contestant": {"min": 0, "max": 1, "default": 0.5}},
+    "fast": {"contestant": {"default": False}},
+    "weights": {"contestant": {"max_size": "1KB"}},
 }
-"""The task's `inputs`: a value for an input the entrant does not give,
+"""The task's `inputs`: a value for an input the contestant does not give,
 and form details for some they do."""
 
 
 def test_the_form_is_the_plans_inputs_with_the_tasks_details_in_its_order() -> None:
-    fields = run_fields_of(ENTRANT, INPUTS)
+    fields = run_fields_of(CONTESTANT, INPUTS)
 
     assert [field.id for field in fields] == [
         "language",
@@ -166,14 +166,14 @@ def test_the_form_is_the_plans_inputs_with_the_tasks_details_in_its_order() -> N
     assert by_id["submission"].max_size == 1024 and by_id["submission"].label == "Your solution"
     assert (by_id["alpha"].min, by_id["alpha"].max, by_id["alpha"].default) == (0, 1, 0.5)
     assert (by_id["note"].label, by_id["note"].max_size) == ("note", DEFAULT_MAX_SIZE)
-    workflows = run_fields_of({"language": ENTRANT["language"]}, {})
+    workflows = run_fields_of({"language": CONTESTANT["language"]}, {})
     assert [option.id for option in workflows[0].options or ()] == ["c", "cpp", "java", "python"]
     # An input that gives a program's language names each option.
-    named = run_fields_of({"language": ENTRANT["language"]}, {}, {"language"})
+    named = run_fields_of({"language": CONTESTANT["language"]}, {}, {"language"})
     assert [option.name for option in named[0].options or ()] == ["C", "C++", "Java", "Python"]
 
 
-FIELDS = run_fields_of(ENTRANT, INPUTS)
+FIELDS = run_fields_of(CONTESTANT, INPUTS)
 SOURCE, W1, W2 = (uuid.uuid4() for _ in range(3))
 UPLOADS = {
     SOURCE: UploadedFile(SOURCE, "submission", "main.py", 10),
@@ -421,7 +421,7 @@ def test_every_input_that_does_not_fit_is_named_together() -> None:
     assert [error["input"] for error in errors] == ["ghost", "alpha", "note"]
 
 
-def test_a_problem_names_the_input_by_the_label_its_entrant_reads() -> None:
+def test_a_problem_names_the_input_by_the_label_its_contestant_reads() -> None:
     labelled = Field(id="lang", type=Type.TEXT, label="Your language")
 
     with pytest.raises(InvalidInputs) as refused:
@@ -489,9 +489,9 @@ def test_an_input_given_in_untitled_parts_is_served_one_part_each() -> None:
     page still needs one place per part."""
     fields = run_fields_of(
         {
-            "route": EntrantEntry(type=Type.FILE, parts=3, max_size=1000),
-            "guess": EntrantEntry(type=Type.NUMBER, parts=2),
-            "code": EntrantEntry(type=Type.FILE, max_size=1000),
+            "route": ContestantEntry(type=Type.FILE, parts=3, max_size=1000),
+            "guess": ContestantEntry(type=Type.NUMBER, parts=2),
+            "code": ContestantEntry(type=Type.FILE, max_size=1000),
         },
         {},
     )

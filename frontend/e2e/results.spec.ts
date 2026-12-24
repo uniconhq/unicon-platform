@@ -93,7 +93,7 @@ async function stub(page: Page) {
             sort: [],
             rows: [
               {
-                entrant: { id: 'ada', name: 'ada' },
+                contestant: { id: 'ada', name: 'ada' },
                 place_before: 3,
                 place_after: 1,
                 regrading: [],
@@ -119,7 +119,7 @@ async function stub(page: Page) {
       return json(route, [
         {
           closed_at: '2026-10-01T12:00:00Z',
-          entrant: { id: 'ada', name: 'ada' },
+          contestant: { id: 'ada', name: 'ada' },
           submissions: [
             {
               number: 4,
@@ -135,7 +135,7 @@ async function stub(page: Page) {
             },
           ],
         },
-      ] satisfies Schemas['QueuedEntrant'][]);
+      ] satisfies Schemas['QueuedContestant'][]);
     }
     if (route.request().method() === 'GET') return json(route, []);
     return route.fulfill({ status: 404, body: route.request().url() });
@@ -230,7 +230,7 @@ async function stub(page: Page) {
     json(route, [
       {
         closed_at: '2026-10-01T12:00:00Z',
-        entrant: { id: 'ada', name: 'ada' },
+        contestant: { id: 'ada', name: 'ada' },
         submissions: [
           {
             number: 4,
@@ -246,7 +246,7 @@ async function stub(page: Page) {
           },
         ],
       },
-    ] satisfies Schemas['QueuedEntrant'][]),
+    ] satisfies Schemas['QueuedContestant'][]),
   );
   await page.route('**/entries?*', (route) => {
     state.marked = true;
@@ -281,7 +281,7 @@ async function stub(page: Page) {
             place: 1,
             grading: null,
             frozen: 0,
-            entrant: { id: 'ada', name: 'ada' },
+            contestant: { id: 'ada', name: 'ada' },
             cells: [
               {
                 column: 'points',
@@ -306,7 +306,7 @@ async function stub(page: Page) {
         contentType: 'application/problem+json',
         body: JSON.stringify({
           code: 'confirmation_required',
-          detail: 'Score becomes visible to entrants.',
+          detail: 'Score becomes visible to contestants.',
           status: 409,
           title: 'confirmation required',
         }),

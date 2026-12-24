@@ -356,7 +356,7 @@ def self_reported_parts(
     checked: LeaderboardsCheck, reported: Mapping[str, frozenset[str]]
 ) -> dict[ColumnRef, tuple[tuple[str, str], ...]]:
     """Each task and value a column reads, directly or through the columns
-    it reads, that reads a column the entrant could set."""
+    it reads, that reads a column the contestant could set."""
     found: dict[ColumnRef, tuple[tuple[str, str], ...]] = {}
     for leaderboard, name in checked.order:
         shape = checked.shapes[leaderboard][name]

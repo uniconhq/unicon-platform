@@ -3,7 +3,7 @@ from collections.abc import Collection, Iterable, Mapping
 from forge.domain.blocks.catalogue import EXEC
 from forge.domain.blocks.evaluate import blocks_in
 from forge.domain.checks import check_checks
-from forge.domain.definitions import AFTER_RELEASE, ALWAYS, ENTRANT, TaskDefinition
+from forge.domain.definitions import AFTER_RELEASE, ALWAYS, CONTESTANT, TaskDefinition
 from forge.domain.environment import not_offered
 from forge.domain.program_manifest import PROGRAM_FILE
 from forge.domain.run_task.binder import _Binder, manifest_inputs
@@ -39,7 +39,7 @@ def fewer_runs(
             problems.append(
                 Problem(
                     path=("scoring", "values", name),
-                    message=f"Entrants have been shown {name} during the contest over "
+                    message=f"Contestants have been shown {name} during the contest over "
                     f"{len(then)} {'run' if len(then) == 1 else 'runs'} the task still has, "
                     f"and it would now read {len(missing)} fewer. What they have been shown "
                     "may have been seen or kept; those runs would now be hidden.",
@@ -62,7 +62,7 @@ def manifest_files(definition: TaskDefinition, checked: RunWorkflowCheck) -> set
                 found.add(f"{folder}{PROGRAM_FILE}")
     for name in wanted:
         given = definition.inputs.get(name)
-        if isinstance(given, str) and given != ENTRANT:
+        if isinstance(given, str) and given != CONTESTANT:
             found.add(given)
     for row in definition.runs:
         for name, value in row.items():
@@ -100,10 +100,10 @@ def check_run_task(
     binder.manifest_types(manifests)
     marks = binder.self_reported()
     if previous is not None and submitted:
-        binder.entrant_kept(previous.entrant)
+        binder.contestant_kept(previous.contestant)
     refused, checks = check_checks(
         definition.checks,
-        binder.entrant,
+        binder.contestant,
         paths,
         definition.scoring.values,
         values.kinds,
@@ -117,7 +117,7 @@ def check_run_task(
         groups,
         values,
         definition.scoring.show,
-        binder.entrant,
+        binder.contestant,
         binder.settings,
         marks,
         binder.ids,
@@ -132,7 +132,7 @@ def check_run_task(
         task.groups,
         task.values,
         task.show,
-        task.entrant,
+        task.contestant,
         task.settings,
         task.self_reported,
         task.ids,

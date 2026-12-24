@@ -31,7 +31,7 @@ export function useOrganisersLine(place: RolePlace): QueryView<string> {
     invites.state === 'ready'
       ? invites.data.filter(
           (invite) =>
-            invite.grants !== 'entrant' &&
+            invite.grants !== 'contestant' &&
             invite.status === 'pending' &&
             !invite.expired,
         ).length

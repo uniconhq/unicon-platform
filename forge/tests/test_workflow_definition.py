@@ -203,12 +203,16 @@ def test_a_reference_to_a_file_forge_writes_is_refused(path: str) -> None:
 
 
 def linked(*links: str, **withs: dict[str, Any]) -> dict[str, Any]:
-    """Two exec steps, entrant and judge, a box step, and `links`."""
+    """Two exec steps, contestant and judge, a box step, and `links`."""
     run = {"program": ["${{ inputs.code }}"], "language": "python", "memory_limit": 64}
     return {
         "inputs": {"code": {"type": "folder"}},
         "steps": [
-            {"id": "entrant", "use": "unicon/exec", "with": {**run, **withs.get("entrant", {})}},
+            {
+                "id": "contestant",
+                "use": "unicon/exec",
+                "with": {**run, **withs.get("contestant", {})},
+            },
             {"id": "judge", "use": "unicon/exec", "with": {**run, **withs.get("judge", {})}},
             {"id": "boxed", "use": "unicon/classic@v6", "with": {}},
         ],
@@ -217,21 +221,21 @@ def linked(*links: str, **withs: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_links_join_two_exec_steps_one_way_or_both() -> None:
-    workflow = run_workflow_of(linked("judge -> entrant"))
-    assert workflow.link_pairs() == [("judge", "entrant")]
-    both = run_workflow_of(linked("entrant <-> judge", judge={"stops_others": True}))
-    assert both.link_pairs() == [("entrant", "judge"), ("judge", "entrant")]
+    workflow = run_workflow_of(linked("judge -> contestant"))
+    assert workflow.link_pairs() == [("judge", "contestant")]
+    both = run_workflow_of(linked("contestant <-> judge", judge={"stops_others": True}))
+    assert both.link_pairs() == [("contestant", "judge"), ("judge", "contestant")]
 
 
 def test_each_link_that_cannot_be_is_refused_at_it() -> None:
     found = refused(
         linked(
-            "entrant -> nobody",
-            "entrant -> boxed",
+            "contestant -> nobody",
+            "contestant -> boxed",
             "judge -> judge",
-            "entrant->judge",
-            "entrant <-> judge",
-            "judge -> entrant",
+            "contestant->judge",
+            "contestant <-> judge",
+            "judge -> contestant",
         )
     )
 
@@ -251,24 +255,24 @@ def test_each_link_that_cannot_be_is_refused_at_it() -> None:
         },
         {
             "path": ("links", 5),
-            "message": "judge and entrant are linked above already, and judge <-> entrant "
+            "message": "judge and contestant are linked above already, and judge <-> contestant "
             "links them both ways.",
         },
     ]
 
 
 def test_a_one_way_link_and_its_reverse_are_written_as_one_link() -> None:
-    [problem] = refused(linked("entrant -> judge", "judge -> entrant"))
+    [problem] = refused(linked("contestant -> judge", "judge -> contestant"))
 
     assert problem == {
         "path": ("links", 1),
-        "message": "judge and entrant are linked above already, and judge <-> entrant "
+        "message": "judge and contestant are linked above already, and judge <-> contestant "
         "links them both ways.",
     }
 
 
 def test_a_linked_steps_id_names_its_pipes() -> None:
-    document = linked("entrant -> judge-2")
+    document = linked("contestant -> judge-2")
     document["steps"][1]["id"] = "judge-2"
 
     [problem] = refused(document)
@@ -277,19 +281,19 @@ def test_a_linked_steps_id_names_its_pipes() -> None:
 
 
 def test_each_link_makes_a_pipe_each_way_it_runs_and_a_draft_s_others_are_skipped() -> None:
-    document = linked("judge -> nobody", "broken", "entrant -> judge")
+    document = linked("judge -> nobody", "broken", "contestant -> judge")
 
     assert pipes(document) == [
-        Pipe(2, "entrant", "judge", "/pipes/to_judge", "/pipes/from_entrant"),
+        Pipe(2, "contestant", "judge", "/pipes/to_judge", "/pipes/from_contestant"),
     ]
-    assert pipes(linked("entrant <-> judge")) == [
-        Pipe(0, "entrant", "judge", "/pipes/to_judge", "/pipes/from_entrant"),
-        Pipe(0, "judge", "entrant", "/pipes/to_entrant", "/pipes/from_judge"),
+    assert pipes(linked("contestant <-> judge")) == [
+        Pipe(0, "contestant", "judge", "/pipes/to_judge", "/pipes/from_contestant"),
+        Pipe(0, "judge", "contestant", "/pipes/to_contestant", "/pipes/from_judge"),
     ]
 
 
 def test_a_linked_step_is_not_called_wall_clock() -> None:
-    document = linked("entrant -> wall_clock")
+    document = linked("contestant -> wall_clock")
     document["steps"][1]["id"] = "wall_clock"
 
     [problem] = refused(document)
@@ -301,14 +305,14 @@ def test_a_linked_step_is_not_called_wall_clock() -> None:
 
 
 def test_a_step_may_be_written_between_linked_steps() -> None:
-    document = linked("entrant -> judge")
+    document = linked("contestant -> judge")
     document["steps"].insert(1, {**document["steps"][0], "id": "between"})
 
     run_workflow_of(document)
 
 
 def test_a_workflow_links_steps_in_its_links_alone() -> None:
-    document = linked(entrant={"programs": {}, "links": []}, judge={"stops_others": True})
+    document = linked(contestant={"programs": {}, "links": []}, judge={"stops_others": True})
 
     assert paths(refused(document)) == [
         "steps[0].with.programs",
@@ -323,7 +327,7 @@ def test_at_most_eight_steps_are_linked_together() -> None:
     document["steps"][2:2] = [
         {"id": f"p{number}", "use": "unicon/exec", "with": run} for number in range(8)
     ]
-    document["links"] = ["entrant -> judge", *(f"judge -> p{number}" for number in range(6))]
+    document["links"] = ["contestant -> judge", *(f"judge -> p{number}" for number in range(6))]
     run_workflow_of(document)
     document["links"].append("judge -> p6")
 
@@ -331,7 +335,7 @@ def test_at_most_eight_steps_are_linked_together() -> None:
 
     assert problem["path"] == ("links",)
     assert problem["message"] == (
-        "Linked steps run together, at most 8 at once, and entrant, judge, p0, p1, p2, p3, "
+        "Linked steps run together, at most 8 at once, and contestant, judge, p0, p1, p2, p3, "
         "p4, p5, p6 are 9. Link fewer."
     )
 

@@ -1,8 +1,8 @@
-"""A task's own file that was uploaded, read whole by an entrant's program in
+"""A task's own file that was uploaded, read whole by a contestant's program in
 a box on the running compose stack.
 
 The task's repository holds the input as a large file's pointer. The
-entrant's program prints the sum of the numbers in it, which only the file
+contestant's program prints the sum of the numbers in it, which only the file
 itself gives: the pointer's text would crash it.
 """
 
@@ -42,7 +42,7 @@ print(sum(numbers))
 TASK = """\
 name: Sum
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
   language: python
   time_limit: 5
   memory_limit: 256
@@ -65,7 +65,7 @@ def test_an_uploaded_task_file_reaches_the_box_as_itself(browser: Browser) -> No
     suffix = secrets.token_hex(3)
     org = f"tup{suffix}"
     organiser = Caller(browser, f"tuporg{suffix}")
-    entrant = Caller(browser, f"tupent{suffix}")
+    contestant = Caller(browser, f"tupent{suffix}")
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/data"
@@ -88,10 +88,10 @@ def test_an_uploaded_task_file_reaches_the_box_as_itself(browser: Browser) -> No
     stored = organiser.get(f"{task}/files/tests/1.in")
     assert stored["upload"]["size"] == len(INPUT), stored
     open_once_published(organiser, contest, contest_yaml("Data", "sum", "published"))
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    number = submit(entrant, task, "main.py", PROGRAM)
-    grading = graded(entrant, task, number)
+    number = submit(contestant, task, "main.py", PROGRAM)
+    grading = graded(contestant, task, number)
 
     assert grading["status"] == "graded", grading
     (run,) = grading["runs"]

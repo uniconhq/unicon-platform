@@ -41,10 +41,10 @@ from forge.domain.roles import Role, contest_id_of, contest_scope, holds, task_s
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, grading, names
+from forge.services import contestants, grading, names
 from forge.services.access import Organiser, require
 from forge.services.grading import FeedEntry, GradingRecord
-from forge.services.publications import entrant_view, task_files, timelines
+from forge.services.publications import contestant_view, task_files, timelines
 from forge.services.results import entries, leaderboards, scores
 
 log = get_logger(__name__)
@@ -160,7 +160,7 @@ async def latest(ctx: Context, organiser: Organiser, contest: ContestId) -> tupl
                 started_at=row.started_at,
                 started_by=row.started_by,
                 started_by_name=(
-                    await entrants.username_of(ctx, row.started_by) or None
+                    await contestants.username_of(ctx, row.started_by) or None
                     if row.started_by is not None
                     else None
                 ),
@@ -199,7 +199,7 @@ async def gradings_of(
     *,
     change: ChangeKind | None = None,
     user: str | None = None,
-    entrant: uuid.UUID | None = None,
+    contestant: uuid.UUID | None = None,
     limit: int = 100,
 ) -> tuple[FeedEntry, ...]:
     """One per submission, its latest attempt of the regrade, never more
@@ -214,7 +214,7 @@ async def gradings_of(
         or (observed is not None and row.task_id not in observed)
     ):
         return ()
-    whose = await grading.narrowed(ctx, contest, user=user, entrant=entrant)
+    whose = await grading.narrowed(ctx, contest, user=user, contestant=contestant)
     if whose is None:
         return ()
     found = await _read(ctx, row)
@@ -255,7 +255,7 @@ async def run_summary(
         raise NotFound(NO_SUCH_REGRADE)
     contest = contest_id_of(task_scope(task))
     settings = await _settings(ctx, contest)
-    current = await entrant_view.task(ctx, task, settings) if settings is not None else None
+    current = await contestant_view.task(ctx, task, settings) if settings is not None else None
     if settings is None or current is None:
         raise NotFound(UNREAD_TASK)
     cause, against = row.cause, row.publication_id
@@ -355,8 +355,8 @@ async def run_summary(
 
 
 async def _as_of(
-    ctx: Context, current: entrant_view.PublishedTask, publication: PublicationId
-) -> entrant_view.PublishedTask | None:
+    ctx: Context, current: contestant_view.PublishedTask, publication: PublicationId
+) -> contestant_view.PublishedTask | None:
     """None when it is gone or its settings no longer read."""
     found = next((each for each in current.publications if each.id == publication), None)
     if found is None:
@@ -374,8 +374,8 @@ async def _leaderboard_diffs(
     contest: ContestId,
     settings: ContestDefinition,
     regrade: Regrade,
-    then: entrant_view.PublishedTask | None,
-    now: entrant_view.PublishedTask,
+    then: contestant_view.PublishedTask | None,
+    now: contestant_view.PublishedTask,
     regrading: Mapping[WorkspaceOwner, tuple[Counted, ...]],
 ) -> tuple[LeaderboardDiff, ...]:
     """Each leaderboard that reads the regrade's task, directly or through
@@ -404,7 +404,7 @@ async def _leaderboard_diffs(
 async def _settings(ctx: Context, contest: ContestId) -> ContestDefinition | None:
     """None when they do not read or Forgejo does not answer."""
     try:
-        return await entrant_view.contest(ctx, contest)
+        return await contestant_view.contest(ctx, contest)
     except PortError:
         return None
 

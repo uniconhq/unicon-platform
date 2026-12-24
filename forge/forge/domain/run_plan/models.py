@@ -20,7 +20,7 @@ from forge.domain.run_plan.records import (
     StepId,
 )
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     FromStep,
     Inputs,
     TaskFile,
@@ -57,8 +57,8 @@ class PartDetails(Model):
     max_size: Annotated[int, Field(ge=1)]
 
 
-class EntrantEntry(Model):
-    """An input the entrant gives. `max_size` is the largest part's when the
+class ContestantEntry(Model):
+    """An input the contestant gives. `max_size` is the largest part's when the
     input is given in parts. `part_details` is one per part, in order, when
     a part has a title or its own size.
     """
@@ -82,7 +82,7 @@ class RunEntry(Model):
 
 @dataclass(frozen=True, slots=True)
 class Beside:
-    """The step runs the entrant's code beside a file entrants are not
+    """The step runs the contestant's code beside a file contestants are not
     shown."""
 
     file: TaskFile | WorkflowFile
@@ -150,8 +150,8 @@ class RunStep(Model):
 
 
 class PipelineStep(Model):
-    """One step of a pipeline: its memory the most any option the entrant
-    may choose needs. `memory_by` gives, for each entrant enum input a limit
+    """One step of a pipeline: its memory the most any option the contestant
+    may choose needs. `memory_by` gives, for each contestant enum input a limit
     follows, such as the language, the memory each of its options needs,
     which a grading reserves for the submission's own (`RunPlan.chosen`).
     """
@@ -195,7 +195,7 @@ class FilesRead:
 
     task: frozenset[str] = frozenset()
     workflow: frozenset[str] = frozenset()
-    entrant: frozenset[tuple[str, int | None]] = frozenset()
+    contestant: frozenset[tuple[str, int | None]] = frozenset()
     outputs: frozenset[tuple[str, str]] = frozenset()
 
 
@@ -207,7 +207,7 @@ class RunPlan(Model):
     workflow: PinnedWorkflow
     inner_workflows: tuple[PinnedWorkflow, ...] = ()
     task_files: dict[str, FileFact]
-    entrant: dict[str, EntrantEntry]
+    contestant: dict[str, ContestantEntry]
     runs: tuple[RunEntry, ...]
     steps: dict[StepId, RunStep]
     pipelines: dict[PipelineKind, tuple[PipelineStep, ...]]
@@ -288,7 +288,7 @@ class RunPlan(Model):
     def files_read(self, held: PipelineStep) -> FilesRead:
         task: set[str] = set()
         workflow: set[str] = set()
-        entrant: set[tuple[str, int | None]] = set()
+        contestant: set[tuple[str, int | None]] = set()
         outputs: set[tuple[str, str]] = set()
         for _, inputs in self.items_of(held):
             for value in each_written(inputs.values()):
@@ -297,14 +297,14 @@ class RunPlan(Model):
                         task |= named_by(self.task_files, path)
                     case WorkflowFile(path, pin):
                         workflow |= named_by(self.pinned(pin or 0).files, path)
-                    case FromEntrant(name, part):
-                        entrant.add((name, part))
+                    case FromContestant(name, part):
+                        contestant.add((name, part))
                     case FromStep(step, output):
                         outputs.add((step, output))
                     case _:
                         pass
         return FilesRead(
-            frozenset(task), frozenset(workflow), frozenset(entrant), frozenset(outputs)
+            frozenset(task), frozenset(workflow), frozenset(contestant), frozenset(outputs)
         )
 
     def task_paths(self) -> tuple[str, ...]:

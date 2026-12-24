@@ -432,7 +432,7 @@ class _Checker:
                 self.refuse(
                     at,
                     f"{name} is a sort key but not displayed. Display every column the rows are "
-                    "sorted by, so an entrant can see why one row is above another.",
+                    "sorted by, so a contestant can see why one row is above another.",
                 )
 
     def _listed(self, at: Path, name: str, listed: list[str], does: str) -> bool:

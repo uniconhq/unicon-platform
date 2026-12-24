@@ -1,5 +1,5 @@
-"""A task's result: what each run counts as, what waits and what is missing, what an
-entrant is shown before and after the deadline and with a release, and what
+"""A task's result: what each run counts as, what waits and what is missing, what a
+contestant is shown before and after the deadline and with a release, and what
 organisers see.
 """
 
@@ -431,7 +431,7 @@ def test_a_run_a_failed_row_does_not_hold_waits_and_one_never_run_is_missing() -
     assert set(dropped.whole.grading.dropped) == {"r9"}
 
 
-def test_until_the_reveal_an_entrant_reads_the_shown_runs_alone_whatever_the_hidden_did() -> None:
+def test_until_the_reveal_a_contestant_reads_the_shown_runs_alone_whatever_the_hidden_did() -> None:
     # A later save added the sample r5, which the row's plan does not hold:
     # it never waits, so a value reading it does not move with the hidden
     # runs.
@@ -504,7 +504,7 @@ def test_a_value_moved_to_always_is_missing_until_the_reveal_where_it_read_a_hid
         )
         return [(each.name, each.number, each.waiting) for each in found.values]
 
-    # Organisers read 2; the entrant reads it missing until the reveal, not 1
+    # Organisers read 2; the contestant reads it missing until the reveal, not 1
     # from r2 read as never run, and 2 from then on.
     assert seen(frozenset({"r2"}), everything=True)[0][:2] == ("total", 2)
     assert seen(frozenset({"r2"})) == [("total", None, False)]
@@ -520,7 +520,7 @@ def test_seconds_late_counts_from_the_due_and_seconds_from_the_start_each_0_befo
     at = datetime(2026, 9, 26, 14, 30, 0, 500_000, tzinfo=UTC)
 
     assert seconds_late(due, at) == Fraction(3601, 2)
-    # An extension moves the entrant's due.
+    # An extension moves the contestant's due.
     assert seconds_late(due + timedelta(minutes=10), at) == Fraction(2401, 2)
     assert seconds_late(due, due) == 0
     assert seconds_late(due, due - timedelta(hours=1)) == 0
@@ -533,7 +533,7 @@ def test_seconds_late_counts_from_the_due_and_seconds_from_the_start_each_0_befo
     }
 
 
-def test_compiled_is_0_on_a_compile_error_of_a_step_compiling_the_entrants_code() -> None:
+def test_compiled_is_0_on_a_compile_error_of_a_step_compiling_the_contestants_code() -> None:
     failed = _row({"r1": {}, "r2": {}}, steps={"compile": "compile_error"})
     stopped = run_grading(ISLAND_RUNS, failed, waiting=(), compiling={"compile"})
     elsewhere = run_grading(ISLAND_RUNS, failed, waiting=(), compiling=set())
@@ -599,7 +599,7 @@ def test_compiled_and_the_compile_log_are_shown_only_where_outputs_lists_them() 
     assert addresses(unlisted.runs, unlisted.once) == {}
 
 
-def test_an_entrant_reads_a_text_by_where_it_is_shown_and_is_never_sent_its_output() -> None:
+def test_a_contestant_reads_a_text_by_where_it_is_shown_and_is_never_sent_its_output() -> None:
     scored = _islands(_row(ALL_RIGHT, steps={"compile": "finished"}, log=True))
     seen = _seen(scored, text=HINT_SHOWN)
 
@@ -616,7 +616,7 @@ def test_an_entrant_reads_a_text_by_where_it_is_shown_and_is_never_sent_its_outp
     assert addresses(unseen.runs, unseen.once) == {}
 
 
-def test_a_value_reading_a_column_the_entrant_could_set_is_marked() -> None:
+def test_a_value_reading_a_column_the_contestant_could_set_is_marked() -> None:
     scored = _islands(_row(ALL_RIGHT))
     marked = frozenset({"sample_score", "st1", "st2", "total"})
 
@@ -711,7 +711,7 @@ def test_a_run_entry_shows_the_fields_it_names_and_nothing_else() -> None:
     assert (added.runs, added.once, added.values) == (seen.runs, seen.once, seen.values)
 
 
-def test_no_entrant_answer_carries_a_run_id_or_a_count_of_hidden_runs() -> None:
+def test_no_contestant_answer_carries_a_run_id_or_a_count_of_hidden_runs() -> None:
     scored = _islands(_row({**ALL_RIGHT, "r2": WRONG, "r4": "system_error"}))
     allowed = {"group", "place", "key", "reports", "outcomes", "texts"}
 

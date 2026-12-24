@@ -65,7 +65,7 @@ class ResultsAction(BaseModel):
 
 class Results(BaseModel):
     """Where a task's results stand: whether they are released now, showing
-    every entrant what the task's `show` lists under `after_release`, and
+    every contestant what the task's `show` lists under `after_release`, and
     every release and take-back, oldest first.
     """
 
@@ -150,12 +150,12 @@ class Timeline(BaseModel):
 class TaskStanding(BaseModel):
     """One task of a contest as its organisers work from it.
 
-    A `withdrawn` task keeps its place and its letter, entrants do not see it
+    A `withdrawn` task keeps its place and its letter, contestants do not see it
     and no leaderboard counts it, until it is put back. `take_out` is what
     taking it out of the contest would do, for the dialog that asks first:
     `remove`, while it has no submissions, which deletes it, or `withdraw`,
     once it has; null while it is withdrawn, when it can only be put back.
-    `marks` is how many of its submissions an entrant may mark, null while
+    `marks` is how many of its submissions a contestant may mark, null while
     no leaderboard reads the ones marked.
     """
 

@@ -1,9 +1,9 @@
-"""An entrant's own submissions of a task: submitting, and reading them
+"""A contestant's own submissions of a task: submitting, and reading them
 back. Anyone else's submission is no such submission, the same as one that
 is not there.
 
 A result never names the stored output that holds a text, which may be
-another entrant's and says when it was made, so the caller reads a text by
+another contestant's and says when it was made, so the caller reads a text by
 where it is shown. A text is served as plain text the browser is told not
 to guess the type of and that runs nothing.
 """

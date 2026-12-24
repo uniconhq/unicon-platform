@@ -31,10 +31,10 @@ FIRST_PUBLICATION = "No submission runs again: this is the task's first publicat
 NONE_MADE = "No submission runs again: there are none yet."
 NONE_REGRADED = "No submission runs again: none of those made is graded again."
 NO_SCORE_CHANGES = "No score changes."
-NOTHING_READ_CHANGES = "Nothing entrants read changes."
+NOTHING_READ_CHANGES = "Nothing contestants read changes."
 STATEMENT_CHANGES = "The statement changes."
 PUBLIC_CHANGES = "The pictures and files beside the statement change."
-FIRST_READ = "Entrants read the task from its release."
+FIRST_READ = "Contestants read the task from its release."
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +180,7 @@ def _scores(
     )
     if before is None:
         return found, moves
-    # What an entrant may still submit moves no result.
+    # What a contestant may still submit moves no result.
     return [*found, *_submissions(before, after)], moves
 
 
@@ -315,11 +315,11 @@ def _moves(
     for entry, moments in after.items():
         was = before.get(entry)
         if was is None:
-            found.append(f"Entrants now {verb} {entry} {words(moments)}.")
+            found.append(f"Contestants now {verb} {entry} {words(moments)}.")
         elif was != moments:
-            found.append(f"Entrants {verb} {entry} {words(moments)} (was {words(was)}).")
+            found.append(f"Contestants {verb} {entry} {words(moments)} (was {words(was)}).")
     found += [
-        f"Entrants no longer {verb} {entry} (was {words(was)})."
+        f"Contestants no longer {verb} {entry} (was {words(was)})."
         for entry, was in before.items()
         if entry not in after
     ]
@@ -365,7 +365,7 @@ def _submissions(before: TaskDefinition, after: TaskDefinition) -> list[str]:
     then, now = before.submissions, after.submissions
     found = []
     if then.max != now.max:
-        found.append(f"Submission limit: {now.max} per entrant (was {then.max}).")
+        found.append(f"Submission limit: {now.max} per contestant (was {then.max}).")
     if (then.rate.count, then.rate.per) != (now.rate.count, now.rate.per):
         found.append(f"Submission rate: {_rate_words(now.rate)} (was {_rate_words(then.rate)}).")
     return found

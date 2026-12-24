@@ -164,7 +164,7 @@ def changed(ctx: Context, row: Grading) -> None:
         Nudge(
             NudgeKind.GRADING,
             str(row.id),
-            entrant=str(owner.entrant_id) if owner is not None else None,
+            contestant=str(owner.contestant_id) if owner is not None else None,
             scope=task_scope(row.task_id),
         )
     )

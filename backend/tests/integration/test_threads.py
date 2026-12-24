@@ -20,13 +20,13 @@ from forge.api.events import EVENTS_PATH
 from forge.api.live import Nudge, NudgeKind
 from forge.testing import FakeAdapters, Setup
 
-from tests.integration.conftest import CONTEST, ORIGIN, TASK, enter, entrant_of, sign_in_as
+from tests.integration.conftest import CONTEST, ORIGIN, TASK, contestant_of, enter, sign_in_as
 
 KEY = "one-press-of-the-button"
 NOTE = {"title": "Welcome", "body": "Good luck.", "idempotency_key": KEY}
 
 
-async def test_an_organiser_announces_and_an_entrant_reads_the_open_ones(
+async def test_an_organiser_announces_and_a_contestant_reads_the_open_ones(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)
@@ -89,7 +89,7 @@ async def test_an_organiser_announces_and_an_entrant_reads_the_open_ones(
 
 
 @pytest.mark.parametrize("place", [CONTEST, TASK], ids=["contest", "task"])
-async def test_an_organiser_reopens_a_closed_announcement_and_entrants_see_it_again(
+async def test_an_organiser_reopens_a_closed_announcement_and_contestants_see_it_again(
     client: httpx.AsyncClient, entered: FakeAdapters, place: str
 ) -> None:
     await sign_in_as(client, entered, 7)
@@ -120,7 +120,7 @@ async def test_an_organiser_reopens_a_closed_announcement_and_entrants_see_it_ag
 async def test_a_question_is_asked_answered_followed_up_and_answered_publicly(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    desk = "entrant." + (await entrant_of(client)).replace("-", "")
+    desk = "contestant" + (await contestant_of(client)).replace("-", "")
     asked = await client.post(
         f"{CONTEST}/questions",
         json={
@@ -193,7 +193,7 @@ async def test_a_question_is_asked_answered_followed_up_and_answered_publicly(
     assert (shown["title"], shown["answers_question"], shown["answers"]) == ("On n", True, None)
 
 
-async def test_only_an_approved_entrant_asks(
+async def test_only_an_approved_contestant_asks(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 8)
@@ -212,12 +212,12 @@ async def test_only_an_approved_entrant_asks(
 async def test_a_signed_push_is_answered_and_then_publishes_the_thread_it_names(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
-    entrant = await entrant_of(client)
+    contestant = await contestant_of(client)
     secret = held_setup.settings.event_secret.get_secret_value()
     body = json.dumps(
         {
             "repository": {
-                "name": f"spring.entrant.{entrant.replace('-', '')}.desk",
+                "name": f"spring.contestant{contestant.replace('-', '')}.desk",
                 "owner": {"login": "acme"},
             },
             "issue": {"number": 1, "labels": [{"name": "question"}]},
@@ -237,7 +237,7 @@ async def test_a_signed_push_is_answered_and_then_publishes_the_thread_it_names(
 
     assert answered.status_code == 204
     [nudge] = [json.loads(payload) for payload in heard]
-    assert (nudge["kind"], nudge["entrant"]) == ("question", entrant)
+    assert (nudge["kind"], nudge["contestant"]) == ("question", contestant)
     assert "user" not in nudge
 
 
@@ -271,7 +271,7 @@ async def test_the_stream_writes_each_nudge_as_an_event_named_by_its_kind(
     )
 
 
-async def test_an_entrant_entered_later_reads_the_announcements_too(
+async def test_a_contestant_entered_later_reads_the_announcements_too(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, entered, 7)
@@ -325,7 +325,7 @@ async def test_a_push_whose_publish_fails_is_answered_and_the_failure_logged(
 async def test_a_reply_can_mark_the_question_answered_and_sent_again_is_posted_once(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
-    desk = "entrant." + (await entrant_of(client)).replace("-", "")
+    desk = "contestant" + (await contestant_of(client)).replace("-", "")
     question = {"title": "Input size?", "body": "How big is n?", "idempotency_key": KEY}
     asked = await client.post(f"{CONTEST}/questions", json=question, headers=ORIGIN)
     again = await client.post(f"{CONTEST}/questions", json=question, headers=ORIGIN)

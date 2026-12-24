@@ -1,6 +1,6 @@
-"""A grading's run, read once it ended, leaves the result its entrant
+"""A grading's run, read once it ended, leaves the result its contestant
 then reads, each run with only the fields its entry in `show` names. A run that
-failed on the platform's side is delayed to its entrant and a system error
+failed on the platform's side is delayed to its contestant and a system error
 to the organisers.
 """
 
@@ -50,9 +50,9 @@ async def _showing_every_field(client: httpx.AsyncClient, fake: FakeAdapters) ->
     await sign_in_as(client, fake, 20)
 
 
-async def _organised(client: httpx.AsyncClient, entrant: str) -> dict[str, Any]:
+async def _organised(client: httpx.AsyncClient, contestant: str) -> dict[str, Any]:
     """carol's first submission's grading as an organiser reads it."""
-    read = await client.get(f"{TASK}/organise/submissions/1", params={"entrant": entrant})
+    read = await client.get(f"{TASK}/organise/submissions/1", params={"contestant": contestant})
     assert read.status_code == 200, read.text
     grading: dict[str, Any] = read.json()["grading"]
     return grading
@@ -79,7 +79,7 @@ async def _submitted(client: httpx.AsyncClient, fake: FakeAdapters, source: byte
     return grading
 
 
-async def test_a_run_reported_leaves_the_result_the_entrant_reads(
+async def test_a_run_reported_leaves_the_result_the_contestant_reads(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _showing_every_field(client, entered)
@@ -142,13 +142,13 @@ async def test_the_log_told_once_is_the_solutions(
     await run_pipelines(client)
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
-    organised = await _organised(client, entry["by"]["entrant"])
+    organised = await _organised(client, entry["by"]["contestant"])
 
     assert organised["facts"]["compiled"] == "1"
     log = organised["once"]["texts"]["log"]
     read = await client.get(
         f"{TASK}/organise/submissions/1/texts/{log['output']}/{log['name']}",
-        params={"entrant": entry["by"]["entrant"]},
+        params={"contestant": entry["by"]["contestant"]},
     )
     assert (read.status_code, read.text) == (200, SOLUTION_LOG)
 
@@ -163,7 +163,7 @@ async def test_a_source_that_does_not_compile_ends_every_run_with_nothing_run(
     result = (await client.get(f"{TASK}/submissions/1")).json()["grading"]
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
-    organised = await _organised(client, entry["by"]["entrant"])
+    organised = await _organised(client, entry["by"]["contestant"])
 
     assert (result["id"], result["status"], result["compiled"]) == (grading, "graded", 0)
     [run] = result["runs"]
@@ -173,7 +173,7 @@ async def test_a_source_that_does_not_compile_ends_every_run_with_nothing_run(
     log = organised["once"]["texts"]["log"]
     read = await client.get(
         f"{TASK}/organise/submissions/1/texts/{log['output']}/{log['name']}",
-        params={"entrant": entry["by"]["entrant"]},
+        params={"contestant": entry["by"]["contestant"]},
     )
     assert (read.status_code, read.text) == (200, COMPILE_LOG)
 
@@ -188,13 +188,13 @@ async def test_the_organisers_read_the_result_whole(
     await sign_in_as(client, entered, 7)
 
     [entry] = (await client.get(f"{TASK}/gradings")).json()
-    organised = await _organised(client, entry["by"]["entrant"])
+    organised = await _organised(client, entry["by"]["contestant"])
 
     row = entry["grading"]
     assert (row["id"], row["status"], row["latest"]) == (grading, "done", True)
     assert "log" not in row and "progress" not in row and "result" not in row
     by = entry["by"]
-    assert (by["entrant_name"], by["user_id"], by["username"]) == ("carol", 20, "carol")
+    assert (by["contestant_name"], by["user_id"], by["username"]) == ("carol", 20, "carol")
     [run] = organised["runs"]
     assert (run["id"], run["state"]) == (STARTER_RUN, None)
     assert {"title": "score", "unit": None, "number": "1"} in run["reports"]
@@ -205,7 +205,7 @@ async def test_the_organisers_read_the_result_whole(
     assert run["texts"] == {}
 
 
-async def test_a_run_that_failed_on_the_platforms_side_is_delayed_to_its_entrant(
+async def test_a_run_that_failed_on_the_platforms_side_is_delayed_to_its_contestant(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _submitted(client, entered)
@@ -214,7 +214,7 @@ async def test_a_run_that_failed_on_the_platforms_side_is_delayed_to_its_entrant
     detail = await client.get(f"{TASK}/submissions/1")
     await sign_in_as(client, entered, 7)
     [entry] = (await client.get(f"{TASK}/gradings")).json()
-    organised = await _organised(client, entry["by"]["entrant"])
+    organised = await _organised(client, entry["by"]["contestant"])
 
     assert detail.json()["grading"]["status"] == "delayed"
     row = entry["grading"]

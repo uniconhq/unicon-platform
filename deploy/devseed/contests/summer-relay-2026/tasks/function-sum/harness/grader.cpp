@@ -1,5 +1,5 @@
 // Function Sum's harness: reads two numbers from /data/input, calls the
-// entrant's add and takes it when it returns their sum.
+// contestant's add and takes it when it returns their sum.
 #include <fstream>
 
 long long add(long long a, long long b);

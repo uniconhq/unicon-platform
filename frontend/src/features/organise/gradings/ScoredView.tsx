@@ -14,7 +14,7 @@ import classes from './feed.module.css';
 type ContestPath = { org: string; contest: string };
 
 /**
- * A submission as its row reads it: the same payload its entrant reads,
+ * A submission as its row reads it: the same payload its contestant reads,
  * scored by the same code. It is the attempt that counts, an earlier one
  * than the feed's head while a later attempt has no result; the view then
  * says which attempt it shows.
@@ -29,7 +29,7 @@ export function ScoredView({
   entry: FeedEntry;
 }) {
   const number = entry.grading.submission_number;
-  const query = { entrant: entry.by.entrant };
+  const query = { contestant: entry.by.contestant };
   const where = { ...path, task, number };
   const files = queryView(
     $api.useQuery(
@@ -51,8 +51,8 @@ export function ScoredView({
       aria-label={`Submission ${String(number)}, scored`}
     >
       <BodyText tone="secondary">
-        The full result, as its entrant will see it once everything is shown. Each value
-        says when its entrant sees it.
+        The full result, as its contestant will see it once everything is shown. Each
+        value says when its contestant sees it.
       </BodyText>
       <Loaded view={view}>
         {(scored) =>
@@ -63,7 +63,7 @@ export function ScoredView({
               <Group gap={8}>
                 <BodyText tone="secondary">
                   {scored.grading.status === 'over_limit'
-                    ? overLimitSentence('the entrant', scored.grading.limit)
+                    ? overLimitSentence('the contestant', scored.grading.limit)
                     : STATUS[scored.grading.status]}
                 </BodyText>
                 {scored.grading.attempt !== entry.grading.attempt && (
@@ -80,7 +80,7 @@ export function ScoredView({
               )}
               <ScoredResult
                 grading={scored.grading}
-                readText={(ask) => submissionText(where, entry.by.entrant, ask)}
+                readText={(ask) => submissionText(where, entry.by.contestant, ask)}
               />
             </>
           )

@@ -2,7 +2,7 @@ import { useRef, useState, type SubmitEvent } from 'react';
 import { useQueryClient, type Query } from '@tanstack/react-query';
 import { useChange, type Change } from '@/api/change';
 import { $api } from '@/api/query';
-import type { ContestHome, Entrant, Invitation, MyEntry } from '@/api/schema';
+import type { ContestHome, Contestant, Invitation, MyEntry } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { ConfirmDialog } from '@/ui/ConfirmDialog';
@@ -18,7 +18,7 @@ import {
   memberName,
   sizeSentence,
   wayText,
-} from '@/lib/entrants';
+} from '@/lib/contestants';
 import { formatDateTime } from '@/lib/time';
 import { counted } from '@/lib/counted';
 import classes from './entry.module.css';
@@ -28,10 +28,10 @@ type Path = { org: string; contest: string };
 /** Refusals that mean the page is behind: an invite, a team or a place moved on. */
 const BEHIND = new Set([
   'not_found',
-  'in_entrant',
-  'entrant_full',
+  'in_contestant',
+  'contestant_full',
   'roster_locked',
-  'entrant_changed',
+  'contestant_changed',
   'wrong_status',
   'invite_expired',
 ]);
@@ -47,15 +47,15 @@ function ofContest(query: Query, { org, contest }: Path): boolean {
 
 type Standing = { title: string; message: string };
 
-function standing(entrant: Entrant, entry: MyEntry): Standing {
+function standing(contestant: Contestant, entry: MyEntry): Standing {
   const team = inTeams(entry);
-  switch (entrant.status) {
+  switch (contestant.status) {
     case 'pending':
-      if (!entrant.complete) {
+      if (!contestant.complete) {
         return {
           title: 'Your team is not complete yet',
           message: `A team needs at least ${String(entry.fewest)} people before it can be approved. ${
-            entrant.locked
+            contestant.locked
               ? 'Your team is fixed now, so ask the organisers to add the others.'
               : 'Invite the others below.'
           }`,
@@ -72,7 +72,7 @@ function standing(entrant: Entrant, entry: MyEntry): Standing {
         title: team
           ? 'Your team’s registration was not accepted'
           : 'Your registration was not accepted',
-        message: entrant.reason ?? 'The organisers gave no reason.',
+        message: contestant.reason ?? 'The organisers gave no reason.',
       };
     case 'approved':
       return team
@@ -87,11 +87,6 @@ function standing(entrant: Entrant, entry: MyEntry): Standing {
         title: team
           ? 'Your team was removed from this contest'
           : 'You were removed from this contest',
-        message: 'What was submitted stays, and nothing more can be added to it.',
-      };
-    case 'withdrawn':
-      return {
-        title: 'You withdrew from this contest',
         message: 'What was submitted stays, and nothing more can be added to it.',
       };
   }
@@ -144,7 +139,7 @@ function RegisterForm({
 }) {
   const register = $api.useMutation(
     'post',
-    '/api/v1/orgs/{org}/contests/{contest}/entrants',
+    '/api/v1/orgs/{org}/contests/{contest}/contestants',
   );
   const team = inTeams(entry);
   const [name, setName] = useState('');
@@ -202,7 +197,7 @@ function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
   const accept = $api.useMutation('post', '/api/v1/me/invites/{invite_id}/accept');
   const decline = $api.useMutation('post', '/api/v1/me/invites/{invite_id}/decline');
   const [code, setCode] = useState('');
-  const own = entry.entrant;
+  const own = entry.contestant;
   const stuck = entry.may.move;
   const busy = change.pending !== null;
   const needsCode =
@@ -228,7 +223,7 @@ function Invitations({ entry, change }: { entry: MyEntry; change: Change }) {
       )}
       <ul className={classes.list} aria-label="Invites for you">
         {entry.invitations.map((invitation: Invitation) => {
-          const into = invitation.entrant.name;
+          const into = invitation.contestant.name;
           return (
             <li key={invitation.invite} className={classes.item}>
               <div className={classes.who}>
@@ -303,7 +298,7 @@ function InviteToTeam({
 }) {
   const invite = $api.useMutation(
     'post',
-    '/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites',
+    '/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites',
   );
   const [made, setMade] = useState<string | null>(null);
 
@@ -344,23 +339,23 @@ function InviteToTeam({
  */
 function TeamName({
   path,
-  entrant,
+  contestant,
   refused,
   change,
 }: {
   path: Path;
-  entrant: Entrant;
+  contestant: Contestant;
   refused: string | null;
   change: Change;
 }) {
   const rename = $api.useMutation(
     'put',
-    '/api/v1/orgs/{org}/contests/{contest}/entrants/mine/name',
+    '/api/v1/orgs/{org}/contests/{contest}/contestants/mine/name',
   );
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(entrant.name ?? '');
+  const [name, setName] = useState(contestant.name ?? '');
   const edit = useRef<HTMLButtonElement>(null);
-  const changed = name.trim() !== (entrant.name ?? '');
+  const changed = name.trim() !== (contestant.name ?? '');
 
   const close = () => {
     setEditing(false);
@@ -382,7 +377,7 @@ function TeamName({
   if (refused !== null || !editing) {
     return (
       <Group gap={6}>
-        <span className={classes.name}>{entrant.display_name}</span>
+        <span className={classes.name}>{contestant.display_name}</span>
         <Button
           ref={edit}
           size="xs"
@@ -391,7 +386,7 @@ function TeamName({
           disabled={change.pending !== null}
           refused={refused}
           onClick={() => {
-            setName(entrant.name ?? '');
+            setName(contestant.name ?? '');
             setEditing(true);
           }}
         >
@@ -436,37 +431,37 @@ function TeamName({
 function TeamPart({
   path,
   entry,
-  entrant,
+  contestant,
   change,
 }: {
   path: Path;
   entry: MyEntry;
-  entrant: Entrant;
+  contestant: Contestant;
   change: Change;
 }) {
   const me = useMe().user.id;
   const withdraw = $api.useMutation(
     'delete',
-    '/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites/{invite_id}',
+    '/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites/{invite_id}',
   );
   const nameOf = (userId: number) =>
-    entrant.members.find((member) => member.user_id === userId)?.user?.username;
+    contestant.members.find((member) => member.user_id === userId)?.user?.username;
 
   return (
     <>
       <div className={classes.panel}>
         <TeamName
           path={path}
-          entrant={entrant}
+          contestant={contestant}
           refused={entry.may.rename}
           change={change}
         />
         <BodyText tone="secondary">
-          {sizeSentence(entry)} {lockSentence(entry.locks, entrant.locked)}
+          {sizeSentence(entry)} {lockSentence(entry.locks, contestant.locked)}
         </BodyText>
       </div>
       <ul className={classes.list} aria-label="Members">
-        {entrant.members.map((member) => (
+        {contestant.members.map((member) => (
           <li key={member.user_id} className={classes.item}>
             <div className={classes.who}>
               <span className={classes.name}>{memberName(member)}</span>
@@ -483,11 +478,11 @@ function TeamPart({
           </li>
         ))}
       </ul>
-      {entrant.invites.length > 0 && (
+      {contestant.invites.length > 0 && (
         <>
           <SectionTitle order={3}>Invited, not joined yet</SectionTitle>
           <ul className={classes.list} aria-label="Invited, not joined yet">
-            {entrant.invites.map((invited) => {
+            {contestant.invites.map((invited) => {
               const who = invited.username ?? invited.email ?? 'Someone';
               const by = invited.by_organiser
                 ? 'by the organisers'
@@ -534,17 +529,17 @@ function TeamPart({
 function Leave({
   path,
   entry,
-  entrant,
+  contestant,
   change,
 }: {
   path: Path;
   entry: MyEntry;
-  entrant: Entrant;
+  contestant: Contestant;
   change: Change;
 }) {
   const leave = $api.useMutation(
     'post',
-    '/api/v1/orgs/{org}/contests/{contest}/entrants/mine/leave',
+    '/api/v1/orgs/{org}/contests/{contest}/contestants/mine/leave',
   );
   const [asking, setAsking] = useState(false);
   const team = inTeams(entry);
@@ -572,7 +567,9 @@ function Leave({
       <ConfirmDialog
         opened={asking}
         onClose={() => setAsking(false)}
-        title={team ? `Leave ${entrant.display_name}?` : 'Withdraw your registration?'}
+        title={
+          team ? `Leave ${contestant.display_name}?` : 'Withdraw your registration?'
+        }
         confirm={team ? 'Leave' : 'Withdraw'}
         variant="danger"
         onConfirm={() => {
@@ -587,15 +584,15 @@ function Leave({
 }
 
 function Extension({
-  entrant,
+  contestant,
   tasks,
 }: {
-  entrant: Entrant;
+  contestant: Contestant;
   tasks: ContestHome['tasks'];
 }) {
-  if (entrant.time_extension <= 0) return null;
-  const minutes = Math.round(entrant.time_extension / 60);
-  const named = entrant.extension_tasks;
+  if (contestant.time_extension <= 0) return null;
+  const minutes = Math.round(contestant.time_extension / 60);
+  const named = contestant.extension_tasks;
   const on =
     named === null
       ? 'every task'
@@ -644,7 +641,7 @@ export function YourEntry({
     focus: section,
   });
   const team = inTeams(entry);
-  const entrant = entry.entrant;
+  const contestant = entry.contestant;
 
   return (
     <section
@@ -653,7 +650,7 @@ export function YourEntry({
       tabIndex={-1}
       aria-label="Your entry"
     >
-      {entrant === null ? (
+      {contestant === null ? (
         home.organises ? (
           <Status
             title="You organise this contest"
@@ -676,12 +673,17 @@ export function YourEntry({
         )
       ) : (
         <>
-          <Status {...standing(entrant, entry)} />
-          <Extension entrant={entrant} tasks={home.tasks} />
+          <Status {...standing(contestant, entry)} />
+          <Extension contestant={contestant} tasks={home.tasks} />
           {team && (
-            <TeamPart path={path} entry={entry} entrant={entrant} change={change} />
+            <TeamPart
+              path={path}
+              entry={entry}
+              contestant={contestant}
+              change={change}
+            />
           )}
-          <Leave path={path} entry={entry} entrant={entrant} change={change} />
+          <Leave path={path} entry={entry} contestant={contestant} change={change} />
         </>
       )}
       {!home.organises && <Invitations entry={entry} change={change} />}

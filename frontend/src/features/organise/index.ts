@@ -18,7 +18,7 @@ import {
 } from './task/TaskSections';
 import { TaskMarkingPage } from './task/MarkingPage';
 import { ContestEntryPage } from './contest/EntryPage';
-import { EntrantsPage } from './entrants/EntrantsPage';
+import { ContestantsPage } from './contestants/ContestantsPage';
 import { InboxPage } from './threads/Questions';
 
 export { OrgsPage } from './org/OrgsPage';
@@ -44,7 +44,7 @@ export const ORG_SECTION_PAGES: Record<OrgSectionKey, ComponentType> = {
 export const CONTEST_SECTION_PAGES: Record<ContestSectionKey, ComponentType> = {
   settings: ContestSettingsPage,
   entry: ContestEntryPage,
-  entrants: EntrantsPage,
+  contestants: ContestantsPage,
   gradings: GradingsFeedPage,
   leaderboards: OrganisedLeaderboardsPage,
   announcements: ContestAnnouncementsPage,

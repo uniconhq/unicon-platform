@@ -1,4 +1,4 @@
-# The escape fixtures' workflow: escape.c, sent as an entrant's code,
+# The escape fixtures' workflow: escape.c, sent as a contestant's code,
 # compiled and run by exec on one attack, the attack's file as /data/attack;
 # then the task's check reads what it printed. An attack bounded by a limit
 # ends on it, as `ended` says (expected.json).

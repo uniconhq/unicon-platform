@@ -3,7 +3,7 @@ what it must get.
 
 The save grades a check through copies of the steps graded per submission
 (`copy_of`), in the save's own pipeline. A check keeps few runs in the save
-row's result so the result stays within its bound. Nothing an entrant reads
+row's result so the result stays within its bound. Nothing a contestant reads
 names a check, and a file only a check names is never shown (`check_only`).
 """
 
@@ -31,7 +31,7 @@ CHECKS_ROOM = RESULT_MAX // 2
 the save's own runs."""
 
 
-class EntrantGiven(Protocol):
+class ContestantGiven(Protocol):
     @property
     def type(self) -> Type: ...
 
@@ -81,13 +81,13 @@ def copy_of(index: int, step: str) -> str:
 
 def check_checks(
     checks: Sequence[Check],
-    entrant: Mapping[str, EntrantGiven],
+    contestant: Mapping[str, ContestantGiven],
     paths: Collection[str],
     values: Mapping[str, object],
     kinds: Mapping[str, Kind] | None = None,
     words: Mapping[str, Sequence[str]] | None = None,
 ) -> tuple[list[Problem], tuple[TaskCheck, ...]]:
-    """An input the entrant may leave to its form's default may be left
+    """An input the contestant may leave to its form's default may be left
     out, and takes it. A value that reads a mark a manager enters is refused,
     since a check's made-up submission never has one."""
     problems: list[Problem] = []
@@ -97,22 +97,22 @@ def check_checks(
         at: Path = ("checks", index)
         before = len(problems)
         given: dict[str, Given] = {}
-        for name in sorted(set(check.submit) - set(entrant)):
+        for name in sorted(set(check.submit) - set(contestant)):
             problems.append(
                 Problem(
                     path=(*at, "submit", name),
-                    message=f"The entrant gives no {name}, so a check cannot. A check gives "
-                    f"what the entrant does: {joined(sorted(entrant))}.",
+                    message=f"The contestant gives no {name}, so a check cannot. A check gives "
+                    f"what the contestant does: {joined(sorted(contestant))}.",
                 )
             )
-        for name, wanted in entrant.items():
+        for name, wanted in contestant.items():
             if name not in check.submit:
                 default = wanted.form.default
                 if wanted.type in FILES or wanted.parts is not None or default is None:
                     problems.append(
                         Problem(
                             path=(*at, "submit"),
-                            message=f"This check gives no {name}, which the entrant must give. "
+                            message=f"This check gives no {name}, which the contestant must give. "
                             "Give it.",
                         )
                     )
@@ -130,7 +130,7 @@ def check_checks(
     return problems, tuple(found)
 
 
-def _given(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> Given | str:
+def _given(raw: object, wanted: ContestantGiven, paths: Collection[str]) -> Given | str:
     raws = raw if wanted.parts is not None else [raw]
     if wanted.parts is not None and (not isinstance(raw, list) or len(raw) != wanted.parts):
         return (
@@ -150,7 +150,7 @@ def _given(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> Given |
     return Given(values=tuple(read), parts=parts)
 
 
-def _one(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> tuple[object, str | None]:
+def _one(raw: object, wanted: ContestantGiven, paths: Collection[str]) -> tuple[object, str | None]:
     kind, form = wanted.type, wanted.form
     if kind is Type.FILE:
         if not isinstance(raw, str) or not raw or raw.endswith("/"):
@@ -171,9 +171,9 @@ def _one(raw: object, wanted: EntrantGiven, paths: Collection[str]) -> tuple[obj
             return None, "This input takes a number."
         low, high = exact(form.min), exact(form.max)
         if low is not None and number < low:
-            return None, f"This is below the least the entrant may give, {form.min}."
+            return None, f"This is below the least the contestant may give, {form.min}."
         if high is not None and number > high:
-            return None, f"This is above the most the entrant may give, {form.max}."
+            return None, f"This is above the most the contestant may give, {form.max}."
         return raw, None
     if kind is Type.BOOLEAN:
         return (raw, None) if isinstance(raw, bool) else (None, "This input takes true or false.")

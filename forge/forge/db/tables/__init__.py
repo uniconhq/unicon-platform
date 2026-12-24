@@ -4,7 +4,7 @@ tests compare against; reading it from here is what puts them there.
 """
 
 from forge.db.base import Base
-from forge.db.tables.entrants import Entrant, EntrantMember
+from forge.db.tables.contestants import Contestant, ContestantMember
 from forge.db.tables.entries import Entry
 from forge.db.tables.environment_preparations import EnvironmentPreparation
 from forge.db.tables.freeze_ends import FreezeEnd

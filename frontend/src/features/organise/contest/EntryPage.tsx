@@ -147,7 +147,7 @@ function WayCard({
             saved ? (
               <InvitesSection
                 place={{ kind: 'contest', org, contest }}
-                audience="entrants"
+                audience="contestants"
                 manages={manages}
                 giveAdmin={false}
               />
@@ -165,7 +165,7 @@ function WayCard({
               <FieldBox name="name">
                 <TextInput
                   label="Name of this sign-up"
-                  description="Optional. Shown beside each person who came in this way: to you on the Entrants page, and to their teammates."
+                  description="Optional. Shown beside each person who came in this way: to you on the Contestants page, and to their teammates."
                   placeholder="Such as NUS students"
                   value={way.name}
                   onChange={(name) => signup({ name })}
@@ -430,7 +430,7 @@ function RegistrationTimes({
             raw={rawTimes['registration.closes']}
             onChange={(closes) => set('closes', closes)}
             error={timeProblem(atTime.closes, values.closes)}
-            hint="Starts at the contest’s start. Closing registration then keeps late entrants out."
+            hint="Starts at the contest’s start. Closing registration then keeps late contestants out."
             disabled={disabled}
           />
         )}
@@ -440,7 +440,7 @@ function RegistrationTimes({
 }
 
 /**
- * A sign-up on a contest only its entrants see is warned of, since nobody can
+ * A sign-up on a contest only its contestants see is warned of, since nobody can
  * find it to sign up.
  */
 function EntryForm({
@@ -496,8 +496,8 @@ function EntryForm({
       {values.visibility === 'hidden' && ways.some(({ kind }) => kind === 'signup') && (
         <div className={shared.panel} role="note">
           <BodyText>
-            Only entrants and organisers can see this contest, so nobody can find it to
-            sign up. Change who sees it in Settings, or invite people instead.
+            Only contestants and organisers can see this contest, so nobody can find it
+            to sign up. Change who sees it in Settings, or invite people instead.
           </BodyText>
         </div>
       )}
@@ -529,7 +529,7 @@ function EntryForm({
       <Fieldset legend="Limit">
         <FieldBox name="capacity">
           <NumberField
-            label="Max number of entrants"
+            label="Max number of contestants"
             value={values.capacity}
             onChange={(capacity) => set('capacity', capacity)}
             placeholder="No limit"
@@ -582,8 +582,8 @@ export function ContestEntryPage() {
       section={sectionOf(CONTEST_SECTIONS, 'entry')}
       links={
         <>
-          <PageLink to={contestSectionPath(org, contest, 'entrants')}>
-            Entrants
+          <PageLink to={contestSectionPath(org, contest, 'contestants')}>
+            Contestants
           </PageLink>
           <PageLink to={viewFilePath(org, contest)}>View file</PageLink>
         </>

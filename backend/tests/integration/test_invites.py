@@ -133,26 +133,26 @@ async def test_accepting_an_email_invite_registers_its_person_for_an_invite_only
     )
     assert written.status_code == 200, written.text
     made = await client.post(
-        CONTEST_INVITES, json={"grants": "entrant", "email": "Dan@Uni.test"}, headers=ORIGIN
+        CONTEST_INVITES, json={"grants": "contestant", "email": "Dan@Uni.test"}, headers=ORIGIN
     )
     assert made.status_code == 201, made.text
 
     world.add_user(21, "dan", email="dan@uni.test")
     await sign_in_as(client, world, 21)
-    refused = await client.post(f"{CONTEST}/entrants", json={}, headers=ORIGIN)
+    refused = await client.post(f"{CONTEST}/contestants", json={}, headers=ORIGIN)
     assert refused.json()["code"] == "invite_required"
     [waiting] = (await client.get("/api/v1/me/invites")).json()
     accepted = await client.post(f"/api/v1/me/invites/{waiting['id']}/accept", headers=ORIGIN)
-    again = await client.post(f"{CONTEST}/entrants", json={}, headers=ORIGIN)
+    again = await client.post(f"{CONTEST}/contestants", json={}, headers=ORIGIN)
 
     assert accepted.status_code == 200, accepted.text
     entered = accepted.json()["entered"]
-    assert (entered["how"], entered["status"], entered["entrant"]["name"]) == (
+    assert (entered["how"], entered["status"], entered["contestant"]["name"]) == (
         "made",
         "pending",
         "dan",
     )
-    mine = (await client.get(f"{CONTEST}/entrants/mine")).json()["entrant"]
+    mine = (await client.get(f"{CONTEST}/contestants/mine")).json()["contestant"]
     assert [(m["user_id"], m["way_kind"]) for m in mine["members"]] == [(21, "invite")]
     assert (again.status_code, again.json()["code"]) == (409, "already_registered")
 
@@ -163,7 +163,7 @@ async def test_a_place_is_offered_only_while_the_contest_takes_people_by_invite(
     await run_contest(client, visibility="everyone")
 
     refused = await client.post(
-        CONTEST_INVITES, json={"grants": "entrant", "username": "carol"}, headers=ORIGIN
+        CONTEST_INVITES, json={"grants": "contestant", "username": "carol"}, headers=ORIGIN
     )
     member = await client.post(
         CONTEST_INVITES, json={"grants": "member", "username": "carol"}, headers=ORIGIN
@@ -187,7 +187,7 @@ async def test_the_refusals_come_back_with_their_codes(
     )
     assert at_org.status_code == 403
     at_task = await client.post(
-        f"{TASK}/invites", json={"grants": "entrant", "username": "bob"}, headers=ORIGIN
+        f"{TASK}/invites", json={"grants": "contestant", "username": "bob"}, headers=ORIGIN
     )
     assert (at_task.status_code, at_task.json()["code"]) == (422, "invalid_invite")
     both = await client.post(

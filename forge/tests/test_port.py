@@ -30,7 +30,7 @@ from forge.domain.grading import (
 )
 from forge.domain.ids import OrgId, PipelineId, TaskId, VersionId
 from forge.domain.machines import Machine
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.port import Adapters
 from forge.testing import EXEC_IMAGE, FakeClock
 from tests.adapters.ci.fake_forgejo import FakeForgejo
@@ -111,7 +111,7 @@ RUN = PipelineInput(
     {"solution": 256},
     EXEC_IMAGE,
 )
-ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
+CONTESTANT = WorkspaceRef("acme", "spring", ContestantOwner(uuid.UUID(int=1)))
 
 
 class Ci(Protocol):
@@ -171,7 +171,7 @@ def _dispatch(
         org=OrgId(task.org),
         publication=publication_id(task, number),
         workflow=SAVE_FILE if save else GRADE_FILE,
-        submission=None if save else submission_id(ENTRANT, task.task, submission),
+        submission=None if save else submission_id(CONTESTANT, task.task, submission),
         submission_version=None if save else VersionId("0" * 40),
     )
 
@@ -228,7 +228,7 @@ async def test_a_run_input_names_the_submission_and_its_labels_and_stays_within_
     given = json.loads(machines.pipelines[run].text)
     token = given.pop("submission_token")
     assert given == {
-        "submission_repo": f"acme/{ENTRANT.submission_repo('islands')}",
+        "submission_repo": f"acme/{CONTESTANT.submission_repo('islands')}",
         "submission_commit": "0" * 40,
         "runs_on": ["mem-1gb", "cores-1", "ours"],
         "exec_image": EXEC_IMAGE,
@@ -254,7 +254,7 @@ async def test_a_gradings_token_reads_its_own_submission_and_no_other_until_drop
     rows = [_dispatch(submission=1), _dispatch(submission=2), _dispatch(save=True)]
     runs = [await adapters.grading.start(row, RUN) for row in rows]
     tokens = [json.loads(machines.pipelines[run].text)["submission_token"] for run in runs[:2]]
-    repo = f"acme/{ENTRANT.submission_repo('islands')}"
+    repo = f"acme/{CONTESTANT.submission_repo('islands')}"
 
     assert machines.reads(tokens[0], repo)
     assert machines.reads(tokens[1], repo)

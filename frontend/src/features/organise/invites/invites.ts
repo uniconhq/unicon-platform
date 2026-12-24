@@ -52,13 +52,14 @@ export function useInviteChanges(place: RolePlace) {
   const withdrawContest = $api.useMutation('post', `${CONTEST}/{invite_id}/withdraw`);
   const withdrawTask = $api.useMutation('post', `${TASK}/{invite_id}/withdraw`);
 
-  /** `entrant`, at a contest, puts the person straight into that entrant once they accept. */
+  /** `contestant`, at a contest, puts the person straight into that contestant once
+   * they accept. */
   const create = (
     grants: OfferedGrant,
     target: Target,
-    entrant?: string,
+    contestant?: string,
   ): Promise<Invite> => {
-    const body = { grants, ...target, ...(entrant !== undefined && { entrant }) };
+    const body = { grants, ...target, ...(contestant !== undefined && { contestant }) };
     return byPlace(place, {
       org: (path) => createOrg.mutateAsync({ params: { path }, body }),
       contest: (path) => createContest.mutateAsync({ params: { path }, body }),

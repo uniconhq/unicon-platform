@@ -1,6 +1,6 @@
 """What a save does, in the words a running contest asks with before a save
 and a save that published answers with: the first line, what runs again, the
-scores and what entrants read.
+scores and what contestants read.
 """
 
 import pytest
@@ -63,7 +63,7 @@ def test_a_save_that_changes_nothing_says_so_in_each_part() -> None:
         summary="Nobody's result changes.",
         runs_again=("No submission runs again: what runs, and how, is the same.",),
         scores=("No score changes.",),
-        reading=("Nothing entrants read changes.",),
+        reading=("Nothing contestants read changes.",),
     )
 
 
@@ -81,7 +81,7 @@ def test_a_removed_step_is_said_and_the_submission_limits_move_no_result() -> No
     )
     assert rate.scores == ("Submission rate: 2 every hour (was 1 every 30 seconds).",)
     assert rate.results_change is False
-    assert limit.scores == ("Submission limit: 10 per entrant (was 50).",)
+    assert limit.scores == ("Submission limit: 10 per contestant (was 50).",)
     assert limit.results_change is False
 
 
@@ -125,7 +125,7 @@ def test_a_grading_change_that_regrades_none_of_the_submissions_made_says_so() -
     )
 
 
-def test_what_entrants_read_is_the_title_the_statement_and_the_files_beside_it() -> None:
+def test_what_contestants_read_is_the_title_the_statement_and_the_files_beside_it() -> None:
     effect = _effect(
         BEFORE.replace("name: Islands", "name: Many islands"),
         read=ReadChanges(statement=True, public=True),
@@ -147,7 +147,7 @@ def test_a_first_publication_changes_no_result() -> None:
         summary="Nobody's result changes.",
         runs_again=("No submission runs again: this is the task's first publication.",),
         scores=("sum now counts on the leaderboard Standings.",),
-        reading=("Entrants read the task from its release.",),
+        reading=("Contestants read the task from its release.",),
     )
 
 
@@ -251,8 +251,8 @@ def test_a_value_gone_a_group_gone_and_what_is_shown_when_are_each_said() -> Non
         "The group st1_tests is gone.",
         "The value total is worked out another way.",
         "The value st1 is gone.",
-        "Entrants see total as soon as a grading ends (was after the deadline).",
-        "Entrants no longer see st1 (was after the deadline).",
+        "Contestants see total as soon as a grading ends (was after the deadline).",
+        "Contestants no longer see st1 (was after the deadline).",
         "Every result is scored again, and the leaderboard Standings with it.",
     )
 
@@ -267,7 +267,7 @@ def test_a_run_task_moving_only_what_is_shown_scores_nothing_again() -> None:
 
     assert effect.results_change
     assert effect.scores[0] == (
-        "Entrants see st1 once results are released (was after the deadline)."
+        "Contestants see st1 once results are released (was after the deadline)."
     )
     assert not any("scored again" in line for line in effect.scores)
     assert (untouched.results_change, untouched.scores) == (False, ("No score changes.",))
@@ -314,7 +314,7 @@ def test_a_leaderboard_reading_the_task_through_another_leaderboards_column_is_n
     )
 
 
-def test_a_run_input_shown_at_another_time_is_said_under_what_entrants_read_alone() -> None:
+def test_a_run_input_shown_at_another_time_is_said_under_what_contestants_read_alone() -> None:
     later = ISLANDS.replace(
         "{of: sample_tests, fields: [input, answer, verdict, score, time_ms]}",
         "{of: sample_tests, fields: [verdict, score, time_ms]}",
@@ -330,16 +330,16 @@ def test_a_run_input_shown_at_another_time_is_said_under_what_entrants_read_alon
     assert (effect.results_change, effect.summary) == (False, "Nobody's result changes.")
     assert effect.scores == ("No score changes.",)
     assert effect.reading == (
-        "Entrants read input of sample_tests after the deadline (was with the statement).",
-        "Entrants no longer read answer of sample_tests (was with the statement).",
+        "Contestants read input of sample_tests after the deadline (was with the statement).",
+        "Contestants no longer read answer of sample_tests (was with the statement).",
     )
     assert gone.reading == (
-        "Entrants no longer read input of sample_tests (was with the statement).",
-        "Entrants no longer read answer of sample_tests (was with the statement).",
+        "Contestants no longer read input of sample_tests (was with the statement).",
+        "Contestants no longer read answer of sample_tests (was with the statement).",
     )
 
 
-def test_a_setting_newly_shown_is_said_under_what_entrants_read() -> None:
+def test_a_setting_newly_shown_is_said_under_what_contestants_read() -> None:
     shown = ISLANDS.replace(
         "      values: [sample_score, sample_time]\n",
         "      values: [sample_score, sample_time]\n      inputs: [time_limit]\n",
@@ -347,5 +347,5 @@ def test_a_setting_newly_shown_is_said_under_what_entrants_read() -> None:
 
     effect = _run_effect(shown)
 
-    assert effect.reading == ("Entrants now read time_limit with the statement.",)
+    assert effect.reading == ("Contestants now read time_limit with the statement.",)
     assert effect.scores == ("No score changes.",)

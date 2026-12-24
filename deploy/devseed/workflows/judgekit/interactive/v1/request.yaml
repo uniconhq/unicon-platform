@@ -1,4 +1,4 @@
-# judgekit/interactive@v1, request.yaml: one run of an entrant's program
+# judgekit/interactive@v1, request.yaml: one run of a contestant's program
 # against the task's judge, the two steps linked both ways, and the verdict
 # the verdict script gives from how each ended.
 inputs:
@@ -13,11 +13,11 @@ inputs:
     type: folder
     title: Judge
     help: >-
-      The program that plays the entrant. It reads the entrant's lines from
-      /pipes/from_entrant and writes its own to /pipes/to_entrant. Opening
+      The program that plays the contestant. It reads the contestant's lines from
+      /pipes/from_contestant and writes its own to /pipes/to_contestant. Opening
       a pipe never waits. It writes its verdict in its outbox, accepted or
-      wrong_answer, and must finish cleanly whatever the entrant does,
-      judging an entrant that leaves or whose pipe breaks wrong_answer: a
+      wrong_answer, and must finish cleanly whatever the contestant does,
+      judging a contestant that leaves or whose pipe breaks wrong_answer: a
       judge that does not finish ends the run with no verdict.
   judge_language:
     type: enum
@@ -39,11 +39,11 @@ inputs:
     unit: seconds
     help: >-
       More than the time limit: each program's wall clock is twice its time
-      limit and a second, and the entrant's should run out first.
+      limit and a second, and the contestant's should run out first.
   judge_memory_limit: {type: number, title: Judge's memory limit, unit: MB}
 
 steps:
-  - id: entrant
+  - id: contestant
     use: unicon/exec
     with:
       program: ["${{ inputs.code }}"]
@@ -69,22 +69,22 @@ steps:
       cpu_time_limit: 5
       memory_limit: 64
       data:
-        entrant: ${{ steps.entrant.facts }}
+        contestant: ${{ steps.contestant.facts }}
         judge: ${{ steps.judge.facts }}
 
 links:
-  - entrant <-> judge
+  - contestant <-> judge
 
 outputs:
   verdict: {from: "${{ steps.decide.verdict }}", title: Verdict}
   score: {from: "${{ steps.decide.score }}", title: Score}
   time_ms:
-    from: "${{ steps.entrant.time_ms }}"
+    from: "${{ steps.contestant.time_ms }}"
     title: Run time
     unit: ms
   memory_kb:
-    from: "${{ steps.entrant.memory_kb }}"
+    from: "${{ steps.contestant.memory_kb }}"
     title: Memory used
     unit: KB
-  ended: {from: "${{ steps.entrant.ended }}", title: How it ended}
-  log: {from: "${{ steps.entrant.log }}", title: Compile log}
+  ended: {from: "${{ steps.contestant.ended }}", title: How it ended}
+  log: {from: "${{ steps.contestant.log }}", title: Compile log}

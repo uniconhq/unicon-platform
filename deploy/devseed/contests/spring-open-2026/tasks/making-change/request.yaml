@@ -1,8 +1,8 @@
 name: Making Change
 workflow: riverside/coins@v1
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
-  language: {entrant: {options: [python, cpp, java], default: python}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
+  language: {contestant: {options: [python, cpp, java], default: python}}
   time_limit: 2
   memory_limit: 256
 runs:
@@ -36,7 +36,7 @@ scoring:
       runs:
         - {of: all, fields: [input, verdict, ended, score, time_ms]}
 checks:
-  # The checker's numpy is the workflow's own, so an entrant can't import it.
+  # The checker's numpy is the workflow's own, so a contestant can't import it.
   - submit: {code: checks/no-numpy.py, language: python}
     expect: {points: 100}
 submissions: {rate: {count: 10, per: 60}}

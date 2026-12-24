@@ -1,5 +1,5 @@
 """The inputs a task's `show` shows over HTTP and their downloads,
-and the organisers' preview of a draft `show`, which answers what an entrant would
+and the organisers' preview of a draft `show`, which answers what a contestant would
 read of a made-up graded submission under the draft.
 """
 
@@ -189,7 +189,7 @@ async def test_the_owner_fetches_the_input_of_a_run_their_submission_shows_them(
     assert listed.json() == {"files": [{"path": None, "download": address}]}
     assert await entered.content.fetch(await opened(client, address)) == b"1 2\n"
     assert answer.status_code == 404
-    # Nobody else fetches it: another entrant has no such submission, and
+    # Nobody else fetches it: another contestant has no such submission, and
     # with no session the route asks for one.
     entered.add_user(30, "dave")
     await enter(client, entered, held_setup, 30)
@@ -204,7 +204,7 @@ async def _preview(client: httpx.AsyncClient, **body: Any) -> httpx.Response:
     return await client.post(PREVIEW, json=body, headers=ORIGIN)
 
 
-async def test_the_preview_answers_what_an_entrant_would_read_of_a_made_up_submission(
+async def test_the_preview_answers_what_a_contestant_would_read_of_a_made_up_submission(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     refused = await _preview(client, show={}, moment="always")
@@ -265,7 +265,7 @@ async def test_the_preview_checks_the_draft_alone_and_needs_no_publication(
     assert unpublished.status_code == 200, unpublished.text
 
 
-async def test_the_grid_asks_what_a_draft_hides_of_what_entrants_are_shown_now(
+async def test_the_grid_asks_what_a_draft_hides_of_what_contestants_are_shown_now(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await sign_in_as(client, entered, 7)

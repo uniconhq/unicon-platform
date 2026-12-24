@@ -60,7 +60,7 @@ export function useDecide(
       if (decided.status !== 'accepted') return;
       const { org, contest } = decided.where;
       const stale =
-        decided.grants === 'entrant' || decided.grants === 'member'
+        decided.grants === 'contestant' || decided.grants === 'member'
           ? [
               $api.queryOptions('get', '/api/v1/contests').queryKey,
               ...(contest === null

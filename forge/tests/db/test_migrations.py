@@ -17,8 +17,8 @@ from forge.runtime.setup import Setup
 
 TABLES = {
     "sessions",
-    "entrants",
-    "entrant_members",
+    "contestants",
+    "contestant_members",
     "submissions",
     "gradings",
     "uploads",

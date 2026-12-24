@@ -21,12 +21,12 @@ from forge.domain.grading import (
     PipelineState,
 )
 from forge.domain.ids import OrgId, VersionId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.testing import EXEC_IMAGE, FakeClock
 from tests.adapters.ci.fake_forgejo import ADMIN, FakeForgejo
 
 ISLANDS = TaskRef("acme", "spring", "islands")
-ENTRANT = WorkspaceRef("acme", "spring", EntrantOwner(uuid.UUID(int=1)))
+CONTESTANT = WorkspaceRef("acme", "spring", ContestantOwner(uuid.UUID(int=1)))
 RUN = PipelineInput(["r1"], ["small"], {"exec-mean": 5}, {"exec-mean": 256}, EXEC_IMAGE)
 
 
@@ -48,7 +48,7 @@ def _grading(number: int) -> Dispatch:
         org=OrgId("acme"),
         publication=publication_id(ISLANDS, 3),
         workflow=GRADE_FILE,
-        submission=submission_id(ENTRANT, ISLANDS.task, number),
+        submission=submission_id(CONTESTANT, ISLANDS.task, number),
         submission_version=VersionId("c" * 40),
     )
 
@@ -62,7 +62,7 @@ async def test_a_grading_reads_its_own_submission_with_a_token_of_its_own(
     run = await forgejo.grading.start(row, RUN)
 
     given = json.loads(forgejo.pipelines[run].text)
-    repo = f"acme/{ENTRANT.submission_repo(ISLANDS.task)}"
+    repo = f"acme/{CONTESTANT.submission_repo(ISLANDS.task)}"
     assert (given["submission_repo"], given["submission_commit"]) == (repo, "c" * 40)
     assert forgejo.reads(given["submission_token"], repo)
     assert not forgejo.reads(given["submission_token"], f"acme/{ISLANDS.repo}")

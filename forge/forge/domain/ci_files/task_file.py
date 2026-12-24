@@ -28,7 +28,7 @@ from forge.domain.content import in_ci_folder
 from forge.domain.definitions.basics import TASK_FILE
 from forge.domain.environment import LOCK_FILE, LOCK_VERSION, EnvironmentLock
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     PerRun,
     Plain,
     TaskFile,
@@ -247,7 +247,7 @@ def pinned_use(grade: bytes | None) -> WorkflowUse | None:
 
 def _as_requested(value: Written, kind: Any) -> Any:
     match value:
-        case FromEntrant(_, part):
+        case FromContestant(_, part):
             return part
         case TaskFile(path):
             return path
@@ -274,7 +274,7 @@ def _joined(task: Mapping[str, Any], grade: bytes, pinned: Pinned) -> dict[str, 
         value = read(given[name])
         if isinstance(value, PerRun):
             columns[name] = [_as_requested(each, kind) for each in value.values]
-        elif not isinstance(value, FromEntrant):
+        elif not isinstance(value, FromContestant):
             inputs[name] = _as_requested(value, kind)
     request: dict[str, Any] = {"name": task["name"]} if "name" in task else {}
     request["workflow"] = pinned.ref

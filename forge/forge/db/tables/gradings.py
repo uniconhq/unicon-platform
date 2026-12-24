@@ -7,7 +7,7 @@ opaque ids the port hands out.
 `pipeline_id` is its pipeline at Forgejo, set once it is started. `error` is a
 line for organisers: why a queued grading is not started yet, or why one ended in
 `system_error`, kept when a manager then cancels it with `cancel_reason`, the
-sentence its entrant reads. `start_failing_since` is when Forgejo first did
+sentence its contestant reads. `start_failing_since` is when Forgejo first did
 not answer a start of a row still queued. `automatic` marks the attempt the
 platform made by itself when the one before it ended in `system_error`; a
 failure of an attempt so marked is not tried again by itself, but waits for

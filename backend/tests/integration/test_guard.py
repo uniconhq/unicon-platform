@@ -1,5 +1,5 @@
 """The one guard in front of every route under an org: an organiser's role, or
-the contest or task an entrant sees. Every route under an org and every route
+the contest or task a contestant sees. Every route under an org and every route
 needing no session is listed here, so a route added without the guard, or that
 forgets the session, is caught the day it exists.
 """
@@ -12,7 +12,7 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 from forge.api.errors import Unavailable
 from forge.api.types import ContestId, Role, Scope
-from forge.testing import FakeAdapters, Setup, register_entrant
+from forge.testing import FakeAdapters, Setup, register_contestant
 from starlette.routing import compile_path
 
 from tests.conftest import served_routes
@@ -46,26 +46,26 @@ INVITE = {"grants": "observer", "username": "carol"}
 NAME = {"name": "Adders"}
 MOVE = {"to": "0192f4a4-7b7e-7000-8000-000000000002"}
 SECONDS = {"seconds": 60}
-ENTRANT = f"{CONTEST}/organise/entrants/{NO_GRADING}"
+CONTESTANT = f"{CONTEST}/organise/contestants/{NO_GRADING}"
 CANCEL = {"reason": "Not counted."}
 MARK = {"value": "review", "mark": "5", "seen": None}
-ASKER = "entrant." + "0" * 31 + "1"
-"""An asker as a question names one: an entrant's desk."""
+ASKER = "contestant" + "0" * 31 + "1"
+"""An asker as a question names one: a contestant's desk."""
 PREVIEW = {"show": {}, "moment": "always"}
 UPLOAD = {"input": "code", "filename": "main.py", "size": 1, "sha256": "0" * 64}
 SUBMIT: dict[str, Any] = {"idempotency_key": "one-press-of-the-button", "inputs": {}}
 QUESTION = COMMENT | {"title": "Input"}
-OWN_ENTRANT = "the caller's own entrant is theirs in a contest hidden from them too"
+OWN_CONTESTANT = "the caller's own contestant is theirs in a contest hidden from them too"
 UNDER_THE_LOCK = "the contest is read under the lock the marks are counted under"
 ARCHIVED_BOARDS = "an archived contest's leaderboard for everyone is read by who cannot see it"
 SESSION_ONLY = {
     "createOrg": "it is under no org yet",
     "listQuestionInbox": "it lists the contests of the org the caller observes",
-    "getMyEntry": OWN_ENTRANT,
-    "inviteIntoMyEntrant": OWN_ENTRANT,
-    "withdrawMyEntrantsInvite": OWN_ENTRANT,
-    "leaveMyEntrant": OWN_ENTRANT,
-    "renameMyEntrant": OWN_ENTRANT,
+    "getMyEntry": OWN_CONTESTANT,
+    "inviteIntoMyContestant": OWN_CONTESTANT,
+    "withdrawMyContestantsInvite": OWN_CONTESTANT,
+    "leaveMyContestant": OWN_CONTESTANT,
+    "renameMyContestant": OWN_CONTESTANT,
     "listLeaderboards": ARCHIVED_BOARDS,
     "getLeaderboard": ARCHIVED_BOARDS,
     "markSubmission": UNDER_THE_LOCK,
@@ -97,16 +97,16 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("POST", f"{CONTEST}/roles", CAROL, Role.MANAGER, SPRING),
     ("DELETE", f"{CONTEST}/roles/20", None, Role.MANAGER, SPRING),
     ("POST", f"{CONTEST}/tasks", {"name": "product"}, Role.MANAGER, SPRING),
-    ("GET", f"{CONTEST}/organise/entrants", None, Role.OBSERVER, SPRING),
-    ("POST", f"{ENTRANT}/approve", None, Role.MANAGER, SPRING),
-    ("POST", f"{ENTRANT}/reject", {"reason": "No."}, Role.MANAGER, SPRING),
-    ("POST", f"{ENTRANT}/reopen", None, Role.MANAGER, SPRING),
-    ("POST", f"{ENTRANT}/remove", None, Role.MANAGER, SPRING),
-    ("PUT", f"{ENTRANT}/extension", SECONDS, Role.MANAGER, SPRING),
-    ("PUT", f"{ENTRANT}/name", NAME, Role.MANAGER, SPRING),
-    ("DELETE", ENTRANT, None, Role.MANAGER, SPRING),
-    ("DELETE", f"{ENTRANT}/members/20", None, Role.MANAGER, SPRING),
-    ("POST", f"{ENTRANT}/members/20/move", MOVE, Role.MANAGER, SPRING),
+    ("GET", f"{CONTEST}/organise/contestants", None, Role.OBSERVER, SPRING),
+    ("POST", f"{CONTESTANT}/approve", None, Role.MANAGER, SPRING),
+    ("POST", f"{CONTESTANT}/reject", {"reason": "No."}, Role.MANAGER, SPRING),
+    ("POST", f"{CONTESTANT}/reopen", None, Role.MANAGER, SPRING),
+    ("POST", f"{CONTESTANT}/remove", None, Role.MANAGER, SPRING),
+    ("PUT", f"{CONTESTANT}/extension", SECONDS, Role.MANAGER, SPRING),
+    ("PUT", f"{CONTESTANT}/name", NAME, Role.MANAGER, SPRING),
+    ("DELETE", CONTESTANT, None, Role.MANAGER, SPRING),
+    ("DELETE", f"{CONTESTANT}/members/20", None, Role.MANAGER, SPRING),
+    ("POST", f"{CONTESTANT}/members/20/move", MOVE, Role.MANAGER, SPRING),
     ("GET", f"{CONTEST}/tree", None, Role.OBSERVER, SPRING),
     ("GET", f"{CONTEST}/files/contest.yaml", None, Role.OBSERVER, SPRING),
     ("GET", f"{CONTEST}/history", None, Role.OBSERVER, SPRING),
@@ -195,7 +195,7 @@ ROUTES: list[tuple[str, str, dict[str, Any] | None, Role, Scope]] = [
     ("POST", f"{TASK}/invites/{NO_GRADING}/send-again", None, Role.MANAGER, SUM),
     ("POST", f"{TASK}/invites/{NO_GRADING}/withdraw", None, Role.MANAGER, SUM),
     ("GET", f"{DOWNLOADS}/versions/{'0' * 40}/task.yaml", None, Role.OBSERVER, SUM),
-    ("GET", f"{DOWNLOADS}/entrants/{NO_GRADING}/1/files/code/main.py", None, Role.OBSERVER, SUM),
+    ("GET", f"{DOWNLOADS}/contestants/{NO_GRADING}/1/files/code/main.py", None, Role.OBSERVER, SUM),
 ]
 ANY_ROLE: list[tuple[str, Scope]] = [
     (ORG, ACME),
@@ -215,13 +215,12 @@ in, none for someone holding none, each a GET."""
 SEEN: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", f"{CONTEST}/home", None),
     ("GET", f"{CONTEST}/home/announcements", None),
-    ("POST", f"{CONTEST}/entrants", {}),
+    ("POST", f"{CONTEST}/contestants", {}),
     ("GET", f"{CONTEST}/questions", None),
     ("POST", f"{CONTEST}/questions", QUESTION),
     ("POST", f"{CONTEST}/questions/1/comments", COMMENT),
     ("GET", f"{TASK}/page", None),
     ("GET", f"{TASK}/page/announcements", None),
-    ("GET", f"{TASK}/release", None),
     ("POST", f"{TASK}/uploads", UPLOAD),
     ("POST", f"{TASK}/uploads/{NO_GRADING}/complete", None),
     ("GET", f"{TASK}/submissions", None),
@@ -234,10 +233,9 @@ SEEN: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", f"{DOWNLOADS}/1/files/code/main.py", None),
     ("GET", f"{DOWNLOADS}/1/runs/all/1/inputs/input", None),
 ]
-"""The entrants' routes, open to anyone who sees the contest or the task."""
+"""The contestants' routes, open to anyone who sees the contest or the task."""
 SEEN_OF_TASK = [each for each in SEEN if each[1].startswith((TASK, DOWNLOADS))]
 TOLD_WITHDRAWN = {
-    f"GET {TASK}/release",
     f"POST {TASK}/uploads",
     f"POST {TASK}/uploads/{NO_GRADING}/complete",
     f"POST {TASK}/submissions",
@@ -429,7 +427,7 @@ async def test_a_task_not_released_yet_answers_as_one_that_is_not_there(
 ) -> None:
     await run_contest(client)
     await add_task(client, world, "product")
-    await register_entrant(held_setup, ContestId("acme/spring"), 8)
+    await register_contestant(held_setup, ContestId("acme/spring"), 8)
     await _as_bob(client, world, None, SPRING)
 
     waiting = await _call(client, method, path.replace("/sum", "/product"), body)
@@ -462,7 +460,7 @@ async def test_a_withdrawn_task_answers_as_one_not_there_but_where_a_submit_is_t
 
 
 @EACH_SEEN
-async def test_a_hidden_contest_lets_in_its_organisers_and_entrants_and_shows_one_waiting_no_task(
+async def test_a_hidden_contest_lets_in_organisers_and_contestants_and_shows_one_waiting_no_task(
     client: httpx.AsyncClient,
     world: FakeAdapters,
     held_setup: Setup,
@@ -472,8 +470,8 @@ async def test_a_hidden_contest_lets_in_its_organisers_and_entrants_and_shows_on
 ) -> None:
     await run_contest(client, visibility="hidden")
     contest = ContestId("acme/spring")
-    await register_entrant(held_setup, contest, 8)
-    await register_entrant(held_setup, contest, 20, status="pending")
+    await register_contestant(held_setup, contest, 8)
+    await register_contestant(held_setup, contest, 20, status="pending")
 
     for user_id, turned_away in (
         (7, False),

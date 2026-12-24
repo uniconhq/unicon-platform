@@ -82,7 +82,7 @@ RUNS = {"1": (1, 2, 0), "2": (3, 4, 0), "3": (5, 6, 512), "4": (7, 8, 0)}
 TASK = """\
 name: Sum
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
   language: c
   time_limit: 5
   memory_limit: 64
@@ -115,7 +115,7 @@ def test_a_run_over_its_memory_ends_alone(browser: Browser) -> None:
     suffix = secrets.token_hex(3)
     org = f"mem{suffix}"
     organiser = Caller(browser, f"memorg{suffix}")
-    entrant = Caller(browser, f"ment{suffix}")
+    contestant = Caller(browser, f"ment{suffix}")
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/memory"
@@ -126,10 +126,10 @@ def test_a_run_over_its_memory_ends_alone(browser: Browser) -> None:
     workflow = publish_classic(organiser, org)
     save_task(organiser, task, f"workflow: {workflow}\n{TASK}", task_files())
     open_once_published(organiser, contest, contest_yaml("Memory", "sum", "published"))
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    number = submit(entrant, task, "sum.c", PROGRAM)
-    grading = graded(entrant, task, number)
+    number = submit(contestant, task, "sum.c", PROGRAM)
+    grading = graded(contestant, task, number)
 
     assert grading["status"] == "graded", grading
 

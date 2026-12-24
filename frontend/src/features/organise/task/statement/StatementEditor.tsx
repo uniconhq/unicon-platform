@@ -54,7 +54,7 @@ function textWritten(state: TaskSave['state']): string | null {
 }
 
 /**
- * `statement.md`, the text entrants read, beside the same rendering their
+ * `statement.md`, the text contestants read, beside the same rendering their
  * task page gives it. A picture added or taken out waits for the statement's
  * save, drawn meanwhile from its own bytes, and that one save writes the
  * statement and every picture together, so a picture never publishes on its
@@ -264,7 +264,7 @@ function Source({
           rows={18}
           readOnly={!admin || held}
         />
-        <section className={classes.preview} aria-label="What entrants see">
+        <section className={classes.preview} aria-label="What contestants see">
           <Markdown task={task} staged={drawn}>
             {text}
           </Markdown>

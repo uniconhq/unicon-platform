@@ -48,8 +48,8 @@ from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import locks, machines, names, users
 from forge.services.access import Organiser, require
-from forge.services.entrants import places
-from forge.services.publications import entrant_view, timelines
+from forge.services.contestants import places
+from forge.services.publications import contestant_view, timelines
 from forge.services.results import leaderboards
 from forge.services.tasks import save as task_save
 from forge.services.tasks.save import Draft, Published
@@ -297,7 +297,7 @@ async def _write_contest(
         author=organiser.user.id,
     )
     if path == CONTEST_FILE:
-        entrant_view.forget_contests(ctx)
+        contestant_view.forget_contests(ctx)
         # A task put back by hand gets its places as `put_back` makes them.
         for task in returned:
             places.ahead_at(ctx, task)
@@ -345,7 +345,7 @@ async def _last_read(
     ctx: Context, organiser: Organiser, contest: ContestId, before: bytes | None
 ) -> ContestDefinition | None:
     """When the ones a save replaces do not read, the latest earlier
-    version's that do, since what entrants already have does not depend on
+    version's that do, since what contestants already have does not depend on
     whether yesterday's file reads.
     """
     found = _parsed(before)

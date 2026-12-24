@@ -3,7 +3,7 @@
 # judgekit/compare@v1.
 description: >-
   Runs a Python or C++ solution on one test, its language found from its
-  code by this workflow's own detect script, so the entrant does not name
+  code by this workflow's own detect script, so the contestant does not name
   it. Then judgekit/compare@v1 compares what it printed with the answer
   file, word by word.
 inputs:

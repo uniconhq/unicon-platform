@@ -95,8 +95,9 @@ async function stub(page: Page) {
   await page.route('**/api/v1/orgs/acme/contests/spring', (route) =>
     json(route, SPRING),
   );
-  await page.route('**/api/v1/orgs/acme/contests/spring/organise/entrants', (route) =>
-    json(route, []),
+  await page.route(
+    '**/api/v1/orgs/acme/contests/spring/organise/contestants',
+    (route) => json(route, []),
   );
   await page.route(/\/contests\/spring\/settings$/, (route) => {
     const request = route.request();
@@ -156,7 +157,7 @@ test('writes the three leaderboards and a freeze, and marks a refused column', a
   await page.goto('/orgs/acme/contests/spring/leaderboards');
 
   const gradebook = await addLeaderboard(page, 'Gradebook');
-  await gradebook.getByRole('radio', { name: 'Entrants' }).click();
+  await gradebook.getByRole('radio', { name: 'Contestants' }).click();
   await gradebook.getByRole('radio', { name: 'Only their own row' }).click();
 
   const olympiad = await addLeaderboard(page, 'Olympiad');
@@ -193,7 +194,7 @@ test('writes the three leaderboards and a freeze, and marks a refused column', a
     freeze: { from: string; until: string };
   };
   expect(saved.leaderboards['gradebook']?.audience).toMatchObject({
-    who: 'entrants',
+    who: 'contestants',
     rows: 'own',
   });
   expect(saved.leaderboards['olympiad']?.title).toBe('Olympiad');
@@ -218,15 +219,15 @@ test('writes the three leaderboards and a freeze, and marks a refused column', a
   ).toBeVisible();
 });
 
-test('explains the top ten rows to entrants', async ({ page }) => {
+test('explains the top ten rows to contestants', async ({ page }) => {
   await stub(page);
   await page.goto('/orgs/acme/contests/spring/leaderboards');
   const card = await addLeaderboard(page, 'Standings');
-  await card.getByRole('radio', { name: 'Entrants', exact: true }).click();
+  await card.getByRole('radio', { name: 'Contestants', exact: true }).click();
   await card.getByRole('radio', { name: 'The top rows', exact: true }).click();
   await expect(
     card.getByText(
-      'Entrants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
+      'Contestants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
       { exact: true },
     ),
   ).toBeVisible();

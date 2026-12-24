@@ -1,5 +1,5 @@
 """Taking a task out of its contest, by a manager of the contest: removed
-while nobody has submitted to it, withdrawn (hidden from entrants, kept for
+while nobody has submitted to it, withdrawn (hidden from contestants, kept for
 organisers, and able to be put back) once anyone has.
 
 The request names the one the organiser confirmed, and is refused when that
@@ -11,7 +11,7 @@ from enum import StrEnum
 
 from sqlalchemy import delete, func, select, update
 
-from forge.db.tables import Entrant, Name, Submission, Upload
+from forge.db.tables import Contestant, Name, Submission, Upload
 from forge.db.tables import Invite as InviteRow
 from forge.domain.content import File
 from forge.domain.contest_entries import NoEntry, with_withdrawn, without_entry
@@ -27,7 +27,7 @@ from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, TaskId
 from forge.domain.invites import InviteStatus
 from forge.domain.leaderboard_task_check import leaderboards_of
-from forge.domain.names import EntrantOwner, Named
+from forge.domain.names import ContestantOwner, Named
 from forge.domain.roles import Role, contest_id_of, contest_scope, task_scope
 from forge.domain.yaml_models import InvalidDefinition
 from forge.log import get_logger
@@ -35,8 +35,8 @@ from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import locks, making, names
 from forge.services.access import Organiser, require
-from forge.services.entrants import places
-from forge.services.publications import entrant_view, timelines
+from forge.services.contestants import places
+from forge.services.publications import contestant_view, timelines
 from forge.services.results import leaderboards
 
 log = get_logger(__name__)
@@ -69,7 +69,7 @@ class PutBack:
 
 
 async def submission_counts(ctx: Context, tasks: list[TaskId]) -> dict[TaskId, int]:
-    """Any entrant's submissions, whatever became of them; a task with none
+    """Any contestant's submissions, whatever became of them; a task with none
     is left out.
     """
     if not tasks:
@@ -163,7 +163,7 @@ def _changed(name: str, count: int, would: TakeOut) -> str:
         said = f"{count} submission" + ("s" if count != 1 else "")
         return (
             f"{name} has {said} now, so it can no longer be removed, only withdrawn: hidden "
-            "from entrants and counted on no leaderboard, its submissions kept."
+            "from contestants and counted on no leaderboard, its submissions kept."
         )
     return f"Nobody has submitted to {name}, so it would be removed, not withdrawn."
 
@@ -200,7 +200,7 @@ async def _write(
         expected=found.token,
         author=author,
     )
-    entrant_view.forget_contests(ctx)
+    contestant_view.forget_contests(ctx)
     places.forget_tasks(ctx, contest)
 
 
@@ -247,9 +247,9 @@ async def _drop_places(ctx: Context, contest: ContestId, task: TaskId, name: str
     """A place holding a submission the platform has no row for, which a
     crash or a restore can leave, refuses the removal, so it never loses one.
     """
-    rows = await ctx.db.scalars(select(Entrant.id).where(Entrant.contest_id == contest))
-    for entrant in rows.all():
-        workspace = ctx.adapters.workspaces.workspace_of(contest, EntrantOwner(entrant))
+    rows = await ctx.db.scalars(select(Contestant.id).where(Contestant.contest_id == contest))
+    for contestant in rows.all():
+        workspace = ctx.adapters.workspaces.workspace_of(contest, ContestantOwner(contestant))
         try:
             await ctx.adapters.workspaces.delete_submission_place(workspace, task)
         except Conflict:
@@ -278,7 +278,7 @@ def _restore(
             expected=now.token,
             author=author,
         )
-        entrant_view.forget_contests(ctx)
+        contestant_view.forget_contests(ctx)
 
     return restore
 
@@ -288,7 +288,7 @@ async def _forget(ctx: Context, contest: ContestId, task: TaskId, name: str) -> 
     taken again.
     """
     await ctx.db.execute(delete(Name).where(Name.id == task))
-    rows = await ctx.db.scalars(select(Entrant).where(Entrant.contest_id == contest))
+    rows = await ctx.db.scalars(select(Contestant).where(Contestant.contest_id == contest))
     for row in rows:
         if row.extension_tasks is not None and name in row.extension_tasks:
             row.extension_tasks = [each for each in row.extension_tasks if each != name]

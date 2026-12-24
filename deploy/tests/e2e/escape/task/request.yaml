@@ -5,7 +5,7 @@
 name: Escape
 workflow: escape-org/escape@v1
 inputs:
-  code: {entrant: {label: The attacker, max_size: 1MB}}
+  code: {contestant: {label: The attacker, max_size: 1MB}}
   check: check/
   check_manifest: check/program.yaml
   allowed: check/allowed

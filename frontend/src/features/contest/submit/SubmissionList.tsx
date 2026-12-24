@@ -46,7 +46,7 @@ function useJustFinished(submissions: Submission[] | undefined): string {
 
 /**
  * The server answers with the caller's own alone. On a task a marked
- * leaderboard covers, each also has the entrant's mark on it, a toggle until the
+ * leaderboard covers, each also has the contestant's mark on it, a toggle until the
  * task closes for them.
  */
 export function SubmissionList({
@@ -58,7 +58,7 @@ export function SubmissionList({
   org: string;
   contest: string;
   task: string;
-  /** Whether the task page says the reader's entrant may mark submissions here. */
+  /** Whether the task page says the reader's contestant may mark submissions here. */
   marked: boolean;
 }) {
   const view = queryView(
@@ -108,7 +108,8 @@ function MarksSummary({ state }: { state: Extract<MarkState, { kind: 'held' }> }
   );
 }
 
-/** A submission's mark: a toggle until the task closes for the entrant, then whether it is marked. */
+/** A submission's mark: a toggle until the task closes for the contestant, then whether
+ * it is marked. */
 function MarkCell({
   state,
   number,

@@ -59,14 +59,14 @@ describe('the task page', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('R: 4.5.3 (named 4.5)')).toBeInTheDocument();
   });
-  it('says what entrants are graded on, under the task’s name', async () => {
+  it('says what contestants are graded on, under the task’s name', async () => {
     server.use(signedIn, taskState, publicationList, ...repoFiles);
     renderApp(TASK);
 
     const status = await screen.findByLabelText('Where the task stands');
     expect(await screen.findByText('Published')).toBeVisible();
     expect(status).toHaveTextContent(
-      `Entrants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')}.`,
+      `Contestants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')}.`,
     );
   });
 
@@ -201,7 +201,7 @@ describe('the task page', () => {
     const status = await screen.findByLabelText('Where the task stands');
     expect(await screen.findByText('Last save has problems')).toBeVisible();
     expect(status).toHaveTextContent(
-      'The last save has problems, so it was kept as a draft and entrants are graded as before.',
+      'The last save has problems, so it was kept as a draft and contestants are graded as before.',
     );
     const errors = within(status).getByRole('list', { name: 'Errors' });
     expect(within(errors).getByRole('listitem')).toHaveTextContent(
@@ -222,7 +222,7 @@ describe('the task page', () => {
 
     const status = await screen.findByLabelText('Where the task stands');
     expect(status).toHaveTextContent(
-      'Not published yet, so entrants cannot be graded on it.',
+      'Not published yet, so contestants cannot be graded on it.',
     );
     expect(
       await within(status).findByText(
@@ -264,7 +264,7 @@ describe('the task page', () => {
     refused = false;
     await userEvent.click(nth(screen.getAllByRole('button', { name: 'Try again' }), 0));
     expect(await screen.findByLabelText('Where the task stands')).toHaveTextContent(
-      'Entrants are graded on publication 2',
+      'Contestants are graded on publication 2',
     );
   });
 
@@ -332,7 +332,7 @@ describe('the task page', () => {
     ).toBeVisible();
   });
 
-  it('counts submissions still missing a mark, rather than entrant rows', async () => {
+  it('counts submissions still missing a mark, rather than contestant rows', async () => {
     const submission = (number: number, mark: string | null) => ({
       number,
       counted_by: [{ leaderboard: 'grades', column: 'points' }],
@@ -347,7 +347,7 @@ describe('the task page', () => {
         HttpResponse.json([
           {
             closed_at: '2026-10-01T12:00:00Z',
-            entrant: { id: 'ada', name: 'Ada' },
+            contestant: { id: 'ada', name: 'Ada' },
             submissions: [
               submission(1, null),
               submission(2, null),
@@ -388,7 +388,7 @@ describe('the task page', () => {
     ).toHaveAttribute('href', `${TASK}/settings`);
     expect(
       await within(screen.getByRole('region', { name: 'Publications' })).findByText(
-        /^Entrants are graded on publication 2/,
+        /^Contestants are graded on publication 2/,
       ),
     ).toBeVisible();
   });
@@ -578,12 +578,12 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
     expect(within(standing).queryByText('Runs')).toBeNull();
   });
 
-  it('says who saved the publication entrants are graded on', async () => {
+  it('says who saved the publication contestants are graded on', async () => {
     readyBackend();
     renderApp(TASK);
 
     expect(await screen.findByLabelText('Where the task stands')).toHaveTextContent(
-      `Entrants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')} by alice.`,
+      `Contestants are graded on publication 2, saved ${formatDateTime('2026-09-21T10:00:00Z')} by alice.`,
     );
   });
 
@@ -594,7 +594,7 @@ describe('what the task has, under its name', { timeout: 20_000 }, () => {
     const status = await screen.findByLabelText('Where the task stands');
     expect(
       await within(status).findByText(
-        'The last save was kept as a draft, so entrants are graded as before.',
+        'The last save was kept as a draft, so contestants are graded as before.',
       ),
     ).toBeVisible();
     await userEvent.click(within(status).getByRole('button', { name: 'Publish it' }));
@@ -636,7 +636,7 @@ describe('releasing results', () => {
         const body = (await request.json()) as { confirm: boolean };
         if (!body.confirm) {
           return problem(409, 'confirmation_required', {
-            detail: 'Score becomes visible to entrants.',
+            detail: 'Score becomes visible to contestants.',
           });
         }
         confirmed = true;
@@ -650,7 +650,9 @@ describe('releasing results', () => {
     );
     renderApp(`${TASK}/settings`);
     await user.click(await screen.findByRole('button', { name: 'Release results' }));
-    expect(await screen.findByText('Score becomes visible to entrants.')).toBeVisible();
+    expect(
+      await screen.findByText('Score becomes visible to contestants.'),
+    ).toBeVisible();
     const dialog = screen.getByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Release results' }));
     expect(
@@ -722,7 +724,7 @@ describe('releasing results', () => {
         const { confirm } = (await request.json()) as { confirm: boolean };
         if (!confirm)
           return problem(409, 'confirmation_required', {
-            detail: 'Score changes for entrants.',
+            detail: 'Score changes for contestants.',
           });
         confirmed.push(String(params.action));
         return answer();

@@ -22,7 +22,7 @@ from forge.domain.definitions.basics import (
 from forge.domain.definitions.contest import ContestDefinition, ContestTask, Freeze, letters
 from forge.domain.definitions.entry_ways import (
     DEFAULT_WAYS,
-    Entrants,
+    Contestants,
     InviteWay,
     Locks,
     Registration,
@@ -52,10 +52,10 @@ from forge.domain.definitions.task import (
     AFTER_DEADLINE,
     AFTER_RELEASE,
     ALWAYS,
+    CONTESTANT,
     DEFAULT_MAX_SIZE,
     DEFAULT_RATE,
     DEFAULT_SUBMISSIONS,
-    ENTRANT,
     FILE_CEILING,
     SUBMISSION_CEILING,
     Check,

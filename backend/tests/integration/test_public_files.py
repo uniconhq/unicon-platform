@@ -53,7 +53,7 @@ async def _publish_public(client: httpx.AsyncClient, *, show: str = STARTER_SHOW
     """acme/spring/sum published with its public files, its `show` the
     starter's or `show`, saved by ada and confirmed, since a save asks first
     once the contest has started, again with what it asked when it hides
-    what entrants were shown, and its check run.
+    what contestants were shown, and its check run.
     """
     task = await read(client, f"{TASK}/request")
     text = request_text(task["request"]).decode()

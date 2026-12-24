@@ -142,7 +142,7 @@ class ShowNames:
     values: Collection[str]
     groups: Collection[str]
     settings: Collection[str]
-    entrant: Collection[str]
+    contestant: Collection[str]
     columns: Collection[str]
     outputs: Mapping[str, bool | None]
 
@@ -227,8 +227,8 @@ def _name_problem(kind: str, name: str, names: ShowNames) -> str | None:
     if kind == "inputs":
         if name in names.settings:
             return None
-        if name in names.entrant:
-            return f"{name} is the entrant's own input, which they already have. Remove it."
+        if name in names.contestant:
+            return f"{name} is the contestant's own input, which they already have. Remove it."
         if name in names.columns:
             return (
                 f"{name} is set for each run, so each run has its own. Show it among a run's "
@@ -252,8 +252,8 @@ def _name_problem(kind: str, name: str, names: ShowNames) -> str | None:
 def _field_problem(name: str, names: ShowNames) -> str | None:
     if name in names.columns:
         return None
-    if name in names.entrant:
-        return f"{name} is the entrant's own input, which they already have. Remove it."
+    if name in names.contestant:
+        return f"{name} is the contestant's own input, which they already have. Remove it."
     if name in names.settings:
         return f"{name} is set once for the whole task, so show it under inputs."
     if name in names.outputs:
@@ -473,7 +473,7 @@ def hidden_again(
         problems.append(
             Problem(
                 path=("scoring", "show", at_now) if at_now else ("scoring", "show"),
-                message=f"Entrants have been shown {entry} {SHOWN_WORDS[then]}, and what they "
+                message=f"Contestants have been shown {entry} {SHOWN_WORDS[then]}, and what they "
                 "have been shown may have been seen or kept; it would now be hidden or shown "
                 "later.",
             )

@@ -45,10 +45,10 @@ describe('what a save of the task’s cards changes', () => {
     expect(changeLines(was, task(), TITLES)).toEqual(['Inputs: Time limit removed']);
   });
 
-  it('names an entrant’s input whose part is retitled', () => {
+  it('names a contestant’s input whose part is retitled', () => {
     const route = {
       ...emptyInput('route', 'details'),
-      give: 'entrant' as const,
+      give: 'contestant' as const,
       parts: [{ title: 'Small', maxSize: '' }],
     };
     expect(

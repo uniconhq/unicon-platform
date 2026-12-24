@@ -7,7 +7,7 @@ the host's image:
 - `reconcile` stores every submission at Forgejo that is not stored, with a
   grading, started here or by the next sweep, which is what a restore runs
   once the databases are back. It needs a database that holds the contests
-  and entrants, and goes through theirs alone: with an empty one it rebuilds
+  and contestants, and goes through theirs alone: with an empty one it rebuilds
   nothing. A submission that only the database holds keeps its results, and
   its files are gone. It fails when it could not read some place, and is then
   run again, or when a submission at Forgejo has the number of another that is
@@ -39,9 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser(
         "reconcile",
         help="after a restore, store every submission at Forgejo that is not stored, and grade it",
-        description="Go through every contest and entrant the database holds, store each "
+        description="Go through every contest and contestant the database holds, store each "
         "submission that only Forgejo holds, and grade it. It does not bring back contests, "
-        "entrants or results, so with an empty database it does nothing, and it cannot bring "
+        "contestants or results, so with an empty database it does nothing, and it cannot bring "
         "back the files of a submission that only the database holds. It fails when it could "
         "not read some place, or when a submission has the number of another that is stored; "
         "its log names each.",

@@ -156,7 +156,7 @@ describe('a workflow drawn', () => {
     ).toEqual([row('ended')]);
     expect(run).not.toHaveTextContent(/batch|raises a limit/);
     const inputs = screen.getByRole('group', { name: 'Input submission' });
-    expect(inputs).not.toHaveTextContent('the entrant gives it');
+    expect(inputs).not.toHaveTextContent('the contestant gives it');
     expect(inputs).toHaveTextContent('Read by run');
     const report = screen.getByRole('group', { name: 'Outputs' });
     expect(report).not.toHaveTextContent('largest over the tests');

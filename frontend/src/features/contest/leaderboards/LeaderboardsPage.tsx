@@ -14,7 +14,7 @@ const POLL_MS = 30_000;
 /**
  * A signed-in person reads their own list, which already follows the
  * audience, the freeze and a dropped sort key. The live stream tells no one of
- * another entrant's grading, so the leaderboards are also read again every thirty
+ * another contestant's grading, so the leaderboards are also read again every thirty
  * seconds, stream or not.
  */
 export function LeaderboardsPage() {

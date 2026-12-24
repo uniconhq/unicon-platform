@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { $api, queryView } from '@/api/query';
 import { Line } from '../shared/Line';
 import { announcementsQuery } from '../threads/announcements';
-import { entrantsLine, useEntrants } from '../entrants/entrants';
+import { contestantsLine, useContestants } from '../contestants/contestants';
 import { useInvites } from '../invites/invites';
 import { BodyText } from '@/ui/BodyText';
 import { PageLink } from '@/ui/PageLink';
@@ -18,9 +18,12 @@ import { AnnouncementsLine } from '../threads/AnnouncementsLine';
 
 type Path = { org: string; contest: string };
 
-export function EntrantsCard({ path }: { path: Path }) {
+export function ContestantsCard({ path }: { path: Path }) {
   return (
-    <Line view={queryView(useEntrants(path.org, path.contest))} say={entrantsLine} />
+    <Line
+      view={queryView(useContestants(path.org, path.contest))}
+      say={contestantsLine}
+    />
   );
 }
 
@@ -29,7 +32,7 @@ export function EntryCard({ path }: { path: Path }) {
   const invites = useInvites({ kind: 'contest', ...path }).data ?? [];
   const waiting = invites.filter(
     (invite) =>
-      (invite.grants === 'entrant' || invite.grants === 'member') &&
+      (invite.grants === 'contestant' || invite.grants === 'member') &&
       invite.status === 'pending' &&
       !invite.expired,
   ).length;
@@ -71,7 +74,7 @@ export function FailedGradings({ path }: { path: Path }) {
       <BodyText>{counted(failed, 'grading')} failed on Unicon&apos;s side.</BodyText>
       <BodyText tone="secondary">
         Unicon tries a failed grading again once by itself. If that fails too, it waits
-        for you to retry or cancel it; meanwhile its entrant sees &ldquo;Grading
+        for you to retry or cancel it; meanwhile its contestant sees &ldquo;Grading
         delayed&rdquo;.
       </BodyText>
       <PageLink

@@ -17,7 +17,7 @@ from forge.domain.grading import CHECKOUT_ALLOWANCE, wall_of
 from forge.domain.run_plan.models import PipelineStep, RunPlan
 from forge.domain.run_plan.records import PIPELINES, RUN_ENTRY_KB
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     Inputs,
     Links,
     NamedFiles,
@@ -73,11 +73,13 @@ def call_values(
     for name, declaration in declarations.items():
         kind = declared(declaration)
         files = isinstance(kind, dict) and kind.get("type") in FILES
-        if name in task.entrant:
+        if name in task.contestant:
             keys = [run.key.get(name) for run in task.runs]
             parts: list[int | None] = [key.number for key in keys if isinstance(key, Part)]
             each = [
-                FromEntrant(name, part) if check is None else _given(check.part(name, part), files)
+                FromContestant(name, part)
+                if check is None
+                else _given(check.part(name, part), files)
                 for part in (parts or [None])
             ]
             found[name] = PerRun(tuple(each)) if parts else each[0]

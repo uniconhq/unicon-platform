@@ -23,7 +23,7 @@ const CONTEST = {
   visibility: 'signed-in',
   registration: { capacity: 100 },
   leaderboards: [
-    { key: 'standings', title: 'Standings', audience: { who: 'entrants' } },
+    { key: 'standings', title: 'Standings', audience: { who: 'contestants' } },
   ],
   tasks: [{ id: 'sum' }, { id: 'sort', withdrawn: true }],
 };
@@ -116,7 +116,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
       description: 'Two lines\nof description',
       start: isoOf('2026-06-01T10:00'),
       end: isoOf('2026-06-01T23:30'),
-      entrants: { most: 3, fewest: 2, locks: 'first_submission' },
+      contestants: { most: 3, fewest: 2, locks: 'first_submission' },
     });
   });
 
@@ -142,7 +142,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
 
   it('keeps the team sizes in view while one is typed, and says at its box that it is no whole number', async () => {
     const { sent } = contestBackend({
-      current: { ...CONTEST, entrants: { most: 3 } },
+      current: { ...CONTEST, contestants: { most: 3 } },
     });
     const form = await openForm();
     const teams = inBox(form, 'Teams');
@@ -169,7 +169,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
     await userEvent.click(save);
 
     await screen.findByText('Saved.');
-    expect(sent[0]?.values['entrants']).toEqual({ most: 10, fewest: 2 });
+    expect(sent[0]?.values['contestants']).toEqual({ most: 10, fewest: 2 });
   });
 
   it('asks before leaving with changes not saved, and leaves at once after the save', async () => {
@@ -194,7 +194,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
 
   it('takes the team settings away when people enter alone again', async () => {
     const { sent } = contestBackend({
-      current: { ...CONTEST, entrants: { most: 3, fewest: 2 } },
+      current: { ...CONTEST, contestants: { most: 3, fewest: 2 } },
     });
     const form = await openForm();
 
@@ -215,14 +215,14 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
 
   it('sends a fewest over the most, and opens the field the save refused', async () => {
     const { sent } = contestBackend({
-      current: { ...CONTEST, entrants: { most: 3 } },
+      current: { ...CONTEST, contestants: { most: 3 } },
     });
     const message = 'This must be at most 3, the most people in a team.';
     server.use(
       http.put(SETTINGS, async ({ request }) => {
         sent.push((await request.json()) as (typeof sent)[number]);
         return problem(422, 'invalid_definition', {
-          errors: [{ path: ['entrants', 'fewest'], message }],
+          errors: [{ path: ['contestants', 'fewest'], message }],
         });
       }),
     );
@@ -233,7 +233,7 @@ describe('the contest settings form', { timeout: 20_000 }, () => {
     await user.click(within(form).getByRole('button', { name: 'Save settings' }));
 
     const alert = await screen.findByRole('alert');
-    expect(sent[0]?.values).toMatchObject({ entrants: { most: 3, fewest: 4 } });
+    expect(sent[0]?.values).toMatchObject({ contestants: { most: 3, fewest: 4 } });
     expect(alert).toHaveTextContent(
       `Settings, Teams: Fewest people in a team: ${message}`,
     );

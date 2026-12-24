@@ -52,7 +52,7 @@ const ORGANISE = [
   'gradings',
   'threads',
   'people',
-  'entrants',
+  'contestants',
   'invites',
   'workflow',
   'formula',

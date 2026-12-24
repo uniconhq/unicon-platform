@@ -11,8 +11,8 @@ from unicon.api.v1 import (
     auth,
     blocks,
     contest_home,
+    contestants,
     contests,
-    entrants,
     files,
     formulas,
     freeze,
@@ -44,7 +44,7 @@ router.include_router(orgs.router)
 router.include_router(machines.router)
 router.include_router(contests.router)
 router.include_router(tasks.router)
-router.include_router(entrants.router)
+router.include_router(contestants.router)
 router.include_router(contest_home.router)
 router.include_router(landing.router)
 router.include_router(uploads.router)

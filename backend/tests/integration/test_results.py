@@ -74,7 +74,7 @@ async def test_each_route_hands_forge_the_confirmation_and_answers_the_state(
     }
     assert warned.status_code == 409
     assert warned.json()["detail"] == (
-        "Entrants may already have seen these results; hiding them again won't undo that."
+        "Contestants may already have seen these results; hiding them again won't undo that."
     )
     assert hidden.json()["released"] is False
     assert handed == [

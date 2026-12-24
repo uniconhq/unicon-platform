@@ -6,16 +6,18 @@ export function partName(number: number, part: PartValues | undefined): string {
   return `Part ${String(number)}${title === '' ? '' : `: ${title}`}`;
 }
 
-/** An entrant's input given in parts, so a check gives one value per part. */
+/** A contestant's input given in parts, so a check gives one value per part. */
 export function inParts(inputs: readonly InputValues[]): InputValues[] {
-  return inputs.filter((input) => input.give === 'entrant' && input.parts.length > 0);
+  return inputs.filter(
+    (input) => input.give === 'contestant' && input.parts.length > 0,
+  );
 }
 
-/** An entrant's input given once. */
-export function entrantInputs(inputs: InputValues[]): InputValues[] {
+/** A contestant's input given once. */
+export function contestantInputs(inputs: InputValues[]): InputValues[] {
   return inputs.filter(
     (input) =>
-      (input.give === 'entrant' ||
+      (input.give === 'contestant' ||
         (input.give === undefined && input.kind === 'details')) &&
       input.parts.length === 0,
   );

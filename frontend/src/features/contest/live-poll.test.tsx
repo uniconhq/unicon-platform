@@ -12,13 +12,13 @@ import {
   registration,
   TASK_API,
   taskPage,
-} from '@/test/entrant';
+} from '@/test/contestant';
 import { passTime, withFakeTimers } from '@/test/timers';
 
 const GRADEBOOK: Leaderboard = {
   key: 'gradebook',
   title: 'Gradebook',
-  audience: { who: 'entrants', rows: 'own' },
+  audience: { who: 'contestants', rows: 'own' },
   as_organiser: false,
   headers: [
     {
@@ -37,7 +37,7 @@ const GRADEBOOK: Leaderboard = {
       place: null,
       grading: null,
       frozen: 0,
-      entrant: { id: 'ada', name: 'ada' },
+      contestant: { id: 'ada', name: 'ada' },
       cells: [
         {
           column: 'points',
@@ -53,8 +53,8 @@ const GRADEBOOK: Leaderboard = {
   ],
 };
 
-// It tells this entrant of their own gradings and of releases, and of no other
-// entrant's grading.
+// It tells this contestant of their own gradings and of releases, and of no
+// other contestant's grading.
 describe('a standing while the live stream is open', () => {
   withFakeTimers();
   beforeEach(fakeLiveStream);

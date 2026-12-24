@@ -44,7 +44,7 @@
         "type": "object"
       },
       "AcceptRequest": {
-        "description": "The code a sign-up asks for, when joining an entrant by a member's\ninvite needs one.",
+        "description": "The code a sign-up asks for, when joining a contestant by a member's\ninvite needs one.",
         "properties": {
           "code": {
             "anyOf": [
@@ -63,7 +63,7 @@
         "type": "object"
       },
       "AcceptedInvite": {
-        "description": "What accepting an invite did: the invite as it stands now, and, for a\nplace in a contest, the entrant the caller is in now, null for a role.",
+        "description": "What accepting an invite did: the invite as it stands now, and, for a\nplace in a contest, the contestant the caller is in now, null for a role.",
         "properties": {
           "entered": {
             "anyOf": [
@@ -292,7 +292,7 @@
         "type": "object"
       },
       "AnsweredQuestion": {
-        "description": "The asking entrant's `entrant.<id>` and the question's number there.",
+        "description": "The asking contestant's `contestant<id>` and the question's number\nthere.",
         "properties": {
           "asker": {
             "title": "Asker",
@@ -319,7 +319,7 @@
         "type": "string"
       },
       "ApproveRequest": {
-        "description": "Approving an entrant whose extension would let it submit after hidden\nresults were shown. Without `confirm` nothing changes, and the answer is\n`confirmation_required` with `hiding`.",
+        "description": "Approving a contestant whose extension would let it submit after hidden\nresults were shown. Without `confirm` nothing changes, and the answer is\n`confirmation_required` with `hiding`.",
         "properties": {
           "confirm": {
             "default": false,
@@ -741,7 +741,7 @@
         "type": "object"
       },
       "CancelRequest": {
-        "description": "Why a manager ends the submission, a sentence its entrant reads.",
+        "description": "Why a manager ends the submission, a sentence its contestant reads.",
         "properties": {
           "reason": {
             "title": "Reason",
@@ -1130,7 +1130,7 @@
         "type": "object"
       },
       "Checked": {
-        "description": "Every problem a version would be refused for, none when it would be\nmade, and the pipes the request's links make.",
+        "description": "Every problem a version would be refused for, none when it would be\nmade, what such a version most likely does by mistake, and the pipes the\nrequest's links make.",
         "properties": {
           "pipes": {
             "items": {
@@ -1145,10 +1145,18 @@
             },
             "title": "Problems",
             "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionProblem"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "problems",
+          "warnings",
           "pipes"
         ],
         "title": "Checked",
@@ -1233,7 +1241,7 @@
         "type": "string"
       },
       "CommentRequest": {
-        "description": "One message under a question: an entrant's follow-up or an\norganiser's reply. `idempotency_key` is made once for each message, as a\nsubmit's is, so one sent again is posted once.",
+        "description": "One message under a question: a contestant's follow-up or an\norganiser's reply. `idempotency_key` is made once for each message, as a\nsubmit's is, so one sent again is posted once.",
         "properties": {
           "body": {
             "title": "Body",
@@ -1252,7 +1260,7 @@
         "type": "object"
       },
       "ContestHome": {
-        "description": "A contest's home for the caller. `organises` says the caller holds a\nrole at the contest, which keeps them from registering; `registration`\nis their registration panel, as `entrants/mine` answers it. `standing`\nis their own row of each leaderboard they read, empty unless they are in\nan approved entrant.",
+        "description": "A contest's home for the caller. `organises` says the caller holds a\nrole at the contest, which keeps them from registering; `registration`\nis their registration panel, as `contestants/mine` answers it. `standing`\nis their own row of each leaderboard they read, empty unless they are in\nan approved contestant.",
         "properties": {
           "description": {
             "title": "Description",
@@ -1341,7 +1349,7 @@
         "type": "object"
       },
       "ContestSummary": {
-        "description": "A contest the caller sees, with the status of the caller's entrant,\nnull when they are in none.",
+        "description": "A contest the caller sees, with the status of the caller's contestant,\nnull when they are in none.",
         "properties": {
           "end": {
             "format": "date-time",
@@ -1393,6 +1401,144 @@
         ],
         "title": "ContestVisibility",
         "type": "string"
+      },
+      "Contestant": {
+        "description": "A contestant as its members read it, with its members.",
+        "properties": {
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "extension_tasks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extension Tasks"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invites": {
+            "items": {
+              "$ref": "#/components/schemas/InvitedIn"
+            },
+            "title": "Invites",
+            "type": "array"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "registered_at": {
+            "format": "date-time",
+            "title": "Registered At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "submitted": {
+            "title": "Submitted",
+            "type": "boolean"
+          },
+          "time_extension": {
+            "title": "Time Extension",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "display_name",
+          "status",
+          "registered_at",
+          "decided_at",
+          "reason",
+          "invites",
+          "time_extension",
+          "extension_tasks",
+          "submitted",
+          "complete",
+          "locked",
+          "members"
+        ],
+        "title": "Contestant",
+        "type": "object"
+      },
+      "ContestantRef": {
+        "description": "A contestant by its id and the name it is shown under, its own or its\nmember's username, empty when Forgejo gives none.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ContestantRef",
+        "type": "object"
       },
       "CopyWorkflow": {
         "description": "A copy to make of `source`, `<owner>/<name>@<version>`, as `name`\nunder `owner`, which follows the rule for making one.",
@@ -1581,7 +1727,7 @@
         "type": "object"
       },
       "DeclaredInput": {
-        "description": "One input a workflow declares, as the task form shows it. Who gives\nit, and whether it repeats, are the task's, so the form reads each as\ngiven once by the task until it says. A workflow gives no defaults: an\nentrant input's `default` is the task's, in `task.yaml`.",
+        "description": "One input a workflow declares, as the task form shows it. Who gives\nit, and whether it repeats, are the task's, so the form reads each as\ngiven once by the task until it says. A workflow gives no defaults: a\ncontestant input's `default` is the task's, in `task.yaml`.",
         "properties": {
           "help": {
             "anyOf": [
@@ -1845,10 +1991,10 @@
         "type": "object"
       },
       "Entered": {
-        "description": "What accepting a place in a contest did: the entrant the caller is in\nnow, its status, and whether accepting `made` it, `joined` it, or found\nthem in it `already`.",
+        "description": "What accepting a place in a contest did: the contestant the caller is in\nnow, its status, and whether accepting `made` it, `joined` it, or found\nthem in it `already`.",
         "properties": {
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "how": {
             "enum": [
@@ -1864,7 +2010,7 @@
           }
         },
         "required": [
-          "entrant",
+          "contestant",
           "status",
           "how"
         ],
@@ -1906,144 +2052,6 @@
           "at"
         ],
         "title": "EnteredMark",
-        "type": "object"
-      },
-      "Entrant": {
-        "description": "An entrant as its members read it, with its members.",
-        "properties": {
-          "complete": {
-            "title": "Complete",
-            "type": "boolean"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
-          },
-          "extension_tasks": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extension Tasks"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "invites": {
-            "items": {
-              "$ref": "#/components/schemas/InvitedIn"
-            },
-            "title": "Invites",
-            "type": "array"
-          },
-          "locked": {
-            "title": "Locked",
-            "type": "boolean"
-          },
-          "members": {
-            "items": {
-              "$ref": "#/components/schemas/Member"
-            },
-            "title": "Members",
-            "type": "array"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "registered_at": {
-            "format": "date-time",
-            "title": "Registered At",
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/Status"
-          },
-          "submitted": {
-            "title": "Submitted",
-            "type": "boolean"
-          },
-          "time_extension": {
-            "title": "Time Extension",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "display_name",
-          "status",
-          "registered_at",
-          "decided_at",
-          "reason",
-          "invites",
-          "time_extension",
-          "extension_tasks",
-          "submitted",
-          "complete",
-          "locked",
-          "members"
-        ],
-        "title": "Entrant",
-        "type": "object"
-      },
-      "EntrantRef": {
-        "description": "An entrant by its id and the name it is shown under, its own or its\nmember's username, empty when Forgejo gives none.",
-        "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ],
-        "title": "EntrantRef",
         "type": "object"
       },
       "EntryDefaults": {
@@ -2174,7 +2182,7 @@
         "type": "object"
       },
       "FailedCheck": {
-        "description": "A check that refused its save, for the task's organisers: its\n`index` in `checks`, from 1; why it failed, a sentence each, at most\n20; and by step (`steps`), the outcome of each step done once, and of\neach step done per run the outcome it gives once for all its runs\n(`compile_error`, else `finished`). Entrants never read a check.",
+        "description": "A check that refused its save, for the task's organisers: its\n`index` in `checks`, from 1; why it failed, a sentence each, at most\n20; and by step (`steps`), the outcome of each step done once, and of\neach step done per run the outcome it gives once for all its runs\n(`compile_error`, else `finished`). Contestants never read a check.",
         "properties": {
           "error": {
             "anyOf": [
@@ -2240,6 +2248,33 @@
           "error"
         ],
         "title": "FailedCheck",
+        "type": "object"
+      },
+      "FailedProgram": {
+        "description": "A program of the task's or its workflow's that does not compile, which\nrefused its save: the step or the value it is for (`name`), the files\nand folders it is compiled from, and what the compiler printed, empty\nwhen it printed nothing.",
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "log": {
+            "title": "Log",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "files",
+          "log"
+        ],
+        "title": "FailedProgram",
         "type": "object"
       },
       "FeedEntry": {
@@ -2618,7 +2653,7 @@
         "type": "object"
       },
       "Grading": {
-        "description": "One grading as an organiser managing its task reads it: `latest`, the\nattempt a manager cancels or retries; `submitted_by`, the member who sent the\nsubmission; and `automatic`, the platform made it by itself, retrying\nthe attempt before it once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or a manager cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its entrant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its entrant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the entrant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission. `scored` says\nwhether the grading has scoring, so a manager may score it again.",
+        "description": "One grading as an organiser managing its task reads it: `latest`, the\nattempt a manager cancels or retries; `submitted_by`, the member who sent the\nsubmission; and `automatic`, the platform made it by itself, retrying\nthe attempt before it once that failed.\n\nOn a latest attempt that has not finished with a result, still being\ngraded, a system error or a manager cancelled, `last_good` is the latest\nearlier attempt that did, the one its submission counts meanwhile on\nthe leaderboards and to its contestant; null on any other, and when no\nattempt has a result.\n\nAn attempt that is `over_limit` was made to grade a delayed submission\nagain and ended at once, run by nothing, since its contestant had no room\nleft under the task's most submissions: `limit` is that most, null on\nevery other status. On a latest attempt of a submission with no result\nthat reads as `system_error` or `over_limit`, `retry_limit` is the\ntask's most when a retry now would end over the limit, so the retry's\nconfirmation says so before it runs (\"Not graded: the contestant has\nreached the limit of 10 submissions for this task.\"); null otherwise,\nwhen a retry would grade it. `regrade` is the regrade of many the\nattempt belongs to, null for none; `change`, given only on the feed read\nby `regrade`, what that regrade did to the submission. `scored` says\nwhether the grading has scoring, so a manager may score it again.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -2852,7 +2887,7 @@
         "type": "object"
       },
       "GradingStatus": {
-        "description": "Where one grading stands. `system_error` is a failure for a reason of\nthe platform's, never a grade. `over_limit` was made to grade a delayed\nsubmission again and ended at once, since its entrant had no room left\nunder the task's `submissions.max`.",
+        "description": "Where one grading stands. `system_error` is a failure for a reason of\nthe platform's, never a grade. `over_limit` was made to grade a delayed\nsubmission again and ended at once, since its contestant had no room left\nunder the task's `submissions.max`.",
         "enum": [
           "queued",
           "dispatched",
@@ -2866,9 +2901,9 @@
         "type": "string"
       },
       "Grant": {
-        "description": "What an invite gives once accepted. An entrant place registers the\nperson or puts them in the entrant it names, and lets them in by the\ncontest's invite way.",
+        "description": "What an invite gives once accepted. A contestant place registers the\nperson or puts them in the contestant it names, and lets them in by the\ncontest's invite way.",
         "enum": [
-          "entrant",
+          "contestant",
           "member",
           "admin",
           "manager",
@@ -3019,7 +3054,7 @@
         "type": "object"
       },
       "InputField": {
-        "description": "One input the entrant gives, with what its form shows: its\n`label`, the task's, else its key, and `max_size`, the most its files\nmay total in bytes. A number input's default is served as its exact\ndigits, as its bounds are.",
+        "description": "One input the contestant gives, with what its form shows: its\n`label`, the task's, else its key, and `max_size`, the most its files\nmay total in bytes. A number input's default is served as its exact\ndigits, as its bounds are.",
         "properties": {
           "default": {
             "anyOf": [
@@ -3159,14 +3194,14 @@
         "type": "object"
       },
       "Invitation": {
-        "description": "One of the caller's own invites into an entrant of the contest, still\nwaiting.",
+        "description": "One of the caller's own invites into a contestant of the contest, still\nwaiting.",
         "properties": {
           "by_organiser": {
             "title": "By Organiser",
             "type": "boolean"
           },
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "expires_at": {
             "format": "date-time",
@@ -3181,7 +3216,7 @@
         },
         "required": [
           "invite",
-          "entrant",
+          "contestant",
           "by_organiser",
           "expires_at"
         ],
@@ -3189,7 +3224,7 @@
         "type": "object"
       },
       "Invite": {
-        "description": "An invite: the title of the contest it is at or under, null at an org;\nwhat it grants, a place in a contest (`entrant`), a member's place in\nan entrant (`member`) or an organiser role; and what became of its mail:\n`waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.\n`may_change` says whether the caller may send it again or withdraw it.",
+        "description": "An invite: the title of the contest it is at or under, null at an org;\nwhat it grants, a place in a contest (`contestant`), a member's place in\na contestant (`member`) or an organiser role; and what became of its mail:\n`waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.\n`may_change` says whether the caller may send it again or withdraw it.",
         "properties": {
           "contest_title": {
             "anyOf": [
@@ -3201,6 +3236,16 @@
               }
             ],
             "title": "Contest Title"
+          },
+          "contestant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContestantRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "format": "date-time",
@@ -3229,16 +3274,6 @@
               }
             ],
             "title": "Email"
-          },
-          "entrant": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/EntrantRef"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "expired": {
             "title": "Expired",
@@ -3309,7 +3344,7 @@
           "where",
           "contest_title",
           "grants",
-          "entrant",
+          "contestant",
           "username",
           "email",
           "invited_by",
@@ -3326,8 +3361,20 @@
         "type": "object"
       },
       "InviteRequest": {
-        "description": "Who to invite, by exactly one of `username` and `email`, for how many\ndays the invite stands, 14 unless given, and, for a place in a contest,\nthe `entrant` it puts them straight into, or none to register them on\ntheir own. A member's place in an entrant is offered by the entrant's\nmembers, never here.",
+        "description": "Who to invite, by exactly one of `username` and `email`, for how many\ndays the invite stands, 14 unless given, and, for a place in a contest,\nthe `contestant` it puts them straight into, or none to register them on\ntheir own. A member's place in a contestant is offered by the contestant's\nmembers, never here.",
         "properties": {
+          "contestant": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contestant"
+          },
           "days": {
             "anyOf": [
               {
@@ -3352,24 +3399,12 @@
             ],
             "title": "Email"
           },
-          "entrant": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Entrant"
-          },
           "grants": {
             "enum": [
               "admin",
               "manager",
               "observer",
-              "entrant"
+              "contestant"
             ],
             "title": "Grants",
             "type": "string"
@@ -3403,7 +3438,7 @@
         "type": "string"
       },
       "InvitedIn": {
-        "description": "An invite into an entrant still waiting.",
+        "description": "An invite into a contestant still waiting.",
         "properties": {
           "by_organiser": {
             "title": "By Organiser",
@@ -3571,7 +3606,7 @@
         "type": "object"
       },
       "LeaderboardAudience": {
-        "description": "Who a leaderboard is for: `organisers`, `entrants` or `everyone`, and which\n`rows` they are given: `all`, `own`, or a number of top rows.",
+        "description": "Who a leaderboard is for: `organisers`, `contestants` or `everyone`, and which\n`rows` they are given: `all`, `own`, or a number of top rows.",
         "properties": {
           "rows": {
             "anyOf": [
@@ -3591,7 +3626,7 @@
           "who": {
             "enum": [
               "organisers",
-              "entrants",
+              "contestants",
               "everyone"
             ],
             "title": "Who",
@@ -3801,8 +3836,8 @@
             "title": "Cells",
             "type": "array"
           },
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "frozen": {
             "title": "Frozen",
@@ -3833,7 +3868,7 @@
         },
         "required": [
           "place",
-          "entrant",
+          "contestant",
           "cells",
           "frozen",
           "grading"
@@ -3979,7 +4014,7 @@
         "type": "object"
       },
       "Locks": {
-        "description": "When an entrant's roster locks.",
+        "description": "When a contestant's roster locks.",
         "enum": [
           "start",
           "first_submission"
@@ -3999,7 +4034,7 @@
         "type": "string"
       },
       "Marks": {
-        "description": "The marks the caller's entrant holds on a task, frozen after the entrant's\nclose on the task.",
+        "description": "The marks the caller's contestant holds on a task, frozen after the contestant's\nclose on the task.",
         "properties": {
           "closes_at": {
             "format": "date-time",
@@ -4090,7 +4125,7 @@
         "type": "object"
       },
       "Member": {
-        "description": "Someone in an entrant: `user` is null once their account is gone.",
+        "description": "Someone in a contestant: `user` is null once their account is gone.",
         "properties": {
           "joined_at": {
             "format": "date-time",
@@ -4137,7 +4172,7 @@
         "type": "object"
       },
       "MemberInviteRequest": {
-        "description": "Who to ask into the caller's entrant, by exactly one of `username` and\n`email`.",
+        "description": "Who to ask into the caller's contestant, by exactly one of `username` and\n`email`.",
         "properties": {
           "email": {
             "anyOf": [
@@ -4223,7 +4258,7 @@
         "type": "object"
       },
       "MoveRequest": {
-        "description": "The entrant of the same contest to move the member to, by its id.",
+        "description": "The contestant of the same contest to move the member to, by its id.",
         "properties": {
           "to": {
             "format": "uuid",
@@ -4238,7 +4273,7 @@
         "type": "object"
       },
       "MyEntry": {
-        "description": "The caller's registration panel. `asks_code` is true only when a code\nwould let them in. `may` says whether the caller may rename their\nentrant, invite someone into it, leave it, and move to another by\naccepting its invite: null for each they may, and otherwise the sentence\nthe change would be refused with before it looks at what it is given.\n`leaving_deletes` says whether their leaving would delete the entrant,\nnobody being left in it and nothing submitted.",
+        "description": "The caller's registration panel. `asks_code` is true only when a code\nwould let them in. `may` says whether the caller may rename their\ncontestant, invite someone into it, leave it, and move to another by\naccepting its invite: null for each they may, and otherwise the sentence\nthe change would be refused with before it looks at what it is given.\n`leaving_deletes` says whether their leaving would delete the contestant,\nnobody being left in it and nothing submitted.",
         "properties": {
           "asks_code": {
             "title": "Asks Code",
@@ -4248,10 +4283,10 @@
             "title": "Can Register",
             "type": "boolean"
           },
-          "entrant": {
+          "contestant": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Entrant"
+                "$ref": "#/components/schemas/Contestant"
               },
               {
                 "type": "null"
@@ -4299,7 +4334,7 @@
           }
         },
         "required": [
-          "entrant",
+          "contestant",
           "invitations",
           "registration_open",
           "can_register",
@@ -4315,7 +4350,7 @@
         "type": "object"
       },
       "NameRequest": {
-        "description": "An entrant's new name.",
+        "description": "A contestant's new name.",
         "properties": {
           "name": {
             "maxLength": 120,
@@ -4387,7 +4422,7 @@
         "type": "object"
       },
       "OnceShown": {
-        "description": "What a grading's steps done once reported, and what a step done per\nrun gives once for all its runs, the compile log among them; for an\nentrant, only the reports `show` lists under `outputs`, by name.",
+        "description": "What a grading's steps done once reported, and what a step done per\nrun gives once for all its runs, the compile log among them; for a\ncontestant, only the reports `show` lists under `outputs`, by name.",
         "properties": {
           "outcomes": {
             "additionalProperties": {
@@ -4631,8 +4666,8 @@
         "title": "OrgProfile",
         "type": "object"
       },
-      "OrganisedEntrant": {
-        "description": "An entrant as the contest's organisers read it, its members with\ntheir email.",
+      "OrganisedContestant": {
+        "description": "A contestant as the contest's organisers read it, its members with\ntheir email.",
         "properties": {
           "complete": {
             "title": "Complete",
@@ -4746,7 +4781,7 @@
           "locked",
           "members"
         ],
-        "title": "OrganisedEntrant",
+        "title": "OrganisedContestant",
         "type": "object"
       },
       "OrganisedMember": {
@@ -4797,7 +4832,7 @@
         "type": "object"
       },
       "OrganisedResult": {
-        "description": "A submission's grading as organisers read it beside the grading\nitself: the payload its entrant reads, with everything filled in as\nonce the task has revealed. `status` is the grading's own, as in the\ngradings routes.",
+        "description": "A submission's grading as organisers read it beside the grading\nitself: the payload its contestant reads, with everything filled in as\nonce the task has revealed. `status` is the grading's own, as in the\ngradings routes.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -4904,7 +4939,7 @@
         "type": "object"
       },
       "OrganisedSubmission": {
-        "description": "One submission of an entrant, as organisers read it.",
+        "description": "One submission of a contestant, as organisers read it.",
         "properties": {
           "grading": {
             "anyOf": [
@@ -5751,7 +5786,7 @@
         "type": "object"
       },
       "Publication": {
-        "description": "One publication. Which workflow each of its workflow names was at\nForgejo stays out. Once `check` is `refused`, `failed_checks` lists each\nof the task's checks that did not get what it expects, empty otherwise.",
+        "description": "One publication. Which workflow each of its workflow names was at\nForgejo stays out. Once `check` is `refused`, `failed_checks` lists each\nof the task's checks that did not get what it expects, and\n`failed_programs` each program that does not compile, both empty\notherwise.",
         "properties": {
           "at": {
             "format": "date-time",
@@ -5790,6 +5825,14 @@
             "title": "Failed Checks",
             "type": "array"
           },
+          "failed_programs": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FailedProgram"
+            },
+            "title": "Failed Programs",
+            "type": "array"
+          },
           "grading_changed": {
             "title": "Grading Changed",
             "type": "boolean"
@@ -5810,7 +5853,8 @@
           "changes",
           "at",
           "check",
-          "failed_checks"
+          "failed_checks",
+          "failed_programs"
         ],
         "title": "Publication",
         "type": "object"
@@ -5913,7 +5957,7 @@
         "type": "object"
       },
       "Question": {
-        "description": "One question. `asker` is its desk, the entrant's `entrant.<id>`;\n`may_answer` is whether the reader manages its contest.",
+        "description": "One question. `asker` is its desk, the contestant's `contestant<id>`;\n`may_answer` is whether the reader manages its contest.",
         "properties": {
           "answered": {
             "title": "Answered",
@@ -6050,16 +6094,16 @@
         "title": "QueueDepth",
         "type": "object"
       },
-      "QueuedEntrant": {
-        "description": "An entrant in a task's grading queue: when the task closed for them, their\nextension included, and the submissions their cells counted, oldest first.",
+      "QueuedContestant": {
+        "description": "A contestant in a task's grading queue: when the task closed for them, their\nextension included, and the submissions their cells counted, oldest first.",
         "properties": {
           "closed_at": {
             "format": "date-time",
             "title": "Closed At",
             "type": "string"
           },
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "submissions": {
             "items": {
@@ -6070,11 +6114,11 @@
           }
         },
         "required": [
-          "entrant",
+          "contestant",
           "closed_at",
           "submissions"
         ],
-        "title": "QueuedEntrant",
+        "title": "QueuedContestant",
         "type": "object"
       },
       "QueuedMark": {
@@ -6126,7 +6170,7 @@
         "type": "object"
       },
       "QueuedSubmission": {
-        "description": "A submission an entrant's cells counted, with each of the task's `entered`\nvalues and its mark, in the task's order.",
+        "description": "A submission a contestant's cells counted, with each of the task's `entered`\nvalues and its mark, in the task's order.",
         "properties": {
           "counted_by": {
             "items": {
@@ -6218,7 +6262,7 @@
         "type": "object"
       },
       "RegisterRequest": {
-        "description": "The new entrant's name, needed when the contest's entrants may be more\nthan one person and refused when they are one each, and the code a\nsign-up asks for, when the caller is asked for one.",
+        "description": "The new contestant's name, needed when the contest's contestants may be\nmore than one person and refused when they are one each, and the code a\nsign-up asks for, when the caller is asked for one.",
         "properties": {
           "code": {
             "anyOf": [
@@ -6277,7 +6321,7 @@
         "type": "string"
       },
       "RegradeChange": {
-        "description": "What a regrade did to one submission: the attempt whose result it\nreplaced, `earlier`, the one that counted when the regrade began, null\nwhen there was none, beside its own attempt, `now`, null while it has no\nresult.\n\n`regraded`, graded with an earlier result; `new`, graded with no earlier\nresult; `running`, still being graded; `failed`, no result yet, its\nlatest attempt a system error or cancelled; `over_limit`, not graded,\nits entrant at the task's most submissions.",
+        "description": "What a regrade did to one submission: the attempt whose result it\nreplaced, `earlier`, the one that counted when the regrade began, null\nwhen there was none, beside its own attempt, `now`, null while it has no\nresult.\n\n`regraded`, graded with an earlier result; `new`, graded with no earlier\nresult; `running`, still being graded; `failed`, no result yet, its\nlatest attempt a system error or cancelled; `over_limit`, not graded,\nits contestant at the task's most submissions.",
         "properties": {
           "change": {
             "$ref": "#/components/schemas/ChangeKind"
@@ -6450,7 +6494,7 @@
         "type": "object"
       },
       "RejectRequest": {
-        "description": "Why, in words the entrant's members read on their own page.",
+        "description": "Why, in words the contestant's members read on their own page.",
         "properties": {
           "reason": {
             "title": "Reason",
@@ -6590,7 +6634,7 @@
         "type": "object"
       },
       "Result": {
-        "description": "The attempt of a submission's grading that counts, as its entrant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its status is in the\nentrant's words: `delayed` while it has no result and its grading\nfailed on the platform's side; organisers read the grading's own status\nin the gradings routes. A `delayed` one is tried again once by itself,\nand then waits for a manager, who grades it again or ends it: then it is\n`cancelled`, with `reason`, the sentence they gave. A delayed one is\ngraded again only while its entrant's submissions with a result, those\nwaiting that are not delayed, and the delayed ones made before it are\nfewer than the task's most, so the first ones to get a result count,\nand otherwise it is `over_limit`, with `limit`, the most it reached.\n\nThe moments of `show` are separate, so a release before the deadline\nshows `after_release`'s and not `after_deadline`'s. `compiled` is 1, or\n0 when the entrant's code did not compile, while `outputs` lists it,\nnull while its compile is still to run. A task with nothing shown during\nthe contest is `submitted` until the reveal. A grading whose runs failed\nfor the platform is `delayed` with the runs it gave, a value reading one\nof them `waiting`; before the reveal, one that failed only on runs its\nentrant is not shown is `graded`. `reveal_at` is when the task reveals,\nuntil then, as what its entrant reads changes then with no grading's\nchange to say so, so a page open on it reads it again then; null once\nit has revealed.",
+        "description": "The attempt of a submission's grading that counts, as its contestant\nsees it: the latest that finished with a result, as the leaderboards\ncount it, so a regrade under way, a failure or a cancel leaves the\nresult as it was, and while none has, the latest. Its status is in the\ncontestant's words: `delayed` while it has no result and its grading\nfailed on the platform's side; organisers read the grading's own status\nin the gradings routes. A `delayed` one is tried again once by itself,\nand then waits for a manager, who grades it again or ends it: then it is\n`cancelled`, with `reason`, the sentence they gave. A delayed one is\ngraded again only while its contestant's submissions with a result, those\nwaiting that are not delayed, and the delayed ones made before it are\nfewer than the task's most, so the first ones to get a result count,\nand otherwise it is `over_limit`, with `limit`, the most it reached.\n\nThe moments of `show` are separate, so a release before the deadline\nshows `after_release`'s and not `after_deadline`'s. `compiled` is 1, or\n0 when the contestant's code did not compile, while `outputs` lists it,\nnull while its compile is still to run. A task with nothing shown during\nthe contest is `submitted` until the reveal. A grading whose runs failed\nfor the platform is `delayed` with the runs it gave, a value reading one\nof them `waiting`; before the reveal, one that failed only on runs its\ncontestant is not shown is `graded`. `reveal_at` is when the task reveals,\nuntil then, as what its contestant reads changes then with no grading's\nchange to say so, so a page open on it reads it again then; null once\nit has revealed.",
         "properties": {
           "attempt": {
             "title": "Attempt",
@@ -6697,7 +6741,7 @@
         "type": "object"
       },
       "Results": {
-        "description": "Where a task's results stand: whether they are released now, showing\nevery entrant what the task's `show` lists under `after_release`, and\nevery release and take-back, oldest first.",
+        "description": "Where a task's results stand: whether they are released now, showing\nevery contestant what the task's `show` lists under `after_release`, and\nevery release and take-back, oldest first.",
         "properties": {
           "history": {
             "items": {
@@ -6871,8 +6915,8 @@
             "title": "Cells",
             "type": "array"
           },
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "place_after": {
             "anyOf": [
@@ -6905,7 +6949,7 @@
           }
         },
         "required": [
-          "entrant",
+          "contestant",
           "place_before",
           "place_after",
           "cells",
@@ -6987,7 +7031,7 @@
         "type": "object"
       },
       "RunShown": {
-        "description": "One run of a grading as its entrant sees it: its place in its group\nfrom 1 (\"Test 3\"), and of its result only the outputs the entry of\n`show` names. A run two entries show is shown under each; a run no entry\nshows is never shown, even when a value shown reads it.\nOrganisers read every run, under `all` in the task's order, and every\noutput; `id` and `state` are null for an entrant. A run a row holds\nthat the task's latest publication no longer has is `dropped`, listed\nto organisers after the rest; never to an entrant.",
+        "description": "One run of a grading as its contestant sees it: its place in its group\nfrom 1 (\"Test 3\"), and of its result only the outputs the entry of\n`show` names. A run two entries show is shown under each; a run no entry\nshows is never shown, even when a value shown reads it.\nOrganisers read every run, under `all` in the task's order, and every\noutput; `id` and `state` are null for a contestant. A run a row holds\nthat the task's latest publication no longer has is `dropped`, listed\nto organisers after the rest; never to a contestant.",
         "properties": {
           "dropped": {
             "default": false,
@@ -7073,7 +7117,7 @@
         "type": "object"
       },
       "RunValue": {
-        "description": "One value of a task's scoring as its reader sees it: its `number`,\nnull when it is missing, waiting or text; its `text`, null when it is a\nnumber, missing or waiting, or an outcome; whether it is `waiting` for\norganisers, which an entrant reads as \"being checked\", told only once the\nruns it waits on are shown; and whether it is `self_reported`, reading a\ncolumn the entrant could set. Organisers also read the first moment\n`show` lists it under, null when never, what it read, and, for a value\nwhose program gave no number, why (`error`); each is null for an\nentrant.",
+        "description": "One value of a task's scoring as its reader sees it: its `number`,\nnull when it is missing, waiting or text; its `text`, null when it is a\nnumber, missing or waiting, or an outcome; whether it is `waiting` for\norganisers, which a contestant reads as \"being checked\", told only once the\nruns it waits on are shown; and whether it is `self_reported`, reading a\ncolumn the contestant could set. Organisers also read the first moment\n`show` lists it under, null when never, what it read, and, for a value\nwhose program gave no number, why (`error`); each is null for a\ncontestant.",
         "properties": {
           "error": {
             "anyOf": [
@@ -7382,7 +7426,7 @@
         "type": "object"
       },
       "SelfReported": {
-        "description": "A value a column reads that reads a column the entrant could set.",
+        "description": "A value a column reads that reads a column the contestant could set.",
         "properties": {
           "task": {
             "title": "Task",
@@ -7572,7 +7616,7 @@
         "type": "object"
       },
       "ShowHidden": {
-        "description": "What a draft `show` hides of what entrants are shown now, or shows\nlater: values, settings and outputs by name, and each field of a run\nhidden of at least one run. Empty while nothing has been shown.",
+        "description": "What a draft `show` hides of what contestants are shown now, or shows\nlater: values, settings and outputs by name, and each field of a run\nhidden of at least one run. Empty while nothing has been shown.",
         "properties": {
           "inputs": {
             "items": {
@@ -7628,7 +7672,7 @@
         "type": "object"
       },
       "ShowPreview": {
-        "description": "What an entrant would be shown at `moment` of a made-up graded\nsubmission under the draft (`result`). `hidden` counts the runs organisers\nread that the entrant would not be shown, which no entrant is told.",
+        "description": "What a contestant would be shown at `moment` of a made-up graded\nsubmission under the draft (`result`). `hidden` counts the runs organisers\nread that the contestant would not be shown, which no contestant is told.",
         "properties": {
           "hidden": {
             "title": "Hidden",
@@ -7951,7 +7995,6 @@
           "pending",
           "approved",
           "rejected",
-          "withdrawn",
           "removed"
         ],
         "title": "Status",
@@ -7989,10 +8032,10 @@
         "type": "object"
       },
       "SubmissionChange": {
-        "description": "One submission a regrade changed: `grading` is its latest attempt of\nthe regrade, and `entrant` whose it is, since numbers are each entrant's own.",
+        "description": "One submission a regrade changed: `grading` is its latest attempt of\nthe regrade, and `contestant` whose it is, since numbers are each contestant's own.",
         "properties": {
-          "entrant": {
-            "$ref": "#/components/schemas/EntrantRef"
+          "contestant": {
+            "$ref": "#/components/schemas/ContestantRef"
           },
           "grading": {
             "format": "uuid",
@@ -8013,7 +8056,7 @@
         },
         "required": [
           "grading",
-          "entrant",
+          "contestant",
           "number",
           "values"
         ],
@@ -8021,7 +8064,7 @@
         "type": "object"
       },
       "SubmissionState": {
-        "description": "Where a submission stands as its entrant is told, in words that\nsay nothing of the CI's stages. A run task's submission with no run\nshown during the contest is `submitted` once graded and until the task\nreveals, since `graded` would read as nothing run.",
+        "description": "Where a submission stands as its contestant is told, in words that\nsay nothing of the CI's stages. A run task's submission with no run\nshown during the contest is `submitted` once graded and until the task\nreveals, since `graded` would read as nothing run.",
         "enum": [
           "queued",
           "grading",
@@ -8163,7 +8206,7 @@
         "type": "object"
       },
       "SubmittedInput": {
-        "description": "What an entrant gives for one input. A number is given as the text\nof its plain decimal digits, so it is checked and written exactly, never\nread into a float on the way.",
+        "description": "What a contestant gives for one input. A number is given as the text\nof its plain decimal digits, so it is checked and written exactly, never\nread into a float on the way.",
         "properties": {
           "parts": {
             "additionalProperties": {
@@ -8234,12 +8277,12 @@
       "Submitter": {
         "description": "Whose a submission is, and the member who sent it. The username is\nnone when Forgejo does not say.",
         "properties": {
-          "entrant": {
+          "contestant": {
             "format": "uuid",
-            "title": "Entrant",
+            "title": "Contestant",
             "type": "string"
           },
-          "entrant_name": {
+          "contestant_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -8248,7 +8291,7 @@
                 "type": "null"
               }
             ],
-            "title": "Entrant Name"
+            "title": "Contestant Name"
           },
           "user_id": {
             "title": "User Id",
@@ -8267,8 +8310,8 @@
           }
         },
         "required": [
-          "entrant",
-          "entrant_name",
+          "contestant",
+          "contestant_name",
           "user_id",
           "username"
         ],
@@ -8441,7 +8484,7 @@
         "type": "object"
       },
       "TaskPage": {
-        "description": "A task as the caller reads it, with its statement in Markdown.\n`marks`, how many of their entrant's submissions they may mark, is null\nunless the contest's entry for the task gives `marks` or a leaderboard\nreads which of the task's submissions an entrant marks, and their\nentrant is approved. `shown_inputs` are the task's settings its `show`\nshows now, by name, a number or text as it is and a file or folder as\n`{\"file\": <path>}` or `{\"folder\": <path>}`, each fetched by its own\nroute.",
+        "description": "A task as the caller reads it, with its statement in Markdown.\n`marks`, how many of their contestant's submissions they may mark, is null\nunless the contest's entry for the task gives `marks` or a leaderboard\nreads which of the task's submissions a contestant marks, and their\ncontestant is approved. `shown_inputs` are the task's settings its `show`\nshows now, by name, a number or text as it is and a file or folder as\n`{\"file\": <path>}` or `{\"folder\": <path>}`, each fetched by its own\nroute.",
         "properties": {
           "closes": {
             "anyOf": [
@@ -8680,7 +8723,7 @@
         "type": "object"
       },
       "TaskStanding": {
-        "description": "One task of a contest as its organisers work from it.\n\nA `withdrawn` task keeps its place and its letter, entrants do not see it\nand no leaderboard counts it, until it is put back. `take_out` is what\ntaking it out of the contest would do, for the dialog that asks first:\n`remove`, while it has no submissions, which deletes it, or `withdraw`,\nonce it has; null while it is withdrawn, when it can only be put back.\n`marks` is how many of its submissions an entrant may mark, null while\nno leaderboard reads the ones marked.",
+        "description": "One task of a contest as its organisers work from it.\n\nA `withdrawn` task keeps its place and its letter, contestants do not see it\nand no leaderboard counts it, until it is put back. `take_out` is what\ntaking it out of the contest would do, for the dialog that asks first:\n`remove`, while it has no submissions, which deletes it, or `withdraw`,\nonce it has; null while it is withdrawn, when it can only be put back.\n`marks` is how many of its submissions a contestant may mark, null while\nno leaderboard reads the ones marked.",
         "properties": {
           "label": {
             "title": "Label",
@@ -8811,7 +8854,7 @@
         "type": "object"
       },
       "TextRef": {
-        "description": "A text a step wrote, read apart and only while the result shows it.\nOrganisers are told the stored output that holds it and that output's\nname, and read it by them. An entrant is told neither, both null, since\nthe output may be another entrant's and its id says when it was made:\nthey read it by where it is shown, its run's group and place, or\nneither for what is given once, and the text's name.",
+        "description": "A text a step wrote, read apart and only while the result shows it.\nOrganisers are told the stored output that holds it and that output's\nname, and read it by them. A contestant is told neither, both null, since\nthe output may be another contestant's and its id says when it was made:\nthey read it by where it is shown, its run's group and place, or\nneither for what is given once, and the text's name.",
         "properties": {
           "name": {
             "anyOf": [
@@ -9194,7 +9237,7 @@
         "type": "object"
       },
       "UploadRequest": {
-        "description": "One file to upload for the task's entrant input `input`: where it\ngoes under the input, one name for a file input and a path of names for\na folder input.\n\nThe digest is what Forgejo checks the bytes against as they arrive, so\na file that changed between being read and being sent is refused there\nrather than committed.",
+        "description": "One file to upload for the task's contestant input `input`: where it\ngoes under the input, one name for a file input and a path of names for\na folder input.\n\nThe digest is what Forgejo checks the bytes against as they arrive, so\na file that changed between being read and being sent is refused there\nrather than committed.",
         "properties": {
           "content_type": {
             "anyOf": [
@@ -10403,7 +10446,7 @@
     },
     "/api/v1/me/invites/{invite_id}/accept": {
       "post": {
-        "description": "A role is granted; a place in a contest registers the caller, puts\nthem in the entrant it names, or finds them in the one they are in\nalready, and the answer says which and where the entrant stands. Joining\nby a member's invite may ask for the contest's `code`.",
+        "description": "A role is granted; a place in a contest registers the caller, puts\nthem in the contestant it names, or finds them in the one they are in\nalready, and the answer says which and where the contestant stands. Joining\nby a member's invite may ask for the contest's `code`.",
         "operationId": "acceptMyInvite",
         "parameters": [
           {
@@ -11184,10 +11227,10 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants": {
       "post": {
         "description": "Pending until an organiser decides it, or approved at once when it is\ncomplete and the caller came in by a way that approves straight away.",
-        "operationId": "registerEntrant",
+        "operationId": "registerContestant",
         "parameters": [
           {
             "in": "path",
@@ -11223,7 +11266,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Entrant"
+                  "$ref": "#/components/schemas/Contestant"
                 }
               }
             },
@@ -11240,15 +11283,15 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Register a new entrant with the caller as its first member",
+        "summary": "Register a new contestant with the caller as its first member",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine": {
       "get": {
-        "description": "The entrant is null when they are in none.",
+        "description": "The contestant is null when they are in none.",
         "operationId": "getMyEntry",
         "parameters": [
           {
@@ -11294,14 +11337,14 @@
         },
         "summary": "The caller's registration panel for the contest",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites": {
       "post": {
         "description": "The members and the invites waiting count against the contest's most.",
-        "operationId": "inviteIntoMyEntrant",
+        "operationId": "inviteIntoMyContestant",
         "parameters": [
           {
             "in": "path",
@@ -11354,15 +11397,15 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Ask someone into the caller's entrant",
+        "summary": "Ask someone into the caller's contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites/{invite_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites/{invite_id}": {
       "delete": {
-        "operationId": "withdrawMyEntrantsInvite",
+        "operationId": "withdrawMyContestantsInvite",
         "parameters": [
           {
             "in": "path",
@@ -11415,16 +11458,16 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Take back an invite into the caller's entrant",
+        "summary": "Take back an invite into the caller's contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/leave": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/leave": {
       "post": {
         "description": "Before its roster locks. Access to its workspace goes; what it made\nstays its own, and one left with nobody and no submissions goes.",
-        "operationId": "leaveMyEntrant",
+        "operationId": "leaveMyContestant",
         "parameters": [
           {
             "in": "path",
@@ -11460,15 +11503,15 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Leave the caller's entrant",
+        "summary": "Leave the caller's contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/name": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/name": {
       "put": {
-        "operationId": "renameMyEntrant",
+        "operationId": "renameMyContestant",
         "parameters": [
           {
             "in": "path",
@@ -11504,7 +11547,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Entrant"
+                  "$ref": "#/components/schemas/Contestant"
                 }
               }
             },
@@ -11521,9 +11564,9 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Rename the caller's entrant",
+        "summary": "Rename the caller's contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
@@ -11858,7 +11901,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/gradings": {
       "get": {
-        "description": "Of the contest's tasks the caller observes. Every attempt is a row of\nits own, so a submission graded again shows more than once unless\n`latest` is set; `status=system_error&latest=true` gives the failed\ngradings the queue's `failed` counts. A task, username or entrant the\ncontest does not have gives no rows.\n\nWith `regrade`, it lists that regrade's gradings, one per submission,\neach with `change`; `task`, `status`, `latest` and `before` are not read\nwith it.\n`change` without `regrade` gives no rows.",
+        "description": "Of the contest's tasks the caller observes. Every attempt is a row of\nits own, so a submission graded again shows more than once unless\n`latest` is set; `status=system_error&latest=true` gives the failed\ngradings the queue's `failed` counts. A task, username or contestant the\ncontest does not have gives no rows.\n\nWith `regrade`, it lists that regrade's gradings, one per submission,\neach with `change`; `task`, `status`, `latest` and `before` are not read\nwith it.\n`change` without `regrade` gives no rows.",
         "operationId": "listContestGradings",
         "parameters": [
           {
@@ -11918,9 +11961,9 @@
             }
           },
           {
-            "description": "One entrant's submissions",
+            "description": "One contestant's submissions",
             "in": "query",
-            "name": "entrant",
+            "name": "contestant",
             "required": false,
             "schema": {
               "anyOf": [
@@ -11932,8 +11975,8 @@
                   "type": "null"
                 }
               ],
-              "description": "One entrant's submissions",
-              "title": "Entrant"
+              "description": "One contestant's submissions",
+              "title": "Contestant"
             }
           },
           {
@@ -12411,7 +12454,7 @@
         ]
       },
       "post": {
-        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `entrant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
+        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `contestant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
         "operationId": "createContestInvite",
         "parameters": [
           {
@@ -12712,10 +12755,10 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants": {
       "get": {
         "description": "The earliest registered first.",
-        "operationId": "listEntrants",
+        "operationId": "listContestants",
         "parameters": [
           {
             "in": "path",
@@ -12742,9 +12785,9 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/OrganisedEntrant"
+                    "$ref": "#/components/schemas/OrganisedContestant"
                   },
-                  "title": "Response Listentrants",
+                  "title": "Response Listcontestants",
                   "type": "array"
                 }
               }
@@ -12762,24 +12805,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Every entrant of the contest",
+        "summary": "Every contestant of the contest",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}": {
       "delete": {
         "description": "The invites into it are withdrawn.",
-        "operationId": "deleteEntrant",
+        "operationId": "deleteContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -12817,24 +12860,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Delete an entrant that has submitted nothing",
+        "summary": "Delete a contestant that has submitted nothing",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/approve": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/approve": {
       "post": {
-        "description": "An entrant whose extension would let it submit after hidden results\nwere shown asks with `confirmation_required` and `hiding`, as an\nextension does; `confirm` approves it.",
-        "operationId": "approveEntrant",
+        "description": "A contestant whose extension would let it submit after hidden results\nwere shown asks with `confirmation_required` and `hiding`, as an\nextension does; `confirm` approves it.",
+        "operationId": "approveContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -12879,7 +12922,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -12896,24 +12939,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Approve a pending entrant",
+        "summary": "Approve a pending contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/extension": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/extension": {
       "put": {
         "description": "On the named tasks, or on every task when none are named, in place of\nany extension it had; zero takes it away. An extension allowing\nsubmissions after hidden results were shown asks with\n`confirmation_required` and `hiding`; `confirm` saves it.",
-        "operationId": "extendEntrant",
+        "operationId": "extendContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -12951,7 +12994,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -12968,24 +13011,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Give an entrant more time on the contest's tasks",
+        "summary": "Give a contestant more time on the contest's tasks",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/members/{user_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/members/{user_id}": {
       "delete": {
-        "description": "Null when that leaves the entrant with nobody and no submissions,\nwhich goes too. The last member of an entrant that has submitted is\nrefused with `entrant_has_submissions`: remove the entrant instead.",
-        "operationId": "removeEntrantMember",
+        "description": "Null when that leaves the contestant with nobody and no submissions,\nwhich goes too. The last member of a contestant that has submitted is\nrefused with `contestant_has_submissions`: remove the contestant instead.",
+        "operationId": "removeContestantMember",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13024,13 +13067,13 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/OrganisedEntrant"
+                      "$ref": "#/components/schemas/OrganisedContestant"
                     },
                     {
                       "type": "null"
                     }
                   ],
-                  "title": "Response Removeentrantmember"
+                  "title": "Response Removecontestantmember"
                 }
               }
             },
@@ -13047,24 +13090,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Take someone out of an entrant",
+        "summary": "Take someone out of a contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/members/{user_id}/move": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/members/{user_id}/move": {
       "post": {
-        "description": "Answers with the entrant they are in now. The last member of an\nentrant that has submitted is refused, since its results would have\nnobody.",
-        "operationId": "moveEntrantMember",
+        "description": "Answers with the contestant they are in now. The last member of a\ncontestant that has submitted is refused, since its results would have\nnobody.",
+        "operationId": "moveContestantMember",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13111,7 +13154,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -13128,23 +13171,23 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Move someone to another entrant of the contest",
+        "summary": "Move someone to another contestant of the contest",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/name": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/name": {
       "put": {
-        "operationId": "renameEntrant",
+        "operationId": "renameContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13182,7 +13225,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -13199,24 +13242,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Rename an entrant",
+        "summary": "Rename a contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/reject": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/reject": {
       "post": {
         "description": "Its members read the reason on their own page.",
-        "operationId": "rejectEntrant",
+        "operationId": "rejectContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13254,7 +13297,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -13271,24 +13314,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Reject a pending entrant with a reason",
+        "summary": "Reject a pending contestant with a reason",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/remove": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/remove": {
       "post": {
         "description": "Its members can no longer write its workspace, and what is in it\nstays.",
-        "operationId": "removeEntrant",
+        "operationId": "removeContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13316,7 +13359,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -13333,24 +13376,24 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Remove an approved entrant",
+        "summary": "Remove an approved contestant",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/reopen": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/reopen": {
       "post": {
         "description": "It takes a place again, so a full contest refuses it with\n`contest_full`, and a member who holds a role at the contest by now with\n`is_organiser`.",
-        "operationId": "reopenEntrant",
+        "operationId": "reopenContestant",
         "parameters": [
           {
             "in": "path",
-            "name": "entrant_id",
+            "name": "contestant_id",
             "required": true,
             "schema": {
               "format": "uuid",
-              "title": "Entrant Id",
+              "title": "Contestant Id",
               "type": "string"
             }
           },
@@ -13378,7 +13421,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OrganisedEntrant"
+                  "$ref": "#/components/schemas/OrganisedContestant"
                 }
               }
             },
@@ -13395,9 +13438,9 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Take a rejection back, leaving the entrant pending",
+        "summary": "Take a rejection back, leaving the contestant pending",
         "tags": [
-          "entrants"
+          "contestants"
         ]
       }
     },
@@ -13531,7 +13574,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Turn an answer into an announcement every entrant reads",
+        "summary": "Turn an answer into an announcement every contestant reads",
         "tags": [
           "questions"
         ]
@@ -15104,7 +15147,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/gradings/{grading}/cancel": {
       "post": {
-        "description": "For when a regrade would only repeat the fault. `cancel_reason` is\nthe sentence its entrant reads, and the grading keeps its `error`. A\ngrading that is not a system error is `wrong_status`, and an earlier\nattempt of a submission graded again `conflict`, since the latest is\nthe one to cancel.",
+        "description": "For when a regrade would only repeat the fault. `cancel_reason` is\nthe sentence its contestant reads, and the grading keeps its `error`. A\ngrading that is not a system error is `wrong_status`, and an earlier\nattempt of a submission graded again `conflict`, since the latest is\nthe one to cancel.",
         "operationId": "cancelGrading",
         "parameters": [
           {
@@ -15545,7 +15588,7 @@
         ]
       },
       "post": {
-        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `entrant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
+        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `contestant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
         "operationId": "createTaskInvite",
         "parameters": [
           {
@@ -15809,7 +15852,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "The marks the caller's entrant holds on the task",
+        "summary": "The marks the caller's contestant holds on the task",
         "tags": [
           "marks"
         ]
@@ -15883,7 +15926,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Take the mark off one of the entrant's submissions to the task",
+        "summary": "Take the mark off one of the contestant's submissions to the task",
         "tags": [
           "marks"
         ]
@@ -15955,7 +15998,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Mark one of the entrant's own submissions to the task",
+        "summary": "Mark one of the contestant's own submissions to the task",
         "tags": [
           "marks"
         ]
@@ -16403,7 +16446,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/queue": {
       "get": {
-        "description": "Each entrant the task has closed for, their extension included, with the\nsubmissions a cell of any leaderboard counted. A caller with a role at\nthe task alone is listed only the cells that read this task alone. An\nentrant with nothing counted is left out.",
+        "description": "Each contestant the task has closed for, their extension included, with\nthe submissions a cell of any leaderboard counted. A caller with a role at\nthe task alone is listed only the cells that read this task alone. A\ncontestant with nothing counted is left out.",
         "operationId": "readGradingQueue",
         "parameters": [
           {
@@ -16440,7 +16483,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/QueuedEntrant"
+                    "$ref": "#/components/schemas/QueuedContestant"
                   },
                   "title": "Response Readgradingqueue",
                   "type": "array"
@@ -16460,7 +16503,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "The task's grading queue: each entrant it closed for, with their counted submissions",
+        "summary": "The task's grading queue: each contestant it closed for, with their counted submissions",
         "tags": [
           "gradings"
         ]
@@ -16468,7 +16511,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}": {
       "get": {
-        "description": "An entrant with no submission of that number is `not_found`.",
+        "description": "A contestant with no submission of that number is `not_found`.",
         "operationId": "getOrganisedSubmission",
         "parameters": [
           {
@@ -16512,14 +16555,14 @@
             }
           },
           {
-            "description": "The entrant whose submission it is",
+            "description": "The contestant whose submission it is",
             "in": "query",
-            "name": "entrant",
+            "name": "contestant",
             "required": true,
             "schema": {
-              "description": "The entrant whose submission it is",
+              "description": "The contestant whose submission it is",
               "format": "uuid",
-              "title": "Entrant",
+              "title": "Contestant",
               "type": "string"
             }
           }
@@ -16546,7 +16589,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "An entrant's submission scored, with everything they are not shown yet",
+        "summary": "A contestant's submission scored, with everything they are not shown yet",
         "tags": [
           "gradings"
         ]
@@ -16598,14 +16641,14 @@
             }
           },
           {
-            "description": "The entrant whose submission it is",
+            "description": "The contestant whose submission it is",
             "in": "query",
-            "name": "entrant",
+            "name": "contestant",
             "required": true,
             "schema": {
-              "description": "The entrant whose submission it is",
+              "description": "The contestant whose submission it is",
               "format": "uuid",
-              "title": "Entrant",
+              "title": "Contestant",
               "type": "string"
             }
           }
@@ -16642,7 +16685,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "Enter a mark for one of an entrant's submission's entered values",
+        "summary": "Enter a mark for one of a contestant's submission's entered values",
         "tags": [
           "gradings"
         ]
@@ -16650,7 +16693,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}/files": {
       "get": {
-        "description": "Each file by its path in the submission and its address at the\ndownload door. An entrant with no such submission is `not_found`.",
+        "description": "Each file by its path in the submission and its address at the\ndownload door. A contestant with no such submission is `not_found`.",
         "operationId": "listOrganisedSubmissionFiles",
         "parameters": [
           {
@@ -16694,14 +16737,14 @@
             }
           },
           {
-            "description": "The entrant whose submission it is",
+            "description": "The contestant whose submission it is",
             "in": "query",
-            "name": "entrant",
+            "name": "contestant",
             "required": true,
             "schema": {
-              "description": "The entrant whose submission it is",
+              "description": "The contestant whose submission it is",
               "format": "uuid",
-              "title": "Entrant",
+              "title": "Contestant",
               "type": "string"
             }
           }
@@ -16728,7 +16771,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "What one submission of an entrant was made with",
+        "summary": "What one submission of a contestant was made with",
         "tags": [
           "gradings"
         ]
@@ -16804,14 +16847,14 @@
             }
           },
           {
-            "description": "The entrant whose submission it is",
+            "description": "The contestant whose submission it is",
             "in": "query",
-            "name": "entrant",
+            "name": "contestant",
             "required": true,
             "schema": {
-              "description": "The entrant whose submission it is",
+              "description": "The contestant whose submission it is",
               "format": "uuid",
-              "title": "Entrant",
+              "title": "Contestant",
               "type": "string"
             }
           }
@@ -16838,7 +16881,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "A text an entrant's submission names, as organisers read it",
+        "summary": "A text a contestant's submission names, as organisers read it",
         "tags": [
           "gradings"
         ]
@@ -17484,66 +17527,6 @@
         ]
       }
     },
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/release": {
-      "get": {
-        "operationId": "getTaskRelease",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "org",
-            "required": true,
-            "schema": {
-              "title": "Org",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "contest",
-            "required": true,
-            "schema": {
-              "title": "Contest",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "task",
-            "required": true,
-            "schema": {
-              "title": "Task",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TaskRelease"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "An error, as an RFC 9457 problem document. `code` names it."
-          }
-        },
-        "summary": "Whether the caller sees the task and may submit to it now",
-        "tags": [
-          "tasks"
-        ]
-      }
-    },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/request": {
       "get": {
         "description": "Read back from `task.yaml` and `grade.yml`.",
@@ -17689,7 +17672,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/results/hide": {
       "post": {
-        "description": "From now on the task works as if it had never been released. Without\n`confirm`, nothing changes and the answer is `confirmation_required`\nwith `action` `hide_again`, since entrants may already have seen the\nresults. A task not released answers as it stands.",
+        "description": "From now on the task works as if it had never been released. Without\n`confirm`, nothing changes and the answer is `confirmation_required`\nwith `action` `hide_again`, since contestants may already have seen the\nresults. A task not released answers as it stands.",
         "operationId": "hideTaskResults",
         "parameters": [
           {
@@ -18264,7 +18247,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "What a draft show would hide of what entrants are shown now",
+        "summary": "What a draft show would hide of what contestants are shown now",
         "tags": [
           "tasks"
         ]
@@ -18272,7 +18255,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/show-preview": {
       "post": {
-        "description": "Read at the moment picked as its entrant would read it then. Nothing\nneeds publishing and nothing is saved.",
+        "description": "Read at the moment picked as its contestant would read it then. Nothing\nneeds publishing and nothing is saved.",
         "operationId": "previewTaskShow",
         "parameters": [
           {
@@ -18335,7 +18318,7 @@
             "description": "An error, as an RFC 9457 problem document. `code` names it."
           }
         },
-        "summary": "What an entrant would be shown of a made-up submission under a draft show",
+        "summary": "What a contestant would be shown of a made-up submission under a draft show",
         "tags": [
           "tasks"
         ]
@@ -19149,7 +19132,7 @@
     },
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/workflow-form": {
       "get": {
-        "description": "As the task is saved now, a draft included. A workflow declares no\ndefaults; an entrant input's `default` is the task's own. A request\nthat names no workflow or one that cannot be read answers with\n`problem` and no inputs, so the form can mend it.",
+        "description": "As the task is saved now, a draft included. A workflow declares no\ndefaults; a contestant input's `default` is the task's own. A request\nthat names no workflow or one that cannot be read answers with\n`problem` and no inputs, so the form can mend it.",
         "operationId": "getTaskWorkflowForm",
         "parameters": [
           {
@@ -19322,7 +19305,7 @@
         ]
       },
       "post": {
-        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `entrant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
+        "description": "By username or by email address, to an organiser role here, or to\na place at a contest, on their own or straight into the `contestant`\nnamed, while its ways include `invite` (`no_invite_way`). The mail\ngoes out after the answer.",
         "operationId": "createOrgInvite",
         "parameters": [
           {
@@ -20380,7 +20363,7 @@
     },
     "/api/v1/workflows/check": {
       "post": {
-        "description": "Every problem a version of the request would be refused for, and the\npipes its links make. Nothing is written. Given `owner` and `name`, a\ndraft that would hold that workflow is refused.",
+        "description": "Every problem a version of the request would be refused for, or what\nit most likely does by mistake when there is none, and the pipes its\nlinks make. Nothing is written. Given `owner` and `name`, a draft that\nwould hold that workflow is refused.",
         "operationId": "checkWorkflow",
         "requestBody": {
           "content": {

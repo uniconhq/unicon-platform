@@ -15,7 +15,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 CONTEST_OR_TASK_MAX = 24
 OTHER_MAX = 40
 
-ENTRANT_PREFIX = "entrant."
+CONTESTANT_PREFIX = "contestant"
 
 
 def validate_name(value: str, *, max_length: int = OTHER_MAX) -> str:
@@ -51,30 +51,30 @@ def is_username(value: str) -> bool:
 
 
 @dataclass(frozen=True, slots=True)
-class EntrantOwner:
-    """A workspace owned by an entrant, named `entrant.` and the id's 32 hex
-    digits, without the hyphens, so the longest name a workspace's
-    repository takes stays within the git host's limit. Never by a person's
-    username, which they can change at the git host and someone else can then
-    take, nor by a name an entrant can change.
+class ContestantOwner:
+    """A workspace owned by a contestant, named `contestant` and the id's 32 hex
+    digits, with no dot or hyphen between them, so the longest name a
+    workspace's repository takes stays within the git host's limit. Never by
+    a person's username, which they can change at the git host and someone
+    else can then take, nor by a name a contestant can change.
     """
 
-    entrant_id: uuid.UUID
+    contestant_id: uuid.UUID
 
     @property
     def segment(self) -> str:
-        return f"{ENTRANT_PREFIX}{self.entrant_id.hex}"
+        return f"{CONTESTANT_PREFIX}{self.contestant_id.hex}"
 
 
-WorkspaceOwner = EntrantOwner
+WorkspaceOwner = ContestantOwner
 
-ENTRANT_ID = re.compile(r"[0-9a-f]{32}")
+CONTESTANT_ID = re.compile(r"[0-9a-f]{32}")
 
 
-def entrant_owner(segment: str) -> EntrantOwner | None:
-    digits = segment.removeprefix(ENTRANT_PREFIX)
-    if segment.startswith(ENTRANT_PREFIX) and ENTRANT_ID.fullmatch(digits):
-        return EntrantOwner(uuid.UUID(hex=digits))
+def contestant_owner(segment: str) -> ContestantOwner | None:
+    digits = segment.removeprefix(CONTESTANT_PREFIX)
+    if segment.startswith(CONTESTANT_PREFIX) and CONTESTANT_ID.fullmatch(digits):
+        return ContestantOwner(uuid.UUID(hex=digits))
     return None
 
 

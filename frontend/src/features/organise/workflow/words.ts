@@ -151,7 +151,7 @@ function limitParts(limits: Record<string, number>): string[] {
 /**
  * Where a port a limit grows from takes its value: "the Time limit input"
  * for a workflow input, named by its title; "what its time_limit is given"
- * otherwise. Whether the task or the entrant fills the input is the task's
+ * otherwise. Whether the task or the contestant fills the input is the task's
  * to say, so the workflow's words name only the input.
  */
 function sourceWords(
@@ -170,7 +170,7 @@ function sourceWords(
 
 /**
  * What a step's container gets each time it runs, in plain words; null when
- * the primitive gives no limits. A step runs the entrant's program when
+ * the primitive gives no limits. A step runs the contestant's program when
  * its primitive runs what arrives at a port (`runs`) and raises its limits
  * from what it is given (`limits_from`), as Run program does to fit the
  * Time limit input: the program then runs inside it within those. Compile
@@ -208,7 +208,7 @@ export function limitsWords(
   return {
     gets,
     whose: runsProgram
-      ? `The entrant’s program runs inside it, within ${listed(sources)}.`
-      : 'These are the step’s own limits, not the entrant’s program’s.',
+      ? `The contestant’s program runs inside it, within ${listed(sources)}.`
+      : 'These are the step’s own limits, not the contestant’s program’s.',
   };
 }

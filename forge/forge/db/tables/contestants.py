@@ -1,6 +1,6 @@
-"""Entrants and their members, one contest at a time. An entrant has no
+"""Contestants and their members, one contest at a time. A contestant has no
 object at the git host, since its workspace is named by its id
-(`EntrantOwner`) and who may reach it is each member's own access, given
+(`ContestantOwner`) and who may reach it is each member's own access, given
 and taken away as the membership changes. A registration before approval has
 nothing at the git host either, which is why the rows exist.
 """
@@ -14,8 +14,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from forge.db.base import Base, Timestamped
+from forge.domain.contestants import MemberStatus
 from forge.domain.definitions import Approval
-from forge.domain.entrants import MemberStatus
 from forge.domain.ids import ContestId, new_id
 from forge.domain.registration import Status, WayKind
 
@@ -25,14 +25,14 @@ WAY_KINDS = tuple(kind.value for kind in WayKind)
 APPROVALS = tuple(approval.value for approval in Approval)
 
 
-class Entrant(Base, Timestamped):
-    __tablename__ = "entrants"
+class Contestant(Base, Timestamped):
+    __tablename__ = "contestants"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
     contest_id: Mapped[ContestId]
     name: Mapped[str | None]
-    """None for an entrant of one in a contest whose entrants are one person
-    each, shown under its member's username."""
+    """None for a contestant of one in a contest whose contestants are one
+    person each, shown under its member's username."""
     status: Mapped[Status]
     registered_at: Mapped[datetime]
     registered_by_user_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -47,9 +47,9 @@ class Entrant(Base, Timestamped):
 
     __table_args__ = (
         CheckConstraint(f"status in {STATUSES}", name="status"),
-        Index("ix_entrants_contest_id_status", "contest_id", "status"),
+        Index("ix_contestants_contest_id_status", "contest_id", "status"),
         Index(
-            "ix_entrants_contest_id_name",
+            "ix_contestants_contest_id_name",
             "contest_id",
             text("lower(name)"),
             unique=True,
@@ -58,13 +58,14 @@ class Entrant(Base, Timestamped):
     )
 
 
-class EntrantMember(Base, Timestamped):
-    __tablename__ = "entrant_members"
+class ContestantMember(Base, Timestamped):
+    __tablename__ = "contestant_members"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=new_id)
-    entrant_id: Mapped[uuid.UUID]
-    """The entrant, which may be gone: a deleted entrant's members keep their
-    rows, `left`, so each person's uploads afterwards are told from its."""
+    contestant_id: Mapped[uuid.UUID]
+    """The contestant, which may be gone: a deleted contestant's members keep
+    their rows, `left`, so each person's uploads afterwards are told from
+    its."""
     contest_id: Mapped[ContestId]
     user_id: Mapped[int] = mapped_column(BigInteger)
     """Who, kept once their account is gone."""
@@ -86,12 +87,12 @@ class EntrantMember(Base, Timestamped):
         CheckConstraint(f"way_kind in {WAY_KINDS}", name="way_kind"),
         CheckConstraint(f"approval in {APPROVALS}", name="approval"),
         Index(
-            "ix_entrant_members_one_entrant",
+            "ix_contestant_members_one_contestant",
             "contest_id",
             "user_id",
             unique=True,
             postgresql_where=text("status = 'member'"),
         ),
-        Index("ix_entrant_members_contest_id_user_id", "contest_id", "user_id"),
-        Index("ix_entrant_members_entrant_id", "entrant_id"),
+        Index("ix_contestant_members_contest_id_user_id", "contest_id", "user_id"),
+        Index("ix_contestant_members_contestant_id", "contestant_id"),
     )

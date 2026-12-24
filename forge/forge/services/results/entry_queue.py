@@ -17,7 +17,7 @@ from forge.domain.roles import Role, contest_id_of, contest_scope, holds, task_s
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view, timelines
+from forge.services.publications import contestant_view, timelines
 from forge.services.results import leaderboards
 from forge.services.results.entries import entered_bounds, entered_for
 
@@ -35,7 +35,7 @@ class QueuedMark:
 
 @dataclass(frozen=True, slots=True)
 class Queued:
-    """A submission an entrant's cells counted, with each `entered` value's mark."""
+    """A submission a contestant's cells counted, with each `entered` value's mark."""
 
     number: int
     counted_by: tuple[tuple[str, str], ...]
@@ -43,8 +43,8 @@ class Queued:
 
 
 @dataclass(frozen=True, slots=True)
-class QueuedEntrant:
-    """One entrant in the grading queue, their submissions oldest first."""
+class QueuedContestant:
+    """One contestant in the grading queue, their submissions oldest first."""
 
     owner: WorkspaceOwner
     name: str
@@ -53,19 +53,19 @@ class QueuedEntrant:
 
 
 @action
-async def queue(ctx: Context, organiser: Organiser, task: TaskId) -> tuple[QueuedEntrant, ...]:
-    """Each entrant the task has closed for, with the submissions a cell of any
-    leaderboard counted, as organisers read them. A caller with no role at the
-    contest is listed only the cells reading this task alone, since which
+async def queue(ctx: Context, organiser: Organiser, task: TaskId) -> tuple[QueuedContestant, ...]:
+    """Each contestant the task has closed for, with the submissions a cell of
+    any leaderboard counted, as organisers read them. A caller with no role at
+    the contest is listed only the cells reading this task alone, since which
     submission a cell reading another task counted can tell of that task's
     values.
     """
     require(organiser, task_scope(task), Role.OBSERVER)
     contest = contest_id_of(task_scope(task))
-    settings = await entrant_view.contest(ctx, contest)
-    current = await entrant_view.task(ctx, task, settings)
+    settings = await contestant_view.contest(ctx, contest)
+    current = await contestant_view.task(ctx, task, settings)
     if current is None:
-        raise NotFound(entrant_view.NO_SUCH_TASK)
+        raise NotFound(contestant_view.NO_SUCH_TASK)
     entry = current.entry
     found = await leaderboards.read(ctx, contest, settings, list(settings.leaderboards), ORGANISER)
     cells = None
@@ -102,7 +102,7 @@ async def queue(ctx: Context, organiser: Organiser, task: TaskId) -> tuple[Queue
         )
 
     return tuple(
-        QueuedEntrant(
+        QueuedContestant(
             owner,
             names.get(owner, ""),
             closed[owner],

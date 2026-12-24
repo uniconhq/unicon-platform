@@ -12,7 +12,7 @@ from forge.services.grading.attempts import next_attempt, queue_score, stop
 from forge.services.grading.records import Rejudged
 from forge.services.grading.rows import cancelled_by_manager, submissions_of, unfinished
 from forge.services.grading.submission_limit import task_limit, without_room
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -73,7 +73,7 @@ async def regrade(
     first; one against `publication` is left to finish. A submission a manager
     cancelled is left as it is.
 
-    A submission with no result is graded again only while its entrant has
+    A submission with no result is graded again only while its contestant has
     room under `limit`: a delayed one with no room gets an attempt ended
     `over_limit` at once. Each new attempt runs every step again. With
     `scores`, a latest attempt that is `done` is scored again instead.
@@ -82,7 +82,7 @@ async def regrade(
     may be thousands; they start a few at a time after it.
     """
     submissions = await submissions_of(ctx, Submission.task_id == task, lock=True, results=False)
-    released = await entrant_view.results_released(ctx, task)
+    released = await contestant_view.results_released(ctx, task)
     regraded = _regraded(submissions)
     refused = without_room(submissions, {row.submission_id for row in regraded}, limit)
     made: list[Grading] = []

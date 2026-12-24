@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inputField, languageField } from '@/test/entrant';
+import { inputField, languageField } from '@/test/contestant';
 import {
   checkDraft,
   emptyDraft,

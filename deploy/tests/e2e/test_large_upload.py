@@ -1,4 +1,4 @@
-"""An entrant's file past 16 MiB, the most any other request to the proxy may
+"""A contestant's file past 16 MiB, the most any other request to the proxy may
 carry, sent through the upload door on the running compose stack and graded.
 
 The proxy puts it through to Forgejo's large-file store, and the
@@ -38,7 +38,7 @@ PROGRAM = (
 TASK = """\
 name: Sum
 inputs:
-  code: {entrant: {label: Your solution, max_size: 32MB}}
+  code: {contestant: {label: Your solution, max_size: 32MB}}
   language: python
   time_limit: 5
   memory_limit: 256
@@ -62,14 +62,14 @@ FILES = {
 }
 
 
-def test_an_entrants_file_past_16_mib_goes_through_the_door_and_is_graded(
+def test_a_contestants_file_past_16_mib_goes_through_the_door_and_is_graded(
     browser: Browser,
 ) -> None:
     assert len(PROGRAM) > SERVERS_LIMIT
     suffix = secrets.token_hex(3)
     org = f"big{suffix}"
     organiser = Caller(browser, f"bigorg{suffix}")
-    entrant = Caller(browser, f"bigent{suffix}")
+    contestant = Caller(browser, f"bigent{suffix}")
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/big"
@@ -80,10 +80,10 @@ def test_an_entrants_file_past_16_mib_goes_through_the_door_and_is_graded(
     workflow = publish_classic(organiser, org)
     save_task(organiser, task, f"workflow: {workflow}\n{TASK}", FILES)
     open_once_published(organiser, contest, contest_yaml("Big", "sum", "published"))
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    number = submit(entrant, task, "main.py", PROGRAM)
-    grading = graded(entrant, task, number)
+    number = submit(contestant, task, "main.py", PROGRAM)
+    grading = graded(contestant, task, number)
 
     assert grading["status"] == "graded", grading
     (run,) = grading["runs"]

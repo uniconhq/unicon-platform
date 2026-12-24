@@ -269,8 +269,8 @@ export interface paths {
         /**
          * Accept an invite and take what it grants
          * @description A role is granted; a place in a contest registers the caller, puts
-         *     them in the entrant it names, or finds them in the one they are in
-         *     already, and the answer says which and where the entrant stands. Joining
+         *     them in the contestant it names, or finds them in the one they are in
+         *     already, and the answer says which and where the contestant stands. Joining
          *     by a member's invite may ask for the contest's `code`.
          */
         post: operations["acceptMyInvite"];
@@ -530,7 +530,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants": {
         parameters: {
             query?: never;
             header?: never;
@@ -540,18 +540,18 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Register a new entrant with the caller as its first member
+         * Register a new contestant with the caller as its first member
          * @description Pending until an organiser decides it, or approved at once when it is
          *     complete and the caller came in by a way that approves straight away.
          */
-        post: operations["registerEntrant"];
+        post: operations["registerContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine": {
         parameters: {
             query?: never;
             header?: never;
@@ -560,7 +560,7 @@ export interface paths {
         };
         /**
          * The caller's registration panel for the contest
-         * @description The entrant is null when they are in none.
+         * @description The contestant is null when they are in none.
          */
         get: operations["getMyEntry"];
         put?: never;
@@ -571,7 +571,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites": {
         parameters: {
             query?: never;
             header?: never;
@@ -581,17 +581,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask someone into the caller's entrant
+         * Ask someone into the caller's contestant
          * @description The members and the invites waiting count against the contest's most.
          */
-        post: operations["inviteIntoMyEntrant"];
+        post: operations["inviteIntoMyContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/invites/{invite_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/invites/{invite_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -601,14 +601,14 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Take back an invite into the caller's entrant */
-        delete: operations["withdrawMyEntrantsInvite"];
+        /** Take back an invite into the caller's contestant */
+        delete: operations["withdrawMyContestantsInvite"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/leave": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/leave": {
         parameters: {
             query?: never;
             header?: never;
@@ -618,18 +618,18 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Leave the caller's entrant
+         * Leave the caller's contestant
          * @description Before its roster locks. Access to its workspace goes; what it made
          *     stays its own, and one left with nobody and no submissions goes.
          */
-        post: operations["leaveMyEntrant"];
+        post: operations["leaveMyContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/entrants/mine/name": {
+    "/api/v1/orgs/{org}/contests/{contest}/contestants/mine/name": {
         parameters: {
             query?: never;
             header?: never;
@@ -637,8 +637,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Rename the caller's entrant */
-        put: operations["renameMyEntrant"];
+        /** Rename the caller's contestant */
+        put: operations["renameMyContestant"];
         post?: never;
         delete?: never;
         options?: never;
@@ -733,7 +733,7 @@ export interface paths {
          * @description Of the contest's tasks the caller observes. Every attempt is a row of
          *     its own, so a submission graded again shows more than once unless
          *     `latest` is set; `status=system_error&latest=true` gives the failed
-         *     gradings the queue's `failed` counts. A task, username or entrant the
+         *     gradings the queue's `failed` counts. A task, username or contestant the
          *     contest does not have gives no rows.
          *
          *     With `regrade`, it lists that regrade's gradings, one per submission,
@@ -867,7 +867,7 @@ export interface paths {
         /**
          * Invite someone to the contest
          * @description By username or by email address, to an organiser role here, or to
-         *     a place at a contest, on their own or straight into the `entrant`
+         *     a place at a contest, on their own or straight into the `contestant`
          *     named, while its ways include `invite` (`no_invite_way`). The mail
          *     goes out after the answer.
          */
@@ -952,7 +952,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants": {
         parameters: {
             query?: never;
             header?: never;
@@ -960,10 +960,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every entrant of the contest
+         * Every contestant of the contest
          * @description The earliest registered first.
          */
-        get: operations["listEntrants"];
+        get: operations["listContestants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -972,7 +972,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -983,16 +983,16 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete an entrant that has submitted nothing
+         * Delete a contestant that has submitted nothing
          * @description The invites into it are withdrawn.
          */
-        delete: operations["deleteEntrant"];
+        delete: operations["deleteContestant"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/approve": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/approve": {
         parameters: {
             query?: never;
             header?: never;
@@ -1002,19 +1002,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Approve a pending entrant
-         * @description An entrant whose extension would let it submit after hidden results
+         * Approve a pending contestant
+         * @description A contestant whose extension would let it submit after hidden results
          *     were shown asks with `confirmation_required` and `hiding`, as an
          *     extension does; `confirm` approves it.
          */
-        post: operations["approveEntrant"];
+        post: operations["approveContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/extension": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/extension": {
         parameters: {
             query?: never;
             header?: never;
@@ -1023,13 +1023,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Give an entrant more time on the contest's tasks
+         * Give a contestant more time on the contest's tasks
          * @description On the named tasks, or on every task when none are named, in place of
          *     any extension it had; zero takes it away. An extension allowing
          *     submissions after hidden results were shown asks with
          *     `confirmation_required` and `hiding`; `confirm` saves it.
          */
-        put: operations["extendEntrant"];
+        put: operations["extendContestant"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1037,7 +1037,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/members/{user_id}": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/members/{user_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1048,18 +1048,18 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Take someone out of an entrant
-         * @description Null when that leaves the entrant with nobody and no submissions,
-         *     which goes too. The last member of an entrant that has submitted is
-         *     refused with `entrant_has_submissions`: remove the entrant instead.
+         * Take someone out of a contestant
+         * @description Null when that leaves the contestant with nobody and no submissions,
+         *     which goes too. The last member of a contestant that has submitted is
+         *     refused with `contestant_has_submissions`: remove the contestant instead.
          */
-        delete: operations["removeEntrantMember"];
+        delete: operations["removeContestantMember"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/members/{user_id}/move": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/members/{user_id}/move": {
         parameters: {
             query?: never;
             header?: never;
@@ -1069,19 +1069,19 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Move someone to another entrant of the contest
-         * @description Answers with the entrant they are in now. The last member of an
-         *     entrant that has submitted is refused, since its results would have
+         * Move someone to another contestant of the contest
+         * @description Answers with the contestant they are in now. The last member of a
+         *     contestant that has submitted is refused, since its results would have
          *     nobody.
          */
-        post: operations["moveEntrantMember"];
+        post: operations["moveContestantMember"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/name": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/name": {
         parameters: {
             query?: never;
             header?: never;
@@ -1089,8 +1089,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Rename an entrant */
-        put: operations["renameEntrant"];
+        /** Rename a contestant */
+        put: operations["renameContestant"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1098,7 +1098,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/reject": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/reject": {
         parameters: {
             query?: never;
             header?: never;
@@ -1108,17 +1108,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Reject a pending entrant with a reason
+         * Reject a pending contestant with a reason
          * @description Its members read the reason on their own page.
          */
-        post: operations["rejectEntrant"];
+        post: operations["rejectContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/remove": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/remove": {
         parameters: {
             query?: never;
             header?: never;
@@ -1128,18 +1128,18 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Remove an approved entrant
+         * Remove an approved contestant
          * @description Its members can no longer write its workspace, and what is in it
          *     stays.
          */
-        post: operations["removeEntrant"];
+        post: operations["removeContestant"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/organise/entrants/{entrant_id}/reopen": {
+    "/api/v1/orgs/{org}/contests/{contest}/organise/contestants/{contestant_id}/reopen": {
         parameters: {
             query?: never;
             header?: never;
@@ -1149,12 +1149,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Take a rejection back, leaving the entrant pending
+         * Take a rejection back, leaving the contestant pending
          * @description It takes a place again, so a full contest refuses it with
          *     `contest_full`, and a member who holds a role at the contest by now with
          *     `is_organiser`.
          */
-        post: operations["reopenEntrant"];
+        post: operations["reopenContestant"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1191,7 +1191,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Turn an answer into an announcement every entrant reads
+         * Turn an answer into an announcement every contestant reads
          * @description On the task the question names, or, when it names none or that task
          *     is withdrawn, on the contest, pointing at the question, which stays
          *     private. The question is marked answered unless `mark` is false. Sent
@@ -1587,7 +1587,7 @@ export interface paths {
         /**
          * End a submission whose grading is a system error, saying why
          * @description For when a regrade would only repeat the fault. `cancel_reason` is
-         *     the sentence its entrant reads, and the grading keeps its `error`. A
+         *     the sentence its contestant reads, and the grading keeps its `error`. A
          *     grading that is not a system error is `wrong_status`, and an earlier
          *     attempt of a submission graded again `conflict`, since the latest is
          *     the one to cancel.
@@ -1719,7 +1719,7 @@ export interface paths {
         /**
          * Invite someone to the task
          * @description By username or by email address, to an organiser role here, or to
-         *     a place at a contest, on their own or straight into the `entrant`
+         *     a place at a contest, on their own or straight into the `contestant`
          *     named, while its ways include `invite` (`no_invite_way`). The mail
          *     goes out after the answer.
          */
@@ -1774,7 +1774,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The marks the caller's entrant holds on the task */
+        /** The marks the caller's contestant holds on the task */
         get: operations["getMyMarks"];
         put?: never;
         post?: never;
@@ -1793,13 +1793,13 @@ export interface paths {
         };
         get?: never;
         /**
-         * Mark one of the entrant's own submissions to the task
+         * Mark one of the contestant's own submissions to the task
          * @description Marking a submission already marked changes nothing.
          */
         put: operations["markSubmission"];
         post?: never;
         /**
-         * Take the mark off one of the entrant's submissions to the task
+         * Take the mark off one of the contestant's submissions to the task
          * @description Taking off a mark the submission does not have changes nothing.
          */
         delete: operations["unmarkSubmission"];
@@ -1886,11 +1886,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The task's grading queue: each entrant it closed for, with their counted submissions
-         * @description Each entrant the task has closed for, their extension included, with the
-         *     submissions a cell of any leaderboard counted. A caller with a role at
-         *     the task alone is listed only the cells that read this task alone. An
-         *     entrant with nothing counted is left out.
+         * The task's grading queue: each contestant it closed for, with their counted submissions
+         * @description Each contestant the task has closed for, their extension included, with
+         *     the submissions a cell of any leaderboard counted. A caller with a role at
+         *     the task alone is listed only the cells that read this task alone. A
+         *     contestant with nothing counted is left out.
          */
         get: operations["readGradingQueue"];
         put?: never;
@@ -1909,8 +1909,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * An entrant's submission scored, with everything they are not shown yet
-         * @description An entrant with no submission of that number is `not_found`.
+         * A contestant's submission scored, with everything they are not shown yet
+         * @description A contestant with no submission of that number is `not_found`.
          */
         get: operations["getOrganisedSubmission"];
         put?: never;
@@ -1931,7 +1931,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enter a mark for one of an entrant's submission's entered values
+         * Enter a mark for one of a contestant's submission's entered values
          * @description Null or "" clears it. Every mark is kept, the latest counts, and a
          *     regrade never touches one. A value the task's live version gives no
          *     `entered` block, or a mark that is not a plain number within its
@@ -1953,9 +1953,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What one submission of an entrant was made with
+         * What one submission of a contestant was made with
          * @description Each file by its path in the submission and its address at the
-         *     download door. An entrant with no such submission is `not_found`.
+         *     download door. A contestant with no such submission is `not_found`.
          */
         get: operations["listOrganisedSubmissionFiles"];
         put?: never;
@@ -1974,7 +1974,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * A text an entrant's submission names, as organisers read it
+         * A text a contestant's submission names, as organisers read it
          * @description A text the submission's result names. Any other is `not_found`.
          */
         get: operations["readOrganisedSubmissionText"];
@@ -2169,23 +2169,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/release": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether the caller sees the task and may submit to it now */
-        get: operations["getTaskRelease"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/request": {
         parameters: {
             query?: never;
@@ -2241,7 +2224,7 @@ export interface paths {
          * Take a release of a task's results back
          * @description From now on the task works as if it had never been released. Without
          *     `confirm`, nothing changes and the answer is `confirmation_required`
-         *     with `action` `hide_again`, since entrants may already have seen the
+         *     with `action` `hide_again`, since contestants may already have seen the
          *     results. A task not released answers as it stands.
          */
         post: operations["hideTaskResults"];
@@ -2377,7 +2360,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * What a draft show would hide of what entrants are shown now
+         * What a draft show would hide of what contestants are shown now
          * @description The question the save asks before it hides anything. Nothing is
          *     saved.
          */
@@ -2398,8 +2381,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * What an entrant would be shown of a made-up submission under a draft show
-         * @description Read at the moment picked as its entrant would read it then. Nothing
+         * What a contestant would be shown of a made-up submission under a draft show
+         * @description Read at the moment picked as its contestant would read it then. Nothing
          *     needs publishing and nothing is saved.
          */
         post: operations["previewTaskShow"];
@@ -2611,7 +2594,7 @@ export interface paths {
         /**
          * The inputs of the workflow the task names
          * @description As the task is saved now, a draft included. A workflow declares no
-         *     defaults; an entrant input's `default` is the task's own. A request
+         *     defaults; a contestant input's `default` is the task's own. A request
          *     that names no workflow or one that cannot be read answers with
          *     `problem` and no inputs, so the form can mend it.
          */
@@ -2657,7 +2640,7 @@ export interface paths {
         /**
          * Invite someone to the org
          * @description By username or by email address, to an organiser role here, or to
-         *     a place at a contest, on their own or straight into the `entrant`
+         *     a place at a contest, on their own or straight into the `contestant`
          *     named, while its ways include `invite` (`no_invite_way`). The mail
          *     goes out after the answer.
          */
@@ -3289,9 +3272,10 @@ export interface paths {
         put?: never;
         /**
          * Check a request on its own
-         * @description Every problem a version of the request would be refused for, and the
-         *     pipes its links make. Nothing is written. Given `owner` and `name`, a
-         *     draft that would hold that workflow is refused.
+         * @description Every problem a version of the request would be refused for, or what
+         *     it most likely does by mistake when there is none, and the pipes its
+         *     links make. Nothing is written. Given `owner` and `name`, a draft that
+         *     would hold that workflow is refused.
          */
         post: operations["checkWorkflow"];
         delete?: never;
@@ -3359,7 +3343,7 @@ export interface components {
         /**
          * AcceptedInvite
          * @description What accepting an invite did: the invite as it stands now, and, for a
-         *     place in a contest, the entrant the caller is in now, null for a role.
+         *     place in a contest, the contestant the caller is in now, null for a role.
          */
         AcceptedInvite: {
             entered: components["schemas"]["Entered"] | null;
@@ -3367,7 +3351,7 @@ export interface components {
         };
         /**
          * AcceptRequest
-         * @description The code a sign-up asks for, when joining an entrant by a member's
+         * @description The code a sign-up asks for, when joining a contestant by a member's
          *     invite needs one.
          */
         AcceptRequest: {
@@ -3457,7 +3441,8 @@ export interface components {
         };
         /**
          * AnsweredQuestion
-         * @description The asking entrant's `entrant.<id>` and the question's number there.
+         * @description The asking contestant's `contestant<id>` and the question's number
+         *     there.
          */
         AnsweredQuestion: {
             /** Asker */
@@ -3472,7 +3457,7 @@ export interface components {
         Approval: "auto" | "manual";
         /**
          * ApproveRequest
-         * @description Approving an entrant whose extension would let it submit after hidden
+         * @description Approving a contestant whose extension would let it submit after hidden
          *     results were shown. Without `confirm` nothing changes, and the answer is
          *     `confirmation_required` with `hiding`.
          */
@@ -3626,7 +3611,7 @@ export interface components {
         };
         /**
          * CancelRequest
-         * @description Why a manager ends the submission, a sentence its entrant reads.
+         * @description Why a manager ends the submission, a sentence its contestant reads.
          */
         CancelRequest: {
             /** Reason */
@@ -3736,13 +3721,16 @@ export interface components {
         /**
          * Checked
          * @description Every problem a version would be refused for, none when it would be
-         *     made, and the pipes the request's links make.
+         *     made, what such a version most likely does by mistake, and the pipes the
+         *     request's links make.
          */
         Checked: {
             /** Pipes */
             pipes: components["schemas"]["Pipe"][];
             /** Problems */
             problems: components["schemas"]["DefinitionProblem"][];
+            /** Warnings */
+            warnings: components["schemas"]["DefinitionProblem"][];
         };
         /**
          * CheckedFormula
@@ -3813,7 +3801,7 @@ export interface components {
         Closed: "withdrawn" | "not_released" | "archived" | "closed" | "not_approved";
         /**
          * CommentRequest
-         * @description One message under a question: an entrant's follow-up or an
+         * @description One message under a question: a contestant's follow-up or an
          *     organiser's reply. `idempotency_key` is made once for each message, as a
          *     submit's is, so one sent again is posted once.
          */
@@ -3824,12 +3812,65 @@ export interface components {
             idempotency_key: string;
         };
         /**
+         * Contestant
+         * @description A contestant as its members read it, with its members.
+         */
+        Contestant: {
+            /** Complete */
+            complete: boolean;
+            /** Decided At */
+            decided_at: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Extension Tasks */
+            extension_tasks: string[] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invites */
+            invites: components["schemas"]["InvitedIn"][];
+            /** Locked */
+            locked: boolean;
+            /** Members */
+            members: components["schemas"]["Member"][];
+            /** Name */
+            name: string | null;
+            /** Reason */
+            reason: string | null;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            status: components["schemas"]["Status"];
+            /** Submitted */
+            submitted: boolean;
+            /** Time Extension */
+            time_extension: number;
+        };
+        /**
+         * ContestantRef
+         * @description A contestant by its id and the name it is shown under, its own or its
+         *     member's username, empty when Forgejo gives none.
+         */
+        ContestantRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * ContestHome
          * @description A contest's home for the caller. `organises` says the caller holds a
          *     role at the contest, which keeps them from registering; `registration`
-         *     is their registration panel, as `entrants/mine` answers it. `standing`
+         *     is their registration panel, as `contestants/mine` answers it. `standing`
          *     is their own row of each leaderboard they read, empty unless they are in
-         *     an approved entrant.
+         *     an approved contestant.
          */
         ContestHome: {
             /** Description */
@@ -3873,7 +3914,7 @@ export interface components {
         };
         /**
          * ContestSummary
-         * @description A contest the caller sees, with the status of the caller's entrant,
+         * @description A contest the caller sees, with the status of the caller's contestant,
          *     null when they are in none.
          */
         ContestSummary: {
@@ -3991,8 +4032,8 @@ export interface components {
          * DeclaredInput
          * @description One input a workflow declares, as the task form shows it. Who gives
          *     it, and whether it repeats, are the task's, so the form reads each as
-         *     given once by the task until it says. A workflow gives no defaults: an
-         *     entrant input's `default` is the task's, in `task.yaml`.
+         *     given once by the task until it says. A workflow gives no defaults: a
+         *     contestant input's `default` is the task's, in `task.yaml`.
          */
         DeclaredInput: {
             /** Help */
@@ -4085,12 +4126,12 @@ export interface components {
         };
         /**
          * Entered
-         * @description What accepting a place in a contest did: the entrant the caller is in
+         * @description What accepting a place in a contest did: the contestant the caller is in
          *     now, its status, and whether accepting `made` it, `joined` it, or found
          *     them in it `already`.
          */
         Entered: {
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /**
              * How
              * @enum {string}
@@ -4131,59 +4172,6 @@ export interface components {
             seen: string | null;
             /** Value */
             value: string;
-        };
-        /**
-         * Entrant
-         * @description An entrant as its members read it, with its members.
-         */
-        Entrant: {
-            /** Complete */
-            complete: boolean;
-            /** Decided At */
-            decided_at: string | null;
-            /** Display Name */
-            display_name: string;
-            /** Extension Tasks */
-            extension_tasks: string[] | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Invites */
-            invites: components["schemas"]["InvitedIn"][];
-            /** Locked */
-            locked: boolean;
-            /** Members */
-            members: components["schemas"]["Member"][];
-            /** Name */
-            name: string | null;
-            /** Reason */
-            reason: string | null;
-            /**
-             * Registered At
-             * Format: date-time
-             */
-            registered_at: string;
-            status: components["schemas"]["Status"];
-            /** Submitted */
-            submitted: boolean;
-            /** Time Extension */
-            time_extension: number;
-        };
-        /**
-         * EntrantRef
-         * @description An entrant by its id and the name it is shown under, its own or its
-         *     member's username, empty when Forgejo gives none.
-         */
-        EntrantRef: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Name */
-            name: string;
         };
         /**
          * EntryDefaults
@@ -4243,7 +4231,7 @@ export interface components {
          *     `index` in `checks`, from 1; why it failed, a sentence each, at most
          *     20; and by step (`steps`), the outcome of each step done once, and of
          *     each step done per run the outcome it gives once for all its runs
-         *     (`compile_error`, else `finished`). Entrants never read a check.
+         *     (`compile_error`, else `finished`). Contestants never read a check.
          */
         FailedCheck: {
             /** Error */
@@ -4262,6 +4250,21 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+        };
+        /**
+         * FailedProgram
+         * @description A program of the task's or its workflow's that does not compile, which
+         *     refused its save: the step or the value it is for (`name`), the files
+         *     and folders it is compiled from, and what the compiler printed, empty
+         *     when it printed nothing.
+         */
+        FailedProgram: {
+            /** Files */
+            files: string[];
+            /** Log */
+            log: string;
+            /** Name */
+            name: string;
         };
         /**
          * FeedEntry
@@ -4425,16 +4428,16 @@ export interface components {
          *     On a latest attempt that has not finished with a result, still being
          *     graded, a system error or a manager cancelled, `last_good` is the latest
          *     earlier attempt that did, the one its submission counts meanwhile on
-         *     the leaderboards and to its entrant; null on any other, and when no
+         *     the leaderboards and to its contestant; null on any other, and when no
          *     attempt has a result.
          *
          *     An attempt that is `over_limit` was made to grade a delayed submission
-         *     again and ended at once, run by nothing, since its entrant had no room
+         *     again and ended at once, run by nothing, since its contestant had no room
          *     left under the task's most submissions: `limit` is that most, null on
          *     every other status. On a latest attempt of a submission with no result
          *     that reads as `system_error` or `over_limit`, `retry_limit` is the
          *     task's most when a retry now would end over the limit, so the retry's
-         *     confirmation says so before it runs ("Not graded: the entrant has
+         *     confirmation says so before it runs ("Not graded: the contestant has
          *     reached the limit of 10 submissions for this task."); null otherwise,
          *     when a retry would grade it. `regrade` is the regrade of many the
          *     attempt belongs to, null for none; `change`, given only on the feed read
@@ -4509,19 +4512,19 @@ export interface components {
          * GradingStatus
          * @description Where one grading stands. `system_error` is a failure for a reason of
          *     the platform's, never a grade. `over_limit` was made to grade a delayed
-         *     submission again and ended at once, since its entrant had no room left
+         *     submission again and ended at once, since its contestant had no room left
          *     under the task's `submissions.max`.
          * @enum {string}
          */
         GradingStatus: "queued" | "dispatched" | "running" | "done" | "cancelled" | "system_error" | "over_limit";
         /**
          * Grant
-         * @description What an invite gives once accepted. An entrant place registers the
-         *     person or puts them in the entrant it names, and lets them in by the
+         * @description What an invite gives once accepted. A contestant place registers the
+         *     person or puts them in the contestant it names, and lets them in by the
          *     contest's invite way.
          * @enum {string}
          */
-        Grant: "entrant" | "member" | "admin" | "manager" | "observer";
+        Grant: "contestant" | "member" | "admin" | "manager" | "observer";
         /**
          * GrantRequest
          * @description Give the named user `role` at the scope, moving them from any other
@@ -4582,7 +4585,7 @@ export interface components {
         };
         /**
          * InputField
-         * @description One input the entrant gives, with what its form shows: its
+         * @description One input the contestant gives, with what its form shows: its
          *     `label`, the task's, else its key, and `max_size`, the most its files
          *     may total in bytes. A number input's default is served as its exact
          *     digits, as its bounds are.
@@ -4622,13 +4625,13 @@ export interface components {
         };
         /**
          * Invitation
-         * @description One of the caller's own invites into an entrant of the contest, still
+         * @description One of the caller's own invites into a contestant of the contest, still
          *     waiting.
          */
         Invitation: {
             /** By Organiser */
             by_organiser: boolean;
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /**
              * Expires At
              * Format: date-time
@@ -4643,14 +4646,15 @@ export interface components {
         /**
          * Invite
          * @description An invite: the title of the contest it is at or under, null at an org;
-         *     what it grants, a place in a contest (`entrant`), a member's place in
-         *     an entrant (`member`) or an organiser role; and what became of its mail:
+         *     what it grants, a place in a contest (`contestant`), a member's place in
+         *     a contestant (`member`) or an organiser role; and what became of its mail:
          *     `waiting`, `sent`, `failed`, or `off` where the deployment sends no mail.
          *     `may_change` says whether the caller may send it again or withdraw it.
          */
         Invite: {
             /** Contest Title */
             contest_title: string | null;
+            contestant: components["schemas"]["ContestantRef"] | null;
             /**
              * Created At
              * Format: date-time
@@ -4660,7 +4664,6 @@ export interface components {
             decided_at: string | null;
             /** Email */
             email: string | null;
-            entrant: components["schemas"]["EntrantRef"] | null;
             /** Expired */
             expired: boolean;
             /**
@@ -4687,7 +4690,7 @@ export interface components {
         };
         /**
          * InvitedIn
-         * @description An invite into an entrant still waiting.
+         * @description An invite into a contestant still waiting.
          */
         InvitedIn: {
             /** By Organiser */
@@ -4713,22 +4716,22 @@ export interface components {
          * InviteRequest
          * @description Who to invite, by exactly one of `username` and `email`, for how many
          *     days the invite stands, 14 unless given, and, for a place in a contest,
-         *     the `entrant` it puts them straight into, or none to register them on
-         *     their own. A member's place in an entrant is offered by the entrant's
+         *     the `contestant` it puts them straight into, or none to register them on
+         *     their own. A member's place in a contestant is offered by the contestant's
          *     members, never here.
          */
         InviteRequest: {
+            /** Contestant */
+            contestant?: string | null;
             /** Days */
             days?: number | null;
             /** Email */
             email?: string | null;
-            /** Entrant */
-            entrant?: string | null;
             /**
              * Grants
              * @enum {string}
              */
-            grants: "admin" | "manager" | "observer" | "entrant";
+            grants: "admin" | "manager" | "observer" | "contestant";
             /** Username */
             username?: string | null;
         };
@@ -4783,7 +4786,7 @@ export interface components {
         };
         /**
          * LeaderboardAudience
-         * @description Who a leaderboard is for: `organisers`, `entrants` or `everyone`, and which
+         * @description Who a leaderboard is for: `organisers`, `contestants` or `everyone`, and which
          *     `rows` they are given: `all`, `own`, or a number of top rows.
          */
         LeaderboardAudience: {
@@ -4793,7 +4796,7 @@ export interface components {
              * Who
              * @enum {string}
              */
-            who: "organisers" | "entrants" | "everyone";
+            who: "organisers" | "contestants" | "everyone";
         };
         /**
          * LeaderboardCell
@@ -4878,7 +4881,7 @@ export interface components {
         LeaderboardRow: {
             /** Cells */
             cells: components["schemas"]["LeaderboardCell"][];
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /** Frozen */
             frozen: number;
             /** Grading */
@@ -4940,7 +4943,7 @@ export interface components {
         };
         /**
          * Locks
-         * @description When an entrant's roster locks.
+         * @description When a contestant's roster locks.
          * @enum {string}
          */
         Locks: "start" | "first_submission";
@@ -4952,7 +4955,7 @@ export interface components {
         MailStatus: "waiting" | "sent" | "failed" | "off";
         /**
          * Marks
-         * @description The marks the caller's entrant holds on a task, frozen after the entrant's
+         * @description The marks the caller's contestant holds on a task, frozen after the contestant's
          *     close on the task.
          */
         Marks: {
@@ -4992,7 +4995,7 @@ export interface components {
         };
         /**
          * Member
-         * @description Someone in an entrant: `user` is null once their account is gone.
+         * @description Someone in a contestant: `user` is null once their account is gone.
          */
         Member: {
             /**
@@ -5009,7 +5012,7 @@ export interface components {
         };
         /**
          * MemberInviteRequest
-         * @description Who to ask into the caller's entrant, by exactly one of `username` and
+         * @description Who to ask into the caller's contestant, by exactly one of `username` and
          *     `email`.
          */
         MemberInviteRequest: {
@@ -5047,7 +5050,7 @@ export interface components {
         };
         /**
          * MoveRequest
-         * @description The entrant of the same contest to move the member to, by its id.
+         * @description The contestant of the same contest to move the member to, by its id.
          */
         MoveRequest: {
             /**
@@ -5060,10 +5063,10 @@ export interface components {
          * MyEntry
          * @description The caller's registration panel. `asks_code` is true only when a code
          *     would let them in. `may` says whether the caller may rename their
-         *     entrant, invite someone into it, leave it, and move to another by
+         *     contestant, invite someone into it, leave it, and move to another by
          *     accepting its invite: null for each they may, and otherwise the sentence
          *     the change would be refused with before it looks at what it is given.
-         *     `leaving_deletes` says whether their leaving would delete the entrant,
+         *     `leaving_deletes` says whether their leaving would delete the contestant,
          *     nobody being left in it and nothing submitted.
          */
         MyEntry: {
@@ -5071,7 +5074,7 @@ export interface components {
             asks_code: boolean;
             /** Can Register */
             can_register: boolean;
-            entrant: components["schemas"]["Entrant"] | null;
+            contestant: components["schemas"]["Contestant"] | null;
             /** Fewest */
             fewest: number;
             /** Invitations */
@@ -5096,7 +5099,7 @@ export interface components {
         };
         /**
          * NameRequest
-         * @description An entrant's new name.
+         * @description A contestant's new name.
          */
         NameRequest: {
             /** Name */
@@ -5130,8 +5133,8 @@ export interface components {
         /**
          * OnceShown
          * @description What a grading's steps done once reported, and what a step done per
-         *     run gives once for all its runs, the compile log among them; for an
-         *     entrant, only the reports `show` lists under `outputs`, by name.
+         *     run gives once for all its runs, the compile log among them; for a
+         *     contestant, only the reports `show` lists under `outputs`, by name.
          */
         OnceShown: {
             /**
@@ -5187,11 +5190,11 @@ export interface components {
             may: components["schemas"]["OrgMay"];
         };
         /**
-         * OrganisedEntrant
-         * @description An entrant as the contest's organisers read it, its members with
+         * OrganisedContestant
+         * @description A contestant as the contest's organisers read it, its members with
          *     their email.
          */
-        OrganisedEntrant: {
+        OrganisedContestant: {
             /** Complete */
             complete: boolean;
             /** Decided At */
@@ -5246,7 +5249,7 @@ export interface components {
         /**
          * OrganisedResult
          * @description A submission's grading as organisers read it beside the grading
-         *     itself: the payload its entrant reads, with everything filled in as
+         *     itself: the payload its contestant reads, with everything filled in as
          *     once the task has revealed. `status` is the grading's own, as in the
          *     gradings routes.
          */
@@ -5300,7 +5303,7 @@ export interface components {
         };
         /**
          * OrganisedSubmission
-         * @description One submission of an entrant, as organisers read it.
+         * @description One submission of a contestant, as organisers read it.
          */
         OrganisedSubmission: {
             grading: components["schemas"]["OrganisedResult"] | null;
@@ -5641,7 +5644,9 @@ export interface components {
          * Publication
          * @description One publication. Which workflow each of its workflow names was at
          *     Forgejo stays out. Once `check` is `refused`, `failed_checks` lists each
-         *     of the task's checks that did not get what it expects, empty otherwise.
+         *     of the task's checks that did not get what it expects, and
+         *     `failed_programs` each program that does not compile, both empty
+         *     otherwise.
          */
         Publication: {
             /**
@@ -5658,6 +5663,11 @@ export interface components {
              * @default []
              */
             failed_checks: components["schemas"]["FailedCheck"][];
+            /**
+             * Failed Programs
+             * @default []
+             */
+            failed_programs: components["schemas"]["FailedProgram"][];
             /** Grading Changed */
             grading_changed: boolean;
             /** Number */
@@ -5762,7 +5772,7 @@ export interface components {
         };
         /**
          * Question
-         * @description One question. `asker` is its desk, the entrant's `entrant.<id>`;
+         * @description One question. `asker` is its desk, the contestant's `contestant<id>`;
          *     `may_answer` is whether the reader manages its contest.
          */
         Question: {
@@ -5808,17 +5818,17 @@ export interface components {
             title: string;
         };
         /**
-         * QueuedEntrant
-         * @description An entrant in a task's grading queue: when the task closed for them, their
+         * QueuedContestant
+         * @description A contestant in a task's grading queue: when the task closed for them, their
          *     extension included, and the submissions their cells counted, oldest first.
          */
-        QueuedEntrant: {
+        QueuedContestant: {
             /**
              * Closed At
              * Format: date-time
              */
             closed_at: string;
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /** Submissions */
             submissions: components["schemas"]["QueuedSubmission"][];
         };
@@ -5861,7 +5871,7 @@ export interface components {
         };
         /**
          * QueuedSubmission
-         * @description A submission an entrant's cells counted, with each of the task's `entered`
+         * @description A submission a contestant's cells counted, with each of the task's `entered`
          *     values and its mark, in the task's order.
          */
         QueuedSubmission: {
@@ -5905,8 +5915,8 @@ export interface components {
         };
         /**
          * RegisterRequest
-         * @description The new entrant's name, needed when the contest's entrants may be more
-         *     than one person and refused when they are one each, and the code a
+         * @description The new contestant's name, needed when the contest's contestants may be
+         *     more than one person and refused when they are one each, and the code a
          *     sign-up asks for, when the caller is asked for one.
          */
         RegisterRequest: {
@@ -5935,7 +5945,7 @@ export interface components {
          *     `regraded`, graded with an earlier result; `new`, graded with no earlier
          *     result; `running`, still being graded; `failed`, no result yet, its
          *     latest attempt a system error or cancelled; `over_limit`, not graded,
-         *     its entrant at the task's most submissions.
+         *     its contestant at the task's most submissions.
          */
         RegradeChange: {
             change: components["schemas"]["ChangeKind"];
@@ -6005,7 +6015,7 @@ export interface components {
         };
         /**
          * RejectRequest
-         * @description Why, in words the entrant's members read on their own page.
+         * @description Why, in words the contestant's members read on their own page.
          */
         RejectRequest: {
             /** Reason */
@@ -6083,29 +6093,29 @@ export interface components {
         };
         /**
          * Result
-         * @description The attempt of a submission's grading that counts, as its entrant
+         * @description The attempt of a submission's grading that counts, as its contestant
          *     sees it: the latest that finished with a result, as the leaderboards
          *     count it, so a regrade under way, a failure or a cancel leaves the
          *     result as it was, and while none has, the latest. Its status is in the
-         *     entrant's words: `delayed` while it has no result and its grading
+         *     contestant's words: `delayed` while it has no result and its grading
          *     failed on the platform's side; organisers read the grading's own status
          *     in the gradings routes. A `delayed` one is tried again once by itself,
          *     and then waits for a manager, who grades it again or ends it: then it is
          *     `cancelled`, with `reason`, the sentence they gave. A delayed one is
-         *     graded again only while its entrant's submissions with a result, those
+         *     graded again only while its contestant's submissions with a result, those
          *     waiting that are not delayed, and the delayed ones made before it are
          *     fewer than the task's most, so the first ones to get a result count,
          *     and otherwise it is `over_limit`, with `limit`, the most it reached.
          *
          *     The moments of `show` are separate, so a release before the deadline
          *     shows `after_release`'s and not `after_deadline`'s. `compiled` is 1, or
-         *     0 when the entrant's code did not compile, while `outputs` lists it,
+         *     0 when the contestant's code did not compile, while `outputs` lists it,
          *     null while its compile is still to run. A task with nothing shown during
          *     the contest is `submitted` until the reveal. A grading whose runs failed
          *     for the platform is `delayed` with the runs it gave, a value reading one
          *     of them `waiting`; before the reveal, one that failed only on runs its
-         *     entrant is not shown is `graded`. `reveal_at` is when the task reveals,
-         *     until then, as what its entrant reads changes then with no grading's
+         *     contestant is not shown is `graded`. `reveal_at` is when the task reveals,
+         *     until then, as what its contestant reads changes then with no grading's
          *     change to say so, so a page open on it reads it again then; null once
          *     it has revealed.
          */
@@ -6155,7 +6165,7 @@ export interface components {
         /**
          * Results
          * @description Where a task's results stand: whether they are released now, showing
-         *     every entrant what the task's `show` lists under `after_release`, and
+         *     every contestant what the task's `show` lists under `after_release`, and
          *     every release and take-back, oldest first.
          */
         Results: {
@@ -6244,7 +6254,7 @@ export interface components {
         RowDiff: {
             /** Cells */
             cells: components["schemas"]["CellDiff"][];
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /** Place After */
             place_after: number | null;
             /** Place Before */
@@ -6288,14 +6298,14 @@ export interface components {
         };
         /**
          * RunShown
-         * @description One run of a grading as its entrant sees it: its place in its group
+         * @description One run of a grading as its contestant sees it: its place in its group
          *     from 1 ("Test 3"), and of its result only the outputs the entry of
          *     `show` names. A run two entries show is shown under each; a run no entry
          *     shows is never shown, even when a value shown reads it.
          *     Organisers read every run, under `all` in the task's order, and every
-         *     output; `id` and `state` are null for an entrant. A run a row holds
+         *     output; `id` and `state` are null for a contestant. A run a row holds
          *     that the task's latest publication no longer has is `dropped`, listed
-         *     to organisers after the rest; never to an entrant.
+         *     to organisers after the rest; never to a contestant.
          */
         RunShown: {
             /**
@@ -6338,12 +6348,12 @@ export interface components {
          * @description One value of a task's scoring as its reader sees it: its `number`,
          *     null when it is missing, waiting or text; its `text`, null when it is a
          *     number, missing or waiting, or an outcome; whether it is `waiting` for
-         *     organisers, which an entrant reads as "being checked", told only once the
+         *     organisers, which a contestant reads as "being checked", told only once the
          *     runs it waits on are shown; and whether it is `self_reported`, reading a
-         *     column the entrant could set. Organisers also read the first moment
+         *     column the contestant could set. Organisers also read the first moment
          *     `show` lists it under, null when never, what it read, and, for a value
-         *     whose program gave no number, why (`error`); each is null for an
-         *     entrant.
+         *     whose program gave no number, why (`error`); each is null for a
+         *     contestant.
          */
         RunValue: {
             /** Error */
@@ -6451,7 +6461,7 @@ export interface components {
         };
         /**
          * SelfReported
-         * @description A value a column reads that reads a column the entrant could set.
+         * @description A value a column reads that reads a column the contestant could set.
          */
         SelfReported: {
             /** Task */
@@ -6543,7 +6553,7 @@ export interface components {
         };
         /**
          * ShowHidden
-         * @description What a draft `show` hides of what entrants are shown now, or shows
+         * @description What a draft `show` hides of what contestants are shown now, or shows
          *     later: values, settings and outputs by name, and each field of a run
          *     hidden of at least one run. Empty while nothing has been shown.
          */
@@ -6621,9 +6631,9 @@ export interface components {
         };
         /**
          * ShowPreview
-         * @description What an entrant would be shown at `moment` of a made-up graded
+         * @description What a contestant would be shown at `moment` of a made-up graded
          *     submission under the draft (`result`). `hidden` counts the runs organisers
-         *     read that the entrant would not be shown, which no entrant is told.
+         *     read that the contestant would not be shown, which no contestant is told.
          */
         ShowPreview: {
             /** Hidden */
@@ -6732,7 +6742,7 @@ export interface components {
          * Status
          * @enum {string}
          */
-        Status: "pending" | "approved" | "rejected" | "withdrawn" | "removed";
+        Status: "pending" | "approved" | "rejected" | "removed";
         /**
          * Submission
          * @description One of the caller's submissions of the task.
@@ -6750,10 +6760,10 @@ export interface components {
         /**
          * SubmissionChange
          * @description One submission a regrade changed: `grading` is its latest attempt of
-         *     the regrade, and `entrant` whose it is, since numbers are each entrant's own.
+         *     the regrade, and `contestant` whose it is, since numbers are each contestant's own.
          */
         SubmissionChange: {
-            entrant: components["schemas"]["EntrantRef"];
+            contestant: components["schemas"]["ContestantRef"];
             /**
              * Grading
              * Format: uuid
@@ -6776,7 +6786,7 @@ export interface components {
         };
         /**
          * SubmissionState
-         * @description Where a submission stands as its entrant is told, in words that
+         * @description Where a submission stands as its contestant is told, in words that
          *     say nothing of the CI's stages. A run task's submission with no run
          *     shown during the contest is `submitted` once graded and until the task
          *     reveals, since `graded` would read as nothing run.
@@ -6840,7 +6850,7 @@ export interface components {
         };
         /**
          * SubmittedInput
-         * @description What an entrant gives for one input. A number is given as the text
+         * @description What a contestant gives for one input. A number is given as the text
          *     of its plain decimal digits, so it is checked and written exactly, never
          *     read into a float on the way.
          */
@@ -6877,12 +6887,12 @@ export interface components {
          */
         Submitter: {
             /**
-             * Entrant
+             * Contestant
              * Format: uuid
              */
-            entrant: string;
-            /** Entrant Name */
-            entrant_name: string | null;
+            contestant: string;
+            /** Contestant Name */
+            contestant_name: string | null;
             /** User Id */
             user_id: number;
             /** Username */
@@ -6957,10 +6967,10 @@ export interface components {
         /**
          * TaskPage
          * @description A task as the caller reads it, with its statement in Markdown.
-         *     `marks`, how many of their entrant's submissions they may mark, is null
+         *     `marks`, how many of their contestant's submissions they may mark, is null
          *     unless the contest's entry for the task gives `marks` or a leaderboard
-         *     reads which of the task's submissions an entrant marks, and their
-         *     entrant is approved. `shown_inputs` are the task's settings its `show`
+         *     reads which of the task's submissions a contestant marks, and their
+         *     contestant is approved. `shown_inputs` are the task's settings its `show`
          *     shows now, by name, a number or text as it is and a file or folder as
          *     `{"file": <path>}` or `{"folder": <path>}`, each fetched by its own
          *     route.
@@ -7074,12 +7084,12 @@ export interface components {
          * TaskStanding
          * @description One task of a contest as its organisers work from it.
          *
-         *     A `withdrawn` task keeps its place and its letter, entrants do not see it
+         *     A `withdrawn` task keeps its place and its letter, contestants do not see it
          *     and no leaderboard counts it, until it is put back. `take_out` is what
          *     taking it out of the contest would do, for the dialog that asks first:
          *     `remove`, while it has no submissions, which deletes it, or `withdraw`,
          *     once it has; null while it is withdrawn, when it can only be put back.
-         *     `marks` is how many of its submissions an entrant may mark, null while
+         *     `marks` is how many of its submissions a contestant may mark, null while
          *     no leaderboard reads the ones marked.
          */
         TaskStanding: {
@@ -7133,8 +7143,8 @@ export interface components {
          * TextRef
          * @description A text a step wrote, read apart and only while the result shows it.
          *     Organisers are told the stored output that holds it and that output's
-         *     name, and read it by them. An entrant is told neither, both null, since
-         *     the output may be another entrant's and its id says when it was made:
+         *     name, and read it by them. A contestant is told neither, both null, since
+         *     the output may be another contestant's and its id says when it was made:
          *     they read it by where it is shown, its run's group and place, or
          *     neither for what is given once, and the text's name.
          */
@@ -7298,7 +7308,7 @@ export interface components {
         };
         /**
          * UploadRequest
-         * @description One file to upload for the task's entrant input `input`: where it
+         * @description One file to upload for the task's contestant input `input`: where it
          *     goes under the input, one name for a file input and a path of names for
          *     a folder input.
          *
@@ -7609,6 +7619,8 @@ export type CheckFormula = components['schemas']['CheckFormula'];
 export type CheckRun = components['schemas']['CheckRun'];
 export type Closed = components['schemas']['Closed'];
 export type CommentRequest = components['schemas']['CommentRequest'];
+export type Contestant = components['schemas']['Contestant'];
+export type ContestantRef = components['schemas']['ContestantRef'];
 export type ContestHome = components['schemas']['ContestHome'];
 export type ContestNames = components['schemas']['ContestNames'];
 export type ContestSummary = components['schemas']['ContestSummary'];
@@ -7630,13 +7642,12 @@ export type EditAnnouncementRequest = components['schemas']['EditAnnouncementReq
 export type Entered = components['schemas']['Entered'];
 export type EnteredMark = components['schemas']['EnteredMark'];
 export type EnterMarkRequest = components['schemas']['EnterMarkRequest'];
-export type Entrant = components['schemas']['Entrant'];
-export type EntrantRef = components['schemas']['EntrantRef'];
 export type EntryDefaults = components['schemas']['EntryDefaults'];
 export type EntryKind = components['schemas']['EntryKind'];
 export type EntryMay = components['schemas']['EntryMay'];
 export type ExtensionRequest = components['schemas']['ExtensionRequest'];
 export type FailedCheck = components['schemas']['FailedCheck'];
+export type FailedProgram = components['schemas']['FailedProgram'];
 export type FeedEntry = components['schemas']['FeedEntry'];
 export type FileChange = components['schemas']['FileChange'];
 export type FileContent = components['schemas']['FileContent'];
@@ -7692,7 +7703,7 @@ export type OnceShown = components['schemas']['OnceShown'];
 export type OpenInviteRequest = components['schemas']['OpenInviteRequest'];
 export type Option = components['schemas']['Option'];
 export type Org = components['schemas']['Org'];
-export type OrganisedEntrant = components['schemas']['OrganisedEntrant'];
+export type OrganisedContestant = components['schemas']['OrganisedContestant'];
 export type OrganisedMember = components['schemas']['OrganisedMember'];
 export type OrganisedResult = components['schemas']['OrganisedResult'];
 export type OrganisedSubmission = components['schemas']['OrganisedSubmission'];
@@ -7722,7 +7733,7 @@ export type Published = components['schemas']['Published'];
 export type PutBack = components['schemas']['PutBack'];
 export type Question = components['schemas']['Question'];
 export type QuestionRequest = components['schemas']['QuestionRequest'];
-export type QueuedEntrant = components['schemas']['QueuedEntrant'];
+export type QueuedContestant = components['schemas']['QueuedContestant'];
 export type QueueDepth = components['schemas']['QueueDepth'];
 export type QueuedMark = components['schemas']['QueuedMark'];
 export type QueuedSubmission = components['schemas']['QueuedSubmission'];
@@ -8781,7 +8792,7 @@ export interface operations {
             };
         };
     };
-    registerEntrant: {
+    registerContestant: {
         parameters: {
             query?: never;
             header?: never;
@@ -8803,7 +8814,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entrant"];
+                    "application/json": components["schemas"]["Contestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -8849,7 +8860,7 @@ export interface operations {
             };
         };
     };
-    inviteIntoMyEntrant: {
+    inviteIntoMyContestant: {
         parameters: {
             query?: never;
             header?: never;
@@ -8885,7 +8896,7 @@ export interface operations {
             };
         };
     };
-    withdrawMyEntrantsInvite: {
+    withdrawMyContestantsInvite: {
         parameters: {
             query?: never;
             header?: never;
@@ -8918,7 +8929,7 @@ export interface operations {
             };
         };
     };
-    leaveMyEntrant: {
+    leaveMyContestant: {
         parameters: {
             query?: never;
             header?: never;
@@ -8948,7 +8959,7 @@ export interface operations {
             };
         };
     };
-    renameMyEntrant: {
+    renameMyContestant: {
         parameters: {
             query?: never;
             header?: never;
@@ -8970,7 +8981,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Entrant"];
+                    "application/json": components["schemas"]["Contestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9169,8 +9180,8 @@ export interface operations {
                 before?: string | null;
                 /** @description With regrade, what it did to the submission */
                 change?: components["schemas"]["ChangeKind"] | null;
-                /** @description One entrant's submissions */
-                entrant?: string | null;
+                /** @description One contestant's submissions */
+                contestant?: string | null;
                 /** @description Only each submission's latest attempt */
                 latest?: boolean;
                 limit?: number;
@@ -9575,7 +9586,7 @@ export interface operations {
             };
         };
     };
-    listEntrants: {
+    listContestants: {
         parameters: {
             query?: never;
             header?: never;
@@ -9593,7 +9604,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"][];
+                    "application/json": components["schemas"]["OrganisedContestant"][];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9607,13 +9618,13 @@ export interface operations {
             };
         };
     };
-    deleteEntrant: {
+    deleteContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9638,13 +9649,13 @@ export interface operations {
             };
         };
     };
-    approveEntrant: {
+    approveContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9661,7 +9672,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9675,13 +9686,13 @@ export interface operations {
             };
         };
     };
-    extendEntrant: {
+    extendContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9698,7 +9709,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9712,13 +9723,13 @@ export interface operations {
             };
         };
     };
-    removeEntrantMember: {
+    removeContestantMember: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
                 user_id: number;
             };
@@ -9732,7 +9743,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"] | null;
+                    "application/json": components["schemas"]["OrganisedContestant"] | null;
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9746,13 +9757,13 @@ export interface operations {
             };
         };
     };
-    moveEntrantMember: {
+    moveContestantMember: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
                 user_id: number;
             };
@@ -9770,7 +9781,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9784,13 +9795,13 @@ export interface operations {
             };
         };
     };
-    renameEntrant: {
+    renameContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9807,7 +9818,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9821,13 +9832,13 @@ export interface operations {
             };
         };
     };
-    rejectEntrant: {
+    rejectContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9844,7 +9855,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9858,13 +9869,13 @@ export interface operations {
             };
         };
     };
-    removeEntrant: {
+    removeContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9877,7 +9888,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -9891,13 +9902,13 @@ export interface operations {
             };
         };
     };
-    reopenEntrant: {
+    reopenContestant: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 contest: string;
-                entrant_id: string;
+                contestant_id: string;
                 org: string;
             };
             cookie?: never;
@@ -9910,7 +9921,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OrganisedEntrant"];
+                    "application/json": components["schemas"]["OrganisedContestant"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -11471,7 +11482,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["QueuedEntrant"][];
+                    "application/json": components["schemas"]["QueuedContestant"][];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */
@@ -11488,8 +11499,8 @@ export interface operations {
     getOrganisedSubmission: {
         parameters: {
             query: {
-                /** @description The entrant whose submission it is */
-                entrant: string;
+                /** @description The contestant whose submission it is */
+                contestant: string;
             };
             header?: never;
             path: {
@@ -11526,8 +11537,8 @@ export interface operations {
     enterMark: {
         parameters: {
             query: {
-                /** @description The entrant whose submission it is */
-                entrant: string;
+                /** @description The contestant whose submission it is */
+                contestant: string;
             };
             header?: never;
             path: {
@@ -11568,8 +11579,8 @@ export interface operations {
     listOrganisedSubmissionFiles: {
         parameters: {
             query: {
-                /** @description The entrant whose submission it is */
-                entrant: string;
+                /** @description The contestant whose submission it is */
+                contestant: string;
             };
             header?: never;
             path: {
@@ -11606,8 +11617,8 @@ export interface operations {
     readOrganisedSubmissionText: {
         parameters: {
             query: {
-                /** @description The entrant whose submission it is */
-                entrant: string;
+                /** @description The contestant whose submission it is */
+                contestant: string;
             };
             header?: never;
             path: {
@@ -11939,39 +11950,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rejudged"];
-                };
-            };
-            /** @description An error, as an RFC 9457 problem document. `code` names it. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getTaskRelease: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                contest: string;
-                org: string;
-                task: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskRelease"];
                 };
             };
             /** @description An error, as an RFC 9457 problem document. `code` names it. */

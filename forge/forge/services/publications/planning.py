@@ -246,10 +246,10 @@ def _with_packages(
     rules: SaveRules | None,
 ) -> PlannedTask | list[Problem]:
     """The plan with the packages `sources.lock` holds for it, if it does."""
-    asked = asked_of(run_plan, definition.environment, task.entrant)
+    asked = asked_of(run_plan, definition.environment, task.contestant)
     locked = matching(sources.lock, asked, cuda_of(run_plan))
     if locked:
-        run_plan = with_environment(run_plan, locked, task.entrant)
+        run_plan = with_environment(run_plan, locked, task.contestant)
     own = _repo(opened.id, opened.at)
     facts = task_facts(
         run_plan,

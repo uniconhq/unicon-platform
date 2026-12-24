@@ -3,7 +3,7 @@ import { Toolchains } from '../../shared/Toolchains';
 import type { ToolchainValues } from '../../shared/toolchain-values';
 import { BuildCard } from '../BuildCard';
 
-/** The task's `environment`, for the entrant's programs. */
+/** The task's `environment`, for the contestant's programs. */
 export function ToolchainsCard({
   toolchains,
   errors,

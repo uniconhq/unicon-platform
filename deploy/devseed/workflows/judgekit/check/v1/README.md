@@ -2,7 +2,7 @@
 
 Judges one output with a checker the task brings. The checker is a
 Python folder with `check.py` at its top. It finds the test's `input`,
-the entrant's `output` folder, what the solution printed being
+the contestant's `output` folder, what the solution printed being
 `output/stdout`, and the task's `answer` under `/data`, and writes in its
 outbox, `/box/out`:
 

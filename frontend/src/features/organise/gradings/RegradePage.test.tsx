@@ -27,7 +27,7 @@ describe('a regrade', () => {
               {
                 grading: 'g1',
                 number: 4,
-                entrant: { id: 'ada', name: 'ada' },
+                contestant: { id: 'ada', name: 'ada' },
                 values: [
                   {
                     name: 'points',
@@ -61,7 +61,7 @@ describe('a regrade', () => {
                 sort: [],
                 rows: [
                   {
-                    entrant: { id: 'ada', name: 'ada' },
+                    contestant: { id: 'ada', name: 'ada' },
                     place_before: 3,
                     place_after: 1,
                     regrading: [],
@@ -134,7 +134,7 @@ describe('a regrade', () => {
               {
                 grading: 'g1',
                 number: 4,
-                entrant: { id: 'ada', name: 'ada' },
+                contestant: { id: 'ada', name: 'ada' },
                 values: [
                   {
                     name: 'points',
@@ -161,7 +161,7 @@ describe('a regrade', () => {
   });
 });
 
-describe('a regrade of two entrants’ submissions', () => {
+describe('a regrade of two contestants’ submissions', () => {
   it('names whose each is, as both may have the same number, and says how many failed', async () => {
     const said = vi.spyOn(console, 'error');
     const values = (after: string) => [
@@ -180,13 +180,13 @@ describe('a regrade of two entrants’ submissions', () => {
       {
         grading: 'g1',
         number: 1,
-        entrant: { id: 'ada', name: 'ada' },
+        contestant: { id: 'ada', name: 'ada' },
         values: values('1'),
       },
       {
         grading: 'g2',
         number: 1,
-        entrant: { id: 'bob', name: 'bob' },
+        contestant: { id: 'bob', name: 'bob' },
         values: values('2'),
       },
     ];

@@ -1,4 +1,4 @@
-"""The organisers' preview of a draft `show`: what an entrant would be shown of a
+"""The organisers' preview of a draft `show`: what a contestant would be shown of a
 made-up graded submission at a moment, and what the draft newly hides.
 """
 
@@ -38,7 +38,7 @@ from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.services.publications.planning import PlannedTask
 from forge.services.results import scores
 from forge.services.submissions.reading import Result, result_of
@@ -49,7 +49,7 @@ log = get_logger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class View:
-    """The moment an organiser's preview reads a grading at, as its entrant would then."""
+    """The moment an organiser's preview reads a grading at, as its contestant would then."""
 
     revealed: bool
     released: bool
@@ -73,7 +73,7 @@ CHECKED_KEPT = timedelta(minutes=1)
 
 @dataclass(frozen=True, slots=True)
 class ShowPreview:
-    """What an entrant would be shown at a moment of a made-up graded
+    """What a contestant would be shown at a moment of a made-up graded
     submission under the draft (`forge.domain.sample`).
     """
 
@@ -99,7 +99,9 @@ async def preview(
         )
     definition, run_task, plan, workflow = await _drafted(ctx, task, show)
     # The runs shown during the contest follow the draft's show.
-    held = entrant_view.held(definition, run_task.showing(definition.scoring.show), plan, workflow)
+    held = contestant_view.held(
+        definition, run_task.showing(definition.scoring.show), plan, workflow
+    )
     log.info("submissions.previewed", task=task, moment=moment, user_id=organiser.user.id)
     scored = scores.sample_scored(definition.scoring, held, plan, run_task.programs)
     result = result_of(
@@ -129,8 +131,8 @@ async def _drafted(
     if not isinstance(checked, PlannedTask):
         raise InvalidDefinition(TASK_FILE, checked)
     definition, run_task, plan = checked.definition, checked.task, checked.plan
-    workflow = await entrant_view.workflow_of(ctx, plan)
-    held = entrant_view.held(definition, run_task, plan, workflow)
+    workflow = await contestant_view.workflow_of(ctx, plan)
+    held = contestant_view.held(definition, run_task, plan, workflow)
     return _with_show(definition, plan, held, show), run_task, plan, workflow
 
 
@@ -165,7 +167,10 @@ async def show_hidden(
 
 
 def _with_show(
-    definition: TaskDefinition, plan: RunPlan, held: entrant_view.RunsHeld, show: Mapping[str, Any]
+    definition: TaskDefinition,
+    plan: RunPlan,
+    held: contestant_view.RunsHeld,
+    show: Mapping[str, Any],
 ) -> TaskDefinition:
     """A workflow output the plan does not report is taken to be a file."""
     try:
@@ -184,7 +189,7 @@ def _with_show(
         values=frozenset(scoring.values),
         groups=frozenset(scoring.groups),
         settings=frozenset(held.settings),
-        entrant=frozenset(plan.entrant),
+        contestant=frozenset(plan.contestant),
         columns=columns,
         outputs={name: name in plan.reports for name in held.outputs},
     )

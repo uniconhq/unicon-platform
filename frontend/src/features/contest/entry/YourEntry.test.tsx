@@ -5,10 +5,10 @@ import { http, HttpResponse } from 'msw';
 import type { ContestHome, MyEntry } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
-import { CONTEST_API, entrant, entry, home } from '@/test/entrant';
+import { CONTEST_API, contestant, entry, home } from '@/test/contestant';
 
 const PAGE = '/contests/acme/spring';
-const MINE = `${CONTEST_API}/entrants/mine`;
+const MINE = `${CONTEST_API}/contestants/mine`;
 
 /** A contest entered in teams of two or three, fixed at its start. */
 const teams = { most: 3, fewest: 2, locks: 'start' } satisfies Partial<MyEntry>;
@@ -18,12 +18,12 @@ const FIXED =
   "Who is in this team is fixed now. Only the contest's organisers can change it.";
 
 /** kenny's team Red with carol in it, approved, until a test says otherwise. */
-const red = entrant({
+const red = contestant({
   name: 'Red',
   display_name: 'Red',
   status: 'approved',
   members: [
-    ...entrant().members,
+    ...contestant().members,
     {
       user_id: 20,
       user: { id: 20, username: 'carol', name: null, avatar_url: null },
@@ -51,7 +51,7 @@ describe('your entry in a contest entered in teams', () => {
     server.use(
       signedIn,
       homeWith(() => entry(teams)),
-      http.post(`${CONTEST_API}/entrants`, async ({ request }) => {
+      http.post(`${CONTEST_API}/contestants`, async ({ request }) => {
         body = await request.json();
         return HttpResponse.json(red, { status: 201 });
       }),
@@ -71,7 +71,7 @@ describe('your entry in a contest entered in teams', () => {
   it('shows the team’s members, how each came in, and the rules plainly', async () => {
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: red })),
+      homeWith(() => entry({ ...teams, contestant: red })),
     );
     renderApp(PAGE);
 
@@ -91,7 +91,7 @@ describe('your entry in a contest entered in teams', () => {
   it('invites by username or email address, and withdraws an invite', async () => {
     const bodies: unknown[] = [];
     const withdrawn: string[] = [];
-    const waiting = entrant({
+    const waiting = contestant({
       ...red,
       invites: [
         {
@@ -106,7 +106,7 @@ describe('your entry in a contest entered in teams', () => {
     });
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, most: 4, entrant: waiting })),
+      homeWith(() => entry({ ...teams, most: 4, contestant: waiting })),
       http.post(`${MINE}/invites`, async ({ request }) => {
         bodies.push(await request.json());
         return HttpResponse.json({}, { status: 201 });
@@ -139,7 +139,7 @@ describe('your entry in a contest entered in teams', () => {
   });
 
   it('says the team is full, counting the invites waiting', async () => {
-    const full = entrant({
+    const full = contestant({
       ...red,
       invites: [
         {
@@ -157,7 +157,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: full,
+          contestant: full,
           may: {
             rename: null,
             invite:
@@ -183,7 +183,7 @@ describe('your entry in a contest entered in teams', () => {
     let left = false;
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: red })),
+      homeWith(() => entry({ ...teams, contestant: red })),
       http.put(`${MINE}/name`, async ({ request }) => {
         sent.push(await request.json());
         return HttpResponse.json(red);
@@ -223,7 +223,7 @@ describe('your entry in a contest entered in teams', () => {
     const sent: unknown[] = [];
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: red })),
+      homeWith(() => entry({ ...teams, contestant: red })),
       http.put(`${MINE}/name`, async ({ request }) => {
         sent.push(await request.json());
         return HttpResponse.json(red);
@@ -276,7 +276,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: { ...red, locked: true },
+          contestant: { ...red, locked: true },
           may: { rename: FIXED, invite: FIXED, leave: FIXED, move: null },
         }),
       ),
@@ -299,7 +299,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: { ...red, locked: true },
+          contestant: { ...red, locked: true },
           may: { rename: FIXED, invite: FIXED, leave: FIXED, move: null },
         }),
       ),
@@ -324,7 +324,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: entrant({ name: 'Red', display_name: 'Red' }),
+          contestant: contestant({ name: 'Red', display_name: 'Red' }),
           leaving_deletes: true,
         }),
       ),
@@ -342,7 +342,7 @@ describe('your entry in a contest entered in teams', () => {
     server.use(
       signedIn,
       homeWith(() =>
-        entry({ ...teams, entrant: entrant({ name: 'Red', complete: false }) }),
+        entry({ ...teams, contestant: contestant({ name: 'Red', complete: false }) }),
       ),
     );
     renderApp(PAGE);
@@ -360,7 +360,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: entrant({ name: 'Red', complete: false, locked: true }),
+          contestant: contestant({ name: 'Red', complete: false, locked: true }),
         }),
       ),
     );
@@ -375,17 +375,17 @@ describe('your entry in a contest entered in teams', () => {
 
   it('joins a team that invited the person, saying it moves them', async () => {
     const accepted: string[] = [];
-    const own = entrant({ name: 'Solo', display_name: 'Solo' });
+    const own = contestant({ name: 'Solo', display_name: 'Solo' });
     server.use(
       signedIn,
       homeWith(() =>
         entry({
           ...teams,
-          entrant: own,
+          contestant: own,
           invitations: [
             {
               invite: 'i-blue',
-              entrant: { id: 'e-blue', name: 'Blue' },
+              contestant: { id: 'e-blue', name: 'Blue' },
               by_organiser: false,
               expires_at: '2026-09-20T09:00:00Z',
             },
@@ -414,7 +414,7 @@ describe('your entry in a contest entered in teams', () => {
       homeWith(() =>
         entry({
           ...teams,
-          entrant: { ...red, submitted: true },
+          contestant: { ...red, submitted: true },
           may: {
             rename: null,
             invite: null,
@@ -424,7 +424,7 @@ describe('your entry in a contest entered in teams', () => {
           invitations: [
             {
               invite: 'i-blue',
-              entrant: { id: 'e-blue', name: 'Blue' },
+              contestant: { id: 'e-blue', name: 'Blue' },
               by_organiser: true,
               expires_at: '2026-09-20T09:00:00Z',
             },
@@ -450,9 +450,9 @@ describe('your entry in a contest entered in teams', () => {
     server.use(
       signedIn,
       homeWith(() => entry(teams)),
-      http.post(`${CONTEST_API}/entrants`, async ({ request }) => {
+      http.post(`${CONTEST_API}/contestants`, async ({ request }) => {
         body = await request.json();
-        return problem(422, 'invalid_entrant_name', {
+        return problem(422, 'invalid_contestant_name', {
           detail: 'A name is at most 60 characters.',
         });
       }),
@@ -474,7 +474,7 @@ describe('your entry in a contest entered in teams', () => {
   it('says a refusal in words until it is dismissed', async () => {
     server.use(
       signedIn,
-      homeWith(() => entry({ ...teams, entrant: red })),
+      homeWith(() => entry({ ...teams, contestant: red })),
       http.post(`${MINE}/invites`, () => problem(403, 'roster_locked')),
     );
     const user = userEvent.setup();
@@ -499,7 +499,7 @@ describe('your entry in a contest everyone enters alone', () => {
     let left = false;
     server.use(
       signedIn,
-      homeWith(() => entry({ entrant: entrant() })),
+      homeWith(() => entry({ contestant: contestant() })),
       http.post(`${MINE}/leave`, () => {
         left = true;
         return new HttpResponse(null, { status: 204 });
@@ -574,7 +574,7 @@ describe('your entry in a contest everyone enters alone', () => {
     server.use(
       signedIn,
       homeWith(() =>
-        entry({ entrant: entrant({ status: 'approved', time_extension: 1800 }) }),
+        entry({ contestant: contestant({ status: 'approved', time_extension: 1800 }) }),
       ),
     );
     renderApp(PAGE);
@@ -590,7 +590,7 @@ describe('your entry in a contest everyone enters alone', () => {
       signedIn,
       homeWith(() =>
         entry({
-          entrant: entrant({
+          contestant: contestant({
             status: 'approved',
             time_extension: 1800,
             extension_tasks: on,

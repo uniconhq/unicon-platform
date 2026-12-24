@@ -1,5 +1,5 @@
 """A contest's gradings over HTTP: the feed, narrowed by task, username,
-entrant, status and latest attempt, and the queue depth counted by status.
+contestant, status and latest attempt, and the queue depth counted by status.
 """
 
 import httpx
@@ -12,8 +12,8 @@ from tests.integration.conftest import (
     ORIGIN,
     SUM,
     TASK,
+    contestant_of,
     enter,
-    entrant_of,
     sign_in_as,
     stuck,
     upload,
@@ -55,8 +55,8 @@ async def _two(
 async def _four(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> tuple[str, str, str, str]:
-    """carol's grading and her entrant, then bob's and his, with ada signed in."""
-    hers = await entrant_of(client)
+    """carol's grading and her contestant, then bob's and his, with ada signed in."""
+    hers = await contestant_of(client)
     carols = await _submit(client, entered)
     his = await enter(client, entered, held_setup, 8)
     bobs = await _submit(client, entered)
@@ -77,8 +77,8 @@ async def test_an_observer_reads_the_contests_gradings_newest_first(
     assert [(row["task"], row["label"]) for row in rows] == [("sum", "A"), ("sum", "A")]
     assert [row["grading"]["latest"] for row in rows] == [True, True]
     assert [row["by"] for row in rows] == [
-        {"entrant": his, "entrant_name": "bob", "user_id": 8, "username": "bob"},
-        {"entrant": hers, "entrant_name": "carol", "user_id": 20, "username": "carol"},
+        {"contestant": his, "contestant_name": "bob", "user_id": 8, "username": "bob"},
+        {"contestant": hers, "contestant_name": "carol", "user_id": 20, "username": "carol"},
     ]
     assert [row["grading"]["submitted_by"] for row in rows] == [8, 20]
     first = rows[1]["grading"]
@@ -90,7 +90,7 @@ async def test_an_observer_reads_the_contests_gradings_newest_first(
     assert first["cancel_reason"] is None
 
 
-async def test_the_feed_narrows_by_task_user_entrant_and_status(
+async def test_the_feed_narrows_by_task_user_contestant_and_status(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     carols, hers, bobs, _ = await _four(client, entered, held_setup)
@@ -104,8 +104,8 @@ async def test_the_feed_narrows_by_task_user_entrant_and_status(
     assert await ids(task="product") == []
     assert await ids(user="carol") == [carols]
     assert await ids(user="nobody-here") == []
-    assert await ids(entrant=hers) == [carols]
-    assert await ids(entrant="0192f4a4-7b7e-7000-8000-000000000001") == []
+    assert await ids(contestant=hers) == [carols]
+    assert await ids(contestant="0192f4a4-7b7e-7000-8000-000000000001") == []
     assert await ids(status="dispatched") == [bobs, carols]
     assert await ids(status="system_error") == []
     assert await ids(limit=1) == [bobs]
@@ -137,7 +137,7 @@ async def test_a_query_that_is_not_one_is_a_validation_error(
         await client.get(FEED, params={"limit": 501}),
         await client.get(FEED, params={"limit": 0}),
         await client.get(FEED, params={"status": "lost"}),
-        await client.get(FEED, params={"entrant": "not-an-entrant"}),
+        await client.get(FEED, params={"contestant": "not-a-contestant"}),
         await client.get(FEED, params={"user": "bob/repos"}),
         await client.get(FEED, params={"user": "../admin"}),
         await client.get(FEED, params={"user": "-bob"}),
@@ -239,13 +239,13 @@ async def test_no_role_in_the_contest_is_refused_the_feed_and_the_queue(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await _submit(client, entered)
-    as_entrant = [await client.get(FEED), await client.get(QUEUE)]
+    as_contestant = [await client.get(FEED), await client.get(QUEUE)]
     await name_places(held_setup, "acme/autumn")
     await entered.orgs.grant_role(8, Scope("acme", "autumn"), Role.ADMIN)
     await sign_in_as(client, entered, 8)
     elsewhere = [await client.get(FEED), await client.get(QUEUE)]
 
-    for refused in (*as_entrant, *elsewhere):
+    for refused in (*as_contestant, *elsewhere):
         assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
         assert refused.json()["detail"] == (
             "This needs a role at acme/spring or at something in it. Ask an admin of "

@@ -47,8 +47,8 @@ describe('a leaderboard table', () => {
     ['nobody has a number to be placed by yet', {}, null],
     ['no column orders it', { sort: [] }, '10'],
     [
-      'each entrant sees their own row alone',
-      { audience: { who: 'entrants', rows: 'own' } } as const,
+      'each contestant sees their own row alone',
+      { audience: { who: 'contestants', rows: 'own' } } as const,
       '10',
     ],
   ])('does not call the order partial where %s', (_, over, number) => {
@@ -165,7 +165,7 @@ describe('a leaderboard table', () => {
         <LeaderboardTable
           submissionTo={open}
           leaderboard={leaderboard({
-            audience: { who: 'entrants', rows: 'own' },
+            audience: { who: 'contestants', rows: 'own' },
             rows: [
               row('ada', {
                 cells: [

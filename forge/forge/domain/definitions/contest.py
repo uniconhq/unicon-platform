@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from pydantic import Field, PlainValidator, model_validator
 
 from forge.domain.definitions.basics import ContestVisibility, State, TaskHandle
-from forge.domain.definitions.entry_ways import Entrants, Registration
+from forge.domain.definitions.entry_ways import Contestants, Registration
 from forge.domain.definitions.leaderboard_settings import Leaderboard
 from forge.domain.machines import Pool
 from forge.domain.yaml_models import AwareTime, Line, Model, Problems, aware_time, fail
@@ -39,7 +39,7 @@ class Freeze(Model):
 class ContestTask(Model):
     """A task's whole timeline in the contest. Every time but `due` defaults
     to the contest's own. A `withdrawn` task stays in the list, keeping its
-    place and so its letter, but entrants no longer see it or submit to it
+    place and so its letter, but contestants no longer see it or submit to it
     and no leaderboard counts it; its submissions stay for the organisers,
     and taking the key out puts it back as it was.
     """
@@ -74,7 +74,7 @@ class ContestDefinition(Model):
     state: State
     visibility: ContestVisibility
     registration: Registration = Registration()
-    entrants: Entrants = Entrants()
+    contestants: Contestants = Contestants()
     leaderboards: dict[TaskHandle, Leaderboard] = Field(default_factory=dict)
     freeze: Freeze | None = None
     tasks: tuple[ContestTask, ...] = ()

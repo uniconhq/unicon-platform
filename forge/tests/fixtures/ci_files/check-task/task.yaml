@@ -1,10 +1,10 @@
 name: Sum of Two
 inputs:
   code:
-    entrant:
+    contestant:
       label: Your solution
   language:
-    entrant:
+    contestant:
       label: Language
       options:
       - python

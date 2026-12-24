@@ -2,7 +2,7 @@ import type { DefinitionError } from '@/api/schema';
 import { isRecord, textOf } from '../../shared/values';
 
 /**
- * A moment entrants see a part of the result at: `always`, as soon as a
+ * A moment contestants see a part of the result at: `always`, as soon as a
  * grading ends, and for inputs whenever the statement is; `after_deadline`,
  * once the task has closed for everyone; `after_release`, while its results
  * are released. The two later ones are separate: either may come first.

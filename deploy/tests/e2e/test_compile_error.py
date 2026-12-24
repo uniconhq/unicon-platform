@@ -2,7 +2,7 @@
 stack, on the dev runners.
 
 exec compiles it once for the step, in a box of its own, and runs nothing:
-no run gets a verdict or a score, and the entrant's page shows the
+no run gets a verdict or a score, and the contestant's page shows the
 compiler's log, which names the variable.
 """
 
@@ -52,7 +52,7 @@ int main() {
 TASK = """\
 name: Sum
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
   language: cpp
   time_limit: 1
   memory_limit: 256
@@ -86,10 +86,10 @@ def test_code_that_does_not_compile_says_so_with_its_log(browser: Browser) -> No
     suffix = secrets.token_hex(3)
     org = f"cmp{suffix}"
     organiser = Caller(browser, f"cmporg{suffix}")
-    entrant_name = f"cmpent{suffix}"
+    contestant_name = f"cmpent{suffix}"
     page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
-    sign_in(page, entrant_name, create_account(entrant_name))
-    entrant = Caller.of(page)
+    sign_in(page, contestant_name, create_account(contestant_name))
+    contestant = Caller.of(page)
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/broken"
@@ -100,10 +100,10 @@ def test_code_that_does_not_compile_says_so_with_its_log(browser: Browser) -> No
     workflow = publish_classic(organiser, org)
     save_task(organiser, task, f"workflow: {workflow}\n{TASK}", task_files())
     open_once_published(organiser, contest, contest_yaml("Broken", "sum", "published"))
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    number = submit(entrant, task, "main.cpp", PROGRAM)
-    grading = graded(entrant, task, number)
+    number = submit(contestant, task, "main.cpp", PROGRAM)
+    grading = graded(contestant, task, number)
 
     assert grading["status"] == "graded", grading
     assert grading["compiled"] == 0, grading

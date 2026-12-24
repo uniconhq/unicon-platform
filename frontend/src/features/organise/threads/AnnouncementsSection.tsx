@@ -15,7 +15,7 @@ import { TextInput } from '@/ui/TextInput';
 import { Textarea } from '@/ui/Textarea';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Loaded } from '@/ui/feedback/Loaded';
-import { useEntrantName } from '../entrants/entrants';
+import { useContestantName } from '../contestants/contestants';
 import { ChangedMeanwhile, SAVE_OVER } from '../shared/ChangedMeanwhile';
 import { usePlaceMay } from '../shared/may';
 import { nowOf } from '../shared/refusals';
@@ -121,7 +121,7 @@ function Composer({
 }
 
 /**
- * Close asks first, saying what entrants will then see, on the contest's
+ * Close asks first, saying what contestants will then see, on the contest's
  * page or the task's (`where`), and, for a public answer, that its asker
  * loses the answer.
  */
@@ -143,7 +143,7 @@ function Managed({
   const change = useChange({ reread: onChanged });
   const name = announcement.title;
   const answers = announcement.answers;
-  const asker = useEntrantName(
+  const asker = useContestantName(
     announcement.where.org,
     answers === null ? null : announcement.where.contest,
     answers?.asker ?? '',
@@ -230,7 +230,7 @@ function Managed({
         onConfirm={() => void close()}
       >
         <BodyText>
-          Entrants will no longer see &ldquo;{name}&rdquo; on {where}. Those who have
+          Contestants will no longer see &ldquo;{name}&rdquo; on {where}. Those who have
           read it are not told it was closed.
         </BodyText>
         {announcement.answers_question && (

@@ -5,13 +5,13 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from forge.db.tables import Entrant as EntrantRow
-from forge.db.tables import EntrantMember, Submission
+from forge.db.tables import Contestant as ContestantRow
+from forge.db.tables import ContestantMember, Submission
 from forge.db.tables import Invite as InviteRow
-from forge.domain import entrants as rules
+from forge.domain import contestants as rules
 from forge.domain import registration
+from forge.domain.contestants import ContestantRef, MemberStatus
 from forge.domain.definitions import ContestDefinition
-from forge.domain.entrants import EntrantRef, MemberStatus
 from forge.domain.errors import (
     AlreadyRegistered,
     IsOrganiser,
@@ -24,7 +24,7 @@ from forge.domain.invites import Grant, InviteStatus
 from forge.domain.sessions import Session
 from forge.runtime.context import Context
 from forge.services import release, users
-from forge.services.entrants.guards import (
+from forge.services.contestants.guards import (
     _emails_or_none,
     _refuse_fixed,
     _refuse_full,
@@ -32,10 +32,10 @@ from forge.services.entrants.guards import (
     _registration_open,
     _sent_today,
 )
-from forge.services.entrants.queries import display_names, workspace_of
-from forge.services.entrants.records import (
+from forge.services.contestants.queries import display_names, workspace_of
+from forge.services.contestants.records import (
     ADDRESSES_UNREAD,
-    Entrant,
+    Contestant,
     EntryMay,
     Invitation,
     Invited,
@@ -43,7 +43,7 @@ from forge.services.entrants.records import (
     Mine,
     Refusal,
 )
-from forge.services.entrants.refusals import (
+from forge.services.contestants.refusals import (
     invite_refusal,
     leave_refusal,
     move_refusal,
@@ -61,14 +61,16 @@ async def panel(
 ) -> Mine:
     """From what the caller read of the contest and the person."""
     rules_now = settings.registration
-    row = person.entrant
+    row = person.contestant
     seen = release.SeenContest(session, contest, settings, person)
     shown = await own_view(ctx, seen, row) if row is not None else None
     invitations = await _invitations(ctx, contest, session.user_id)
     asks = False
     refused: Refusal | None = None
     if row is not None:
-        refused = Refusal(AlreadyRegistered.code, "You are in an entrant of this contest already.")
+        refused = Refusal(
+            AlreadyRegistered.code, "You are in a contestant of this contest already."
+        )
     else:
         invited = person.invited
         emails = await _emails_or_none(ctx, session.user_id, settings)
@@ -89,22 +91,22 @@ async def panel(
         except RegistrationRefused as refusal:
             refused = Refusal(refusal.code, refusal.detail)
     return Mine(
-        entrant=shown,
+        contestant=shown,
         invitations=invitations,
         registration_open=_registration_open(settings, ctx.now),
         can_register=refused is None,
         asks_code=asks and refused is None,
         refused=refused,
-        most=settings.entrants.most,
-        fewest=settings.entrants.fewest,
-        locks=settings.entrants.locks,
+        most=settings.contestants.most,
+        fewest=settings.contestants.fewest,
+        locks=settings.contestants.locks,
         may=await _may(ctx, settings, shown),
         leaving_deletes=shown is not None
         and rules.emptied(len(shown.members) - 1, submitted=shown.submitted),
     )
 
 
-async def _may(ctx: Context, settings: ContestDefinition, shown: Entrant | None) -> EntryMay:
+async def _may(ctx: Context, settings: ContestDefinition, shown: Contestant | None) -> EntryMay:
     """None for someone in none, by what each change refuses with."""
     status = shown.status if shown is not None else None
     made = shown is not None and shown.submitted
@@ -125,8 +127,8 @@ async def _invitations(ctx: Context, contest: ContestId, user_id: int) -> tuple[
     """Still waiting, newest first."""
     found = (
         await ctx.db.execute(
-            select(InviteRow, EntrantRow)
-            .join(EntrantRow, EntrantRow.id == InviteRow.entrant_id)
+            select(InviteRow, ContestantRow)
+            .join(ContestantRow, ContestantRow.id == InviteRow.contestant_id)
             .where(
                 InviteRow.scope == contest,
                 InviteRow.user_id == user_id,
@@ -140,15 +142,15 @@ async def _invitations(ctx: Context, contest: ContestId, user_id: int) -> tuple[
     return tuple(
         Invitation(
             invite=invite.id,
-            entrant=EntrantRef(row.id, named[row.id]),
-            by_organiser=invite.grants == Grant.ENTRANT,
+            contestant=ContestantRef(row.id, named[row.id]),
+            by_organiser=invite.grants == Grant.CONTESTANT,
             expires_at=invite.expires_at,
         )
         for invite, row in found
     )
 
 
-async def own_view(ctx: Context, seen: release.SeenContest, row: EntrantRow) -> Entrant:
+async def own_view(ctx: Context, seen: release.SeenContest, row: ContestantRow) -> Contestant:
     """As its members read it: `extension_tasks` names only the tasks they may
     see, as the contest's list of them does."""
     shown = await _view(ctx, row, seen.settings)
@@ -160,42 +162,44 @@ async def own_view(ctx: Context, seen: release.SeenContest, row: EntrantRow) -> 
     )
 
 
-async def _view(ctx: Context, row: EntrantRow, settings: ContestDefinition) -> Entrant:
+async def _view(ctx: Context, row: ContestantRow, settings: ContestDefinition) -> Contestant:
     return (await _views(ctx, [row], settings))[0]
 
 
 async def _views(
-    ctx: Context, rows: Sequence[EntrantRow], settings: ContestDefinition
-) -> tuple[Entrant, ...]:
+    ctx: Context, rows: Sequence[ContestantRow], settings: ContestDefinition
+) -> tuple[Contestant, ...]:
     """The names are read from the git host once the connection is let go of."""
     ids = [row.id for row in rows]
     if not ids:
         return ()
-    members: dict[uuid.UUID, list[EntrantMember]] = {}
+    members: dict[uuid.UUID, list[ContestantMember]] = {}
     for member in await ctx.db.scalars(
-        select(EntrantMember)
-        .where(EntrantMember.entrant_id.in_(ids), EntrantMember.status == MemberStatus.MEMBER)
-        .order_by(EntrantMember.joined_at, EntrantMember.id)
+        select(ContestantMember)
+        .where(
+            ContestantMember.contestant_id.in_(ids), ContestantMember.status == MemberStatus.MEMBER
+        )
+        .order_by(ContestantMember.joined_at, ContestantMember.id)
     ):
-        members.setdefault(member.entrant_id, []).append(member)
+        members.setdefault(member.contestant_id, []).append(member)
     waiting: dict[uuid.UUID, list[Invited]] = {}
     for found in await ctx.db.scalars(
         select(InviteRow)
         .where(
-            InviteRow.entrant_id.in_(ids),
+            InviteRow.contestant_id.in_(ids),
             InviteRow.status == InviteStatus.PENDING,
             InviteRow.expires_at > ctx.now,
         )
         .order_by(InviteRow.created_at, InviteRow.id)
     ):
-        assert found.entrant_id is not None
-        waiting.setdefault(found.entrant_id, []).append(
+        assert found.contestant_id is not None
+        waiting.setdefault(found.contestant_id, []).append(
             Invited(
                 invite=found.id,
                 username=found.username,
                 email=found.email,
                 invited_by=found.invited_by_user_id,
-                by_organiser=found.grants == Grant.ENTRANT,
+                by_organiser=found.grants == Grant.CONTESTANT,
                 expires_at=found.expires_at,
             )
         )
@@ -214,7 +218,7 @@ async def _views(
         for user_id in {member.user_id for listed in members.values() for member in listed}
     }
     return tuple(
-        Entrant(
+        Contestant(
             id=row.id,
             contest=row.contest_id,
             name=row.name,

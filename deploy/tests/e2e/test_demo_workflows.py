@@ -43,7 +43,7 @@ SUM_FILES = {
 }
 SUM_TASK = """\
 inputs:
-  code: {entrant: {label: Your solution}}
+  code: {contestant: {label: Your solution}}
   language: python
   time_limit: 2
   memory_limit: 256
@@ -71,7 +71,7 @@ GUESS_FILES = {
 } | {"1.in": "500\n", "2.in": "750\n", "3.in": "250\n"}
 GUESS_TASK = """\
 inputs:
-  code: {entrant: {label: Your solution}}
+  code: {contestant: {label: Your solution}}
   language: python
   judge: judge/
   judge_language: python
@@ -130,7 +130,7 @@ def test_a_demo_workflow_judges_each_run(
     suffix = secrets.token_hex(3)
     org = f"demo{suffix}"
     organiser = Caller(browser, f"demoorg{suffix}")
-    entrant = Caller(browser, f"demoent{suffix}")
+    contestant = Caller(browser, f"demoent{suffix}")
 
     organiser.send("POST", "/orgs", {"name": org})
     contest = f"/orgs/{org}/contests/demo"
@@ -146,9 +146,9 @@ def test_a_demo_workflow_judges_each_run(
         files | {"statement.md": "# Task\n"},
     )
     open_once_published(organiser, contest, contest_yaml("Demo", "task", "published"))
-    let_in(organiser, entrant, contest)
+    let_in(organiser, contestant, contest)
 
-    grading = graded(entrant, task, submit(entrant, task, "main.py", program))
+    grading = graded(contestant, task, submit(contestant, task, "main.py", program))
 
     assert grading["status"] == "graded", grading
     found = [

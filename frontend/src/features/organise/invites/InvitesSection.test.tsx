@@ -315,7 +315,7 @@ describe('the organisers’ invites', () => {
   });
 });
 
-describe('the entrants’ invites', () => {
+describe('the contestants’ invites', () => {
   it('invites someone to a place in the contest, and lists only places, into a team or not', async () => {
     let body: unknown = null;
     const spring = { org: 'acme', contest: 'spring', task: null };
@@ -323,20 +323,20 @@ describe('the entrants’ invites', () => {
       signedIn,
       http.get(CONTEST_INVITES, () =>
         HttpResponse.json([
-          invite({ id: 'a', username: 'cal', grants: 'entrant', where: spring }),
+          invite({ id: 'a', username: 'cal', grants: 'contestant', where: spring }),
           invite({ id: 'b', username: 'org', grants: 'observer', where: spring }),
           invite({
             id: 'c',
             username: 'dee',
             grants: 'member',
             where: spring,
-            entrant: { id: 'e-red', name: 'Red' },
+            contestant: { id: 'e-red', name: 'Red' },
           }),
         ]),
       ),
       http.post(CONTEST_INVITES, async ({ request }) => {
         body = await request.json();
-        return HttpResponse.json(invite({ grants: 'entrant' }), { status: 201 });
+        return HttpResponse.json(invite({ grants: 'contestant' }), { status: 201 });
       }),
       // Invites are made in the contest's invite way, under How people enter.
       http.get('/api/v1/orgs/:org/contests/:contest/settings', () =>
@@ -378,6 +378,6 @@ describe('the entrants’ invites', () => {
     expect(await within(form).findByRole('status')).toHaveTextContent(
       'Invited dan@example.org.',
     );
-    expect(body).toEqual({ grants: 'entrant', email: 'dan@example.org' });
+    expect(body).toEqual({ grants: 'contestant', email: 'dan@example.org' });
   });
 });

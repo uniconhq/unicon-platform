@@ -55,7 +55,7 @@ function isChange(value: string): value is RegradeChangeKind {
  */
 export type Filters = {
   task: string | null;
-  entrant: string | null;
+  contestant: string | null;
   user: string | null;
   status: GradingStatus | null;
   latest: true | null;
@@ -74,7 +74,7 @@ export function readFilters(search: URLSearchParams): Filters {
   const change = read('change');
   return {
     task: read('task'),
-    entrant: read('entrant'),
+    contestant: read('contestant'),
     user: read('user'),
     status: status !== null && isStatus(status) ? status : null,
     latest: read('latest') === 'true' ? true : null,
@@ -101,7 +101,7 @@ export function withFilter(
 /** Leaves out the filters not set, and those a regrade's listing does not read. */
 export function feedQuery({
   task,
-  entrant,
+  contestant,
   user,
   status,
   latest,
@@ -109,7 +109,7 @@ export function feedQuery({
   change,
 }: Filters) {
   const who = {
-    ...(entrant !== null && { entrant }),
+    ...(contestant !== null && { contestant }),
     ...(user !== null && { user }),
   };
   if (regrade !== null) {
@@ -124,14 +124,14 @@ export function feedQuery({
 }
 
 /**
- * Whose a submission is: its entrant by name, with the member who made it
+ * Whose a submission is: its contestant by name, with the member who made it
  * where that is someone else's name, as in a team: "Red (carol)".
  */
 export function submitterOf(by: Submitter): string {
-  const entrant = by.entrant_name ?? 'An entrant';
-  return by.username === null || by.username === by.entrant_name
-    ? entrant
-    : `${entrant} (${by.username})`;
+  const contestant = by.contestant_name ?? 'A contestant';
+  return by.username === null || by.username === by.contestant_name
+    ? contestant
+    : `${contestant} (${by.username})`;
 }
 
 export function titleOf(task: string, label: string | null): string {
@@ -147,15 +147,15 @@ export function nameOf(entry: FeedEntry): string {
 
 /**
  * A submission's attempts together, the highest first, in the order the feed
- * gives them. A submission is its task, its entrant and its number, since
- * each entrant numbers its own; the time it was made plays no part.
+ * gives them. A submission is its task, its contestant and its number, since
+ * each contestant numbers its own; the time it was made plays no part.
  */
 export function bySubmission(
   entries: FeedEntry[],
 ): { key: string; attempts: FeedEntry[] }[] {
   const groups = new Map<string, FeedEntry[]>();
   for (const entry of entries) {
-    const key = `${entry.task ?? ''}\n${entry.by.entrant}\n${String(entry.grading.submission_number)}`;
+    const key = `${entry.task ?? ''}\n${entry.by.contestant}\n${String(entry.grading.submission_number)}`;
     groups.set(key, [...(groups.get(key) ?? []), entry]);
   }
   return [...groups].map(([key, attempts]) => ({

@@ -37,17 +37,17 @@ const MEANWHILE_MS = 60_000;
 
 /**
  * What the live connection does not tell of: an organiser's decision, an
- * invite taken, and another entrant's grading, which can move a standing.
+ * invite taken, and another contestant's grading, which can move a standing.
  */
-function awaits({ registration: { entrant }, standing }: ContestHome): boolean {
+function awaits({ registration: { contestant }, standing }: ContestHome): boolean {
   return (
     standing.length > 0 ||
-    entrant?.status === 'pending' ||
-    (entrant?.invites.length ?? 0) > 0
+    contestant?.status === 'pending' ||
+    (contestant?.invites.length ?? 0) > 0
   );
 }
 
-/** For one who is not an approved entrant, `TASK_STANDING` says it. */
+/** For one who is not an approved contestant, `TASK_STANDING` says it. */
 const NOT_OPEN: Record<
   Exclude<NonNullable<TaskEntry['release']['closed']>, 'not_approved'>,
   string | null
@@ -122,11 +122,11 @@ function TaskList<T extends PublicTask>({
   );
 }
 
-/** A hidden contest shows its tasks to its approved entrants alone. */
+/** A hidden contest shows its tasks to its approved contestants alone. */
 const WAITING_FOR_TASKS =
   'No tasks to see yet. An organiser has to approve your registration first: after that, the tasks show here once they are released.';
 
-function EntrantTaskList({
+function ContestantTaskList({
   org,
   contest,
   tasks,
@@ -136,7 +136,7 @@ function EntrantTaskList({
   org: string;
   contest: string;
   tasks: TaskEntry[];
-  /** Why the reader is not in, where they are not an approved entrant. */
+  /** Why the reader is not in, where they are not an approved contestant. */
   not: NotIn;
   standing: ContestHome['standing'];
 }) {
@@ -205,7 +205,8 @@ function LeaderboardCard({
   );
 }
 
-/** A visitor, or a signed-in person who is not an approved entrant, has no row here. */
+/** A visitor, or a signed-in person who is not an approved contestant, has no row here.
+ * */
 function LeaderboardsLink({ org, contest }: { org: string; contest: string }) {
   return (
     <Card>
@@ -293,8 +294,8 @@ function Home({
   home: ContestHome;
   onBoundary: () => void;
 }) {
-  const entrant = home.registration.entrant;
-  const approved = entrant?.status === 'approved';
+  const contestant = home.registration.contestant;
+  const approved = contestant?.status === 'approved';
   const settled = approved || home.organises;
   const entry = (
     <Card>
@@ -337,7 +338,7 @@ function Home({
       <Card>
         <div className={classes.stack}>
           <SectionTitle>Tasks</SectionTitle>
-          <EntrantTaskList
+          <ContestantTaskList
             org={org}
             contest={contest}
             tasks={home.tasks}
@@ -346,8 +347,8 @@ function Home({
           />
         </div>
       </Card>
-      {/* The server gives a standing to an approved entrant alone: anyone else
-          reads the leaderboards on their own page. */}
+      {/* The server gives a standing to an approved contestant alone: anyone
+          else reads the leaderboards on their own page. */}
       {approved ? (
         <LeaderboardCard org={org} contest={contest} standing={home.standing} />
       ) : (
@@ -414,7 +415,7 @@ function PublicHome({ org, contest }: { org: string; contest: string }) {
   );
 }
 
-/** A contest's page for an entrant or a visitor, at one address for both. */
+/** A contest's page for a contestant or a visitor, at one address for both. */
 export function ContestHomePage() {
   const { org, contest } = useContestParams();
   // A link to one of its announcements, such as a public answer's, lands on it.

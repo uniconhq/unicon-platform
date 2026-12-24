@@ -25,7 +25,7 @@ export function showRows(
   box: readonly BoxOutput[] | undefined,
   repeated: readonly string[],
 ): { values: ShowRow[]; settings: ShowRow[]; outputs: ShowRow[]; fields: ShowRow[] } {
-  const entrant = new Set(inParts(values.inputs).map((input) => input.id));
+  const contestant = new Set(inParts(values.inputs).map((input) => input.id));
   const output = (each: BoxOutput): ShowRow => ({
     name: each.name,
     label: `${each.title ?? each.name}${each.unit === null ? '' : ` (${each.unit})`}`,
@@ -42,7 +42,7 @@ export function showRows(
         (input) =>
           input.kind === 'value' &&
           input.give !== 'per-run' &&
-          input.give !== 'entrant' &&
+          input.give !== 'contestant' &&
           input.value !== '',
       )
       .map((input) => ({
@@ -55,7 +55,7 @@ export function showRows(
     ],
     fields: [
       ...repeated
-        .filter((name) => !entrant.has(name))
+        .filter((name) => !contestant.has(name))
         .map((name) => ({ name, label: titles.get(name) ?? name })),
       ...(box ?? []).filter((each) => !once(each)).map(output),
     ],
@@ -248,8 +248,8 @@ export function flowBoxes({
     id: 'result',
     title: 'Result',
     role: 'output',
-    kind: 'what the entrant gets',
-    description: 'Each part of the result, and when the entrant sees it.',
+    kind: 'what the contestant gets',
+    description: 'Each part of the result, and when the contestant sees it.',
     wide: 320,
     open: true,
     rowHeight: RESULT_ROW,

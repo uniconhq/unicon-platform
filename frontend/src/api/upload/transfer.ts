@@ -43,7 +43,7 @@ export async function sendToForgejo(
   await sendBytes(url, file, onShare);
 }
 
-/** One multipart PUT, using the same stall rule as entrant uploads. */
+/** One multipart PUT, using the same stall rule as contestant uploads. */
 export async function sendPartToStore(
   url: string,
   body: Blob,

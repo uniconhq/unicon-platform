@@ -64,7 +64,7 @@ async def test_a_task_the_settings_do_not_list_is_removed_from_its_own_list(
     assert (await client.get(f"{STANDINGS}/unlisted")).json() == []
 
 
-async def test_a_task_with_a_submission_is_withdrawn_from_entrants_until_put_back(
+async def test_a_task_with_a_submission_is_withdrawn_from_contestants_until_put_back(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     submitted = await _submit(client, entered, "key-0001-aaaa")

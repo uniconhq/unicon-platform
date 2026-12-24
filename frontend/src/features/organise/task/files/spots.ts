@@ -3,7 +3,7 @@ import type { TaskValues } from '../task-values';
 /**
  * A place of the task that names a file or a folder: an input's one value,
  * its cell in one run, or what one check submits for it. Rows count from 0,
- * and so does `part`, which is null for an input the entrant gives once.
+ * and so does `part`, which is null for an input the contestant gives once.
  */
 export type Spot =
   | { kind: 'input'; input: string }

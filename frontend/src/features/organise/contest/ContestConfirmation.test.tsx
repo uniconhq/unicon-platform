@@ -32,7 +32,7 @@ function asks() {
       : problem(409, 'confirmation_required', {
           detail: 'The contest is running. Save it?',
           changes: ["The Standings leaderboard's columns change."],
-          hiding: ['Entrants may have kept results shown since noon.'],
+          hiding: ['Contestants may have kept results shown since noon.'],
           asked: 'contest-v1',
         });
   };
@@ -52,7 +52,7 @@ async function confirm(sent: Sent[], by: 'values' | 'content' = 'values') {
   const save = await screen.findByRole('button', { name: 'Save the change' });
   expect(screen.queryByRole('button', { name: 'Keep as draft' })).toBeNull();
   expect(
-    screen.getByRole('list', { name: 'Entrants have already seen this' }),
+    screen.getByRole('list', { name: 'Contestants have already seen this' }),
   ).toHaveTextContent('results shown since noon');
   expect(sent).toHaveLength(1);
   expect(sent[0]).toHaveProperty(by);

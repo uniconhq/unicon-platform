@@ -19,7 +19,7 @@ from forge.api import contest_home, files, landing, submissions, tasks, workflow
 from forge.api.access import Organiser
 from forge.api.contest_home import ShownInput
 from forge.api.errors import NotFound
-from forge.api.leaderboards import EntrantOwner
+from forge.api.leaderboards import ContestantOwner
 from forge.api.types import Role, Scope, ScopeKind, Session, VersionId
 from forge.api.uploads import Door
 
@@ -134,13 +134,14 @@ async def download_task_run_input(
 
 
 @router.get(
-    f"{TASK}/entrants/{{entrant}}/{{number}}/{{path:path}}", operation_id="downloadEntrantFile"
+    f"{TASK}/contestants/{{contestant}}/{{number}}/{{path:path}}",
+    operation_id="downloadContestantFile",
 )
-async def download_entrant_file(
-    organiser: Observer, entrant: uuid.UUID, number: Number, path: str
+async def download_contestant_file(
+    organiser: Observer, contestant: uuid.UUID, number: Number, path: str
 ) -> Response:
     task = tasks.task_id_of(organiser.scope)
-    owner = EntrantOwner(entrant)
+    owner = ContestantOwner(contestant)
     door = await submissions.organised_download(organiser, task, owner, number, path)
     return _from_forgejo("submission", door, path)
 

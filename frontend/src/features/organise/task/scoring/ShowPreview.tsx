@@ -12,10 +12,10 @@ import classes from '../task.module.css';
 
 /** The preview's result is made up, so a text opened in it is a stand-in. */
 function previewText(): Promise<string> {
-  return Promise.resolve('An entrant sees the text the step wrote here.');
+  return Promise.resolve('A contestant sees the text the step wrote here.');
 }
 
-/** The preview's moment, and the entrant's page at it. */
+/** The preview's moment, and the contestant's page at it. */
 export function ShowPreview({
   moment,
   onMoment,
@@ -36,7 +36,11 @@ export function ShowPreview({
           if (found !== undefined) onMoment(found.value);
         }}
       />
-      <div className={classes.previewPage} aria-label="An entrant's page" role="region">
+      <div
+        className={classes.previewPage}
+        aria-label="A contestant's page"
+        role="region"
+      >
         <Answer view={preview} />
       </div>
     </div>

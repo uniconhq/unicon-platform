@@ -19,12 +19,12 @@ def test_a_record_is_one_json_object_with_named_fields(
 ) -> None:
     caplog.set_level(logging.INFO)
 
-    get_logger("forgejo.test").info("workspace.opened", entrant="c-1", attempt=2)
+    get_logger("forgejo.test").info("workspace.opened", contestant="c-1", attempt=2)
 
     (record,) = logged(caplog, "workspace.opened")
     assert record["level"] == "INFO"
     assert record["logger"] == "forgejo.test"
-    assert record["entrant"] == "c-1"
+    assert record["contestant"] == "c-1"
     assert record["attempt"] == 2
     assert record["time"].endswith("+00:00")
 

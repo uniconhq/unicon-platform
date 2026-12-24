@@ -2,7 +2,7 @@ import { useState, type ReactNode, type SubmitEvent } from 'react';
 import { isApiError, type ApiError } from '@/api/problem';
 import type { Change } from '@/api/change';
 import { $api } from '@/api/query';
-import type { OrganisedEntrant, OrganisedMember } from '@/api/schema';
+import type { OrganisedContestant, OrganisedMember } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Checkbox } from '@/ui/Checkbox';
@@ -12,11 +12,11 @@ import { Select } from '@/ui/Select';
 import { TextInput } from '@/ui/TextInput';
 import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { Group, Stack } from '@/ui/layout';
-import { memberName, STATUS_WORD } from '@/lib/entrants';
+import { memberName, STATUS_WORD } from '@/lib/contestants';
 import { useInviteChanges } from '../invites/invites';
 import { AnswerPanel, Question } from '../shared/SaveAnswer';
-import { ENTRANT, isRegistered, minutesOf, type Path } from './entrants';
-import classes from './entrants.module.css';
+import { CONTESTANT, isRegistered, minutesOf, type Path } from './contestants';
+import classes from './contestants.module.css';
 
 type Extension = { seconds: number; tasks: string[] | null };
 
@@ -38,12 +38,12 @@ function Rename({
   change,
   run,
 }: {
-  path: Path & { entrant_id: string };
+  path: Path & { contestant_id: string };
   name: string;
   change: Change;
   run: Run;
 }) {
-  const rename = $api.useMutation('put', `${ENTRANT}/name` as const);
+  const rename = $api.useMutation('put', `${CONTESTANT}/name` as const);
   const [name, setName] = useState(current);
   return (
     <form
@@ -76,13 +76,13 @@ function Rename({
 
 function ExtraTime({
   path,
-  entrant,
+  contestant,
   change,
   onSave,
   onSay,
 }: {
   path: Path;
-  entrant: OrganisedEntrant;
+  contestant: OrganisedContestant;
   change: Change;
   onSave: (extension: Extension) => void;
   onSay: (said: string) => void;
@@ -90,9 +90,9 @@ function ExtraTime({
   const tasks = $api.useQuery('get', '/api/v1/orgs/{org}/contests/{contest}/tasks', {
     params: { path },
   });
-  const [minutes, setMinutes] = useState(String(minutesOf(entrant.time_extension)));
+  const [minutes, setMinutes] = useState(String(minutesOf(contestant.time_extension)));
   /** The tasks it is for; null for every one. */
-  const [only, setOnly] = useState(entrant.extension_tasks);
+  const [only, setOnly] = useState(contestant.extension_tasks);
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     const checked = checkedMinutes(minutes);
@@ -150,7 +150,7 @@ function MemberActions({
   onTakeOut,
 }: {
   members: OrganisedMember[];
-  /** Whether there is another entrant to move one to. */
+  /** Whether there is another contestant to move one to. */
   movable: boolean;
   disabled: boolean;
   onMove: (member: OrganisedMember) => void;
@@ -234,11 +234,11 @@ function AskFirst({
 }
 
 function TakeOutMember({
-  entrant,
+  contestant,
   member,
   ...asked
 }: {
-  entrant: OrganisedEntrant;
+  contestant: OrganisedContestant;
   member: OrganisedMember;
   pending: boolean;
   onConfirm: () => void;
@@ -247,9 +247,9 @@ function TakeOutMember({
   return (
     <AskFirst confirm="Take out" {...asked}>
       <BodyText>
-        Take {memberName(member)} out of {entrant.display_name}? They lose access to its
-        submissions and questions.
-        {entrant.members.length === 1 && !entrant.submitted
+        Take {memberName(member)} out of {contestant.display_name}? They lose access to
+        its submissions and questions.
+        {contestant.members.length === 1 && !contestant.submitted
           ? ' Nobody is left in it, so it is deleted.'
           : ''}
       </BodyText>
@@ -258,15 +258,15 @@ function TakeOutMember({
 }
 
 function MoveMember({
-  entrant,
+  contestant,
   member,
   others,
   onConfirm,
   ...asked
 }: {
-  entrant: OrganisedEntrant;
+  contestant: OrganisedContestant;
   member: OrganisedMember;
-  others: OrganisedEntrant[];
+  others: OrganisedContestant[];
   pending: boolean;
   onConfirm: (to: string) => void;
   onCancel: () => void;
@@ -283,7 +283,7 @@ function MoveMember({
       <Select
         label={`Move ${memberName(member)} to`}
         value={to}
-        placeholder="Choose an entrant"
+        placeholder="Choose a contestant"
         options={others.map((found) => ({
           value: found.id,
           label: found.display_name,
@@ -291,7 +291,7 @@ function MoveMember({
         onChange={setTo}
       />
       <BodyText>
-        They lose access to the submissions and questions of {entrant.display_name}
+        They lose access to the submissions and questions of {contestant.display_name}
         {chosen === undefined
           ? '.'
           : ` and gain access to those of ${chosen.display_name} instead.`}
@@ -300,16 +300,16 @@ function MoveMember({
   );
 }
 
-/** Only an entrant that has not submitted may be deleted. */
-function DeleteEntrant({
-  entrant,
+/** Only a contestant that has not submitted may be deleted. */
+function DeleteContestant({
+  contestant,
   asked,
   change,
   onAsk,
   onConfirm,
   onCancel,
 }: {
-  entrant: OrganisedEntrant;
+  contestant: OrganisedContestant;
   asked: boolean;
   change: Change;
   onAsk: () => void;
@@ -319,7 +319,7 @@ function DeleteEntrant({
   return (
     <Stack gap="sm">
       <SectionTitle order={3}>Delete</SectionTitle>
-      {entrant.submitted ? (
+      {contestant.submitted ? (
         <BodyText tone="secondary">
           It has submitted, so it stays with its results. Remove it instead to stop it
           submitting.
@@ -332,8 +332,8 @@ function DeleteEntrant({
           onCancel={onCancel}
         >
           <BodyText>
-            Delete {entrant.display_name}? Its registration and invites are removed, and
-            its members are no longer entered in this contest.
+            Delete {contestant.display_name}? Its registration and invites are removed,
+            and its members are no longer entered in this contest.
           </BodyText>
         </AskFirst>
       ) : (
@@ -344,7 +344,7 @@ function DeleteEntrant({
             disabled={change.pending !== null}
             onClick={onAsk}
           >
-            Delete this entrant
+            Delete this contestant
           </Button>
         </Group>
       )}
@@ -353,35 +353,35 @@ function DeleteEntrant({
 }
 
 /**
- * What a manager does with one entrant beyond deciding it. A change that
+ * What a manager does with one contestant beyond deciding it. A change that
  * takes away asks first, here in the dialog.
  */
-export function ManageEntrant({
+export function ManageContestant({
   path,
-  entrant,
-  entrants,
+  contestant,
+  contestants,
   teams,
   change,
   onClose,
 }: {
   path: Path;
-  entrant: OrganisedEntrant;
-  entrants: OrganisedEntrant[];
+  contestant: OrganisedContestant;
+  contestants: OrganisedContestant[];
   teams: boolean;
   change: Change;
   onClose: () => void;
 }) {
-  const here = { ...path, entrant_id: entrant.id };
-  const extend = $api.useMutation('put', `${ENTRANT}/extension` as const);
+  const here = { ...path, contestant_id: contestant.id };
+  const extend = $api.useMutation('put', `${CONTESTANT}/extension` as const);
   const removeMember = $api.useMutation(
     'delete',
-    `${ENTRANT}/members/{user_id}` as const,
+    `${CONTESTANT}/members/{user_id}` as const,
   );
   const moveMember = $api.useMutation(
     'post',
-    `${ENTRANT}/members/{user_id}/move` as const,
+    `${CONTESTANT}/members/{user_id}/move` as const,
   );
-  const drop = $api.useMutation('delete', ENTRANT);
+  const drop = $api.useMutation('delete', CONTESTANT);
   const { create } = useInviteChanges({ kind: 'contest', ...path });
   const [extensionAsked, setExtensionAsked] = useState<{
     error: ApiError;
@@ -396,8 +396,8 @@ export function ManageEntrant({
   const [said, setSaid] = useState<string | null>(null);
   const [refused, setRefused] = useState<unknown>(null);
   const busy = change.pending !== null;
-  const others = entrants.filter(
-    (found) => found.id !== entrant.id && isRegistered(found),
+  const others = contestants.filter(
+    (found) => found.id !== contestant.id && isRegistered(found),
   );
 
   const run: Run = async (key, made, after) => {
@@ -448,20 +448,20 @@ export function ManageEntrant({
         </AnswerPanel>
       )}
       {teams && (
-        <Rename path={here} name={entrant.name ?? ''} change={change} run={run} />
+        <Rename path={here} name={contestant.name ?? ''} change={change} run={run} />
       )}
-      {isRegistered(entrant) ? (
+      {isRegistered(contestant) ? (
         <ExtraTime
           path={path}
-          entrant={entrant}
+          contestant={contestant}
           change={change}
           onSave={(extension) => void sendExtension(extension)}
           onSay={setSaid}
         />
       ) : (
         <BodyText tone="secondary">
-          It is {STATUS_WORD[entrant.status].toLowerCase()}, so it cannot be given extra
-          time.
+          It is {STATUS_WORD[contestant.status].toLowerCase()}, so it cannot be given
+          extra time.
         </BodyText>
       )}
       {teams && (
@@ -476,15 +476,15 @@ export function ManageEntrant({
           onInvite={(target, typed) =>
             run(
               'invite',
-              () => create('entrant', target, entrant.id),
-              `Invited ${typed}. They join ${entrant.display_name} once they accept.`,
+              () => create('contestant', target, contestant.id),
+              `Invited ${typed}. They join ${contestant.display_name} once they accept.`,
             )
           }
         />
       )}
       {teams && (
         <MemberActions
-          members={entrant.members}
+          members={contestant.members}
           movable={others.length > 0}
           disabled={busy}
           onMove={(member) => setAsking({ kind: 'move', member })}
@@ -493,7 +493,7 @@ export function ManageEntrant({
       )}
       {asking?.kind === 'remove' && (
         <TakeOutMember
-          entrant={entrant}
+          contestant={contestant}
           member={asking.member}
           pending={change.pending === 'remove-member'}
           onConfirm={() =>
@@ -502,7 +502,7 @@ export function ManageEntrant({
                 params: { path: { ...here, user_id: asking.member.user_id } },
               }),
             ).then((ok) => {
-              if (ok && entrant.members.length === 1) onClose();
+              if (ok && contestant.members.length === 1) onClose();
             })
           }
           onCancel={() => setAsking(null)}
@@ -511,7 +511,7 @@ export function ManageEntrant({
       {asking?.kind === 'move' && (
         <MoveMember
           key={asking.member.user_id}
-          entrant={entrant}
+          contestant={contestant}
           member={asking.member}
           others={others}
           pending={change.pending === 'move'}
@@ -526,8 +526,8 @@ export function ManageEntrant({
           onCancel={() => setAsking(null)}
         />
       )}
-      <DeleteEntrant
-        entrant={entrant}
+      <DeleteContestant
+        contestant={contestant}
         asked={asking?.kind === 'delete'}
         change={change}
         onAsk={() => setAsking({ kind: 'delete' })}

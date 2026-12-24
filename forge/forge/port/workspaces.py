@@ -1,5 +1,5 @@
 """Workspaces, submissions and publications. A workspace is where one
-entrant works for one contest: a desk its questions live in and a place to
+contestant works for one contest: a desk its questions live in and a place to
 submit each task to, made one part at a time so a part that fails is made
 again alone. A submission and a publication are protected versions that
 only the platform may create.
@@ -102,7 +102,7 @@ class WorkspacePort(Protocol):
         *,
         after: int = 0,
     ) -> Submitted:
-        """Write the files as `as_`, the entrant submitting, as one change
+        """Write the files as `as_`, the contestant submitting, as one change
         that leaves exactly these files in the place to submit, so the change
         is theirs, then, when any is a pointer, a `.gitattributes` listing the
         pointers as a second change, so a checkout gets the real files

@@ -8,7 +8,7 @@ from forge.domain.yaml_models import AwareTime, Line, Model, Problems, already_l
 
 
 class Locks(StrEnum):
-    """When an entrant's roster locks."""
+    """When a contestant's roster locks."""
 
     START = "start"
     FIRST_SUBMISSION = "first_submission"
@@ -99,7 +99,7 @@ and an organiser approves each one."""
 
 
 class Registration(Model):
-    """Who may enter and how. `capacity` counts entrants pending or
+    """Who may enter and how. `capacity` counts contestants pending or
     approved. Any one of the `ways` is enough; with no ways at all nobody
     may register.
     """
@@ -136,8 +136,8 @@ class Registration(Model):
         return next((index for index, way in enumerate(self.ways) if way.invite is not None), None)
 
 
-class Entrants(Model):
-    """Who an entrant is: from `fewest` to `most` people, one and one by
+class Contestants(Model):
+    """Who a contestant is: from `fewest` to `most` people, one and one by
     default, so everyone enters alone.
     """
 
@@ -146,7 +146,7 @@ class Entrants(Model):
     locks: Locks = Locks.START
 
     @model_validator(mode="after")
-    def _check(self) -> Entrants:
+    def _check(self) -> Contestants:
         if self.fewest > self.most:
             fail(
                 [

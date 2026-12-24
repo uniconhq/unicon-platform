@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from sqlalchemy import delete, select, text, update
 
-from forge.db.tables import Entrant, Grading, Submission, Upload
+from forge.db.tables import Contestant, Grading, Submission, Upload
 from forge.domain.definitions import parse_contest
 from forge.domain.errors import (
     Forbidden,
@@ -209,7 +209,7 @@ def _places(acme: Acme, task: str) -> set[str]:
     }
 
 
-async def test_a_removal_takes_each_entrants_place_to_submit_with_the_uploads_waiting_there(
+async def test_a_removal_takes_each_contestants_place_to_submit_with_the_uploads_waiting_there(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await three(setup, acme)
@@ -247,7 +247,7 @@ async def test_a_place_holding_a_submission_the_platform_has_no_row_for_refuses_
     assert ("acme", "spring.product.task") in acme.fake.state.repos
 
 
-async def test_a_task_with_a_submission_is_withdrawn_and_hidden_from_entrants_until_put_back(
+async def test_a_task_with_a_submission_is_withdrawn_and_hidden_from_contestants_until_put_back(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     await three(setup, acme)
@@ -265,7 +265,7 @@ async def test_a_task_with_a_submission_is_withdrawn_and_hidden_from_entrants_un
     assert changed.value.extra == {"submissions": 1, "take_out": "withdraw"}
     assert changed.value.detail == (
         "sum has 1 submission now, so it can no longer be removed, only withdrawn: hidden from "
-        "entrants and counted on no leaderboard, its submissions kept."
+        "contestants and counted on no leaderboard, its submissions kept."
     )
 
     done = await take_out(setup, manager, entered.task, TakeOut.WITHDRAW)
@@ -449,7 +449,7 @@ async def test_a_removed_tasks_name_leaves_every_extension_that_named_it(
     await three(setup, acme)
     manager = await _manager(setup, acme)
     async with setup.unit_of_work() as ctx:
-        row = await ctx.db.get(Entrant, entered.entrant)
+        row = await ctx.db.get(Contestant, entered.contestant)
         assert row is not None
         row.time_extension_seconds = 600
         row.extension_tasks = ["product", "max"]
@@ -458,7 +458,7 @@ async def test_a_removed_tasks_name_leaves_every_extension_that_named_it(
 
     async with setup.unit_of_work() as ctx:
         found = await ctx.db.scalar(
-            select(Entrant.extension_tasks).where(Entrant.id == entered.entrant)
+            select(Contestant.extension_tasks).where(Contestant.id == entered.contestant)
         )
     assert found == ["max"]
 
@@ -466,7 +466,7 @@ async def test_a_removed_tasks_name_leaves_every_extension_that_named_it(
 async def test_a_save_that_writes_withdrawn_by_hand_reads_as_the_action_does(
     setup: Setup, acme: Acme, entered: Entered, clock: FakeClock
 ) -> None:
-    """A task withdrawn by hand leaves the entrants' read of the contest as
+    """A task withdrawn by hand leaves the contestants' read of the contest as
     the action does, and is put back the same way."""
     await three(setup, acme)
     manager = await _manager(setup, acme)

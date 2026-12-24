@@ -18,7 +18,7 @@ import { ErrorBlock } from '@/ui/feedback/ErrorBlock';
 import { LeaveGuard } from '@/ui/LeaveGuard';
 import { Loaded } from '@/ui/feedback/Loaded';
 import { contestHomePath } from '@/lib/contest-paths';
-import { inTeams } from '@/lib/entrants';
+import { inTeams } from '@/lib/contestants';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_VIEW_SECTIONS, contestSectionPath, sectionOf } from '@/lib/sections';
 import { announcementAnchor } from '@/ui/threads/anchors';
@@ -370,7 +370,7 @@ function SignedInQuestions({ org, contest }: { org: string; contest: string }) {
       { params: { path: { org, contest } } },
       {
         refetchInterval: ({ state: { data } }) =>
-          readWhile(data?.registration.entrant?.status === 'pending'),
+          readWhile(data?.registration.contestant?.status === 'pending'),
       },
     ),
   );
@@ -387,14 +387,14 @@ function SignedInQuestions({ org, contest }: { org: string; contest: string }) {
       />
       <Loaded view={view} rows={4}>
         {(home) =>
-          home.registration.entrant?.status === 'approved' ? (
+          home.registration.contestant?.status === 'approved' ? (
             <Questions org={org} contest={contest} home={home} />
           ) : (
             <Card>
               {home.organises ? (
                 <BodyText>
-                  You organise this contest. Its entrants&apos; questions are answered
-                  on its{' '}
+                  You organise this contest. Its contestants&apos; questions are
+                  answered on its{' '}
                   <PageLink to={contestSectionPath(org, contest, 'questions')}>
                     Questions
                   </PageLink>{' '}

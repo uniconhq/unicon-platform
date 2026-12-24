@@ -22,7 +22,7 @@ import { SectionPage } from '../shared/SectionPage';
 import { announcementAnchor } from '@/ui/threads/anchors';
 import { QuestionThread } from '@/ui/threads/ThreadParts';
 import { contestPath, taskPath } from '@/lib/organiser-paths';
-import { useEntrantName } from '../entrants/entrants';
+import { useContestantName } from '../contestants/contestants';
 import { useTaskTitles } from '../shared/task-titles';
 import classes from '@/ui/threads/threads.module.css';
 import { Group, Stack } from '@/ui/layout';
@@ -41,7 +41,7 @@ function isThreadRead(path: unknown): boolean {
   );
 }
 
-/** Who an answer is for: the asker alone, or every entrant. */
+/** Who an answer is for: the asker alone, or every contestant. */
 const READERS = [
   {
     value: 'asker',
@@ -51,7 +51,7 @@ const READERS = [
   },
   {
     value: 'everyone',
-    label: 'Every entrant (posted as an announcement)',
+    label: 'Every contestant (posted as an announcement)',
     description:
       'The question stays private; a message on it links to the announcement.',
   },
@@ -90,12 +90,12 @@ function useReplies() {
 }
 
 /**
- * One question for an organiser. An answer to every entrant is posted as an
+ * One question for an organiser. An answer to every contestant is posted as an
  * announcement, the question itself staying private and a message on it
  * naming the announcement. Sending marks the question answered unless the
  * manager unticks that, so an answer takes it out of the open questions in
  * one step. Mark it answered asks first while nobody has replied, since the
- * entrant then reads no answer.
+ * contestant then reads no answer.
  */
 function QuestionCard({
   question,
@@ -136,7 +136,7 @@ function QuestionCard({
     number: question.number,
   };
   const name = question.title;
-  const asker = useEntrantName(org, contest, question.asker);
+  const asker = useContestantName(org, contest, question.asker);
   const about = question.task;
   const taskTitle = useTaskTitles(org, contest, about === null ? [] : [about]).get(
     about ?? '',
@@ -304,8 +304,8 @@ function QuestionCard({
               onConfirm={() => void markAnswered()}
             >
               <BodyText>
-                Nobody has replied to &ldquo;{name}&rdquo;. The entrant sees it answered
-                with no answer from you, and it leaves the open questions.
+                Nobody has replied to &ldquo;{name}&rdquo;. The contestant sees it
+                answered with no answer from you, and it leaves the open questions.
               </BodyText>
               <BodyText tone="secondary">
                 You can reopen it later. To answer it, write a reply instead.

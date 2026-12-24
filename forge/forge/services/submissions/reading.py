@@ -1,4 +1,4 @@
-"""Submissions as their entrant and the organisers read them back."""
+"""Submissions as their contestant and the organisers read them back."""
 
 import uuid
 from collections.abc import Mapping
@@ -45,10 +45,10 @@ from forge.runtime.actions import action
 from forge.runtime.context import Context
 from forge.services import grading, sessions
 from forge.services.access import Organiser, require
-from forge.services.entrants import submitters
-from forge.services.entrants.submitters import Person
-from forge.services.publications import entrant_view, timelines
-from forge.services.publications.entrant_view import PublishedTask, ShownInput
+from forge.services.contestants import submitters
+from forge.services.contestants.submitters import Person
+from forge.services.publications import contestant_view, timelines
+from forge.services.publications.contestant_view import PublishedTask, ShownInput
 from forge.services.release import SeenTask
 from forge.services.results import leaderboards, scores
 
@@ -67,11 +67,11 @@ DOCUMENT_MAX = 1024 * 1024
 @dataclass(frozen=True, slots=True)
 class Result:
     """The latest attempt of a submission's grading as its reader sees it.
-    To an entrant a run in `system_error` is `delayed`, with nothing else;
+    To a contestant a run in `system_error` is `delayed`, with nothing else;
     organisers see the grading's own `GradingStatus`. `texts_at` is for
     `read_text` and never served. `hidden`, in an organiser's preview alone, is how
     many runs the organisers' view holds that the answer does not show.
-    `reveal_at` is when what the entrant reads changes with no grading's
+    `reveal_at` is when what the contestant reads changes with no grading's
     change to say so, so a page open on it reads it again then.
     """
 
@@ -164,12 +164,12 @@ def forgejo_failure(exc: PortError, event: str, **fields: str) -> PortError:
 async def organised(
     ctx: Context, organiser: Organiser, task: TaskId, owner: WorkspaceOwner, number: int
 ) -> Submission:
-    """As its entrant reads it, with everything they are not shown yet filled
+    """As its contestant reads it, with everything they are not shown yet filled
     in, and the grading's own status.
     """
     require(organiser, task_scope(task), Role.OBSERVER)
-    settings = await entrant_view.contest(ctx, contest_id_of(task_scope(task)))
-    found = await entrant_view.task(ctx, task, settings)
+    settings = await contestant_view.contest(ctx, contest_id_of(task_scope(task)))
+    found = await contestant_view.task(ctx, task, settings)
     if found is None:
         raise NotFound(grading.NO_SUCH_SUBMISSION)
     workspace = ctx.adapters.workspaces.workspace_of(contest_id_of(task_scope(task)), owner)
@@ -240,7 +240,7 @@ async def _door(ctx: Context, user: AsUser, submission: SubmissionId, path: str)
 @action
 async def read_text(ctx: Context, seen: SeenTask, number: int, at: TextAt) -> str:
     """By where it shows it: the stored output that holds it is never told
-    them, since its id is another entrant's too and says when it was made.
+    them, since its id is another contestant's too and says when it was made.
     """
     grading = (await one(ctx, seen, number)).grading
     held = grading.texts_at.get(at) if grading is not None else None
@@ -269,7 +269,7 @@ async def shown_input(
         if grading is not None
         else None
     )
-    return await entrant_view.shown_input(ctx, person.published, named, path, listing=listing)
+    return await contestant_view.shown_input(ctx, person.published, named, path, listing=listing)
 
 
 @action
@@ -291,7 +291,7 @@ async def read_organised_text(
 
 async def _text(ctx: Context, output: str, name: str) -> str:
     """Nothing else of the output is read, since it may be a step's whose
-    other outputs the entrant is not shown.
+    other outputs the contestant is not shown.
     """
     try:
         held = await ctx.db.get(StepOutput, uuid.UUID(output))
@@ -441,9 +441,9 @@ async def _runs(
     """Shown by what the task's latest publication shows now, so a group
     moved to `always` shows its runs even where its plan did not show them.
     Values are worked out as if no mark were entered until a leaderboard
-    cell shown to the entrant counted the submission, so a mark held back
+    cell shown to the contestant counted the submission, so a mark held back
     tells nothing a submission with none does not. Before the reveal, a
-    grading that failed only on what the entrant is not shown is told as
+    grading that failed only on what the contestant is not shown is told as
     `graded`.
     """
     revealed = reveal_at is not None and ctx.now >= reveal_at
@@ -454,7 +454,7 @@ async def _runs(
             marks = {}
     own = (await scores.score_rows(ctx, [row])).get(row.id, [])
     scored = await scores.run_scored(ctx, current, settings, extension, row, own, marks)
-    released = not everything and await entrant_view.results_released(ctx, current.id)
+    released = not everything and await contestant_view.results_released(ctx, current.id)
     coming = reveal_at if reveal_at is not None and not revealed and not everything else None
     return result_of(
         current.definition.scoring,

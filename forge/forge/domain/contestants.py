@@ -1,6 +1,6 @@
-"""An entrant: the one kind of entry a contest has, one or more people who
-enter it together. A member's rows of the entrants they left are kept; a
-person is a member of at most one entrant in a contest.
+"""A contestant: the one kind of entry a contest has, one or more people who
+enter it together. A member's rows of the contestants they left are kept; a
+person is a member of at most one contestant in a contest.
 """
 
 import uuid
@@ -10,7 +10,12 @@ from datetime import datetime
 from enum import StrEnum
 
 from forge.domain.definitions import Approval, ContestDefinition, Locks, State
-from forge.domain.errors import EntrantFull, EntrantIncomplete, InvalidEntrantName, RosterLocked
+from forge.domain.errors import (
+    ContestantFull,
+    ContestantIncomplete,
+    InvalidContestantName,
+    RosterLocked,
+)
 
 NAME_MAX = 60
 DELETED_USER = "Deleted user"
@@ -23,7 +28,7 @@ class MemberStatus(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class EntrantRef:
+class ContestantRef:
     """The name it is shown under: its own, or its member's username when it
     has none.
     """
@@ -35,13 +40,13 @@ class EntrantRef:
 def checked_name(name: str) -> str:
     trimmed = name.strip()
     if not trimmed:
-        raise InvalidEntrantName("Give the team a name.")
+        raise InvalidContestantName("Give the team a name.")
     if len(trimmed) > NAME_MAX:
-        raise InvalidEntrantName(
+        raise InvalidContestantName(
             f"A team's name can be at most {NAME_MAX} characters. Choose a shorter one."
         )
     if not trimmed.isprintable():
-        raise InvalidEntrantName(
+        raise InvalidContestantName(
             "A team's name can hold only characters that can be printed. Remove the others."
         )
     return trimmed
@@ -54,10 +59,10 @@ def refuse_full(taken: int, most: int) -> None:
         raise refused
 
 
-def full_refusal(taken: int, most: int) -> EntrantFull | None:
+def full_refusal(taken: int, most: int) -> ContestantFull | None:
     if taken < most:
         return None
-    return EntrantFull(
+    return ContestantFull(
         f"A team in this contest can have at most {most} people, counting the invites "
         "still waiting, and this one is full.",
         limit=most,
@@ -67,7 +72,7 @@ def full_refusal(taken: int, most: int) -> EntrantFull | None:
 def locked(settings: ContestDefinition, now: datetime, *, submitted: bool) -> bool:
     if settings.state is State.ARCHIVED or now >= settings.end:
         return True
-    if settings.entrants.locks is Locks.START:
+    if settings.contestants.locks is Locks.START:
         return now >= settings.start
     return submitted
 
@@ -89,18 +94,18 @@ def locked_refusal(
 
 
 def emptied(members: int, *, submitted: bool) -> bool:
-    """Whether an entrant left with `members` people goes."""
+    """Whether a contestant left with `members` people goes."""
     return members == 0 and not submitted
 
 
 def complete(settings: ContestDefinition, members: int) -> bool:
-    return members >= settings.entrants.fewest
+    return members >= settings.contestants.fewest
 
 
 def refuse_incomplete(settings: ContestDefinition, members: int) -> None:
-    fewest = settings.entrants.fewest
+    fewest = settings.contestants.fewest
     if members < fewest:
-        raise EntrantIncomplete(
+        raise ContestantIncomplete(
             f"A team in this contest needs at least {fewest} "
             f"{'member' if fewest == 1 else 'members'}, and this one has {members}. Invite "
             "more people before it can take part.",
@@ -110,7 +115,7 @@ def refuse_incomplete(settings: ContestDefinition, members: int) -> None:
 
 
 def approved_on_its_own(settings: ContestDefinition, approvals: Iterable[Approval]) -> bool:
-    """Whether an entrant whose members came in by ways of `approvals` is
+    """Whether a contestant whose members came in by ways of `approvals` is
     approved straight away.
     """
     found = list(approvals)

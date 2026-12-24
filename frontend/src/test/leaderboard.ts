@@ -34,7 +34,7 @@ export function row(name: string, over: Partial<Row> = {}): Row {
     place: null,
     grading: null,
     frozen: 0,
-    entrant: { id: name, name },
+    contestant: { id: name, name },
     cells: [],
     ...over,
   };
@@ -44,7 +44,7 @@ export function leaderboard(over: Partial<Leaderboard> = {}): Leaderboard {
   return {
     key: 'gradebook',
     title: 'Gradebook',
-    audience: { who: 'entrants', rows: 'all' },
+    audience: { who: 'contestants', rows: 'all' },
     headers: [header('points')],
     sort: [{ column: 'points', way: 'desc' }],
     dropped: [],

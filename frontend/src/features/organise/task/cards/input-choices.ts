@@ -16,7 +16,8 @@ export const YES_NO = [
   { value: 'false', label: 'No' },
 ];
 
-/** The options an entrant may pick from: those the task chose, or every one. */
+/** The options a contestant may pick from: those the task chose, or every one.
+ * */
 export function offeredOf(declared: DeclaredInput, input: InputValues): Option[] {
   const options = declared.options ?? [];
   const chosen = optionsOf(input.options);

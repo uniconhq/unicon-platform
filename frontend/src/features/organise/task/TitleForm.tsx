@@ -70,7 +70,7 @@ function Form({
           label="Title"
           value={name}
           onChange={setName}
-          description="What entrants see the task called, on its pages and in the contest."
+          description="What contestants see the task called, on its pages and in the contest."
           disabled={!admin || locked}
         />
       </FieldBox>
@@ -92,7 +92,7 @@ function Form({
 }
 
 /**
- * The task's title, what entrants see it called: the one setting not on the
+ * The task's title, what contestants see it called: the one setting not on the
  * task's page, since it is the admin's and changes nothing of how the task
  * grades. Saving it is a save of the task, answered as any other.
  */

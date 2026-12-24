@@ -29,15 +29,16 @@ export type ShowRow = {
   label: string;
 };
 
-/** The one warning, on a row the server says the draft hides of what entrants are shown. */
-const SEEN = 'Entrants may have seen this. The save asks before hiding it.';
+/** The one warning, on a row the server says the draft hides of what contestants are
+ * shown. */
+const SEEN = 'Contestants may have seen this. The save asks before hiding it.';
 
 /** The one warning for run fields, which may have been shown under any entry. */
 function runsSeen(names: string[], fields: ShowRow[]): string {
   const labels = names.map(
     (name) => fields.find((field) => field.name === name)?.label ?? name,
   );
-  return `Entrants may have seen ${labels.join(', ')} of some runs. The save asks before hiding it.`;
+  return `Contestants may have seen ${labels.join(', ')} of some runs. The save asks before hiding it.`;
 }
 
 function ofLabel(of: string): string {
@@ -59,7 +60,7 @@ function withListed(rows: ShowRow[], listed: string[]): ShowRow[] {
 }
 
 /**
- * What entrants see of a submission, and when: a row for each part `show`
+ * What contestants see of a submission, and when: a row for each part `show`
  * can name, in sections, and a box to tick for each moment. A part has one
  * moment; Always shows it at both later moments too, so it turns them on,
  * greyed. A run entry picks runs by a group or `all`, with a row for each
@@ -78,7 +79,7 @@ export function ShowPicker({
   onChange,
 }: {
   show: Show;
-  /** What the server says `show` hides of what entrants are shown now. */
+  /** What the server says `show` hides of what contestants are shown now. */
   hidden: ShowHidden | undefined;
   disabled: boolean;
   values: ShowRow[];
@@ -141,7 +142,7 @@ export function ShowPicker({
   return (
     <>
       <div className={classes.showFrame}>
-        <table className={classes.showGrid} aria-label="What entrants see">
+        <table className={classes.showGrid} aria-label="What contestants see">
           <thead>
             <tr>
               <th scope="col">Shown</th>

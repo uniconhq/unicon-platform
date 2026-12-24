@@ -279,7 +279,7 @@ runs: [{input: runs/2/input/input.txt}, {input: runs/3/input/input.txt}]`),
     'gives a check the next number no other check names: $others named, $at',
     async ({ others, at }) => {
       taskWithFiles();
-      const { values, files } = cards(`inputs: {code: {entrant: {parts: [{}, {}]}}}
+      const { values, files } = cards(`inputs: {code: {contestant: {parts: [{}, {}]}}}
 checks: [${['', ...others].map((other) => `{submit: {code: ["${other}", ""]}}`).join(', ')}]`);
       const staged = await stageFiles(
         PLACE,

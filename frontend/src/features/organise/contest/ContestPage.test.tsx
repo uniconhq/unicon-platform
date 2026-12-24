@@ -11,7 +11,7 @@ import type {
 import { isoOf, localOf } from '../shared/times';
 import { CONTEST_SECTIONS } from '@/lib/sections';
 import { formatDateTime } from '@/lib/time';
-import { home } from '@/test/entrant';
+import { home } from '@/test/contestant';
 import { taskMay } from '@/test/may';
 import { expectAskedToLeave, expectLeavesAtOnce } from '@/test/leave';
 import { renderApp } from '@/test/render';
@@ -37,7 +37,7 @@ import { workflowItem } from '@/test/workflows';
 const CONTEST = '/orgs/acme/contests/spring';
 
 describe("the contest page's header", () => {
-  it('names the contest, says where it stands, and leads to the page its entrants see', async () => {
+  it('names the contest, says where it stands, and leads to the page its contestants see', async () => {
     server.use(signedIn, standingList, ...repoFiles);
     renderApp(CONTEST);
 
@@ -48,7 +48,7 @@ describe("the contest page's header", () => {
     expect(
       await within(header).findByRole('timer', { name: 'Contest status' }),
     ).toHaveTextContent(/^Draft$/);
-    expect(screen.getByRole('link', { name: 'View as an entrant' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'View as a contestant' })).toHaveAttribute(
       'href',
       '/contests/acme/spring',
     );
@@ -109,7 +109,7 @@ describe("the contest's settings at a glance", () => {
                 { signup: { domains: ['u.nus.edu'], approval: 'auto' } },
               ],
             },
-            entrants: { most: 3, fewest: 2 },
+            contestants: { most: 3, fewest: 2 },
           }),
         ),
       ),
@@ -128,7 +128,7 @@ describe("the contest's settings at a glance", () => {
     ).toEqual(['Schedule', 'How people enter', 'Teams', 'Who sees it']);
     expect(values).toEqual([
       `${formatDateTime('2026-10-01T09:00:00Z')} to ${formatDateTime('2026-10-01T14:00:00Z')}`,
-      'Anyone you invite, or anyone with an @u.nus.edu email can register from when the contest opens until the contest ends. Each is approved straight away. At most 500 entrants can register.',
+      'Anyone you invite, or anyone with an @u.nus.edu email can register from when the contest opens until the contest ends. Each is approved straight away. At most 500 contestants can register.',
       'Teams of 2 to 3 people, fixed when the contest starts',
       'Anyone, signed in or not',
     ]);
@@ -252,7 +252,7 @@ describe("the contest's tasks", () => {
     expect(sum).toHaveTextContent('open for the whole contest');
   });
 
-  it('names a time of its own, and the marks the server says each entrant may make', async () => {
+  it('names a time of its own, and the marks the server says each contestant may make', async () => {
     const [sort] = standings;
     if (sort === undefined) throw new Error('standings has sort');
     server.use(
@@ -286,7 +286,7 @@ describe("the contest's tasks", () => {
     renderApp(CONTEST);
 
     expect(await screen.findByRole('listitem', { name: 'A · sort' })).toHaveTextContent(
-      `opens ${formatDateTime('2026-10-02T09:00:00Z')}; due ${formatDateTime('2026-10-08T09:00:00Z')}; closes with the contest; an entrant may mark up to 2 submissions`,
+      `opens ${formatDateTime('2026-10-02T09:00:00Z')}; due ${formatDateTime('2026-10-08T09:00:00Z')}; closes with the contest; a contestant may mark up to 2 submissions`,
     );
   });
 
@@ -557,7 +557,7 @@ describe("a task's place in the contest, changed from its row", () => {
     );
     const save = await dialog.findByRole('button', { name: 'Save' });
     const marks = dialog.getByRole('textbox', {
-      name: 'Submissions each entrant may mark',
+      name: 'Submissions each contestant may mark',
     });
     fireEvent.change(marks, { target: { value: '3' } });
 
@@ -671,7 +671,7 @@ describe("a task's place in the contest, changed from its row", () => {
     }
     expect(
       within(dialog).queryByRole('textbox', {
-        name: /Submissions each entrant may mark/,
+        name: /Submissions each contestant may mark/,
       }),
     ).toBeNull();
   });
@@ -744,7 +744,7 @@ describe("a task's place in the contest, changed from its row", () => {
     await user.click(within(row).getByRole('button', { name: 'Move B · sum up' }));
     const asked = await screen.findByRole('dialog', { name: 'Move B · sum up?' });
     expect(asked).toHaveTextContent(
-      'The contest has started, so entrants see this at once: B · sum becomes A, and A · sort becomes B. The leaderboards, the contest’s page and every announcement or question that names a task by its letter go by the new letters.',
+      'The contest has started, so contestants see this at once: B · sum becomes A, and A · sort becomes B. The leaderboards, the contest’s page and every announcement or question that names a task by its letter go by the new letters.',
     );
     await user.click(within(asked).getByRole('button', { name: 'Cancel' }));
     expect(sent).toEqual([]);
@@ -880,7 +880,7 @@ describe("the contest's sections", () => {
     const notice = await screen.findByRole('region', { name: 'Failed gradings' });
     expect(notice).toHaveTextContent("2 gradings failed on Unicon's side.");
     expect(notice).toHaveTextContent(
-      'Unicon tries a failed grading again once by itself. If that fails too, it waits for you to retry or cancel it; meanwhile its entrant sees “Grading delayed”.',
+      'Unicon tries a failed grading again once by itself. If that fails too, it waits for you to retry or cancel it; meanwhile its contestant sees “Grading delayed”.',
     );
     expect(
       within(notice).getByRole('link', { name: 'Show the failed gradings' }),
@@ -922,7 +922,7 @@ describe("the contest's sections", () => {
         await within(await screen.findByRole('region', { name })).findByText(line),
       ).toBeVisible();
     await says('How people enter', '1 way in: a sign-up.');
-    await says('Entrants', 'Nobody has registered yet.');
+    await says('Contestants', 'Nobody has registered yet.');
     await says('Gradings', '4 waiting to be graded, 1 of them sent to a machine.');
     await says('Announcements', '2 posted; the latest is “Task B fixed”.');
     await says('Questions', 'Nobody has asked anything yet.');
@@ -1437,7 +1437,7 @@ describe('taking a task out of the contest', () => {
     expect(sent).toEqual([]);
   });
 
-  it('withdraws a task with submissions, saying what entrants lose and that it can be put back', async () => {
+  it('withdraws a task with submissions, saying what contestants lose and that it can be put back', async () => {
     server.use(
       signedIn,
       sortAs({ submissions: 14, take_out: 'withdraw' }),
@@ -1457,7 +1457,7 @@ describe('taking a task out of the contest', () => {
       name: 'Withdraw A · sort from the contest?',
     });
     expect(asked).toHaveTextContent(
-      'A · sort has 14 submissions. Withdrawing it hides it from entrants and takes its points off every leaderboard. Its submissions are kept, and you can put it back.',
+      'A · sort has 14 submissions. Withdrawing it hides it from contestants and takes its points off every leaderboard. Its submissions are kept, and you can put it back.',
     );
     await user.click(within(asked).getByRole('button', { name: 'Withdraw it' }));
 
@@ -1563,7 +1563,7 @@ describe('taking a task out of the contest', () => {
       name: 'Put A · sort back in the contest?',
     });
     expect(asked).toHaveTextContent(
-      'Entrants see it again and can submit to it while it is open, and every leaderboard counts it as before, its submissions included.',
+      'Contestants see it again and can submit to it while it is open, and every leaderboard counts it as before, its submissions included.',
     );
     await user.click(within(asked).getByRole('button', { name: 'Put it back' }));
 
@@ -1624,7 +1624,7 @@ describe('taking a task out of the contest', () => {
 
     const dialog = await openDialog(user);
     expect(dialog).toHaveTextContent(
-      'Withdrawn: entrants do not see it, and no leaderboard counts it. Its 14 submissions are kept.',
+      'Withdrawn: contestants do not see it, and no leaderboard counts it. Its 14 submissions are kept.',
     );
     expect(
       within(dialog).queryByRole('button', { name: /Withdraw A · sort/ }),

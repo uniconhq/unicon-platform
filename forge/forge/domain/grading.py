@@ -150,7 +150,7 @@ class Artifact:
 class GradingStatus(StrEnum):
     """Where one grading stands. `system_error` is a failure for a reason of
     the platform's, never a grade. `over_limit` was made to grade a delayed
-    submission again and ended at once, since its entrant had no room left
+    submission again and ended at once, since its contestant had no room left
     under the task's `submissions.max`.
     """
 
@@ -188,21 +188,21 @@ contest's queue depth counts."""
 
 CANCEL_REASON_MAX = 500
 """The longest sentence a manager cancels a grading with: a few lines its
-entrant reads."""
+contestant reads."""
 
 
 def cancel_reason(reason: str) -> str:
     """The sentence a grading is cancelled with, trimmed."""
     trimmed = reason.strip()
     if not trimmed:
-        raise InvalidReason("Give a reason, so the entrant knows why.")
+        raise InvalidReason("Give a reason, so the contestant knows why.")
     if len(trimmed) > CANCEL_REASON_MAX:
         raise InvalidReason(f"A reason can be at most {CANCEL_REASON_MAX} characters. Shorten it.")
     return trimmed
 
 
 class Place(StrEnum):
-    """Where one of an entrant's submissions to a task stands against the
+    """Where one of a contestant's submissions to a task stands against the
     task's `submissions.max`. A `delayed` one, with no result and its latest
     attempt failed, holds no place while it waits.
     """
@@ -213,7 +213,7 @@ class Place(StrEnum):
 
 
 def room(places: Mapping[int, Place], limit: int, asking: Collection[int]) -> frozenset[int]:
-    """Which of `asking`, an entrant's submissions by number, may be graded
+    """Which of `asking`, a contestant's submissions by number, may be graded
     again under a `submissions.max` of `limit`. The places held count first;
     then the delayed and asked-for ones take what is left in the order they
     were made, so the earliest count: one delayed and not asked for keeps its

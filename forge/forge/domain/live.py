@@ -40,7 +40,7 @@ class Nudge:
     user: int | None = None
     scope: Scope | None = None
     contest: ContestId | None = None
-    entrant: str | None = None
+    contestant: str | None = None
 
     def payload(self) -> str:
         written = _NUDGE.dump_json(self, exclude_none=True, exclude={"scope": {"label"}})
@@ -68,7 +68,7 @@ class Audience:
     user_id: int
     grants: tuple[RoleGrant, ...]
     contests: frozenset[ContestId]
-    entrants: frozenset[str] = frozenset()
+    contestants: frozenset[str] = frozenset()
 
 
 def hears(audience: Audience, nudge: Nudge) -> bool:
@@ -76,7 +76,7 @@ def hears(audience: Audience, nudge: Nudge) -> bool:
         return True
     if nudge.user is not None and nudge.user == audience.user_id:
         return True
-    if nudge.entrant is not None and nudge.entrant in audience.entrants:
+    if nudge.contestant is not None and nudge.contestant in audience.contestants:
         return True
     if nudge.scope is not None and holds(audience.grants, nudge.scope, Role.OBSERVER):
         return True

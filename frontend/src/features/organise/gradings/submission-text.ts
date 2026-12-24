@@ -6,7 +6,7 @@ type Where = { org: string; contest: string; task: string; number: number };
 /** A text of a submission, as organisers read it, by the output that stored it. */
 export function submissionText(
   where: Where,
-  entrant: string,
+  contestant: string,
   ask: TextAsk,
 ): Promise<string> {
   if (!ask.output) return Promise.resolve('');
@@ -16,7 +16,7 @@ export function submissionText(
       {
         params: {
           path: { ...where, output: ask.output, name: ask.name },
-          query: { entrant },
+          query: { contestant },
         },
         parseAs: 'text',
       },

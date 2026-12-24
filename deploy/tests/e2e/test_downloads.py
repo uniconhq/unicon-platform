@@ -106,20 +106,20 @@ def _is_a_file(got: APIResponse, content: bytes, name: str) -> None:
         assert _headers(got, forgejos_own) == [], forgejos_own
 
 
-def test_an_organiser_downloads_a_tasks_file_and_an_entrant_does_not(
+def test_an_organiser_downloads_a_tasks_file_and_a_contestant_does_not(
     browser: Browser,
 ) -> None:
     stamp = secrets.token_hex(3)
-    organiser_name, entrant_name = f"e2e-o-{stamp}", f"e2e-c-{stamp}"
+    organiser_name, contestant_name = f"e2e-o-{stamp}", f"e2e-c-{stamp}"
     org = f"e2e-org-{stamp}"
     organiser_password = create_account(organiser_name)
-    entrant_password = create_account(entrant_name)
+    contestant_password = create_account(contestant_name)
 
     viewport: ViewportSize = {"width": 1280, "height": 900}
     organiser = browser.new_context(viewport=viewport).new_page()
-    entrant = browser.new_context(viewport=viewport).new_page()
+    contestant = browser.new_context(viewport=viewport).new_page()
     stranger = browser.new_context(viewport=viewport).new_page()
-    for page in (organiser, entrant, stranger):
+    for page in (organiser, contestant, stranger):
         page.set_default_timeout(30_000)
 
     sign_in(organiser, organiser_name, organiser_password)
@@ -164,11 +164,11 @@ def test_an_organiser_downloads_a_tasks_file_and_an_entrant_does_not(
         End=local(now + timedelta(hours=3)),
     )
     open_contest(organiser, org, "spring")
-    sign_in(entrant, entrant_name, entrant_password)
-    register(entrant, org, "spring")
-    approve(organiser, org, "spring", entrant_name)
+    sign_in(contestant, contestant_name, contestant_password)
+    register(contestant, org, "spring")
+    approve(organiser, org, "spring", contestant_name)
 
-    for outsider in (entrant, stranger):
+    for outsider in (contestant, stranger):
         refused = _download(outsider, url)
         assert refused.status == 404, refused.status
         assert INPUT not in refused.body()

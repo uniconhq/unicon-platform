@@ -33,7 +33,7 @@ CASES = [
     (errors.SignInDenied, 400),
     (errors.Misconfigured, 502),
     (errors.SoleAdmin, 409),
-    (errors.EntrantConflict, 409),
+    (errors.ContestantConflict, 409),
     (errors.WorkflowOwner, 409),
     (errors.AdminOnly, 403),
     (errors.ReservedPath, 403),
@@ -107,7 +107,7 @@ async def test_a_typed_error_becomes_a_problem_document() -> None:
 
 
 REFUSALS = [
-    (errors.EntrantConflict("bob is an entrant.", contests=["acme/spring"]), 409, "contests"),
+    (errors.ContestantConflict("bob is a contestant.", contests=["acme/spring"]), 409, "contests"),
     (errors.AdminOnly("Only an admin may.", keys=["name", "statement.md"]), 403, "keys"),
     (errors.ReservedPath("Unicon writes it.", paths=["task.yaml"]), 403, "paths"),
     (

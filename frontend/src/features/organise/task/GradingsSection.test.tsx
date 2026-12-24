@@ -16,8 +16,8 @@ import {
 const TASK = '/orgs/acme/contests/spring/tasks/sum/gradings';
 
 const ada: Submitter = {
-  entrant: 'e-ada',
-  entrant_name: 'ada',
+  contestant: 'e-ada',
+  contestant_name: 'ada',
   user_id: 11,
   username: 'ada',
 };
@@ -247,8 +247,8 @@ describe("the task's gradings", () => {
       error: null,
     };
     const grace: Submitter = {
-      entrant: 'e-grace',
-      entrant_name: 'grace',
+      contestant: 'e-grace',
+      contestant_name: 'grace',
       user_id: 12,
       username: 'grace',
     };
@@ -429,7 +429,7 @@ describe("the organisers' scored view of a submission", () => {
     );
 
     const view = await screen.findByRole('region', { name: 'Submission 3, scored' });
-    expect(asked[0]?.get('entrant')).toBe('e-ada');
+    expect(asked[0]?.get('contestant')).toBe('e-ada');
     const main = within(view).getByRole('region', { name: 'Group main' });
     expect(main).toHaveTextContent('Run 1');
     expect(
@@ -495,7 +495,7 @@ describe("the organisers' scored view of a submission", () => {
     expect(view).not.toHaveTextContent(/Attempt \d/);
   });
 
-  it("asks for a team's submission by its entrant", async () => {
+  it("asks for a team's submission by its contestant", async () => {
     const asked: URLSearchParams[] = [];
     const team = '0192f4a4-7b7e-7000-8000-000000000001';
     const user = userEvent.setup();
@@ -503,8 +503,8 @@ describe("the organisers' scored view of a submission", () => {
       http.get(`${TASK_API}/gradings`, () =>
         HttpResponse.json([
           entry(done, {
-            entrant: team,
-            entrant_name: 'Byte Me',
+            contestant: team,
+            contestant_name: 'Byte Me',
             user_id: 12,
             username: 'grace',
           }),
@@ -521,6 +521,6 @@ describe("the organisers' scored view of a submission", () => {
     );
 
     await screen.findByRole('region', { name: 'Submission 3, scored' });
-    expect(asked[0]?.get('entrant')).toBe(team);
+    expect(asked[0]?.get('contestant')).toBe(team);
   });
 });

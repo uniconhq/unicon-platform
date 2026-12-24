@@ -16,9 +16,9 @@ from forge.domain.roles import Role, contest_scope
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, locks
+from forge.services import contestants, locks
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -56,7 +56,7 @@ async def freeze_ended(ctx: Context, contest: ContestId, freeze: Freeze | None) 
 async def freeze_state(ctx: Context, organiser: Organiser, contest: ContestId) -> FreezeState:
     """For an observer of the contest."""
     require(organiser, contest_scope(contest), Role.OBSERVER)
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     freeze = settings.freeze
     if freeze is None:
         return FreezeState(None, None, active=False)
@@ -64,7 +64,7 @@ async def freeze_state(ctx: Context, organiser: Organiser, contest: ContestId) -
     active = frozen_since(freeze, ctx.now, row is not None) is not None
     if row is None:
         return FreezeState(freeze.from_, freeze.until, active)
-    name = await entrants.username_of(ctx, row.ended_by) or None
+    name = await contestants.username_of(ctx, row.ended_by) or None
     return FreezeState(freeze.from_, freeze.until, active, row.ended_by, name, row.ended_at)
 
 
@@ -79,7 +79,7 @@ async def end_freeze(
     require(organiser, contest_scope(contest), Role.MANAGER)
     # A save of the settings in flight cannot move the freeze's `from` under it.
     await locks.hold_rules(ctx, contest)
-    settings = await entrant_view.contest(ctx, contest)
+    settings = await contestant_view.contest(ctx, contest)
     freeze = settings.freeze
     if freeze is None:
         raise NotFound(NO_FREEZE)

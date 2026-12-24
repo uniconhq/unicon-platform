@@ -187,6 +187,8 @@ export function registrationSentence(
       ? 'Some are approved straight away and others by a manager, as each way says.'
       : 'A manager approves each one.';
   const most =
-    capacity.trim() === '' ? '' : ` At most ${capacity.trim()} entrants can register.`;
+    capacity.trim() === ''
+      ? ''
+      : ` At most ${capacity.trim()} contestants can register.`;
   return `${start} can register ${from} ${until}. ${approval}${most}`;
 }

@@ -22,7 +22,7 @@ from forge.runtime.setup import Setup
 from forge.services import submissions
 from forge.services.publications import planning
 from forge.services.results import entries, entry_queue, freeze, leaderboards, marks
-from forge.testing import FakeClock, register_entrant, workflow_files
+from forge.testing import FakeClock, register_contestant, workflow_files
 from tests.services.conftest import (
     RUNNING,
     SPRING,
@@ -70,7 +70,7 @@ outputs:
   rmse: ${{ steps.score.rmse }}
 """
 """A prediction task's run workflow: the organiser's scorer reads the
-entrant's predictions against one split's answers and reports their RMSE,
+contestant's predictions against one split's answers and reports their RMSE,
 lower being better, with no worst bound."""
 KAGGLE_FILES = workflow_files(
     KAGGLE,
@@ -83,7 +83,7 @@ HOUSE_PRICES = """\
 name: House prices
 workflow: unicon/kaggle@v1
 inputs:
-  predictions: {entrant: {label: Your predictions, max_size: 1MB}}
+  predictions: {contestant: {label: Your predictions, max_size: 1MB}}
 runs:
   - {answers: answers/public.csv}
   - {answers: answers/private.csv}
@@ -155,7 +155,7 @@ tasks:
   - id: final
 leaderboards:
   grades:
-    audience: {who: entrants, rows: own}
+    audience: {who: contestants, rows: own}
     columns:
       hw1_score:
         block: otherwise
@@ -245,10 +245,10 @@ async def _task(
     return task
 
 
-async def _entrant(setup: Setup, acme: Acme, user: int, name: str) -> Any:
-    """`name`, signed in as `user`, alone in an approved entrant."""
+async def _contestant(setup: Setup, acme: Acme, user: int, name: str) -> Any:
+    """`name`, signed in as `user`, alone in an approved contestant."""
     acme.fake.add_user(user, name)
-    await register_entrant(setup, SPRING, user)
+    await register_contestant(setup, SPRING, user)
     return await signed_in(setup, acme.fake, user)
 
 
@@ -261,7 +261,7 @@ async def _submit(
     *,
     field: str = "code",
 ) -> int:
-    """A submission of `task` by `session`'s entrant through `field`, its
+    """A submission of `task` by `session`'s contestant through `field`, its
     grading ended done with `result`, whose run `r<n>` is the task's n-th
     run; its number."""
     made = await upload(setup, acme.fake, session, task, CODE, input=field)
@@ -299,7 +299,7 @@ def _result(
 
 
 ONCE_FINISHED = {"solution": "finished", "compare": "finished"}
-"""What islands' steps give once when the entrant's code and the checker
+"""What islands' steps give once when the contestant's code and the checker
 both compile."""
 
 
@@ -364,8 +364,8 @@ async def test_ana_and_ben_rank_over_a_and_b_through_the_freeze(
     await write_contest(acme.fake, BASE + frozen)
     a = await _task(setup, acme, "a", SOLVED)
     b = await _task(setup, acme, "b", SOLVED)
-    ana = await _entrant(setup, acme, 20, "ana")
-    ben = await _entrant(setup, acme, 21, "ben")
+    ana = await _contestant(setup, acme, 20, "ana")
+    ben = await _contestant(setup, acme, 21, "ben")
 
     # Ana: `a` wrong at 0:10, a compile error at 0:15, accepted at 0:21.
     for minute, result in ((10, _tests(3)), (15, _tests(0, compiled=False)), (21, _tests(4))):
@@ -439,8 +439,8 @@ async def test_islands_with_its_checks_ranks_on_the_olympiad_leaderboard_by_the_
     await _checks_run(setup, acme, save.id)
     assert await _report(setup, save.id, "save") is GradingStatus.DONE
     await setup.settle()
-    ana = await _entrant(setup, acme, 20, "ana")
-    ben = await _entrant(setup, acme, 21, "ben")
+    ana = await _contestant(setup, acme, 20, "ana")
+    ben = await _contestant(setup, acme, 21, "ben")
 
     samples = {"r1": 1, "r2": 1}
     clock.set(at(11, 0))
@@ -451,7 +451,7 @@ async def test_islands_with_its_checks_ranks_on_the_olympiad_leaderboard_by_the_
     await _submit(setup, acme, ana, islands, _islands({**samples, "r3": 1, "r4": 1}))
     observer = await _observer(setup, acme)
 
-    # Before the reveal the total, st1 and st2 are shown to no entrant, so
+    # Before the reveal the total, st1 and st2 are shown to no contestant, so
     # the column reading them has no number on any row, not points so far,
     # and is no sort key: no places. Ana is told why on her own row alone.
     clock.set(at(14, 50))
@@ -481,8 +481,8 @@ async def test_the_course_gradebook_reads_cartpole_and_the_search_mark_entered_f
     await write_contest(acme.fake, BASE + course)
     search = await _task(setup, acme, "search", SEARCH)
     cartpole = await _task(setup, acme, "cartpole", CARTPOLE_TEXT, CARTPOLE_DATA)
-    ana = await _entrant(setup, acme, 20, "ana")
-    ben = await _entrant(setup, acme, 21, "ben")
+    ana = await _contestant(setup, acme, 20, "ana")
+    ben = await _contestant(setup, acme, 21, "ben")
 
     for minute in (0, 1):
         clock.set(at(11, minute))
@@ -541,9 +541,9 @@ async def test_kaggle_ranks_each_split_lowest_first_and_a_malformed_file_nowhere
     await _workflows(acme)
     await write_contest(acme.fake, BASE + KAGGLE_LEADERBOARDS)
     house = await _task(setup, acme, "house-prices", HOUSE_PRICES, HOUSE_DATA)
-    ana = await _entrant(setup, acme, 20, "ana")
-    ben = await _entrant(setup, acme, 21, "ben")
-    cy = await _entrant(setup, acme, 22, "cy")
+    ana = await _contestant(setup, acme, 20, "ana")
+    ben = await _contestant(setup, acme, 21, "ben")
+    cy = await _contestant(setup, acme, 22, "cy")
 
     async def predicted(session: Any, public: float | None, private: float | None) -> int:
         return await _submit(
@@ -602,7 +602,7 @@ async def test_a_course_keeps_the_best_two_homework_and_a_final_takes_one_submis
     await write_contest(acme.fake, BASE + GRADES)
     homework = [await _task(setup, acme, f"hw{n}", HOMEWORK) for n in (1, 2, 3)]
     final = await _task(setup, acme, "final", FINAL)
-    ana = await _entrant(setup, acme, 20, "ana")
+    ana = await _contestant(setup, acme, 20, "ana")
 
     clock.set(at(11, 0))
     for task, right in zip(homework, (4, 1, 3), strict=True):

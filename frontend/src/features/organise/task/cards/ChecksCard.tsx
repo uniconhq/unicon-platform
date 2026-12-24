@@ -16,10 +16,10 @@ import { valueAt, withValueAt, type Spot } from '../files/spots';
 import type { FileChoices } from '../files/staged-files';
 import type { CheckDraft } from '../scoring/scoring-values';
 import { inputTitle } from '../workflow-form';
-import { entrantInputs, inParts, partName } from '../input-parts';
+import { contestantInputs, inParts, partName } from '../input-parts';
 import classes from '../task.module.css';
 
-/** A check's entrant input or one run's of it, as a field of the input's type. */
+/** A check's contestant input or one run's of it, as a field of the input's type. */
 function CheckField({
   files,
   spot,
@@ -101,7 +101,7 @@ export function ChecksCard({
   disabled: boolean;
   onChange: (checks: CheckDraft[]) => void;
 }) {
-  const once = entrantInputs(values.inputs);
+  const once = contestantInputs(values.inputs);
   const parted = inParts(values.inputs);
   const field = (
     check: CheckDraft,
@@ -151,7 +151,7 @@ export function ChecksCard({
         <CardPart
           key={check.key}
           title={`Check ${String(index + 1)}`}
-          line="The entrant's inputs, and the values it should get."
+          line="The contestant's inputs, and the values it should get."
         >
           <FieldBox name={`check-${String(index)}`}>
             <div className={classes.grid}>
@@ -292,7 +292,7 @@ function isUnused(check: CheckDraft, name: string): boolean {
   return name !== '' && !check.values.some((each) => each.name === name);
 }
 
-/** What the entrant's form calls the input: its label, else the workflow's title. */
+/** What the contestant's form calls the input: its label, else the workflow's title. */
 function titleOf(input: InputValues, declared: readonly DeclaredInput[]): string {
   if (input.label !== '') return input.label;
   const found = declared.find((each) => each.id === input.id);

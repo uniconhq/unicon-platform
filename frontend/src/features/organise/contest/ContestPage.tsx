@@ -19,7 +19,7 @@ import { OrganisersLine } from '../people/OrganisersLine';
 import {
   AnnouncementsCard,
   LeaderboardsCard,
-  EntrantsCard,
+  ContestantsCard,
   EntryCard,
   FailedGradings,
   GradingsCard,
@@ -56,7 +56,7 @@ const CARDS: Record<
   (props: { path: Path }) => ReactNode
 > = {
   entry: EntryCard,
-  entrants: EntrantsCard,
+  contestants: ContestantsCard,
   gradings: GradingsCard,
   leaderboards: LeaderboardsCard,
   announcements: AnnouncementsCard,
@@ -77,7 +77,7 @@ export function ContestPage() {
         title={home?.name ?? contest}
         meta={home !== undefined && <ContestStatus home={home} />}
         links={
-          <PageLink to={contestHomePath(org, contest)}>View as an entrant</PageLink>
+          <PageLink to={contestHomePath(org, contest)}>View as a contestant</PageLink>
         }
       />
       <FailedGradings path={{ org, contest }} />

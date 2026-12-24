@@ -61,7 +61,7 @@ describe("a task's timeline as one line", () => {
         '1',
       ),
     ).toBe(
-      `opens ${formatDateTime('2026-10-01T09:00:00Z')}; closes ${formatDateTime('2026-10-03T09:00:00Z')}; an entrant may mark up to 1 submission`,
+      `opens ${formatDateTime('2026-10-01T09:00:00Z')}; closes ${formatDateTime('2026-10-03T09:00:00Z')}; a contestant may mark up to 1 submission`,
     );
   });
 });

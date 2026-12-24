@@ -91,7 +91,7 @@ async def test_a_manager_cancels_a_grading_in_system_error_saying_why(
     assert mine.json()["grading"]["reason"] == REASON["reason"]
 
 
-async def test_a_grading_being_run_tells_its_entrant_no_reason(
+async def test_a_grading_being_run_tells_its_contestant_no_reason(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     await _grading(client, entered)
@@ -324,7 +324,7 @@ async def test_a_save_that_changes_how_the_task_grades_regrades_once_its_check_p
     ]
 
 
-async def test_an_entrant_is_refused_every_control(
+async def test_a_contestant_is_refused_every_control(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     grading = await _grading(client, entered)

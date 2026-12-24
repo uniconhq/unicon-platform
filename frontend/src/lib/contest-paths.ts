@@ -1,9 +1,9 @@
-/** Entrant pages live under `/contests`, which the proxy in `deploy` sends here. */
+/** Contestant pages live under `/contests`, which the proxy in `deploy` sends here. */
 const part = encodeURIComponent;
 
 const CONTESTS_PATH = '/contests';
 
-export function isEntrantPath(pathname: string): boolean {
+export function isContestantPath(pathname: string): boolean {
   return pathname.startsWith(`${CONTESTS_PATH}/`);
 }
 

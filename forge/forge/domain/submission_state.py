@@ -1,4 +1,4 @@
-"""Where a submission stands as its entrant is told."""
+"""Where a submission stands as its contestant is told."""
 
 from enum import StrEnum
 
@@ -6,7 +6,7 @@ from forge.domain.grading import GradingStatus
 
 
 class SubmissionState(StrEnum):
-    """Where a submission stands as its entrant is told, in words that
+    """Where a submission stands as its contestant is told, in words that
     say nothing of the CI's stages. A run task's submission with no run
     shown during the contest is `submitted` once graded and until the task
     reveals, since `graded` would read as nothing run.
@@ -35,7 +35,7 @@ _TOLD = {
 def told(status: GradingStatus) -> SubmissionState:
     """A run in `system_error` is `delayed`, with nothing else of it,
     neither its cause nor what it reached: it is a fault of the platform's
-    or of setter code and never of the entrant's, and the word tells no
+    or of setter code and never of the contestant's, and the word tells no
     more of a sealed step than the wait it stands for does.
     """
     return _TOLD[status]

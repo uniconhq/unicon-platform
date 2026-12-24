@@ -58,7 +58,7 @@ PUBLIC_HEADERS: Final = {
 }
 """Kept by the reader's browser alone, and asked again each time with its
 tag, so a picture a save replaced shows at once, on an organiser's preview
-as on an entrant's page; one unchanged costs no bytes (304)."""
+as on a contestant's page; one unchanged costs no bytes (304)."""
 SVG_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 

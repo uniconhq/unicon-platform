@@ -66,7 +66,7 @@ describe('a stalled upload', () => {
   });
 
   it.each([
-    { name: 'entrant', send: sendToForgejo, limit: 300_000 },
+    { name: 'contestant', send: sendToForgejo, limit: 300_000 },
     { name: 'multipart', send: sendPartToStore, limit: 30_000 },
   ])(
     'waits $limit ms for the $name answer after the last byte',

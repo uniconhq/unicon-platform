@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 
 class UploadRequest(BaseModel):
-    """One file to upload for the task's entrant input `input`: where it
+    """One file to upload for the task's contestant input `input`: where it
     goes under the input, one name for a file input and a path of names for
     a folder input.
 

@@ -1,5 +1,5 @@
-"""The rules a person is checked against when they join an entrant, and the
-decisions on an entrant: the window, the contest's ways, a refusal saying what would
+"""The rules a person is checked against when they join a contestant, and the
+decisions on a contestant: the window, the contest's ways, a refusal saying what would
 help, and the bounds of a rejection and an extension.
 """
 

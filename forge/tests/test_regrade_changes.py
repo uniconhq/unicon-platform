@@ -12,7 +12,7 @@ from typing import cast
 from forge.domain.definitions.leaderboard_settings import LeaderboardAudience
 from forge.domain.ids import PublicationId, VersionId
 from forge.domain.leaderboards import Header, LeaderboardCell, LeaderboardView, LeaderboardViewRow
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.publication_record import Publication
 from forge.domain.regrades import (
     ChangeKind,
@@ -120,7 +120,7 @@ def test_a_regrade_tells_a_value_giving_an_outcome_columns_word_as_its_outcome()
 
 
 def _leaderboard(word: str, colour: str | None = None) -> LeaderboardView:
-    owner = EntrantOwner(uuid.UUID(int=1))
+    owner = ContestantOwner(uuid.UUID(int=1))
     colour = colour or {"accepted": "green", "wrong_answer": "red"}[word]
     cell = LeaderboardCell("verdict", None, outcome={"word": word, "colour": colour})
     return LeaderboardView(

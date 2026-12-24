@@ -1,5 +1,5 @@
-"""A person's files on their way into a repository at Forgejo: an
-entrant's, through a slot, and an organiser's, sent in parts. The bytes
+"""A person's files on their way into a repository at Forgejo: a
+contestant's, through a slot, and an organiser's, sent in parts. The bytes
 themselves go through the upload door and never through here
 (`unicon.api.door`).
 """

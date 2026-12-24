@@ -6,7 +6,7 @@ import { describeError } from '@/api/describe-error';
 import { toApiError } from '@/api/problem';
 import type {
   QueuedMark,
-  QueuedEntrant,
+  QueuedContestant,
   QueuedSubmission as Queued,
 } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
@@ -40,7 +40,7 @@ const ENTER =
   '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}/entries';
 
 /**
- * The task's marking: one block per entrant the task has closed
+ * The task's marking: one block per contestant the task has closed
  * for, each counted submission and a box for each mark a manager enters.
  */
 export function TaskMarkingPage() {
@@ -94,7 +94,7 @@ function Queue({
                 item.marks.length > 0 &&
                 (shows(item, unmarked, leaderboard) ||
                   item.marks.some(({ value }) =>
-                    unsaved.has(boxId(queued.entrant.id, item.number, value)),
+                    unsaved.has(boxId(queued.contestant.id, item.number, value)),
                   )),
             ),
           }))
@@ -114,11 +114,11 @@ function Queue({
             {shown.length === 0 ? (
               <BodyText tone="secondary">Nothing is waiting for a mark.</BodyText>
             ) : (
-              shown.map(({ entrant, closed_at, submissions }) => (
-                <Card key={entrant.id}>
+              shown.map(({ contestant, closed_at, submissions }) => (
+                <Card key={contestant.id}>
                   <div className={classes.stack}>
                     <SectionTitle>
-                      {entrant.name === '' ? MISSING : entrant.name}
+                      {contestant.name === '' ? MISSING : contestant.name}
                     </SectionTitle>
                     <BodyText tone="secondary">
                       Closed {formatDateTime(closed_at)}
@@ -129,7 +129,7 @@ function Queue({
                         org={org}
                         contest={contest}
                         task={task}
-                        entrant={entrant.id}
+                        contestant={contestant.id}
                         submission={item}
                         manager={manager}
                       />
@@ -149,14 +149,14 @@ function Submission({
   org,
   contest,
   task,
-  entrant,
+  contestant,
   submission,
   manager,
 }: {
   org: string;
   contest: string;
   task: string;
-  entrant: string;
+  contestant: string;
   submission: Queued;
   manager: boolean;
 }) {
@@ -174,7 +174,7 @@ function Submission({
           org={org}
           contest={contest}
           task={task}
-          entrant={entrant}
+          contestant={contestant}
           number={submission.number}
           queued={mark}
           manager={manager}
@@ -188,7 +188,7 @@ function Submission({
           org={org}
           contest={contest}
           task={task}
-          entrant={entrant}
+          contestant={contestant}
           number={submission.number}
         />
       )}
@@ -200,7 +200,7 @@ function MarkBox({
   org,
   contest,
   task,
-  entrant,
+  contestant,
   number,
   queued,
   manager,
@@ -208,7 +208,7 @@ function MarkBox({
   org: string;
   contest: string;
   task: string;
-  entrant: string;
+  contestant: string;
   number: number;
   queued: QueuedMark;
   manager: boolean;
@@ -237,7 +237,7 @@ function MarkBox({
     scope: { id: useId() },
     mutationFn: async (written: string) => {
       const { data } = await apiClient.POST(ENTER, {
-        params: { path: { org, contest, task, number }, query: { entrant } },
+        params: { path: { org, contest, task, number }, query: { contestant } },
         body: {
           value,
           mark: written,
@@ -318,7 +318,7 @@ function MarkBox({
         }}
       />
       <LeaveGuard
-        id={boxId(entrant, number, value)}
+        id={boxId(contestant, number, value)}
         dirty={draft.typed}
         what="Some marks you typed"
       />
@@ -326,8 +326,8 @@ function MarkBox({
   );
 }
 
-function boxId(entrant: string, number: number, value: string): string {
-  return `${entrant}/${String(number)}/${value}`;
+function boxId(contestant: string, number: number, value: string): string {
+  return `${contestant}/${String(number)}/${value}`;
 }
 
 function shows(item: Queued, unmarked: boolean, leaderboard: string): boolean {
@@ -340,7 +340,7 @@ function shows(item: Queued, unmarked: boolean, leaderboard: string): boolean {
   return true;
 }
 
-function leaderboardsOf(queue: QueuedEntrant[]): string[] {
+function leaderboardsOf(queue: QueuedContestant[]): string[] {
   const found = new Set<string>();
   for (const { submissions } of queue) {
     for (const item of submissions) {
@@ -354,27 +354,27 @@ function OpenedSubmission({
   org,
   contest,
   task,
-  entrant,
+  contestant,
   number,
 }: {
   org: string;
   contest: string;
   task: string;
-  entrant: string;
+  contestant: string;
   number: number;
 }) {
   const view = queryView(
     $api.useQuery(
       'get',
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}',
-      { params: { path: { org, contest, task, number }, query: { entrant } } },
+      { params: { path: { org, contest, task, number }, query: { contestant } } },
     ),
   );
   const files = queryView(
     $api.useQuery(
       'get',
       '/api/v1/orgs/{org}/contests/{contest}/tasks/{task}/organise/submissions/{number}/files',
-      { params: { path: { org, contest, task, number }, query: { entrant } } },
+      { params: { path: { org, contest, task, number }, query: { contestant } } },
     ),
   );
   return (
@@ -397,7 +397,7 @@ function OpenedSubmission({
                 <BodyText tone="secondary">{STATUS[grading.status]}</BodyText>
                 <ScoredResult
                   grading={grading}
-                  readText={(ask) => submissionText(where, entrant, ask)}
+                  readText={(ask) => submissionText(where, contestant, ask)}
                 />
               </>
             )}

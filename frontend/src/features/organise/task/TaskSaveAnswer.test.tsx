@@ -263,7 +263,7 @@ describe('a save whose packages are prepared first', () => {
   it.each([
     {
       latest: publishedTask.latest,
-      grades: 'so entrants are still graded on the last publication.',
+      grades: 'so contestants are still graded on the last publication.',
     },
     { latest: null, grades: 'so the task is not published yet.' },
   ])(

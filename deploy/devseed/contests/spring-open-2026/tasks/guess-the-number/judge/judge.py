@@ -1,6 +1,6 @@
 """Guess the Number's judge: answer up to 20 guesses at the secret in
 `/data/input`, and write its verdict. Opening its pipes never waits, and
-it finishes however the entrant behaves."""
+it finishes however the contestant behaves."""
 
 from pathlib import Path
 from typing import BinaryIO
@@ -9,7 +9,7 @@ secret = int(Path("/data/input").read_text())
 
 
 def reply(replies: BinaryIO, word: str) -> bool:
-    """Send `word`; False when the entrant has gone."""
+    """Send `word`; False when the contestant has gone."""
     try:
         replies.write(f"{word}\n".encode())
     except BrokenPipeError:
@@ -19,14 +19,14 @@ def reply(replies: BinaryIO, word: str) -> bool:
 
 def judge() -> str:
     with (
-        open("/pipes/from_entrant") as guesses,
-        open("/pipes/to_entrant", "wb", buffering=0) as replies,
+        open("/pipes/from_contestant") as guesses,
+        open("/pipes/to_contestant", "wb", buffering=0) as replies,
     ):
         for _ in range(20):
             try:
                 guess = int(guesses.readline())
             except ValueError:
-                return "wrong_answer"  # the entrant left or sent no number
+                return "wrong_answer"  # the contestant left or sent no number
             if guess == secret:
                 reply(replies, "correct")
                 return "accepted"

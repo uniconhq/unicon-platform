@@ -70,7 +70,7 @@ function NotPublished({ place }: { place: TaskPlace }) {
       {task !== undefined &&
         (task.latest === null
           ? ', so the task is not published yet'
-          : ', so entrants are still graded on the last publication')}
+          : ', so contestants are still graded on the last publication')}
       .
     </BodyText>
   );

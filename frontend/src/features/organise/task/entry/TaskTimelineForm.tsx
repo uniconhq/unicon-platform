@@ -177,11 +177,11 @@ function EntryForm({
       {marks && (
         <FieldBox name="marks">
           <NumberField
-            label="Submissions each entrant may mark"
+            label="Submissions each contestant may mark"
             value={entry.marks}
             onChange={(value) => set({ marks: value })}
             placeholder="Default"
-            hint="From 1 to 10. For the leaderboards that read only the submissions each entrant marks."
+            hint="From 1 to 10. For the leaderboards that read only the submissions each contestant marks."
             error={problems.marks}
           />
         </FieldBox>

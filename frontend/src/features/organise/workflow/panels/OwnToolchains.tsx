@@ -15,7 +15,7 @@ const written = (environment: unknown) =>
 
 /**
  * The workflow's `environment`: the packages its own programs use, which a
- * task's entrant does not get. Applied as a field is left, so undo takes a
+ * task's contestant does not get. Applied as a field is left, so undo takes a
  * whole field back at once.
  */
 export function OwnToolchains({
@@ -43,7 +43,7 @@ export function OwnToolchains({
       <Stack gap="sm">
         <BodyText size="sm" tone="secondary">
           Toolchains for the workflow&apos;s own programs: the version each language is
-          run with and the packages it installs. A task&apos;s entrant does not get
+          run with and the packages it installs. A task&apos;s contestant does not get
           them.
         </BodyText>
         <DraftGuard dirty={typed} />

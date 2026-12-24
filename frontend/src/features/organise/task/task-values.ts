@@ -40,7 +40,7 @@ export type TaskValues = {
   scoreGroups: ScoreGroup[];
   /** Named results, each a formula. */
   scoreValues: ScoreValue[];
-  /** What entrants are shown of the result, and when. */
+  /** What contestants are shown of the result, and when. */
   show: Show;
   checks: CheckDraft[];
   /** `environment`: each language's toolchain and packages. */
@@ -53,18 +53,19 @@ export type TaskValues = {
   disk: string;
 };
 
-/** Who fills an input: the organiser, the entrant, or one value per run. */
-export type Give = 'setting' | 'entrant' | 'per-run';
+/** Who fills an input: the organiser, the contestant, or one value per run. */
+export type Give = 'setting' | 'contestant' | 'per-run';
 
 export type RunsValues = {
   inputs: string[];
   rows: RunValues[];
 };
 
-/** One run: a value for each input, an entrant's input by its part's number. */
+/** One run: a value for each input, a contestant's input by its part's number.
+ * */
 export type RunValues = { cells: Record<string, string> };
 
-/** One part of an entrant's input given in parts, as its form shows it. */
+/** One part of a contestant's input given in parts, as its form shows it. */
 export type PartValues = { title: string; maxSize: string };
 
 export type InputValues = {
@@ -79,17 +80,17 @@ export type InputValues = {
   /** The type the workflow declares for the input, or null when it is not known. */
   type: string | null;
   label: string;
-  /** The enum's options the entrant picks from, comma-separated. */
+  /** The enum's options the contestant picks from, comma-separated. */
   options: string;
   default: string;
   min: string;
   max: string;
   maxSize: string;
-  /** An entrant's input given in parts, one for each run that names it. */
+  /** A contestant's input given in parts, one for each run that names it. */
   parts: PartValues[];
   value: string;
   /**
-   * Who fills it: the entrant, one value per run, or the organiser. Absent
+   * Who fills it: the contestant, one value per run, or the organiser. Absent
    * on a setting, which the organiser fills.
    */
   give?: Give;
@@ -118,7 +119,7 @@ export function emptyInput(
 
 /**
  * An entry as the form shows it, typed as its declaration says. An entry
- * that is not the entrant's is a value the task gives: one held as form
+ * that is not the contestant's is a value the task gives: one held as form
  * details reads as empty, and the save writes the entry afresh.
  */
 function readInput(id: string, entry: unknown, declared?: DeclaredInput): InputValues {
@@ -128,18 +129,18 @@ function readInput(id: string, entry: unknown, declared?: DeclaredInput): InputV
 
 /** `input` as a workflow declaring it a `type` asks for it. */
 export function typedAs(input: InputValues, type: string): InputValues {
-  if (input.give === 'entrant' || input.kind === 'value') return { ...input, type };
+  if (input.give === 'contestant' || input.kind === 'value') return { ...input, type };
   return { ...emptyInput(input.id, 'value', type), shape: input.shape };
 }
 
 function readEntry(id: string, entry: unknown): InputValues {
   const input = emptyInput(id, 'value');
-  if (entry === 'entrant')
-    return { ...input, kind: 'details', shape: 'details', give: 'entrant' };
-  if (isRecord(entry) && Object.hasOwn(entry, 'entrant')) {
-    const details = entry['entrant'];
+  if (entry === 'contestant')
+    return { ...input, kind: 'details', shape: 'details', give: 'contestant' };
+  if (isRecord(entry) && Object.hasOwn(entry, 'contestant')) {
+    const details = entry['contestant'];
     const from = isRecord(details) ? readEntry(id, details) : input;
-    return { ...from, kind: 'details', shape: 'details', give: 'entrant' };
+    return { ...from, kind: 'details', shape: 'details', give: 'contestant' };
   }
   if (isRecord(entry)) {
     const options = entry['options'];
@@ -206,7 +207,7 @@ export function readTask(
     .filter((input) => !given.some((found) => found.id === input.id))
     .map((input) => emptyInput(input.id, 'value', input.type));
   const withGive = [...given, ...missing].map((input) =>
-    runs.inputs.includes(input.id) && input.give !== 'entrant'
+    runs.inputs.includes(input.id) && input.give !== 'contestant'
       ? { ...input, give: 'per-run' as const }
       : input,
   );
@@ -292,17 +293,18 @@ function partsOf(parts: PartValues[]): unknown[] | undefined {
   });
 }
 
-/** An entrant's input: `entrant` alone, or `{entrant: {label, ...}}` with its form. */
-function entrantEntry(input: InputValues): unknown {
+/** A contestant's input: `contestant` alone, or `{contestant: {label, ...}}` with its
+ * form. */
+function contestantEntry(input: InputValues): unknown {
   const details = inputEntry({ ...input, kind: 'details' });
   const parts = partsOf(input.parts);
-  if (!isRecord(details)) return 'entrant';
+  if (!isRecord(details)) return 'contestant';
   if (parts !== undefined) details.parts = parts;
-  if (Object.keys(details).length === 0) return 'entrant';
-  return { entrant: details };
+  if (Object.keys(details).length === 0) return 'contestant';
+  return { contestant: details };
 }
 
-/** The type a run's cell is written as: an entrant's names its part by number. */
+/** The type a run's cell is written as: a contestant's names its part by number. */
 function cellType(inputs: readonly InputValues[], id: string): string | null {
   if (inParts(inputs).some((input) => input.id === id)) return 'number';
   return inputs.find((item) => item.id === id)?.type ?? null;
@@ -362,11 +364,11 @@ function writeInput(
     whole(undefined);
     return;
   }
-  if (input.give === 'entrant') {
-    const entry = entrantEntry(input);
+  if (input.give === 'contestant') {
+    const entry = contestantEntry(input);
     if (
-      was?.give !== 'entrant' ||
-      JSON.stringify(entrantEntry(was)) !== JSON.stringify(entry)
+      was?.give !== 'contestant' ||
+      JSON.stringify(contestantEntry(was)) !== JSON.stringify(entry)
     )
       whole(entry);
     return;
@@ -383,7 +385,7 @@ function writeInput(
     if (was.value !== input.value) whole(inputEntry(input));
     return;
   }
-  // An entrant's input left with no detail goes from the settings, as one
+  // A contestant's input left with no detail goes from the settings, as one
   // never given details is never written.
   const put = (key: string, of: InputText, as: (value: string) => unknown) =>
     putChange(values, [...at, key], was[of], input[of], as, true);

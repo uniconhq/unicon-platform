@@ -1,5 +1,5 @@
 """Announcements, over a real Postgres and the fake: a manager posts, edits, closes
-and reopens one, an observer reads every one, and an entrant reads the open ones of
+and reopens one, an observer reads every one, and a contestant reads the open ones of
 their contest and of each task released to them.
 """
 
@@ -25,7 +25,7 @@ from forge.runtime.setup import Setup
 from forge.services import announcements, release
 from forge.services.access import Organiser
 from forge.services.announcements import Announcement, AnnouncementText
-from forge.testing import register_entrant
+from forge.testing import register_contestant
 from tests.services.conftest import (
     RUNNING,
     SPRING,
@@ -80,7 +80,7 @@ async def test_a_manager_posts_edits_and_closes_as_themselves(
     assert not any("delete" in name for name in dir(forge.api.announcements))
 
 
-async def test_an_entrant_reads_the_open_announcements_of_the_contest_and_its_released_tasks(
+async def test_a_contestant_reads_the_open_announcements_of_the_contest_and_its_released_tasks(
     setup: Setup, acme: Acme, entered: Entered
 ) -> None:
     hidden = await make_task(setup, acme, "hidden")
@@ -195,7 +195,7 @@ async def test_someone_waiting_for_approval_in_a_hidden_contest_reads_the_contes
     await announce(setup, acme.ada, task_scope(entered.task), title="Task", body="t")
     await write_contest(acme.fake, RUNNING.format(visibility="hidden"))
     acme.fake.add_user(30, "waiting")
-    await register_entrant(setup, SPRING, 30, status="pending")
+    await register_contestant(setup, SPRING, 30, status="pending")
     waiting = await signed_in(setup, acme.fake, 30)
 
     found = await announcements.contest(setup, await release.seen(setup, waiting, SPRING))

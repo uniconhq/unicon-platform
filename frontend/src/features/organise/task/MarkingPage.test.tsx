@@ -17,7 +17,7 @@ const UNMARKED = { value: 'score', mark: null, at_least: '0', at_most: '10' };
 
 const ADA = {
   closed_at: '2026-10-01T12:00:00Z',
-  entrant: { id: 'ada', name: 'ada' },
+  contestant: { id: 'ada', name: 'ada' },
   submissions: [
     {
       number: 4,
@@ -529,7 +529,7 @@ describe('a mark someone else sets', () => {
 describe('a submission to mark, opened', () => {
   it('lists each input and each part under it, each file at the address the backend gives', async () => {
     const user = userEvent.setup();
-    const at = '/-/downloads/acme/spring/sum/entrants/ada/4';
+    const at = '/-/downloads/acme/spring/sum/contestants/ada/4';
     server.use(
       signedIn,
       http.get(QUEUE, () => HttpResponse.json([ADA])),

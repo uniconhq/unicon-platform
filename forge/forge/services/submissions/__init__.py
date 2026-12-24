@@ -1,4 +1,4 @@
-"""An entrant's submissions: submitting, recovering one that
+"""A contestant's submissions: submitting, recovering one that
 was never stored, reading them back, and the organisers' preview of what one would show.
 """
 

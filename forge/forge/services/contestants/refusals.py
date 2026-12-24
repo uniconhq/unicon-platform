@@ -1,16 +1,16 @@
-"""What a member's own changes to their entrant refuse with before they look
+"""What a member's own changes to their contestant refuse with before they look
 at what they are given. The registration panel says the same refusals as its
 flags, so a button is off for exactly the reason its change would give.
 """
 
 from datetime import datetime, timedelta
 
-from forge.domain import entrants as rules
+from forge.domain import contestants as rules
 from forge.domain import registration
 from forge.domain.definitions import ContestDefinition
-from forge.domain.errors import EntrantsAlone, InEntrant, InviteLimit, NotFound, UniconError
+from forge.domain.errors import ContestantsAlone, InContestant, InviteLimit, NotFound, UniconError
 from forge.domain.registration import Status
-from forge.services.entrants.records import (
+from forge.services.contestants.records import (
     MEMBER_DAILY_MAX,
     NO_TEAM_NAME,
     NO_TEAM_TO_INVITE,
@@ -18,9 +18,9 @@ from forge.services.entrants.records import (
 )
 
 
-def alone_refusal(settings: ContestDefinition, sentence: str) -> EntrantsAlone | None:
+def alone_refusal(settings: ContestDefinition, sentence: str) -> ContestantsAlone | None:
     """While everyone enters the contest alone, who have no team to change."""
-    return EntrantsAlone(sentence) if settings.entrants.most == 1 else None
+    return ContestantsAlone(sentence) if settings.contestants.most == 1 else None
 
 
 def rename_refusal(
@@ -54,7 +54,7 @@ def room_refusal(
     """`taken` is its members and the invites waiting; `sent` the invites
     its members sent in the last day.
     """
-    return rules.full_refusal(taken, settings.entrants.most) or sent_refusal(sent, now)
+    return rules.full_refusal(taken, settings.contestants.most) or sent_refusal(sent, now)
 
 
 def leave_refusal(
@@ -69,8 +69,8 @@ def leave_refusal(
 
 def move_refusal(
     settings: ContestDefinition, now: datetime, status: Status | None, *, submitted: bool
-) -> InEntrant | None:
-    """Accepting another entrant's invite, for the one the person would
+) -> InContestant | None:
+    """Accepting another contestant's invite, for the one the person would
     leave. Someone in none leaves nothing.
     """
     if status is None:
@@ -80,7 +80,7 @@ def move_refusal(
         or submitted
         or rules.locked(settings, now, submitted=False)
     ):
-        return InEntrant(
+        return InContestant(
             "You are already in another team in this contest, and can no longer leave it."
         )
     return None

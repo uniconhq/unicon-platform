@@ -33,8 +33,8 @@ from forge.domain.step_data import unreported
 from forge.log import get_logger
 from forge.runtime.context import Context
 from forge.services import grading
-from forge.services.publications import entrant_view
-from forge.services.publications.entrant_view import PublishedTask, RunsHeld
+from forge.services.publications import contestant_view
+from forge.services.publications.contestant_view import PublishedTask, RunsHeld
 from forge.services.results import entries
 
 log = get_logger(__name__)
@@ -76,7 +76,7 @@ def usable(rows: Sequence[Grading]) -> Usable:
 @dataclass(frozen=True, slots=True)
 class RunScored:
     """A task's grading worked out on read. `early`, from the shown runs
-    alone, is what an entrant is served before the reveal, worked out only
+    alone, is what a contestant is served before the reveal, worked out only
     when called. `hidden` are the runs a value shown from the shown runs
     alone may not read.
     """
@@ -121,7 +121,7 @@ async def run_scored(
     that ended. `marks` is given when the caller read them already.
     """
     scoring = current.definition.scoring
-    held = await entrant_view.runs_held(ctx, current)
+    held = await contestant_view.runs_held(ctx, current)
     failed = row.status != GradingStatus.DONE
     latest = max(scored, key=lambda each: each.attempt, default=None)
     ended = max(
@@ -225,7 +225,7 @@ async def _planned(
     if found is None:
         log.warning("scores.publication_gone", task=current.id, publication=row.publication_id)
         return {run.id: run.early for run in held.runs}, frozenset(), frozenset()
-    plan = (await entrant_view.plan_at(ctx, current.id, found.version)).for_split(
+    plan = (await contestant_view.plan_at(ctx, current.id, found.version)).for_split(
         row.released_split
     )
     scored_at = _publication(current, scoring)
@@ -234,7 +234,7 @@ async def _planned(
     elif scored_at.id == found.id:
         programs = _programs(plan)
     else:
-        programs = _programs(await entrant_view.plan_at(ctx, current.id, scored_at.version))
+        programs = _programs(await contestant_view.plan_at(ctx, current.id, scored_at.version))
     compiles = frozenset(
         each.step for each in plan.pipeline("grading") if each.step in held.compiling
     )

@@ -52,7 +52,7 @@ export function TakeOutFoot({
     return (
       <div className={shared.stack}>
         <BodyText tone="secondary">
-          Withdrawn: entrants do not see it, and no leaderboard counts it. Its{' '}
+          Withdrawn: contestants do not see it, and no leaderboard counts it. Its{' '}
           {counted(standing.submissions, 'submission')} are kept.
         </BodyText>
         <Group gap="xs">
@@ -107,8 +107,8 @@ function TakeOutWords({
       {asking.would === 'withdraw' ? (
         <BodyText>
           {label} has {counted(asking.submissions, 'submission')}. Withdrawing it hides
-          it from entrants and takes its points off every leaderboard. Its submissions
-          are kept, and you can put it back.
+          it from contestants and takes its points off every leaderboard. Its
+          submissions are kept, and you can put it back.
         </BodyText>
       ) : (
         <>
@@ -243,7 +243,7 @@ export function TakingOutBody({
     return (
       <div className={shared.stack}>
         <BodyText>
-          Entrants see it again, and every leaderboard counts it as before.
+          Contestants see it again, and every leaderboard counts it as before.
         </BodyText>
         <BodyText>About the leaderboards:</BodyText>
         <ul className={shared.named} aria-label="About the leaderboards">
@@ -266,7 +266,7 @@ export function TakingOutBody({
         <TakeOutWords asking={asking} label={label} />
       ) : (
         <BodyText>
-          Entrants see it again and can submit to it while it is open, and every
+          Contestants see it again and can submit to it while it is open, and every
           leaderboard counts it as before, its submissions included.
         </BodyText>
       )}

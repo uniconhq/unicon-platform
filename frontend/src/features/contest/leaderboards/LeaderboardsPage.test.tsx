@@ -10,7 +10,7 @@ const PAGE = '/contests/acme/spring/leaderboards';
 const GRADEBOOK = {
   key: 'gradebook',
   title: 'Gradebook',
-  audience: { who: 'entrants', rows: 'own' },
+  audience: { who: 'contestants', rows: 'own' },
   headers: [
     {
       name: 'points',
@@ -28,7 +28,7 @@ const GRADEBOOK = {
       place: null,
       grading: null,
       frozen: 0,
-      entrant: { id: 'ada', name: 'ada' },
+      contestant: { id: 'ada', name: 'ada' },
       cells: [
         {
           column: 'points',
@@ -44,7 +44,7 @@ const GRADEBOOK = {
 };
 
 describe("a contest's leaderboards", () => {
-  it('reads the signed-in list and opens a counted submission of the entrant’s own', async () => {
+  it('reads the signed-in list and opens a counted submission of the contestant’s own', async () => {
     server.use(
       ...signedInAs(null, { roles: [] }),
       http.get('/api/v1/orgs/:org/contests/:contest/leaderboards', () =>
@@ -59,7 +59,7 @@ describe("a contest's leaderboards", () => {
     );
   });
 
-  it('opens, for organisers, the row’s entrant’s submissions to the task', async () => {
+  it('opens, for organisers, the row’s contestant’s submissions to the task', async () => {
     server.use(
       signedIn,
       http.get('/api/v1/orgs/:org/contests/:contest/leaderboards', () =>
@@ -69,7 +69,7 @@ describe("a contest's leaderboards", () => {
     renderApp(PAGE);
     expect(await screen.findByRole('link', { name: 'Submission 4' })).toHaveAttribute(
       'href',
-      expect.stringMatching(/\/gradings\?task=sum&entrant=ada$/),
+      expect.stringMatching(/\/gradings\?task=sum&contestant=ada$/),
     );
   });
 

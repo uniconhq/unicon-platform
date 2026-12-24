@@ -1,4 +1,4 @@
-"""Registration: an entrant asking to take part in a contest, from the request
+"""Registration: a contestant asking to take part in a contest, from the request
 to the decision on it, and the ways in `contest.yaml` a person qualifies by.
 
 Every way that admits the person is found and the most lenient wins: one
@@ -46,12 +46,11 @@ class Status(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
-    WITHDRAWN = "withdrawn"
     REMOVED = "removed"
 
 
 REGISTERED = (Status.PENDING, Status.APPROVED)
-"""The statuses that hold a place and let an entrant's members take part."""
+"""The statuses that hold a place and let a contestant's members take part."""
 
 
 class WayKind(StrEnum):
@@ -70,7 +69,7 @@ class Qualified:
 
 
 ORGANISER = Qualified(None, WayKind.ORGANISER, None, Approval.AUTO, {})
-"""How someone an organiser put in an entrant came in: an organiser chose
+"""How someone an organiser put in a contestant came in: an organiser chose
 them, so nothing about them waits for an approval."""
 
 
@@ -219,13 +218,13 @@ def undecidable_refusal(
 ) -> WrongStatus | None:
     if status in allowed:
         return None
-    return WrongStatus(f"This entrant is {status}, so it cannot be {doing}.", current=status)
+    return WrongStatus(f"This contestant is {status}, so it cannot be {doing}.", current=status)
 
 
 def checked_reason(reason: str) -> str:
     trimmed = reason.strip()
     if not trimmed:
-        raise InvalidReason("Give a reason, so the entrant knows why.")
+        raise InvalidReason("Give a reason, so the contestant knows why.")
     if len(trimmed) > REASON_MAX:
         raise InvalidReason(f"A reason can be at most {REASON_MAX} characters. Shorten it.")
     return trimmed

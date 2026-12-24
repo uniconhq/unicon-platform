@@ -32,7 +32,7 @@ state: draft
 visibility: signed-in
 
 # Teams.
-entrants:
+contestants:
   most: 3  # at most three
 tasks:
   - id: sum  # the first
@@ -60,7 +60,7 @@ async def test_a_contests_settings_read_as_values_with_named_lists(
     assert read.unreadable is None
     assert read.token is not None
     assert read.values is not None
-    assert read.values["entrants"] == {"most": 3}
+    assert read.values["contestants"] == {"most": 3}
     assert read.values["leaderboards"] == [
         {
             "key": "main",
@@ -166,7 +166,7 @@ async def test_saving_values_changes_only_what_the_form_changed(
     read = await form_values.read(setup, acme.ada, SPRING)
     assert read.values is not None
     values = read.values
-    values["entrants"]["most"] = 4
+    values["contestants"]["most"] = 4
     values["leaderboards"][0]["columns"][0]["name"] = "points"
 
     await form_values.write_contest(setup, acme.ada, SPRING, values, read.token)
@@ -317,7 +317,7 @@ async def test_a_task_part_of_the_wrong_shape_is_refused_even_as_a_draft(
 ) -> None:
     read = await task_files.read(setup, acme.ada, sum_task)
     read.request["environment"] = "python"
-    read.request["inputs"]["code"] = {"entrant": {"options": "python"}}
+    read.request["inputs"]["code"] = {"contestant": {"options": "python"}}
     del read.request["scoring"]
 
     with pytest.raises(InvalidDefinition) as refused:
@@ -335,7 +335,7 @@ async def test_a_task_part_of_the_wrong_shape_is_refused_even_as_a_draft(
             "path": ("environment",),
             "message": "This must be a set of named settings, not a single value.",
         },
-        {"path": ("inputs", "code", "entrant", "options"), "message": "This must be a list."},
+        {"path": ("inputs", "code", "contestant", "options"), "message": "This must be a list."},
     ]
     assert (await task_files.read(setup, acme.ada, sum_task)).token == read.token
 

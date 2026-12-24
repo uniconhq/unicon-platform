@@ -1,7 +1,7 @@
 # unicon/classic@v6
 
-One run of an entrant's program on one input. Its request compiles and
-runs the entrant's code with `unicon/exec` under the task's limits, given
+One run of a contestant's program on one input. Its request compiles and
+runs the contestant's code with `unicon/exec` under the task's limits, given
 the run's `input` as its data, which it reads at `/data/input`, and
 compiles and runs `diff/diff.py` with exec, given
 `diff/program.yaml` as its manifest and the program's outbox, as `output`,
@@ -9,7 +9,7 @@ and the run's `answer` as its data, under `/data`. A task runs it once per entry
 Each step compiles its source once, before any run, from the machine's
 cache when it can; the save checks that `diff/` compiles.
 
-The entrant gives a folder of code and its language, one of `c`, `cpp`,
+The contestant gives a folder of code and its language, one of `c`, `cpp`,
 `java`, `kotlin`, `python`, `javascript`, `typescript`, `csharp`, `rust`,
 `r` and `ruby`; the task may narrow the languages. The task gives
 `time_limit`, in seconds, and `memory_limit`, in megabytes, and each run's

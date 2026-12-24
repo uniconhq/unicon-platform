@@ -1,5 +1,5 @@
-"""An entrant's question and the organisers' answer, held at the git host as a
-thread labelled `question` on the desk of the entrant's workspace, which is
+"""A contestant's question and the organisers' answer, held at the git host as a
+thread labelled `question` on the desk of the contestant's workspace, which is
 what keeps everyone else out of it. Nothing is stored in the database: the
 thread is the record.
 
@@ -18,7 +18,7 @@ from datetime import datetime
 
 from forge.domain import release as rules
 from forge.domain.errors import (
-    EntrantChanged,
+    ContestantChanged,
     Forbidden,
     NotApproved,
     NotFound,
@@ -26,7 +26,7 @@ from forge.domain.errors import (
 )
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import ContestId, OrgId, TaskId, ThreadId, WorkspaceId
-from forge.domain.names import ScopeNames, WorkspaceOwner, entrant_owner
+from forge.domain.names import ScopeNames, WorkspaceOwner, contestant_owner
 from forge.domain.registration import Status
 from forge.domain.roles import Role, RoleGrant, contest_scope, holds, task_scope
 from forge.domain.sessions import Session
@@ -34,16 +34,16 @@ from forge.domain.threads import Comment, Thread, ThreadKind
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import announcements, entrants, names, sent_once, sessions
+from forge.services import announcements, contestants, names, sent_once, sessions
 from forge.services.access import Organiser, require
 from forge.services.announcements import Announcement, AnsweredQuestion
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 from forge.services.release import SeenContest
 
 log = get_logger(__name__)
 
 NO_SUCH_QUESTION = "There is no such question."
-NOT_APPROVED = "Only approved entrants of this contest can ask its organisers questions."
+NOT_APPROVED = "Only approved contestants of this contest can ask its organisers questions."
 ABOUT = re.compile(r"\n*<!-- unicon:task (\S+) -->\s*$")
 ANNOUNCED = re.compile(r"\n*<!-- unicon:announcement (\S+)#(\d+) -->\s*$")
 ANSWERED_PUBLICLY = "Answered publicly in the announcement ‘{title}’"  # noqa: RUF001
@@ -73,7 +73,7 @@ class Message:
 
 @dataclass(frozen=True, slots=True)
 class Question:
-    """One question. `asker` is its desk, the entrant's `entrant.<id>`;
+    """One question. `asker` is its desk, the contestant's `contestant<id>`;
     `may_answer` is whether the reader manages its contest.
     """
 
@@ -106,33 +106,35 @@ async def ask(
     idempotency_key: str,
     task: str | None = None,
 ) -> Question:
-    """The desk is made by the entrant's first question. A named task is kept
+    """The desk is made by the contestant's first question. A named task is kept
     as a marker in the body, checked whenever it is read.
     """
     session, contest, settings, person = seen.session, seen.contest, seen.settings, seen.person
-    if person.entrant is None or person.entrant.status != Status.APPROVED:
+    if person.contestant is None or person.contestant.status != Status.APPROVED:
         raise NotApproved(NOT_APPROVED)
     title, body = announcements.checked(title, body)
     body = sent_once.keyed(body, idempotency_key)
     about: TaskId | None = None
     if task is not None:
         about = await names.task_id(ctx, contest, task)
-        found = await entrant_view.task(ctx, about, settings) if about is not None else None
+        found = await contestant_view.task(ctx, about, settings) if about is not None else None
         if found is None or not rules.visible(settings, found.name, ctx.now):
-            raise NotFound(entrant_view.NO_SUCH_TASK)
+            raise NotFound(contestant_view.NO_SUCH_TASK)
         body += f"\n\n<!-- unicon:task {about} -->"
     where = await names.scope_names(ctx, contest_scope(contest))
     as_ = AsUser(session.user_id, await sessions.credential_for(ctx, session.id))
-    standing = await entrants.standing(ctx, contest, session.user_id)
+    standing = await contestants.standing(ctx, contest, session.user_id)
     if standing is None:
         raise NotApproved(NOT_APPROVED)
     await ctx.let_go()
     workspace = await ctx.adapters.workspaces.open_workspace(
         contest, standing.owner, standing.members
     )
-    current = await entrants.settle(ctx, standing.entrant.id, workspace, standing.members)
+    current = await contestants.settle(ctx, standing.contestant.id, workspace, standing.members)
     if session.user_id not in current:
-        raise EntrantChanged("Your team changed while your question was being sent. Ask it again.")
+        raise ContestantChanged(
+            "Your team changed while your question was being sent. Ask it again."
+        )
     await sent_once.one_press(ctx, as_, idempotency_key)
     for posted in await ctx.adapters.threads.list_threads(
         as_, workspace, ThreadKind.QUESTION, comments=False
@@ -148,9 +150,9 @@ async def ask(
 
 @action
 async def mine(ctx: Context, seen: SeenContest) -> tuple[Question, ...]:
-    """The questions of the person's entrant in the contest, oldest first."""
+    """The questions of the person's contestant in the contest, oldest first."""
     session, contest = seen.session, seen.contest
-    standing = await entrants.standing(ctx, contest, session.user_id)
+    standing = await contestants.standing(ctx, contest, session.user_id)
     if standing is None:
         return ()
     where = await names.scope_names(ctx, contest_scope(contest))
@@ -177,8 +179,8 @@ async def follow_up(
     the organisers instead of starting a thread with none of the history.
     """
     session, contest = seen.session, seen.contest
-    standing = await entrants.standing(ctx, contest, session.user_id)
-    if standing is None or standing.entrant.status != Status.APPROVED:
+    standing = await contestants.standing(ctx, contest, session.user_id)
+    if standing is None or standing.contestant.status != Status.APPROVED:
         raise NotApproved(NOT_APPROVED)
     _, body = announcements.checked("-", body)
     body = sent_once.keyed(body, idempotency_key)
@@ -328,7 +330,7 @@ async def answer_publicly(
     mark: bool = True,
 ) -> PublicAnswer:
     """Turn an answer into an announcement on the task the question names,
-    or on the contest for none or a withdrawn task, which no entrant
+    or on the contest for none or a withdrawn task, which no contestant
     reads. The question stays private and gets a message naming it.
 
     The message is written last, so it says the answer is done: a retry
@@ -345,7 +347,7 @@ async def answer_publicly(
     scope = task_scope(about) if about is not None else contest_scope(contest)
     place = announcements.place_of(scope)
     question = AnsweredQuestion(_asker(_owner(asker)), number)
-    askers = await entrants.everyone_in(ctx, _owner(asker).entrant_id)
+    askers = await contestants.everyone_in(ctx, _owner(asker).contestant_id)
     noted = {
         (str(found.group(1)), int(found.group(2)))
         for comment in thread.comments
@@ -392,7 +394,7 @@ async def _managed(
 
 
 def _owner(asker: str) -> WorkspaceOwner:
-    found = entrant_owner(asker)
+    found = contestant_owner(asker)
     if found is None:
         raise NotFound(NO_SUCH_QUESTION)
     return found
@@ -455,7 +457,7 @@ def _about(thread: Thread, contest: ContestId) -> TaskId | None:
 
 async def _withdrawn(ctx: Context, contest: ContestId, task: TaskId) -> bool:
     name = (await names.names_of(ctx, [task])).get(task)
-    entry = (await entrant_view.contest(ctx, contest)).entry(name) if name is not None else None
+    entry = (await contestant_view.contest(ctx, contest)).entry(name) if name is not None else None
     return entry is not None and entry.withdrawn
 
 
@@ -494,7 +496,7 @@ async def _shown(
     for _, _, owner, _ in about:
         key = _asker(owner)
         if key not in askers:
-            askers[key] = await entrants.everyone_in(ctx, owner.entrant_id)
+            askers[key] = await contestants.everyone_in(ctx, owner.contestant_id)
     shown = []
     for thread, contest, owner, task in about:
         asker = _asker(owner)

@@ -12,7 +12,7 @@ from forge.api.gradings import GradingMay, GradingStatus, Submitter
 from forge.api.regrades import ChangeKind, RegradeCause
 from pydantic import BaseModel, Field, field_validator
 
-from unicon.schemas.entrants import EntrantRef
+from unicon.schemas.contestants import ContestantRef
 from unicon.schemas.exact import Exact
 from unicon.schemas.leaderboards import Counted, Header, SortKey
 from unicon.schemas.publications import PublicationNumber
@@ -25,7 +25,7 @@ USERNAME_MAX = 40
 
 
 class CancelRequest(BaseModel):
-    """Why a manager ends the submission, a sentence its entrant reads."""
+    """Why a manager ends the submission, a sentence its contestant reads."""
 
     reason: str
 
@@ -72,7 +72,7 @@ class QueuedMark(BaseModel):
 
 
 class QueuedSubmission(BaseModel):
-    """A submission an entrant's cells counted, with each of the task's `entered`
+    """A submission a contestant's cells counted, with each of the task's `entered`
     values and its mark, in the task's order.
     """
 
@@ -81,12 +81,12 @@ class QueuedSubmission(BaseModel):
     marks: list[QueuedMark]
 
 
-class QueuedEntrant(BaseModel):
-    """An entrant in a task's grading queue: when the task closed for them, their
+class QueuedContestant(BaseModel):
+    """A contestant in a task's grading queue: when the task closed for them, their
     extension included, and the submissions their cells counted, oldest first.
     """
 
-    entrant: EntrantRef
+    contestant: ContestantRef
     closed_at: datetime
     submissions: list[QueuedSubmission]
 
@@ -100,7 +100,7 @@ class RegradeChange(BaseModel):
     `regraded`, graded with an earlier result; `new`, graded with no earlier
     result; `running`, still being graded; `failed`, no result yet, its
     latest attempt a system error or cancelled; `over_limit`, not graded,
-    its entrant at the task's most submissions.
+    its contestant at the task's most submissions.
     """
 
     change: ChangeKind
@@ -168,10 +168,10 @@ class ValueChange(BaseModel):
 
 class SubmissionChange(BaseModel):
     """One submission a regrade changed: `grading` is its latest attempt of
-    the regrade, and `entrant` whose it is, since numbers are each entrant's own."""
+    the regrade, and `contestant` whose it is, since numbers are each contestant's own."""
 
     grading: uuid.UUID
-    entrant: EntrantRef
+    contestant: ContestantRef
     number: int
     values: list[ValueChange]
 
@@ -197,7 +197,7 @@ class RowDiff(BaseModel):
     that had none, and its submissions of the task the regrade is still
     grading, whose earlier result the after side reads until it ends."""
 
-    entrant: EntrantRef
+    contestant: ContestantRef
     place_before: int | None
     place_after: int | None
     cells: list[CellDiff]
@@ -249,16 +249,16 @@ class Grading(BaseModel):
     On a latest attempt that has not finished with a result, still being
     graded, a system error or a manager cancelled, `last_good` is the latest
     earlier attempt that did, the one its submission counts meanwhile on
-    the leaderboards and to its entrant; null on any other, and when no
+    the leaderboards and to its contestant; null on any other, and when no
     attempt has a result.
 
     An attempt that is `over_limit` was made to grade a delayed submission
-    again and ended at once, run by nothing, since its entrant had no room
+    again and ended at once, run by nothing, since its contestant had no room
     left under the task's most submissions: `limit` is that most, null on
     every other status. On a latest attempt of a submission with no result
     that reads as `system_error` or `over_limit`, `retry_limit` is the
     task's most when a retry now would end over the limit, so the retry's
-    confirmation says so before it runs ("Not graded: the entrant has
+    confirmation says so before it runs ("Not graded: the contestant has
     reached the limit of 10 submissions for this task."); null otherwise,
     when a retry would grade it. `regrade` is the regrade of many the
     attempt belongs to, null for none; `change`, given only on the feed read

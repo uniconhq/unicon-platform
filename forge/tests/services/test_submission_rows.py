@@ -23,11 +23,11 @@ from forge.domain.roles import Role, Scope
 from forge.domain.sessions import Session
 from forge.domain.submissions import Note, SubmittedInput
 from forge.runtime.setup import Setup
-from forge.services import entrants, grading, submissions
+from forge.services import contestants, grading, submissions
 from forge.services.access import Organiser
 from forge.services.grading import FeedEntry
 from forge.services.submissions.recovering import reconcile
-from forge.testing import FakeClock, head_request, register_entrant
+from forge.testing import FakeClock, head_request, register_contestant
 from tests.services.conftest import (
     RUNNING,
     SPRING,
@@ -47,7 +47,7 @@ FIRST, SECOND, THIRD = "key-0001-aaaa", "key-0002-bbbb", "key-0003-cccc"
 
 @dataclass(frozen=True, slots=True)
 class Team:
-    """bob (8) and carol (20), one entrant of acme/spring, with the task sum
+    """bob (8) and carol (20), one contestant of acme/spring, with the task sum
     open to them."""
 
     bob: Session
@@ -61,7 +61,7 @@ async def team(setup: Setup, acme: Acme, sum_task: TaskId) -> Team:
     await write_contest(acme.fake, RUNNING.format(visibility="everyone"))
     await publish(setup, acme, sum_task, statement=b"Add two numbers.\n")
     acme.fake.add_user(20, "carol")
-    await register_entrant(setup, SPRING, 8, 20, name="Adders")
+    await register_contestant(setup, SPRING, 8, 20, name="Adders")
     ada = await organiser(setup, acme.fake, 7, Scope("acme", "spring", "sum"), Role.MANAGER)
     bob = await signed_in(setup, acme.fake, 8)
     carol = await signed_in(setup, acme.fake, 20)
@@ -391,15 +391,15 @@ async def test_a_place_the_reconcile_cannot_read_is_named_and_the_others_are_sto
     setup: Setup, acme: Acme, team: Team, monkeypatch: pytest.MonkeyPatch, breaking: Any
 ) -> None:
     acme.fake.add_user(21, "dave")
-    await register_entrant(setup, SPRING, 21, name="Dave")
+    await register_contestant(setup, SPRING, 21, name="Dave")
     dave = await signed_in(setup, acme.fake, 21)
     his = await upload(setup, acme.fake, team.bob, team.task, SOURCE)
     await _lose(setup, acme, team, team.bob, FIRST, his.id)
     daves = await upload(setup, acme.fake, dave, team.task, SOURCE)
     await _lose(setup, acme, team, dave, SECOND, daves.id)
     async with setup.unit_of_work() as ctx:
-        first, second = await entrants.workspaces_of(ctx, SPRING)
-    await breaking(acme, str(setup.adapters.workspaces.owner_of(first).entrant_id), monkeypatch)
+        first, second = await contestants.workspaces_of(ctx, SPRING)
+    await breaking(acme, str(setup.adapters.workspaces.owner_of(first).contestant_id), monkeypatch)
 
     async with setup.unit_of_work() as ctx:
         done = await reconcile(ctx)
@@ -423,7 +423,7 @@ async def test_a_task_with_nothing_live_leaves_its_submissions_and_is_named(
 
     async with setup.unit_of_work() as ctx:
         done = await reconcile(ctx)
-        [workspace] = await entrants.workspaces_of(ctx, SPRING)
+        [workspace] = await contestants.workspaces_of(ctx, SPRING)
 
     assert (done.inserted, done.unread) == (0, (f"{team.task} of {workspace}",))
 
@@ -483,7 +483,7 @@ async def test_a_number_two_submissions_hold_is_named_and_the_others_are_stored(
     # A submission Forgejo took the freed number for, whose row was not kept.
     his = await upload(setup, acme.fake, team.bob, team.task, SOURCE)
     async with setup.unit_of_work() as ctx:
-        [place] = await entrants.workspaces_of(ctx, SPRING)
+        [place] = await contestants.workspaces_of(ctx, SPRING)
     note = Note(THIRD, clock.now(), 8, (his.id,))
     files = {"submission.json": b"{}"}
     for each in (note, replace(note, key="key-0004-dddd", uploads=())):

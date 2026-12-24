@@ -25,7 +25,8 @@ function readAgainIn(marks: Marks | undefined, error: unknown): number | false {
 }
 
 export type MarkState =
-  /** No leaderboard counts marks on this task, or the reader is no entrant. */
+  /** No leaderboard counts marks on this task, or the reader is no contestant.
+   * */
   | { kind: 'none' }
   | {
       kind: 'held';
@@ -35,7 +36,8 @@ export type MarkState =
       toggle: (number: number, marked: boolean) => void;
     };
 
-/** The marks the reader's entrant put on a task's submissions, read only when the page says `marked`. */
+/** The marks the reader's contestant put on a task's submissions, read only when the
+ * page says `marked`. */
 export function useMarks(path: TaskPath, marked: boolean): MarkState {
   const queryClient = useQueryClient();
   const [refusal, setRefusal] = useState<ApiError | null>(null);

@@ -1,5 +1,5 @@
 """An organiser's view of and controls over a task's gradings, its regrades,
-its grading queue and an entrant's submission as organisers read it, and the
+its grading queue and a contestant's submission as organisers read it, and the
 contest's gradings as one feed.
 
 A grading is named by its id under its task's prefix, which is where the
@@ -16,7 +16,7 @@ from forge.api import contests, entries, gradings, names, regrades, submissions,
 from forge.api.access import Organiser
 from forge.api.errors import NotFound
 from forge.api.gradings import GradingStatus
-from forge.api.leaderboards import EntrantOwner
+from forge.api.leaderboards import ContestantOwner
 from forge.api.regrades import ChangeKind
 from forge.api.types import Role, ScopeKind, TaskId
 
@@ -38,7 +38,7 @@ from unicon.schemas.gradings import (
     EnterMarkRequest,
     FeedEntry,
     Grading,
-    QueuedEntrant,
+    QueuedContestant,
     RegradeSummary,
     Rejudged,
     RunRegradeSummary,
@@ -96,43 +96,43 @@ async def get_task_queue_depth(organiser: TaskObserver) -> gradings.QueueDepth:
 @router.get(
     "/organise/submissions/{number}",
     operation_id="getOrganisedSubmission",
-    summary="An entrant's submission scored, with everything they are not shown yet",
+    summary="A contestant's submission scored, with everything they are not shown yet",
     response_model=OrganisedSubmission,
 )
 async def get_organised_submission(
     organiser: TaskObserver,
     number: Number,
-    entrant: Annotated[uuid.UUID, Query(description="The entrant whose submission it is")],
+    contestant: Annotated[uuid.UUID, Query(description="The contestant whose submission it is")],
 ) -> submissions.Submission:
-    """An entrant with no submission of that number is `not_found`."""
+    """A contestant with no submission of that number is `not_found`."""
     task = tasks.task_id_of(organiser.scope)
-    return await submissions.organised(organiser, task, EntrantOwner(entrant), number)
+    return await submissions.organised(organiser, task, ContestantOwner(contestant), number)
 
 
 @router.get(
     "/organise/submissions/{number}/files",
     operation_id="listOrganisedSubmissionFiles",
-    summary="What one submission of an entrant was made with",
+    summary="What one submission of a contestant was made with",
     response_model=SubmittedFiles,
 )
 async def list_organised_submission_files(
     organiser: TaskObserver,
     number: Number,
-    entrant: Annotated[uuid.UUID, Query(description="The entrant whose submission it is")],
+    contestant: Annotated[uuid.UUID, Query(description="The contestant whose submission it is")],
 ) -> submissions.SubmittedFiles:
     """Each file by its path in the submission and its address at the
-    download door. An entrant with no such submission is `not_found`.
+    download door. A contestant with no such submission is `not_found`.
     """
     task = tasks.task_id_of(organiser.scope)
-    found = await submissions.organised_files(organiser, task, EntrantOwner(entrant), number)
-    at = f"{task_downloads(organiser.scope)}/entrants/{entrant}/{found.number}"
+    found = await submissions.organised_files(organiser, task, ContestantOwner(contestant), number)
+    at = f"{task_downloads(organiser.scope)}/contestants/{contestant}/{found.number}"
     return submissions.SubmittedFiles(found.task, found.number, submitted(found.inputs, at))
 
 
 @router.get(
     "/organise/submissions/{number}/texts/{output}/{name}",
     operation_id="readOrganisedSubmissionText",
-    summary="A text an entrant's submission names, as organisers read it",
+    summary="A text a contestant's submission names, as organisers read it",
     response_class=Response,
     responses=TEXT_RESPONSES,
 )
@@ -141,11 +141,16 @@ async def read_organised_submission_text(
     number: Number,
     output: Output,
     name: TextName,
-    entrant: Annotated[uuid.UUID, Query(description="The entrant whose submission it is")],
+    contestant: Annotated[uuid.UUID, Query(description="The contestant whose submission it is")],
 ) -> Response:
     """A text the submission's result names. Any other is `not_found`."""
     found = await submissions.read_organised_text(
-        organiser, tasks.task_id_of(organiser.scope), EntrantOwner(entrant), number, output, name
+        organiser,
+        tasks.task_id_of(organiser.scope),
+        ContestantOwner(contestant),
+        number,
+        output,
+        name,
     )
     return Response(content=found, media_type=TEXT, headers=TEXT_HEADERS)
 
@@ -153,14 +158,14 @@ async def read_organised_submission_text(
 @router.post(
     "/organise/submissions/{number}/entries",
     operation_id="enterMark",
-    summary="Enter a mark for one of an entrant's submission's entered values",
+    summary="Enter a mark for one of a contestant's submission's entered values",
     response_model=EnteredMark,
 )
 async def enter_mark(
     organiser: TaskManager,
     number: Number,
     body: EnterMarkRequest,
-    entrant: Annotated[uuid.UUID, Query(description="The entrant whose submission it is")],
+    contestant: Annotated[uuid.UUID, Query(description="The contestant whose submission it is")],
 ) -> entries.Entered:
     """Null or "" clears it. Every mark is kept, the latest counts, and a
     regrade never touches one. A value the task's live version gives no
@@ -171,7 +176,7 @@ async def enter_mark(
     return await entries.enter(
         organiser,
         tasks.task_id_of(organiser.scope),
-        EntrantOwner(entrant),
+        ContestantOwner(contestant),
         number,
         body.value,
         body.mark,
@@ -182,19 +187,21 @@ async def enter_mark(
 @router.get(
     "/organise/queue",
     operation_id="readGradingQueue",
-    summary="The task's grading queue: each entrant it closed for, with their counted submissions",
-    response_model=list[QueuedEntrant],
+    summary=(
+        "The task's grading queue: each contestant it closed for, with their counted submissions"
+    ),
+    response_model=list[QueuedContestant],
 )
 async def read_grading_queue(organiser: TaskObserver) -> list[dict[str, Any]]:
-    """Each entrant the task has closed for, their extension included, with the
-    submissions a cell of any leaderboard counted. A caller with a role at
-    the task alone is listed only the cells that read this task alone. An
-    entrant with nothing counted is left out.
+    """Each contestant the task has closed for, their extension included, with
+    the submissions a cell of any leaderboard counted. A caller with a role at
+    the task alone is listed only the cells that read this task alone. A
+    contestant with nothing counted is left out.
     """
     rows = await entries.queue(organiser, tasks.task_id_of(organiser.scope))
     return [
         {
-            "entrant": {"id": row.owner.entrant_id, "name": row.name},
+            "contestant": {"id": row.owner.contestant_id, "name": row.name},
             "closed_at": row.closed_at,
             "submissions": [
                 {
@@ -222,7 +229,7 @@ async def cancel_grading(
     organiser: TaskManager, grading: uuid.UUID, body: CancelRequest
 ) -> gradings.GradingRecord:
     """For when a regrade would only repeat the fault. `cancel_reason` is
-    the sentence its entrant reads, and the grading keeps its `error`. A
+    the sentence its contestant reads, and the grading keeps its `error`. A
     grading that is not a system error is `wrong_status`, and an earlier
     attempt of a submission graded again `conflict`, since the latest is
     the one to cancel.
@@ -292,7 +299,9 @@ async def list_contest_gradings(
             max_length=USERNAME_MAX,
         ),
     ] = None,
-    entrant: Annotated[uuid.UUID | None, Query(description="One entrant's submissions")] = None,
+    contestant: Annotated[
+        uuid.UUID | None, Query(description="One contestant's submissions")
+    ] = None,
     status: Annotated[GradingStatus | None, Query(description="As the grading reads")] = None,
     latest: Annotated[bool, Query(description="Only each submission's latest attempt")] = False,
     regrade: Annotated[
@@ -307,7 +316,7 @@ async def list_contest_gradings(
     """Of the contest's tasks the caller observes. Every attempt is a row of
     its own, so a submission graded again shows more than once unless
     `latest` is set; `status=system_error&latest=true` gives the failed
-    gradings the queue's `failed` counts. A task, username or entrant the
+    gradings the queue's `failed` counts. A task, username or contestant the
     contest does not have gives no rows.
 
     With `regrade`, it lists that regrade's gradings, one per submission,
@@ -318,7 +327,13 @@ async def list_contest_gradings(
     contest_id = contests.contest_id_of(organiser.scope)
     if regrade is not None:
         found = await regrades.gradings_of(
-            organiser, contest_id, regrade, change=change, user=user, entrant=entrant, limit=limit
+            organiser,
+            contest_id,
+            regrade,
+            change=change,
+            user=user,
+            contestant=contestant,
+            limit=limit,
         )
         return [_entry(row) for row in found]
     if change is not None:
@@ -334,7 +349,7 @@ async def list_contest_gradings(
         contest_id,
         task=task_id,
         user=user,
-        entrant=entrant,
+        contestant=contestant,
         status=status,
         latest=latest,
         limit=limit,
@@ -410,7 +425,7 @@ async def read_run_regrade(organiser: TaskManager, regrade: uuid.UUID) -> dict[s
         "changed": [
             {
                 "grading": each.grading,
-                "entrant": {"id": each.owner.entrant_id, "name": each.name},
+                "contestant": {"id": each.owner.contestant_id, "name": each.name},
                 "number": each.number,
                 "values": each.values,
             }
@@ -431,7 +446,7 @@ def _diff(leaderboard: regrades.LeaderboardDiff) -> dict[str, Any]:
         "sort": sort_of(leaderboard.sort),
         "rows": [
             {
-                "entrant": {"id": row.owner.entrant_id, "name": row.name},
+                "contestant": {"id": row.owner.contestant_id, "name": row.name},
                 "place_before": row.place_before,
                 "place_after": row.place_after,
                 "cells": [

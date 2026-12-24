@@ -1,6 +1,6 @@
 """What a page is told the reader may do agrees with what the action then
-allows, for an admin, a manager, an observer and an entrant, who holds no role.
-"""
+allows, for an admin, a manager, an observer and a contestant, who holds no
+role."""
 
 import uuid
 from collections.abc import Awaitable
@@ -53,7 +53,7 @@ PEOPLE = {
     "admin": Role.ADMIN,
     "manager": Role.MANAGER,
     "observer": Role.OBSERVER,
-    "entrant": None,
+    "contestant": None,
 }
 ORG = Scope("acme")
 CONTEST = Scope("acme", "spring")
@@ -74,8 +74,8 @@ def _holding(acme: Acme, scope: Scope, held: Role | None) -> Organiser:
 
 
 async def _person(setup: Setup, acme: Acme, scope: Scope, held: Role | None) -> Organiser:
-    """erin (60), signed in, holding `held` at `scope` and nothing else; an
-    entrant, holding nothing, is `_holding` nothing, every check refusing
+    """erin (60), signed in, holding `held` at `scope` and nothing else; a
+    contestant, holding nothing, is `_holding` nothing, every check refusing
     them before the git host is asked."""
     if held is None:
         return _holding(acme, scope, None)
@@ -138,7 +138,7 @@ async def test_the_orgs_flags_agree_with_its_actions(setup: Setup, acme: Acme, w
     }
 
     _agree(seen)
-    if who != "entrant":
+    if who != "contestant":
         assert (await orgs.read(setup, person, ACME)).may == told
 
 
@@ -206,7 +206,7 @@ async def test_the_tasks_flags_agree_with_its_actions_held_at_the_contest(
 
     _agree(seen)
     assert ("submissions" in told.locked_keys) is not told.edit_admin_settings
-    if who != "entrant":
+    if who != "contestant":
         assert (await tasks.state(setup, person, SUM)).may == told
 
 

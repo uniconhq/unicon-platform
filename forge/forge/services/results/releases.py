@@ -21,16 +21,16 @@ from forge.domain.run_task import listed_words
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, locks
+from forge.services import contestants, locks
 from forge.services.access import Organiser, require
-from forge.services.publications import entrant_view
-from forge.services.publications.entrant_view import PublishedTask
+from forge.services.publications import contestant_view
+from forge.services.publications.contestant_view import PublishedTask
 from forge.services.release import task_shown
 
 log = get_logger(__name__)
 
 TAKE_BACK_WARNING: Final = (
-    "Entrants may already have seen these results; hiding them again won't undo that."
+    "Contestants may already have seen these results; hiding them again won't undo that."
 )
 NO_PUBLICATION: Final = "The task has no publication yet. Save it so that it publishes."
 
@@ -63,7 +63,7 @@ async def state_of(ctx: Context, task: TaskId) -> ResultsState:
     names: dict[int, str | None] = {}
     for row in rows:
         if row.acted_by not in names:
-            names[row.acted_by] = await entrants.username_of(ctx, row.acted_by) or None
+            names[row.acted_by] = await contestants.username_of(ctx, row.acted_by) or None
     history = tuple(
         ResultsAction(row.action, row.acted_by, names[row.acted_by], row.acted_at) for row in rows
     )
@@ -101,13 +101,13 @@ async def _act(
     it, so a submit or a regrade in flight never waits on Forgejo.
     """
     require(organiser, task_scope(task), Role.MANAGER)
-    found = await entrant_view.task(ctx, task)
+    found = await contestant_view.task(ctx, task)
     if found is None:
         raise NotFound(NO_PUBLICATION)
     contest = contest_id_of(task_scope(task))
     heard = await task_shown(ctx, contest, task)
     await locks.hold_task(ctx, task)
-    if await entrant_view.results_released(ctx, task) == (act == RELEASED):
+    if await contestant_view.results_released(ctx, task) == (act == RELEASED):
         return False
     if not confirmed:
         if act == RELEASED:
@@ -129,9 +129,10 @@ def _release_words(found: PublishedTask) -> str:
         shows = "Its scoring's show lists nothing under after_release, so nothing more is shown."
     else:
         shows = (
-            f"Every entrant of {found.name} will be shown, from now on, what its scoring's show "
+            f"Every contestant of {found.name} will be shown, from now on, what its scoring's show "
             f"lists under after_release: {', '.join(listed)}."
         )
     return (
-        f"{shows} You can hide the results again later, though entrants may have seen them by then."
+        f"{shows} You can hide the results again later, though contestants may have seen them "
+        "by then."
     )

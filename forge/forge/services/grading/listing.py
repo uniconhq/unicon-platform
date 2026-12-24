@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from sqlalchemy import ColumnElement, and_, exists, func, not_, or_, select, tuple_
 from sqlalchemy.orm import aliased
 
-from forge.db.tables import Entrant, Grading, Submission
+from forge.db.tables import Contestant, Grading, Submission
 from forge.db.tables.gradings import FRONT, SCORE
 from forge.domain.definitions import ContestDefinition
 from forge.domain.errors import (
@@ -16,7 +16,7 @@ from forge.domain.errors import (
 )
 from forge.domain.grading import WAITING, GradingStatus
 from forge.domain.ids import ContestId, TaskId
-from forge.domain.names import EntrantOwner, is_username
+from forge.domain.names import ContestantOwner, is_username
 from forge.domain.roles import (
     Role,
     contest_id_of,
@@ -27,7 +27,7 @@ from forge.domain.roles import (
 from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import Context
-from forge.services import entrants, names
+from forge.services import contestants, names
 from forge.services.access import Organiser, observed_in, refusal, require
 from forge.services.grading.manager_actions import (
     OWN_SCORING,
@@ -46,7 +46,7 @@ from forge.services.grading.records import (
 )
 from forge.services.grading.rows import previous_with_result, submissions_of
 from forge.services.grading.submission_limit import retry_limits
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -110,7 +110,7 @@ async def feed(
     *,
     task: TaskId | None = None,
     user: str | None = None,
-    entrant: uuid.UUID | None = None,
+    contestant: uuid.UUID | None = None,
     status: GradingStatus | None = None,
     latest: bool = False,
     limit: int = 100,
@@ -118,7 +118,7 @@ async def feed(
 ) -> tuple[FeedEntry, ...]:
     """The gradings of the contest's tasks the organiser observes, newest
     first. `status` `system_error` with `latest` gives the ones `queue_depth`
-    counts as `failed`. A task, person or entrant the organiser cannot see
+    counts as `failed`. A task, person or contestant the organiser cannot see
     gives none. `before` is as for `list_gradings`.
     """
     observed = observed_tasks(organiser, contest)
@@ -127,7 +127,7 @@ async def feed(
         if observed is not None and task not in observed:
             return ()
         where.append(Grading.task_id == task)
-    whose = await narrowed(ctx, contest, user=user, entrant=entrant)
+    whose = await narrowed(ctx, contest, user=user, contestant=contestant)
     if whose is None:
         return ()
     where.extend(whose)
@@ -192,7 +192,7 @@ def observed_tasks(organiser: Organiser, contest: ContestId) -> frozenset[TaskId
 
 
 async def narrowed(
-    ctx: Context, contest: ContestId, *, user: str | None, entrant: uuid.UUID | None
+    ctx: Context, contest: ContestId, *, user: str | None, contestant: uuid.UUID | None
 ) -> list[ColumnElement[bool]] | None:
     """None when no grading can match."""
     where: list[ColumnElement[bool]] = []
@@ -206,8 +206,8 @@ async def narrowed(
         except NotFound:
             return None
         where.append(Grading.submission.has(Submission.submitted_by == found.id))
-    if entrant is not None:
-        workspace = ctx.adapters.workspaces.workspace_of(contest, EntrantOwner(entrant))
+    if contestant is not None:
+        workspace = ctx.adapters.workspaces.workspace_of(contest, ContestantOwner(contestant))
         where.append(Grading.submission.has(Submission.workspace_id == workspace))
     return where
 
@@ -285,29 +285,34 @@ async def _mays(
 async def _settings(ctx: Context, contest: ContestId) -> ContestDefinition | None:
     """None when they do not read or Forgejo does not answer."""
     try:
-        return await entrant_view.contest(ctx, contest)
+        return await contestant_view.contest(ctx, contest)
     except PortError:
         return None
 
 
 async def _submitters(ctx: Context, records: Sequence[GradingRecord]) -> dict[uuid.UUID, Submitter]:
-    """The entrants are read first, and the usernames from Forgejo once the
+    """The contestants are read first, and the usernames from Forgejo once the
     connection is let go of.
     """
     owners = {
-        found.id: ctx.adapters.workspaces.owner_of(found.workspace).entrant_id for found in records
+        found.id: ctx.adapters.workspaces.owner_of(found.workspace).contestant_id
+        for found in records
     }
     ids = sorted(set(owners.values()))
-    rows = (await ctx.db.scalars(select(Entrant).where(Entrant.id.in_(ids)))).all() if ids else []
-    shown = await entrants.display_names(ctx, rows)
+    rows = (
+        (await ctx.db.scalars(select(Contestant).where(Contestant.id.in_(ids)))).all()
+        if ids
+        else []
+    )
+    shown = await contestants.display_names(ctx, rows)
     users = {
-        user: await entrants.username_of(ctx, user) or None
+        user: await contestants.username_of(ctx, user) or None
         for user in {found.submitted_by for found in records}
     }
     return {
         found.id: Submitter(
-            entrant=owners[found.id],
-            entrant_name=shown.get(owners[found.id]),
+            contestant=owners[found.id],
+            contestant_name=shown.get(owners[found.id]),
             user_id=found.submitted_by,
             username=users[found.submitted_by],
         )

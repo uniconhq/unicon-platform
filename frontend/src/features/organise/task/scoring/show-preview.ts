@@ -51,7 +51,7 @@ function useSettledAsk<Body, Answer>(
 
 /**
  * A made-up graded submission of the saved draft, with the grid's show, as
- * an entrant would read it at a moment.
+ * a contestant would read it at a moment.
  */
 export function useShowPreview(
   place: TaskPlace,
@@ -73,7 +73,7 @@ export function useShowPreview(
 }
 
 /**
- * What the grid's show would hide of what entrants are shown now, the
+ * What the grid's show would hide of what contestants are shown now, the
  * question the save asks; none until the server answers, or while the
  * draft does not read.
  */

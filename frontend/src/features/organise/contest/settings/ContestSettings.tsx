@@ -20,7 +20,7 @@ import { wholeNumberProblem } from '../../shared/values';
 import { FieldBox } from '../../shared/FieldBox';
 import classes from '../../shared/forms.module.css';
 
-/** Whether the contest is entered in teams, from its most people in one entrant. */
+/** Whether the contest is entered in teams, from its most people in one contestant. */
 function teamsOn(values: ContestValues): boolean {
   return values.most !== '' && values.most !== '1';
 }
@@ -160,7 +160,7 @@ function SettingsForm({
         <Fieldset
           legend="Teams"
           note={
-            read.unreadable.includes('entrants')
+            read.unreadable.includes('contestants')
               ? 'These settings cannot be read here.'
               : 'Whether people enter alone or in teams. A team registers once and shares its submissions, its extra time and its questions.'
           }

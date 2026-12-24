@@ -73,7 +73,7 @@ def test_a_field_the_frontend_switches_on_lists_its_values(document: dict[str, A
         "admin",
         "manager",
         "observer",
-        "entrant",
+        "contestant",
     ]
 
 

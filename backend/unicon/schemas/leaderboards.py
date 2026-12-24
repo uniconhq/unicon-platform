@@ -9,21 +9,21 @@ from typing import Any, Literal
 from forge.api import leaderboards
 from pydantic import BaseModel
 
-from unicon.schemas.entrants import EntrantRef
+from unicon.schemas.contestants import ContestantRef
 from unicon.schemas.exact import Exact
 from unicon.schemas.submissions import Outcome
 
 
 class LeaderboardAudience(BaseModel):
-    """Who a leaderboard is for: `organisers`, `entrants` or `everyone`, and which
+    """Who a leaderboard is for: `organisers`, `contestants` or `everyone`, and which
     `rows` they are given: `all`, `own`, or a number of top rows."""
 
-    who: Literal["organisers", "entrants", "everyone"]
+    who: Literal["organisers", "contestants", "everyone"]
     rows: Literal["all", "own"] | int
 
 
 class SelfReported(BaseModel):
-    """A value a column reads that reads a column the entrant could set."""
+    """A value a column reads that reads a column the contestant could set."""
 
     task: str
     value: str
@@ -77,7 +77,7 @@ class LeaderboardRow(BaseModel):
     """
 
     place: int | None
-    entrant: EntrantRef
+    contestant: ContestantRef
     cells: list[LeaderboardCell]
     frozen: int
     grading: int | None
@@ -141,7 +141,7 @@ def leaderboard_of(leaderboard: leaderboards.LeaderboardView) -> dict[str, Any]:
         "rows": [
             {
                 "place": row.place,
-                "entrant": {"id": row.owner.entrant_id, "name": row.name},
+                "contestant": {"id": row.owner.contestant_id, "name": row.name},
                 "cells": [
                     {
                         "column": cell.column,

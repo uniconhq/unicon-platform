@@ -63,7 +63,7 @@ async def _nudge(ctx: Context, change: ThreadChange) -> Nudge | None:
         return Nudge(
             NudgeKind.QUESTION,
             change.thread,
-            entrant=str(asker.entrant_id) if asker is not None else None,
+            contestant=str(asker.contestant_id) if asker is not None else None,
             scope=contest_scope(change.contest),
         )
     if change.task is None:

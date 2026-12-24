@@ -13,7 +13,8 @@ import { regradeSearch } from './regrades';
 import type { Asking } from './use-grading-actions';
 import shared from '../shared/organise.module.css';
 
-/** The most characters the sentence a cancel gives its entrant may run to. */
+/** The most characters the sentence a cancel gives its contestant may run to.
+ * */
 const REASON_MAX = 500;
 
 /**
@@ -70,8 +71,8 @@ function endsAttempt(asking: Asking): boolean {
   return asking.kind === 'cancel' && asking.entry.grading.last_good !== null;
 }
 
-function entrantOf(entry: FeedEntry): string {
-  return entry.by.entrant_name ?? entry.by.username ?? 'the entrant';
+function contestantOf(entry: FeedEntry): string {
+  return entry.by.contestant_name ?? entry.by.username ?? 'the contestant';
 }
 
 /** "Grade submission 2 again?" */
@@ -98,7 +99,7 @@ function confirmOf(asking: Asking): string {
 
 /**
  * What confirming does: what runs, on which version of the task, why one
- * would, and what the entrant and the leaderboards see meanwhile.
+ * would, and what the contestant and the leaderboards see meanwhile.
  */
 function Consequence({ asking }: { asking: Asking }) {
   if (asking.kind === 'rejudge') {
@@ -117,7 +118,7 @@ function Consequence({ asking }: { asking: Asking }) {
     );
   }
   const { grading } = asking.entry;
-  const entrant = entrantOf(asking.entry);
+  const contestant = contestantOf(asking.entry);
   const submission = `${submitterOf(asking.entry.by)}'s submission ${String(grading.submission_number)}`;
   if (asking.kind === 'retry' && grading.retry_limit !== null) {
     return (
@@ -138,7 +139,7 @@ function Consequence({ asking }: { asking: Asking }) {
           side.
         </BodyText>
         <BodyText tone="secondary">
-          Until the new scores are in, {entrant} and the leaderboards keep seeing the
+          Until the new scores are in, {contestant} and the leaderboards keep seeing the
           current ones. If the new scoring fails, its values wait until it is scored
           again.
         </BodyText>
@@ -163,8 +164,8 @@ function Consequence({ asking }: { asking: Asking }) {
         </BodyText>
         {standing && (
           <BodyText tone="secondary">
-            Until the new run finishes, {entrant} and the leaderboards keep seeing the
-            current result.
+            Until the new run finishes, {contestant} and the leaderboards keep seeing
+            the current result.
           </BodyText>
         )}
       </>
@@ -174,15 +175,15 @@ function Consequence({ asking }: { asking: Asking }) {
     <>
       {grading.last_good === null ? (
         <BodyText>
-          {submission} to {asking.task} is not graded. {entrant} reads the sentence
+          {submission} to {asking.task} is not graded. {contestant} reads the sentence
           below in place of a result, and the submission no longer counts towards the
           task’s limit on submissions.
         </BodyText>
       ) : (
         <BodyText>
           The grading of {submission} to {asking.task} that failed is stopped, and the
-          submission keeps the result it had, which {entrant} and the leaderboards go on
-          seeing.
+          submission keeps the result it had, which {contestant} and the leaderboards go
+          on seeing.
         </BodyText>
       )}
       <BodyText tone="secondary">
@@ -194,7 +195,7 @@ function Consequence({ asking }: { asking: Asking }) {
 
 /**
  * A retry of a submission with no result that would end over the limit: its
- * entrant has as many submissions with a result as the task takes, so the
+ * contestant has as many submissions with a result as the task takes, so the
  * retry grades nothing and the submission ends not graded. It is asked all
  * the same, since room may open before it runs.
  */
@@ -207,20 +208,20 @@ function OverLimitRetry({
   submission: string;
   limit: number;
 }) {
-  const entrant = entrantOf(asking.entry);
+  const contestant = contestantOf(asking.entry);
   return (
     <>
       <BodyText>
-        A retry now ends not graded: {entrant} has reached the limit of{' '}
+        A retry now ends not graded: {contestant} has reached the limit of{' '}
         {counted(limit, 'submission')} for {asking.task}, counting their submissions
         with a result, those waiting that are not delayed, and the delayed ones made
         before this one.
       </BodyText>
       <BodyText tone="secondary">
-        {submission} then has no result and counts on no leaderboard, and {entrant}{' '}
+        {submission} then has no result and counts on no leaderboard, and {contestant}{' '}
         reads that they had reached the limit. A delayed submission is graded only while
-        its entrant has room under the limit, so their earliest submissions are the ones
-        that count.
+        its contestant has room under the limit, so their earliest submissions are the
+        ones that count.
       </BodyText>
     </>
   );
@@ -245,7 +246,7 @@ function CancelReason({
   const unread = asking.entry.grading.last_good !== null;
   return (
     <TextInput
-      label={unread ? 'Why it was cancelled' : 'What the entrant reads'}
+      label={unread ? 'Why it was cancelled' : 'What the contestant reads'}
       description={`One sentence, at most ${String(REASON_MAX)} characters, ${
         unread
           ? 'kept with the grading for the organisers.'
@@ -322,7 +323,7 @@ export function AskingDialog({
 
 /**
  * What a rejudge did: how many it queued, cancelled and left running, how
- * many ended not graded since their entrants had reached the task's limit,
+ * many ended not graded since their contestants had reached the task's limit,
  * and the way to what it changes.
  */
 export function RejudgeOutcome({
@@ -355,8 +356,8 @@ export function RejudgeOutcome({
       {rejudged.over_limit > 0 && (
         <BodyText tone="secondary">
           {rejudged.over_limit === 1
-            ? '1 submission ended not graded, since its entrant had reached the task’s limit on submissions.'
-            : `${String(rejudged.over_limit)} submissions ended not graded, since their entrants had reached the task’s limit on submissions.`}
+            ? '1 submission ended not graded, since its contestant had reached the task’s limit on submissions.'
+            : `${String(rejudged.over_limit)} submissions ended not graded, since their contestants had reached the task’s limit on submissions.`}
         </BodyText>
       )}
       {rejudged.regrade !== null && (

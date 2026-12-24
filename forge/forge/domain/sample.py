@@ -1,4 +1,4 @@
-"""A made-up graded submission, which the organisers' preview shows as an entrant
+"""A made-up graded submission, which the organisers' preview shows as a contestant
 would read it.
 """
 

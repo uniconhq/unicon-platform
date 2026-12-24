@@ -179,7 +179,8 @@ const noContests = [
   http.get('/api/v1/contests', () => HttpResponse.json([])),
 ];
 
-/** A draft show that hides nothing entrants were shown, until a test says what it hides. */
+/** A draft show that hides nothing contestants were shown, until a test says what it
+ * hides. */
 const nothingHidden = http.post(
   '/api/v1/orgs/:org/contests/:contest/tasks/:task/show-hidden',
   () => HttpResponse.json({ values: [], inputs: [], outputs: [], runs: [] }),
@@ -253,7 +254,7 @@ const emptyOrganising = [
     HttpResponse.json(listedContest(String(params.contest))),
   ),
   /** Nobody registered for any contest, until a test registers someone. */
-  http.get('/api/v1/orgs/:org/contests/:contest/organise/entrants', () =>
+  http.get('/api/v1/orgs/:org/contests/:contest/organise/contestants', () =>
     HttpResponse.json([]),
   ),
   /**
@@ -270,7 +271,7 @@ const emptyOrganising = [
       state: 'draft',
       now: '2026-09-12T10:00:00Z',
       registration: {
-        entrant: null,
+        contestant: null,
         invitations: [],
         registration_open: false,
         can_register: false,

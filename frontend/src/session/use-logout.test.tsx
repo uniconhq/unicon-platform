@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { http, HttpResponse } from 'msw';
 import { leaveFor } from '@/lib/leave';
-import { inputField, noSubmissions, TASK_API, taskPage } from '@/test/entrant';
+import { inputField, noSubmissions, TASK_API, taskPage } from '@/test/contestant';
 import { renderApp } from '@/test/render';
 import { FORGEJO, problem, server, sessionList, someone } from '@/test/server';
 

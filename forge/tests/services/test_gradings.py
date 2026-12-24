@@ -34,7 +34,7 @@ from forge.domain.grading import (
 )
 from forge.domain.identity import PLATFORM, User
 from forge.domain.ids import PipelineId, TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.roles import Role, RoleGrant, Scope
 from forge.domain.run_task.show_rules import canonical, run_id_of
 from forge.domain.submission_state import SubmissionState
@@ -383,7 +383,7 @@ async def test_a_failed_regrade_leaves_the_submission_at_its_last_result(
     ]
     assert [(value.name, value.number) for value in told.run_values] == [("score", Fraction(1))]
     seen = await submissions.organised(
-        setup, manager, entered.task, EntrantOwner(entered.entrant), 1
+        setup, manager, entered.task, ContestantOwner(entered.contestant), 1
     )
     assert seen.grading is not None and (seen.grading.attempt, seen.grading.status) == (
         1,

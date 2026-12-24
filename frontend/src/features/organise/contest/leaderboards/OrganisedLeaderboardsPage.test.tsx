@@ -13,7 +13,7 @@ import {
 } from '@/test/organiser';
 import type { CheckFormula, WriteSettings } from '@/api/schema';
 import { answerFor, formulaChecks } from '@/test/formulas';
-import { organisedEntrant } from '@/test/entrant';
+import { organisedContestant } from '@/test/contestant';
 import userEvent from '@/test/user-event';
 import { nth } from '@/test/nth';
 
@@ -80,7 +80,7 @@ describe("a contest's leaderboards for its organisers", () => {
       await within(card).findByRole('textbox', { name: 'points' }),
       '1',
     );
-    await userEvent.click(within(card).getByRole('radio', { name: 'Entrants' }));
+    await userEvent.click(within(card).getByRole('radio', { name: 'Contestants' }));
     await userEvent.click(
       within(card).getByRole('radio', { name: 'Only their own row' }),
     );
@@ -95,7 +95,7 @@ describe("a contest's leaderboards for its organisers", () => {
       leaderboards: [
         {
           key: 'leaderboard',
-          audience: { who: 'entrants', rows: 'own' },
+          audience: { who: 'contestants', rows: 'own' },
           columns: [{ name: 'points', formula: 1 }],
           sort: [{ points: 'desc' }],
           display: ['points'],
@@ -129,12 +129,12 @@ describe("a contest's leaderboards for its organisers", () => {
     const leaderboard = {
       key: 'standings',
       title: 'Standings',
-      audience: { who: 'entrants' },
+      audience: { who: 'contestants' },
       columns: [{ name: 'points', formula: 1 }],
       sort: [{ points: 'desc' }],
       display: ['points'],
     };
-    const ada = organisedEntrant({ id: 'e-ada', display_name: 'ada' });
+    const ada = organisedContestant({ id: 'e-ada', display_name: 'ada' });
 
     async function seeAsAda() {
       await userEvent.selectOptions(
@@ -146,7 +146,7 @@ describe("a contest's leaderboards for its organisers", () => {
     beforeEach(() =>
       server.use(
         withLeaderboards([leaderboard]),
-        http.get(`${CONTEST_API}/organise/entrants`, () => HttpResponse.json([ada])),
+        http.get(`${CONTEST_API}/organise/contestants`, () => HttpResponse.json([ada])),
       ),
     );
 
@@ -173,7 +173,7 @@ describe("a contest's leaderboards for its organisers", () => {
             rows: [
               {
                 place: 1,
-                entrant: { id: 'e-ada', name: 'ada' },
+                contestant: { id: 'e-ada', name: 'ada' },
                 frozen: 0,
                 grading: 0,
                 cells: [
@@ -220,7 +220,7 @@ describe("a contest's leaderboards for its organisers", () => {
         await screen.findByRole('button', { name: 'Add a leaderboard' }),
       );
       const card = screen.getByRole('region', { name: 'Leaderboard leaderboard' });
-      await userEvent.click(within(card).getByRole('radio', { name: 'Entrants' }));
+      await userEvent.click(within(card).getByRole('radio', { name: 'Contestants' }));
       await userEvent.selectOptions(
         within(card).getByRole('combobox', { name: 'See it as' }),
         'e-ada',
@@ -370,7 +370,7 @@ describe("a contest's leaderboards for its organisers", () => {
     );
   });
 
-  it('has one name and explains the top rows to entrants', async () => {
+  it('has one name and explains the top rows to contestants', async () => {
     renderApp(PAGE);
     await userEvent.click(
       await screen.findByRole('button', { name: 'Add a leaderboard' }),
@@ -382,11 +382,11 @@ describe("a contest's leaderboards for its organisers", () => {
       'Standings',
     );
     const card = screen.getByRole('region', { name: 'Leaderboard standings' });
-    await userEvent.click(within(card).getByRole('radio', { name: 'Entrants' }));
+    await userEvent.click(within(card).getByRole('radio', { name: 'Contestants' }));
     await userEvent.click(within(card).getByRole('radio', { name: 'The top rows' }));
     expect(
       within(card).getByText(
-        'Entrants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
+        'Contestants see the top 10 rows, and their own row when it is lower. Organisers always see every row.',
       ),
     ).toBeVisible();
   });
@@ -424,7 +424,7 @@ describe("a contest's leaderboards for its organisers", () => {
     const card = screen.getByRole('region', { name: 'Leaderboard leaderboard' });
     await userEvent.click(within(card).getByRole('radio', { name: 'Organisers only' }));
     const note = within(card).getByText(
-      'Organisers always see every row, so this matters once entrants can see it.',
+      'Organisers always see every row, so this matters once contestants can see it.',
     );
     const first = within(card).getByRole('radio', { name: 'Every row' });
     expect(

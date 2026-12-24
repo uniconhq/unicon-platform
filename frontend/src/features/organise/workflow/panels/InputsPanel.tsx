@@ -183,8 +183,8 @@ export function InputsPanel({ id, ...given }: InputsProps & { id: string }) {
     <section className={classes.panel} aria-label="The inputs">
       <BodyText size="sm" tone="secondary">
         An input: what a task gives this workflow for each run, such as a time limit, or
-        what each entrant gives, such as their program. The task’s form names it by its
-        title.
+        what each contestant gives, such as their program. The task’s form names it by
+        its title.
       </BodyText>
       <ul className={classes.list}>
         {/* By its place, which a rename keeps, so the rename takes no focus. */}

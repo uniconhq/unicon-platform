@@ -154,7 +154,7 @@ async def test_an_observer_wherever_it_reaches_the_task_downloads_its_file(
     await opened(client, f"{DOWNLOADS}/{version}/task.yaml")
 
 
-async def test_nobody_else_downloads_it_an_entrant_included(
+async def test_nobody_else_downloads_it_a_contestant_included(
     client: httpx.AsyncClient, entered: FakeAdapters, held_setup: Setup
 ) -> None:
     await sign_in_as(client, entered, 7)
@@ -166,7 +166,7 @@ async def test_nobody_else_downloads_it_an_entrant_included(
     await entered.orgs.grant_role(21, Scope("acme", "spring", "other"), Role.ADMIN)
 
     await sign_in_as(client, entered, 20)
-    entrant = await turned_away(client, address)
+    contestant = await turned_away(client, address)
     await sign_in_as(client, entered, 21)
     elsewhere = await turned_away(client, address)
     entered.add_user(22, "eve")
@@ -175,7 +175,7 @@ async def test_nobody_else_downloads_it_an_entrant_included(
     client.cookies.clear()
     nobody = await turned_away(client, address)
 
-    assert [entrant, elsewhere, stranger, nobody] == [403, 403, 403, 401]
+    assert [contestant, elsewhere, stranger, nobody] == [403, 403, 403, 401]
     assert entered.calls_to("media_door") == []
 
 

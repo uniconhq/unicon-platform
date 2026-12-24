@@ -41,7 +41,7 @@ export function outputColumns(file: unknown, textValues: readonly string[]): Col
 }
 
 /**
- * Each input set for each run, the task's or the entrant's in parts, as a
+ * Each input set for each run, the task's or the contestant's in parts, as a
  * column of every run, as the server's binder makes it: a number input a
  * number, a text input text. An input of another type is a column no
  * formula reads, so it is left out; one whose type is not known yet is

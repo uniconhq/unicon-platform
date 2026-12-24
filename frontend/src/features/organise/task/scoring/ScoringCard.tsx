@@ -138,7 +138,7 @@ export function ScoringCard({
         />
       </CardPart>
       <CardPart
-        title="What entrants see"
+        title="What contestants see"
         line="Nothing is shown unless it is turned on here. Each part has one moment. Always shows it at both later moments too."
       >
         <ShowPicker
@@ -156,7 +156,7 @@ export function ScoringCard({
       </CardPart>
       <CardPart
         title="Preview"
-        line="What an entrant sees of the sample result, at each moment."
+        line="What a contestant sees of the sample result, at each moment."
       >
         <ShowPreview moment={moment} onMoment={setMoment} preview={preview} />
       </CardPart>

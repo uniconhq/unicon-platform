@@ -20,7 +20,7 @@ from forge.log import get_logger
 from forge.runtime.actions import action
 from forge.runtime.context import ActionSetup, Context
 from forge.runtime.held import setup_or_held
-from forge.services import entrants, identity, sessions
+from forge.services import contestants, identity, sessions
 
 log = get_logger(__name__)
 
@@ -36,13 +36,13 @@ async def audience(ctx: Context, session: Session, previous: Audience | None = N
     credential that has expired while only the stream was open, leaves the
     roles `previous` held, or none.
     """
-    contests = await entrants.approved_contests(ctx, session.user_id)
-    mine = await entrants.entrant_ids(ctx, session.user_id)
+    contests = await contestants.approved_contests(ctx, session.user_id)
+    mine = await contestants.contestant_ids(ctx, session.user_id)
     grants = previous.grants if previous is not None else ()
     try:
         credential = await sessions.credential_for(ctx, session.id)
     except Unavailable:
-        return Audience(user_id=session.user_id, grants=grants, contests=contests, entrants=mine)
+        return Audience(user_id=session.user_id, grants=grants, contests=contests, contestants=mine)
     await ctx.let_go()
     try:
         grants = tuple(await ctx.adapters.orgs.roles_of(AsUser(session.user_id, credential)))
@@ -51,7 +51,9 @@ async def audience(ctx: Context, session: Session, previous: Audience | None = N
     except Forbidden:
         sessions.revoke_at_end(ctx, session.id)
         raise SessionExpired("Your session has ended. Sign in again.") from None
-    return Audience(user_id=session.user_id, grants=tuple(grants), contests=contests, entrants=mine)
+    return Audience(
+        user_id=session.user_id, grants=tuple(grants), contests=contests, contestants=mine
+    )
 
 
 async def stream(

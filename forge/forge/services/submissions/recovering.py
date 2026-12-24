@@ -4,7 +4,7 @@ are not stored.
 A submit names its submission at Forgejo first and stores it after, so one
 cut off in between is at Forgejo alone. Its version's note says who sent it,
 when, with what key and from which uploads, so whoever finds it stores it as
-its own submit would have: the entrant's next submit, or the operator's
+its own submit would have: the contestant's next submit, or the operator's
 `unicon-forge reconcile` after a restore.
 
 One stored and not at Forgejo, as when the copy of Forgejo restored is the
@@ -24,8 +24,8 @@ from forge.domain.submissions import Submitted
 from forge.domain.uploads import UploadStatus
 from forge.log import get_logger
 from forge.runtime.context import Context
-from forge.services import entrants, grading, locks, names
-from forge.services.publications import entrant_view
+from forge.services import contestants, grading, locks, names
+from forge.services.publications import contestant_view
 from forge.services.submissions.reading import forgejo_failure
 
 log = get_logger(__name__)
@@ -65,7 +65,7 @@ async def store(
         task=task,
         publication=publication,
         submission=row,
-        released_split=await entrant_view.results_released(ctx, task),
+        released_split=await contestant_view.results_released(ctx, task),
     )
     await ctx.db.flush()
     await ctx.db.execute(
@@ -116,7 +116,7 @@ async def recover(
         log.warning("submissions.clashing", task=task, workspace=workspace, numbers=numbers)
     if not lost:
         return Recovered(clashing=tuple(clashing))
-    live = await entrant_view.live(ctx, task)
+    live = await contestant_view.live(ctx, task)
     if not live:
         raise NotFound(f"{task} has no live publication")
     for each in lost.values():
@@ -148,7 +148,7 @@ async def reconcile(ctx: Context) -> Reconciled:
     clashing: list[str] = []
     for contest, tasks in (await names.tasks_by_contest(ctx)).items():
         contests += 1
-        workspaces = await entrants.workspaces_of(ctx, contest)
+        workspaces = await contestants.workspaces_of(ctx, contest)
         for task, workspace in product(tasks, workspaces):
             try:
                 found, recovered = await _reconcile_place(ctx, task, workspace)

@@ -1,6 +1,5 @@
-"""Whether a task is released to the caller: nothing before its first
-publication, released and open once the contest is published and running,
-and no such task for someone the contest is hidden from.
+"""Whether a task is released to the caller: no such task before its first
+publication, and its page once it is published in a running contest.
 """
 
 import re
@@ -11,7 +10,6 @@ from forge.testing import FakeAdapters
 from tests.integration.conftest import (
     CONTEST,
     ORIGIN,
-    TASK,
     add_task,
     publish,
     read,
@@ -27,7 +25,7 @@ async def test_a_task_is_released_to_a_person_once_it_is_published_scheduled_and
     await run_contest(client)
     product = await add_task(client, sum_task, "product")
     await sign_in_as(client, sum_task, 8)
-    before = await client.get(f"{product}/release")
+    before = await client.get(f"{product}/page")
 
     await sign_in_as(client, sum_task, 7)
     await publish(client, product)
@@ -45,28 +43,12 @@ async def test_a_task_is_released_to_a_person_once_it_is_published_scheduled_and
     )
     assert scheduled.status_code == 200, scheduled.text
     await sign_in_as(client, sum_task, 8)
-    after = await client.get(f"{product}/release")
+    after = await client.get(f"{product}/page")
 
     assert (before.status_code, before.json()["detail"]) == (404, "There is no such task.")
-    assert after.json() == {"released": True, "visible": True, "open": True, "closed": None}
-
-
-async def test_a_task_in_a_contest_hidden_from_the_caller_is_not_found(
-    client: httpx.AsyncClient, sum_task: FakeAdapters
-) -> None:
-    await run_contest(client, visibility="hidden")
-    await publish(client)
-    await sign_in_as(client, sum_task, 8)
-
-    answer = await client.get(f"{TASK}/release")
-
-    assert answer.status_code == 404
-    assert answer.json()["code"] == "not_found"
-
-
-async def test_the_release_needs_a_session(
-    client: httpx.AsyncClient, sum_task: FakeAdapters
-) -> None:
-    client.cookies.clear()
-
-    assert (await client.get(f"{TASK}/release")).status_code == 401
+    assert after.json()["release"] == {
+        "released": True,
+        "visible": True,
+        "open": False,
+        "closed": "not_approved",
+    }

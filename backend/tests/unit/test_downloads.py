@@ -29,7 +29,7 @@ def test_a_tasks_address_is_by_its_names_each_part_quoted() -> None:
     [
         ("acme/spring/sum/3/files/code/main.py", "downloadMySubmissionFile"),
         ("acme/spring/sum/3/runs/all/1/inputs/input", "downloadMySubmissionRunInput"),
-        ("acme/spring/sum/entrants/x/3/files/code/main.py", "downloadEntrantFile"),
+        ("acme/spring/sum/contestants/x/3/files/code/main.py", "downloadContestantFile"),
         ("acme/spring/sum/versions/0a1/files/runs/1", "downloadTaskFile"),
         # An input or a group may be called `files`, and an org `workflows`.
         ("acme/spring/sum/inputs/files/a.py", "downloadTaskShownInput"),

@@ -308,7 +308,7 @@
   margin-top: 8px;
 }
 
-/* What entrants see: a row for each part, a switch for each moment. The
+/* What contestants see: a row for each part, a switch for each moment. The
    moments keep a narrow column each, so the names have the rest at phone width. */
 .showFrame {
   overflow-x: auto;
@@ -349,7 +349,8 @@
   color: var(--unicon-text-secondary);
 }
 
-/* The preview under the grid: its controls, then the entrant's page as they would read it. */
+/* The preview under the grid: its controls, then the contestant's page as they would
+   read it. */
 .preview {
   display: flex;
   flex-direction: column;
@@ -357,7 +358,7 @@
   min-width: 0;
 }
 
-/* Framed like a card of the entrant's own page, so it reads as theirs. */
+/* Framed like a card of the contestant's own page, so it reads as theirs. */
 .previewPage {
   display: flex;
   flex-direction: column;

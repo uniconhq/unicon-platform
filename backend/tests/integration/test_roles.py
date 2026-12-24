@@ -4,7 +4,7 @@ forge's three refusals through with their codes.
 
 import httpx
 from forge.api.types import ContestId, Role, Scope
-from forge.testing import FakeAdapters, Setup, register_entrant
+from forge.testing import FakeAdapters, Setup, register_contestant
 
 from tests.integration.conftest import (
     ACME,
@@ -116,10 +116,10 @@ async def test_removing_the_last_admin_is_refused_naming_the_scope(
     assert _held(world, 7) == {(ACME, Role.ADMIN)}
 
 
-async def test_an_entrant_is_given_no_role_in_their_contest(
+async def test_a_contestant_is_given_no_role_in_their_contest(
     client: httpx.AsyncClient, world: FakeAdapters, held_setup: Setup
 ) -> None:
-    await register_entrant(held_setup, ContestId("acme/spring"), 8)
+    await register_contestant(held_setup, ContestId("acme/spring"), 8)
     await sign_in(client, world)
 
     refused = await client.post(
@@ -127,7 +127,7 @@ async def test_an_entrant_is_given_no_role_in_their_contest(
     )
 
     assert refused.status_code == 409
-    assert refused.json()["code"] == "entrant_conflict"
+    assert refused.json()["code"] == "contestant_conflict"
     assert refused.json()["contests"] == ["acme/spring"]
     assert _held(world, 8) == set()
 

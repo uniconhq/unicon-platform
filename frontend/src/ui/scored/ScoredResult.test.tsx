@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@/test/user-event';
 import { formatExact } from '@/lib/exact';
 import { renderWithProviders } from '@/test/render';
-import { grading } from '@/test/entrant';
+import { grading } from '@/test/contestant';
 import { ApiError } from '@/api/problem';
 import { uniconTokens } from '@/theme/theme';
 import { ScoredResult } from './ScoredResult';

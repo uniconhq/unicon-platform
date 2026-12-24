@@ -42,7 +42,7 @@ const STATUS: Labels = {
 const REGISTRATION: Labels = {
   opens: 'Registration opens',
   closes: 'Registration closes',
-  capacity: 'Most entrants',
+  capacity: 'Most contestants',
   ways: 'Ways in',
 };
 
@@ -59,7 +59,7 @@ const TASK_FIELDS: Labels = {
   release_at: 'Opens',
   due: 'Due',
   closes: 'Closes',
-  marks: 'Submissions each entrant may mark',
+  marks: 'Submissions each contestant may mark',
 };
 
 const FREEZE: Labels = { from: 'Freeze from', until: 'Until' };
@@ -122,7 +122,7 @@ export function contestPlace(
     case 'state':
     case 'visibility':
       return settingIn(wholePart('status', 'Status'), STATUS, top);
-    case 'entrants':
+    case 'contestants':
       return settingIn(wholePart('settings', 'Settings, Teams', 'most'), TEAMS, second);
     case 'registration':
       return registrationPlace(path);

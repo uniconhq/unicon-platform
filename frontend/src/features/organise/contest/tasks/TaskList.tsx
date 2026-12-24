@@ -192,7 +192,7 @@ function MoveDialog({
       onConfirm={onConfirm}
     >
       <BodyText>
-        The contest has started, so entrants see this at once: {label} becomes{' '}
+        The contest has started, so contestants see this at once: {label} becomes{' '}
         {asked.other.label}, and {labelledTitle(asked.other, titles)} becomes{' '}
         {asked.task.label}. The leaderboards, the contest’s page and every announcement
         or question that names a task by its letter go by the new letters.
@@ -209,7 +209,7 @@ function hasStarted(values: ContestValues | null): boolean {
 
 /**
  * The tasks in the contest's order. Arrows on each row save at once, since a
- * task's letter is its place; once the contest has started, entrants see the
+ * task's letter is its place; once the contest has started, contestants see the
  * letters change, so a move asks first, as a save of a task does then.
  */
 export function TaskList({

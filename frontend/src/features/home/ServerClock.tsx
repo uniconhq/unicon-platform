@@ -9,7 +9,7 @@ const SAY_FROM_MS = 2000;
 /**
  * The offset itself is measured in the client middleware, where the round
  * trip is known; this only shows the answer, because every deadline is
- * decided by the server's clock and entrant laptops are often minutes out.
+ * decided by the server's clock and contestant laptops are often minutes out.
  */
 export function ServerClock() {
   const view = queryView($api.useQuery('get', '/api/v1/time'));

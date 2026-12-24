@@ -39,9 +39,9 @@ export const CONTEST_SECTIONS = [
     line: 'How people register for the contest.',
   },
   {
-    key: 'entrants',
-    label: 'Entrants',
-    segment: 'entrants',
+    key: 'contestants',
+    label: 'Contestants',
+    segment: 'contestants',
     card: 'grid',
     line: 'Everyone registered, and those waiting for approval.',
   },
@@ -64,14 +64,14 @@ export const CONTEST_SECTIONS = [
     label: 'Announcements',
     segment: 'announcements',
     card: 'grid',
-    line: 'Messages from the organisers to every entrant.',
+    line: 'Messages from the organisers to every contestant.',
   },
   {
     key: 'questions',
     label: 'Questions',
     segment: 'questions',
     card: 'grid',
-    line: 'Questions from entrants, and your answers.',
+    line: 'Questions from contestants, and your answers.',
   },
   {
     key: 'organisers',
@@ -107,7 +107,7 @@ export const TASK_SECTIONS = [
     label: 'Publications',
     segment: 'publications',
     card: 'grid',
-    line: 'Each save without problems makes a new version of the task. Entrants are graded on the newest one whose checks passed.',
+    line: 'Each save without problems makes a new version of the task. Contestants are graded on the newest one whose checks passed.',
   },
   {
     key: 'announcements',
@@ -154,7 +154,7 @@ export function taskCardPath(
 }
 
 /**
- * The contest as its entrants see it: its tasks, on its own page, its
+ * The contest as its contestants see it: its tasks, on its own page, its
  * leaderboards, and their questions to the organisers, which every task's
  * page also links to.
  */
@@ -177,16 +177,16 @@ export function orgSectionPath(org: string, key: OrgSectionKey): string {
 }
 
 /**
- * Where organisers read one entrant's submissions to a task: the contest's
- * gradings, kept to that task and entrant.
+ * Where organisers read one contestant's submissions to a task: the contest's
+ * gradings, kept to that task and contestant.
  */
-export function entrantGradingsPath(
+export function contestantGradingsPath(
   org: string,
   contest: string,
   task: string,
-  entrant: string,
+  contestant: string,
 ): string {
-  const search = new URLSearchParams({ task, entrant });
+  const search = new URLSearchParams({ task, contestant });
   return `${contestSectionPath(org, contest, 'gradings')}?${search.toString()}`;
 }
 

@@ -1,14 +1,14 @@
 # judgekit/compare@v1: judge one output against the task's answer file,
 # word by word, with the compare program beside this file.
 description: >-
-  Compares an entrant's output with the task's answer file, word by word.
+  Compares a contestant's output with the task's answer file, word by word.
   Both are split into words on spaces, tabs and new lines, so extra
   spaces, blank lines and a missing last new line do not matter, but
   every word must match exactly, letter case included. When every word
   matches, the output is accepted and scores 1. Otherwise it is a wrong
   answer and scores 0.
 inputs:
-  output: {type: folder, title: Entrant's output, help: The solution's outbox; what it printed is stdout.}
+  output: {type: folder, title: Contestant's output, help: The solution's outbox; what it printed is stdout.}
   answer: {type: file, title: Answer file}
 
 steps:

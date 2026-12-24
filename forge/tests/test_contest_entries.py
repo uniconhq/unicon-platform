@@ -19,7 +19,7 @@ HEAD = (
     "visibility: signed-in\n"
 )
 THREE = (
-    HEAD + "tasks:  # In the order entrants see them.\n"
+    HEAD + "tasks:  # In the order contestants see them.\n"
     "  - id: product\n"
     "    marks: 5\n"
     "  - id: sum\n"

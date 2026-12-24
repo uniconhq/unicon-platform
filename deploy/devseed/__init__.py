@@ -125,13 +125,15 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
         contest_path(contests.RELAY),
         contests.relay("published", relay_start, relay_end),
     )
-    say("letting the entrants in")
+    say("letting the contestants in")
     spring = contest_path(contests.SPRING)
     for who in ("bob", "carol", "erin"):
         register(callers[who], spring)
     relay = contest_path(contests.RELAY)
     register(callers["bob"], relay, "Bob & Carol")
-    callers["bob"].send("POST", f"{relay}/entrants/mine/invites", {"username": "carol"})
+    callers["bob"].send(
+        "POST", f"{relay}/contestants/mine/invites", {"username": "carol"}
+    )
     for invite in callers["carol"].get("/me/invites"):
         callers["carol"].send("POST", f"/me/invites/{invite['id']}/accept", {})
     erin = register(callers["erin"], relay, "Erin")
@@ -139,7 +141,7 @@ def hold_contests(callers: dict[str, api.Caller], say: Callable[[str], None]) ->
         approve_everyone(alice, contest)
     alice.send(
         "PUT",
-        f"{relay}/organise/entrants/{erin}/extension",
+        f"{relay}/organise/contestants/{erin}/extension",
         {"seconds": 2 * 86400, "tasks": ["round-trip"]},
     )
     say("asking and answering")
@@ -261,17 +263,19 @@ def contests_tasks(contest: str) -> tuple[str, ...]:
     }[contest]
 
 
-def register(entrant: api.Caller, contest: str, name: str | None = None) -> str:
-    """`name` is for contests where entrants are teams."""
-    made = entrant.send("POST", f"{contest}/entrants", {"name": name} if name else {})
+def register(contestant: api.Caller, contest: str, name: str | None = None) -> str:
+    """`name` is for contests where contestants are teams."""
+    made = contestant.send(
+        "POST", f"{contest}/contestants", {"name": name} if name else {}
+    )
     return str(made["id"])
 
 
 def approve_everyone(organiser: api.Caller, contest: str) -> None:
-    for row in api.entrant_rows(organiser, contest):
+    for row in api.contestant_rows(organiser, contest):
         if row.get("status") == "pending":
             organiser.send(
-                "POST", f"{contest}/organise/entrants/{row['id']}/approve", {}
+                "POST", f"{contest}/organise/contestants/{row['id']}/approve", {}
             )
 
 
@@ -333,12 +337,12 @@ def attempt(program: Path) -> int:
 
 
 def submit(
-    entrant: api.Caller, contest: str, task: str, program: Path
+    contestant: api.Caller, contest: str, task: str, program: Path
 ) -> tuple[str, str, int]:
     who = program.stem.rsplit("-", 1)[0]
     path = task_path(contest, task)
     number = api.submit(
-        entrant,
+        contestant,
         path,
         program.name,
         program.read_bytes(),

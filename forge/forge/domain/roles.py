@@ -51,7 +51,7 @@ ADDS: dict[ScopeKind, dict[Role, tuple[str, ...]]] = {
             "Change the schedule, teams, tasks and leaderboards.",
             "Build, publish and rejudge tasks.",
             "Give marks and release results.",
-            "Approve and manage entrants.",
+            "Approve and manage contestants.",
             "Post announcements and answer questions.",
             "Freeze and unfreeze the leaderboards.",
             "Invite people, and give or take the manager and observer roles.",

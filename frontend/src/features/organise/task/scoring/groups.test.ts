@@ -40,10 +40,10 @@ describe('group ticks on the runs', () => {
       { id: '1', title: 'No files or values yet', cells: { input: '', seed: '' } },
     ]);
   });
-  it('names an entrant’s part as the Runs card does', () => {
+  it('names a contestant’s part as the Runs card does', () => {
     const doc = requestOf(`
 inputs:
-  route: {entrant: {parts: [{}, {title: Big grid}]}}
+  route: {contestant: {parts: [{}, {title: Big grid}]}}
 runs:
   - {input: a.in, route: 2}
 `);
@@ -55,7 +55,7 @@ runs:
       'a.in, Part 2: Big grid',
     ]);
   });
-  it('picks by an entrant’s part, by its number', () => {
+  it('picks by a contestant’s part, by its number', () => {
     const given = table(
       runs(
         ['input', 'route'],

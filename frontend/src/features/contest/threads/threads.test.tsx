@@ -19,7 +19,7 @@ import {
   home,
   registration,
   taskPage,
-} from '@/test/entrant';
+} from '@/test/contestant';
 import { passTime, withFakeTimers } from '@/test/timers';
 
 const HOME = '/contests/acme/spring';
@@ -100,7 +100,7 @@ describe('announcements', () => {
 });
 
 describe('questions', () => {
-  it('lets an approved entrant ask and read the answers under each question', async () => {
+  it('lets an approved contestant ask and read the answers under each question', async () => {
     const asked: unknown[] = [];
     let mine = [
       question({
@@ -482,7 +482,7 @@ describe('questions', () => {
       http.get(`${CONTEST_API}/questions`, () =>
         HttpResponse.json([
           question({
-            asker: 'entrant.0b9d6a5200004000800000000000001a',
+            asker: 'contestant0b9d6a5200004000800000000000001a',
             messages: [
               {
                 from_asker: true,
@@ -627,7 +627,7 @@ describe('questions', () => {
     [
       'is refused by the contest’s email rule',
       { registration: entry({ can_register: false }) },
-      'Only the contest’s entrants can ask the organisers questions.',
+      'Only the contest’s contestants can ask the organisers questions.',
     ],
   ])(
     'offers no questions to someone who %s, saying what is true for them',

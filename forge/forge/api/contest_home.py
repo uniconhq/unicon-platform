@@ -15,4 +15,4 @@ from forge.services.contest_home import (
     shown_input,
     task,
 )
-from forge.services.publications.entrant_view import PUBLIC_MOST, PublicFile, ShownInput
+from forge.services.publications.contestant_view import PUBLIC_MOST, PublicFile, ShownInput

@@ -8,12 +8,12 @@ export type SaveChange = Schemas['FileChange'];
 /** A task save's answer: published, or kept as a draft. */
 export type SaveResult = Schemas['Published'] | Schemas['Draft'] | Schemas['Preparing'];
 
-export type EntrantMember = Schemas['Member'];
-export type EntrantStatus = Schemas['Entrant']['status'];
+export type ContestantMember = Schemas['Member'];
+export type ContestantStatus = Schemas['Contestant']['status'];
 export type RoleName = Schemas['Holder']['role'];
 /**
  * What an invite gives once accepted: a place in a contest, a member's place
- * in an entrant, or a role.
+ * in a contestant, or a role.
  */
 export type Grant = Schemas['Invite']['grants'];
 /** What an organiser's invite may give: a role, or a place in a contest. */
@@ -26,7 +26,7 @@ export type Colour = Schemas['Outcome']['colour'];
 export type RegradeChangeKind = Schemas['ChangeKind'];
 /** One change in a place's history, its author named. */
 export type FileChange = Schemas['Change'];
-/** Where a submission stands, as its entrant is told. */
+/** Where a submission stands, as its contestant is told. */
 export type SubmissionState = GradingResult['status'];
 
 /** Why a run was not graded: skipped, or a system error. */

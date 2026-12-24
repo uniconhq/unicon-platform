@@ -3,7 +3,8 @@ import type { Upload } from '@/api/schema';
 import { digestOf } from './digest';
 import { sendToForgejo } from './transfer';
 
-// Shared by entrant and organiser uploads; each brings its own slot and complete routes.
+// Shared by contestant and organiser uploads; each brings its own slot and complete
+// routes.
 
 type Status = Upload['status'];
 

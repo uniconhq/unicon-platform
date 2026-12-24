@@ -1,4 +1,4 @@
-# The checker's numpy is not the entrant's: this answers right only when
+# The checker's numpy is not the contestant's: this answers right only when
 # numpy cannot be imported, and prints no coins at all when it can.
 from pathlib import Path
 

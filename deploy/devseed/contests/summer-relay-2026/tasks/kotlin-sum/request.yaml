@@ -4,8 +4,8 @@ environment:
   kotlin:
     packages: ["org.junit.jupiter:junit-jupiter:5.+"]
 inputs:
-  code: entrant
-  language: {entrant: {options: [kotlin], default: kotlin}}
+  code: contestant
+  language: {contestant: {options: [kotlin], default: kotlin}}
   time_limit: 2
   memory_limit: 256
 runs:

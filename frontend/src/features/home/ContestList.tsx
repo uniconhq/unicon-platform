@@ -22,7 +22,6 @@ const STATUS: Record<Status, string> = {
   pending: 'Registration waiting for approval',
   approved: 'Registered',
   rejected: 'Registration not accepted',
-  withdrawn: 'Withdrawn',
   removed: 'Removed by the organisers',
 };
 

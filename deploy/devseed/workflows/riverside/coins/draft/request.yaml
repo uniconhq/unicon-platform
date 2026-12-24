@@ -4,7 +4,7 @@
 # is run on what it printed, given as its answer data/fewest.bin, the fewest
 # coins for every amount up to 1,000,000, so a run needs no answer file.
 # The checker reads that table with numpy, a package of this workflow's
-# own: a task's entrant does not get it.
+# own: a task's contestant does not get it.
 description: >-
   Judges a Making Change solution on one amount. It compiles and runs the
   solution, then the checker beside this file checks the coins add up

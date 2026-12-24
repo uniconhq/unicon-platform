@@ -59,7 +59,7 @@ class ForgejoThreads:
         )
         if not any(str(found.get("name")) == kind.value for found in issue.get("labels") or []):
             # Forgejo drops the labels of a poster who may only read the
-            # repository, as an entrant on their desk, and of a label id
+            # repository, as a contestant on their desk, and of a label id
             # kept from before the label was made again.
             self._labels.pop((org, kind.value), None)
             label = await self._label(org, kind.value)

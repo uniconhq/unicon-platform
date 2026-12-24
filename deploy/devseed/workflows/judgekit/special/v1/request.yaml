@@ -3,13 +3,13 @@
 # one output is right or an output can be partly right.
 description: >-
   Grades one test with the task's own checker, for tasks where more than
-  one output is right, or an output can be partly right. The entrant's
+  one output is right, or an output can be partly right. The contestant's
   solution runs on the test's input under the task's limits; then the
   checker, a shared workflow of its own, reads the input, the solution's
   outbox folder, whose stdout is what it printed, and the task's answer
   file, and writes a verdict and a score from 0 to 1.
 inputs:
-  code: {type: file, title: Solution, help: The entrant's source file.}
+  code: {type: file, title: Solution, help: The contestant's source file.}
   language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
   input: {type: file, title: Test input, help: What the solution reads at /data/input.}
   answer:

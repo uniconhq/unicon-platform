@@ -4,16 +4,16 @@ import type { components } from '../src/api/schema';
 type Schemas = components['schemas'];
 
 /**
- * An entrant reads the gradebook, one row and no place, and ICPC while a
+ * A contestant reads the gradebook, one row and no place, and ICPC while a
  * freeze is on. The API is stubbed.
  */
 
-const ENTRANT = '0e000000-0000-4000-8000-000000000007';
+const CONTESTANT = '0e000000-0000-4000-8000-000000000007';
 
 const GRADEBOOK = {
   key: 'gradebook',
   title: 'Gradebook',
-  audience: { who: 'entrants', rows: 'own' },
+  audience: { who: 'contestants', rows: 'own' },
   headers: [
     {
       name: 'points',
@@ -32,7 +32,7 @@ const GRADEBOOK = {
       place: null,
       grading: null,
       frozen: 0,
-      entrant: { id: ENTRANT, name: 'carol' },
+      contestant: { id: CONTESTANT, name: 'carol' },
       cells: [
         {
           column: 'points',
@@ -64,7 +64,7 @@ const ICPC = {
       place: 1,
       grading: null,
       frozen: 3,
-      entrant: { id: ENTRANT, name: 'carol' },
+      contestant: { id: CONTESTANT, name: 'carol' },
       cells: [
         {
           column: 'solved',
@@ -118,7 +118,7 @@ async function stub(page: Page) {
   );
 }
 
-test('an entrant reads the gradebook and ICPC during a freeze', async ({ page }) => {
+test('a contestant reads the gradebook and ICPC during a freeze', async ({ page }) => {
   await stub(page);
   await page.goto('/contests/acme/spring/leaderboards');
 

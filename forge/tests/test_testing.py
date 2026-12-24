@@ -1,4 +1,4 @@
-"""What the plugin gives a dependant beyond its fixtures: an entrant and its
+"""What the plugin gives a dependant beyond its fixtures: a contestant and its
 members written in one call, and the settings type for an override.
 """
 
@@ -7,22 +7,22 @@ from datetime import timedelta
 from sqlalchemy import select
 
 import forge.testing
-from forge.db.tables import Entrant, EntrantMember
+from forge.db.tables import Contestant, ContestantMember
 from forge.domain.ids import ContestId
 from forge.runtime.setup import Setup
 from forge.settings import Settings
-from forge.testing import register_entrant
+from forge.testing import register_contestant
 
 
 def test_the_settings_type_is_the_packages() -> None:
     assert forge.testing.Settings is Settings
 
 
-async def test_an_entrant_is_registered_with_a_status_an_extension_and_its_members(
+async def test_a_contestant_is_registered_with_a_status_an_extension_and_its_members(
     setup: Setup,
 ) -> None:
-    alone = await register_entrant(setup, ContestId("acme/spring"), 8)
-    together = await register_entrant(
+    alone = await register_contestant(setup, ContestId("acme/spring"), 8)
+    together = await register_contestant(
         setup,
         ContestId("acme/autumn"),
         8,
@@ -33,10 +33,10 @@ async def test_an_entrant_is_registered_with_a_status_an_extension_and_its_membe
     )
 
     async with setup.unit_of_work() as ctx:
-        rows = await ctx.db.scalars(select(Entrant).order_by(Entrant.contest_id))
+        rows = await ctx.db.scalars(select(Contestant).order_by(Contestant.contest_id))
         found = [(row.id, row.name, row.status, row.time_extension_seconds) for row in rows]
         members = await ctx.db.scalars(
-            select(EntrantMember.user_id).where(EntrantMember.entrant_id == together)
+            select(ContestantMember.user_id).where(ContestantMember.contestant_id == together)
         )
         held = sorted(members)
     assert found == [(together, "Adders", "pending", 300), (alone, None, "approved", 0)]

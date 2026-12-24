@@ -42,7 +42,7 @@ from forge.port.uploads import TaskPlace
 from forge.runtime.context import Context
 from forge.services import grading, machines, names, uploads, workflows
 from forge.services.access import Organiser
-from forge.services.publications import entrant_view, planning, task_files, timelines
+from forge.services.publications import contestant_view, planning, task_files, timelines
 from forge.services.publications.planning import PlannedTask, Sources
 from forge.services.tasks.save.records import RequestEdit
 
@@ -51,7 +51,7 @@ REQUEST_MOVED = "The task's settings have changed since they were read."
 
 @dataclass(frozen=True, slots=True)
 class History:
-    """A task's contest and publications, and what entrants have had of them.
+    """A task's contest and publications, and what contestants have had of them.
     `contest` is none when its settings do not read. `own` are the
     publications that went live, and `planned` the live one, none when it no
     longer plans."""
@@ -68,7 +68,7 @@ class History:
 
     @property
     def live(self) -> Publication | None:
-        """The publication entrants are graded on. One still checked, or
+        """The publication contestants are graded on. One still checked, or
         refused, is not it."""
         return self.own[-1] if self.own else None
 
@@ -161,7 +161,7 @@ async def load_check(
         written = statement_written(edits[STATEMENT_FILE].content)
     else:
         token = head.tokens.get(STATEMENT_FILE)
-        written = token is not None and await entrant_view.statement_written_at(
+        written = token is not None and await contestant_view.statement_written_at(
             ctx, task, head.version, token
         )
     return CheckInputs(
@@ -178,7 +178,7 @@ async def load_history(
 ) -> History:
     if made is None:
         made = await ctx.adapters.workspaces.list_publications(task)
-    own = await entrant_view.live(ctx, task, made)
+    own = await contestant_view.live(ctx, task, made)
     planned = None
     if own:
         try:

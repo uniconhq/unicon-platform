@@ -34,7 +34,7 @@ const REGRADED = {
   summary: 'Results change.',
   runs_again: ['4 submissions are graded again: the time limit changes.'],
   scores: ['The leaderboard Standings is counted again.'],
-  reading: ['Nothing entrants read changes.'],
+  reading: ['Nothing contestants read changes.'],
 };
 
 /** The lines of the list named `name` inside `inside`. */
@@ -151,8 +151,8 @@ describe('saving the statement through the task’s one save', () => {
     expect(linesOf(outcome, 'Scores')).toEqual([
       'The leaderboard Standings is counted again.',
     ]);
-    expect(linesOf(outcome, 'What entrants read')).toEqual([
-      'Nothing entrants read changes.',
+    expect(linesOf(outcome, 'What contestants read')).toEqual([
+      'Nothing contestants read changes.',
     ]);
     expect(sent).toEqual([statementSave('Write the sum of two numbers.\n Now.')]);
     // The page in view reads where the task stands again; the publications,
@@ -178,7 +178,7 @@ describe('saving the statement through the task’s one save', () => {
     expect(outcome).not.toHaveTextContent('Notes:');
   });
 
-  it('says what a first publication does: nothing runs again, and entrants read it from its release', async () => {
+  it('says what a first publication does: nothing runs again, and contestants read it from its release', async () => {
     taskBackend(() =>
       HttpResponse.json(
         published({
@@ -189,7 +189,7 @@ describe('saving the statement through the task’s one save', () => {
               "No submission runs again: this is the task's first publication.",
             ],
             scores: ['Points: main is worth up to 100.'],
-            reading: ['Entrants read the task from its release.'],
+            reading: ['Contestants read the task from its release.'],
           },
         }),
       ),
@@ -203,8 +203,8 @@ describe('saving the statement through the task’s one save', () => {
       "No submission runs again: this is the task's first publication.",
     ]);
     expect(linesOf(outcome, 'Scores')).toEqual(['Points: main is worth up to 100.']);
-    expect(linesOf(outcome, 'What entrants read')).toEqual([
-      'Entrants read the task from its release.',
+    expect(linesOf(outcome, 'What contestants read')).toEqual([
+      'Contestants read the task from its release.',
     ]);
   });
 
@@ -263,7 +263,7 @@ describe('saving the statement through the task’s one save', () => {
     const outcome = (await screen.findByText(/Saved as a draft/))
       .parentElement as HTMLElement;
     expect(outcome).toHaveTextContent(
-      'entrants are still graded on the last publication',
+      'contestants are still graded on the last publication',
     );
     expect(within(outcome).getByRole('list', { name: 'Errors' })).toHaveTextContent(
       'Inputs: setter: There is no file under data/hidden/ in the task.',
@@ -292,7 +292,7 @@ describe('saving the statement through the task’s one save', () => {
                 changes: ['The time limit changes.'],
                 regrades: 4,
                 ...REGRADED,
-                hiding: ['Entrants may have kept samples shown since noon.'],
+                hiding: ['Contestants may have kept samples shown since noon.'],
                 asked: 'b1c2d3e:12',
               }),
         ),
@@ -303,7 +303,7 @@ describe('saving the statement through the task’s one save', () => {
     const alert = await screen.findByRole('alert');
     // The first line, then each part with its lines, then the server's question.
     expect(alert.textContent).toMatch(
-      /^Results change\.Runs again4 submissions .*Scores.*What entrants read.*The contest is running, so this save asks before it publishes\. Publish it, or keep it as a draft\./,
+      /^Results change\.Runs again4 submissions .*Scores.*What contestants read.*The contest is running, so this save asks before it publishes\. Publish it, or keep it as a draft\./,
     );
     expect(linesOf(alert, 'Runs again')).toEqual([
       '4 submissions are graded again: the time limit changes.',
@@ -311,11 +311,11 @@ describe('saving the statement through the task’s one save', () => {
     expect(linesOf(alert, 'Scores')).toEqual([
       'The leaderboard Standings is counted again.',
     ]);
-    expect(linesOf(alert, 'What entrants read')).toEqual([
-      'Nothing entrants read changes.',
+    expect(linesOf(alert, 'What contestants read')).toEqual([
+      'Nothing contestants read changes.',
     ]);
-    expect(linesOf(alert, 'Entrants have already seen this')).toEqual([
-      'Entrants may have kept samples shown since noon.',
+    expect(linesOf(alert, 'Contestants have already seen this')).toEqual([
+      'Contestants may have kept samples shown since noon.',
     ]);
     expect(alert).not.toHaveTextContent('changes how the task grades');
 
@@ -372,7 +372,7 @@ describe('saving the statement through the task’s one save', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent("Nobody's result changes.");
-    expect(linesOf(alert, 'What entrants read')).toEqual(['The statement changes.']);
+    expect(linesOf(alert, 'What contestants read')).toEqual(['The statement changes.']);
     expect(within(alert).getByRole('button', { name: 'Keep as draft' })).toBeVisible();
   });
 

@@ -70,7 +70,7 @@ function keyText(name: string, value: unknown): string {
 
 /**
  * Why a submission past the task's limit was not graded, said to the
- * entrant ("you") or of them ("the entrant"): it was graded again after a
+ * contestant ("you") or of them ("the contestant"): it was graded again after a
  * delay, when they already had as many submissions with a result as the
  * task takes.
  */
@@ -80,7 +80,7 @@ export function overLimitSentence(who: string, limit: number | null): string {
 }
 
 /**
- * What an entrant reads under a delayed grading's badge: the grading
+ * What a contestant reads under a delayed grading's badge: the grading
  * failed on Unicon's side, which says nothing of their submission, so no
  * more than the wait already says of a hidden step.
  */

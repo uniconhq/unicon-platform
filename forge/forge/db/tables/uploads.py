@@ -43,7 +43,7 @@ class Upload(Base, Timestamped):
     as Forgejo checked it when the bytes arrived."""
     status: Mapped[UploadStatus]
     submission_id: Mapped[str | None] = mapped_column(ForeignKey("submissions.id"))
-    """The submission an entrant's file went into, none until one does."""
+    """The submission a contestant's file went into, none until one does."""
     expires_at: Mapped[datetime]
 
     __table_args__ = (

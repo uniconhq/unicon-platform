@@ -81,4 +81,4 @@ def _domain(value: object) -> str:
 Domain = Annotated[str, PlainValidator(_domain)]
 
 
-STARTER_STATEMENT = b"Write the statement entrants read here.\n"
+STARTER_STATEMENT = b"Write the statement contestants read here.\n"

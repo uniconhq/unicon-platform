@@ -105,7 +105,7 @@ export function TaskPage() {
       <BuildCard
         id="statement"
         title="Statement"
-        line="What entrants read about the task, written beside a preview of how they see it. It is saved on its own."
+        line="What contestants read about the task, written beside a preview of how they see it. It is saved on its own."
       >
         <StatementEditor place={place} admin={admin} onDirty={onStatement} />
       </BuildCard>

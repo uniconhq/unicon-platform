@@ -1,6 +1,6 @@
 """Every definition file is read as YAML 1.2's core schema, whatever `%YAML`
-line it starts with, and an anchor or an alias is refused. `one_line` writes a
-value so that the same reader reads it back.
+line it starts with, and an anchor or an alias is refused. `dump_yaml`
+writes values so that the same reader reads them back.
 """
 
 from datetime import UTC, datetime
@@ -16,7 +16,6 @@ from forge.domain.yaml_models import (
     dump_yaml,
     load_mapping,
     load_yaml,
-    one_line,
     size_in_words,
 )
 
@@ -147,8 +146,8 @@ def test_an_anchor_or_an_alias_is_refused_at_its_line() -> None:
     assert load_yaml("a: 'x & y * z'\nb: x&y\n") == {"a": "x & y * z", "b": "x&y"}
     # What forge writes gives a part given twice out in full each time.
     shared = {"block": "entered", "at_least": 0, "at_most": 10}
-    written = one_line({"review": shared, "bonus": shared})
-    assert load_yaml(f"values: {written}\n") == {"values": {"review": shared, "bonus": shared}}
+    values = {"review": shared, "bonus": shared}
+    assert load_yaml(dump_yaml({"values": values})) == {"values": values}
 
 
 def test_groups_named_no_and_on_are_groups_of_those_names() -> None:
@@ -167,21 +166,19 @@ def test_groups_named_no_and_on_are_groups_of_those_names() -> None:
     ["no", "NO", "on", "yes", "1_000", "1e3", "0o17", "-.5", "2026-06-01", "", "a: b", "#x"],
 )
 def test_text_is_written_so_it_reads_back_as_text(value: str) -> None:
-    assert load_yaml(f"value: {one_line(value)}\n") == {"value": value}
+    assert load_yaml(dump_yaml({"value": value})) == {"value": value}
 
 
 @pytest.mark.parametrize(("value", "written"), [(Decimal("3"), "3"), (Decimal("-12"), "-12")])
 def test_a_whole_decimal_is_written_bare(value: Decimal, written: str) -> None:
-    assert one_line(value) == written
-    assert one_line({"a": value}) == f"{{a: {written}}}"
+    assert dump_yaml({"a": value}) == f"a: {written}\n".encode()
 
 
 def test_a_decimal_is_written_as_its_digits() -> None:
-    assert one_line(Decimal(THIRTY_DIGITS)) == THIRTY_DIGITS
-    assert load_yaml(one_line({"bound": Decimal(THIRTY_DIGITS), "id": "no"})) == {
-        "bound": Decimal(THIRTY_DIGITS),
-        "id": "no",
-    }
+    written = dump_yaml({"bound": Decimal(THIRTY_DIGITS), "id": "no"})
+
+    assert written.startswith(f"bound: {THIRTY_DIGITS}\n".encode())
+    assert load_yaml(written) == {"bound": Decimal(THIRTY_DIGITS), "id": "no"}
 
 
 @pytest.mark.parametrize(
@@ -196,9 +193,11 @@ def test_a_decimal_is_written_as_its_digits() -> None:
 def test_a_decimal_with_an_exponent_is_written_as_a_number_yaml_1_1_reads_too(
     value: Decimal, written: str
 ) -> None:
-    assert one_line(value) == written
-    assert load_yaml(dump_yaml({"a": value})) == {"a": value}
-    read = yaml.safe_load(dump_yaml({"a": value}))["a"]
+    text = dump_yaml({"a": value})
+
+    assert text == f"a: {written}\n".encode()
+    assert load_yaml(text) == {"a": value}
+    read = yaml.safe_load(text)["a"]
     assert isinstance(read, int | float) and Decimal(str(read)) == value
 
 

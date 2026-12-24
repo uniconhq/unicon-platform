@@ -6,7 +6,7 @@ import { expectNoWordsWhileSent } from '@/test/sending';
 import type { FeedEntry, Grading, RegradeSummary } from '@/api/schema';
 import { renderApp } from '@/test/render';
 import { problem, server, signedIn } from '@/test/server';
-import { organisedEntrant } from '@/test/entrant';
+import { organisedContestant } from '@/test/contestant';
 import { CONTEST_API, onlyAtSum, standingList, taskList } from '@/test/organiser';
 import { passTime, withFakeTimers } from '@/test/timers';
 import { nth } from '@/test/nth';
@@ -60,10 +60,15 @@ const DONE_MAY: FeedEntry['may'] = {
     'Only a grading that failed with a system error can be cancelled, and this one is done.',
 };
 
-const ada = { entrant: 'e-ada', entrant_name: 'ada', user_id: 11, username: 'ada' };
+const ada = {
+  contestant: 'e-ada',
+  contestant_name: 'ada',
+  user_id: 11,
+  username: 'ada',
+};
 const lovelaces = {
-  entrant: 'team-1',
-  entrant_name: 'Lovelaces',
+  contestant: 'team-1',
+  contestant_name: 'Lovelaces',
   user_id: 12,
   username: 'grace',
 };
@@ -228,23 +233,23 @@ describe("the contest's gradings feed", () => {
     expect(sortAda).toHaveTextContent('Cancelled');
     expect(sortAda).toHaveTextContent('The run did not report by its deadline.');
     expect(sortAda).toHaveTextContent(
-      'Told the entrant: “Our grader broke; this one does not count against you.”',
+      'Told the contestant: “Our grader broke; this one does not count against you.”',
     );
   });
 
-  it('narrows the feed by task, status, entrant and who submitted, keeping each in the address', async () => {
+  it('narrows the feed by task, status, contestant and who submitted, keeping each in the address', async () => {
     server.use(
       signedIn,
       taskList,
-      http.get(`${CONTEST_API}/organise/entrants`, () =>
+      http.get(`${CONTEST_API}/organise/contestants`, () =>
         HttpResponse.json([
-          organisedEntrant({
+          organisedContestant({
             id: 'team-1',
             name: 'Lovelaces',
             display_name: 'Lovelaces',
             members: [
-              { ...nth(organisedEntrant().members, 0), user_id: 12 },
-              nth(organisedEntrant().members, 0),
+              { ...nth(organisedContestant().members, 0), user_id: 12 },
+              nth(organisedContestant().members, 0),
             ],
           }),
         ]),
@@ -282,11 +287,11 @@ describe("the contest's gradings feed", () => {
     expect(screen.getAllByRole('rowgroup')).toHaveLength(2);
 
     await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Entrant' }),
+      screen.getByRole('combobox', { name: 'Contestant' }),
       'team-1',
     );
     await waitFor(() =>
-      expect(asked.at(-1)).toBe('task=sort&entrant=team-1&status=cancelled'),
+      expect(asked.at(-1)).toBe('task=sort&contestant=team-1&status=cancelled'),
     );
 
     const username = screen.getByRole('textbox', { name: 'Submitted by' });
@@ -294,10 +299,12 @@ describe("the contest's gradings feed", () => {
       'Finds the submissions one member of a team made.',
     );
     await user.type(username, 'ada');
-    expect(asked.at(-1)).toBe('task=sort&entrant=team-1&status=cancelled');
+    expect(asked.at(-1)).toBe('task=sort&contestant=team-1&status=cancelled');
     await user.click(screen.getByRole('button', { name: 'Filter' }));
     await waitFor(() =>
-      expect(asked.at(-1)).toBe('task=sort&entrant=team-1&user=ada&status=cancelled'),
+      expect(asked.at(-1)).toBe(
+        'task=sort&contestant=team-1&user=ada&status=cancelled',
+      ),
     );
 
     await user.click(screen.getByRole('link', { name: 'Clear filters' }));
@@ -563,7 +570,7 @@ describe('acting on the feed', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  it('cancels a system error only once asked, with the sentence the entrant reads, once given', async () => {
+  it('cancels a system error only once asked, with the sentence the contestant reads, once given', async () => {
     const sent: unknown[] = [];
     server.use(
       signedIn,
@@ -602,7 +609,7 @@ describe('acting on the feed', () => {
     });
     expect(confirm).toBeDisabled();
     const field = within(dialog).getByRole('textbox', {
-      name: /^What the entrant reads/,
+      name: /^What the contestant reads/,
     });
     expect(field).toBeRequired();
     await user.type(field, '   ');
@@ -634,7 +641,7 @@ describe('acting on the feed', () => {
     const dialog = within(
       await screen.findByRole('dialog', { name: 'Cancel submission 3?' }),
     );
-    const field = dialog.getByRole('textbox', { name: /^What the entrant reads/ });
+    const field = dialog.getByRole('textbox', { name: /^What the contestant reads/ });
     await userEvent.type(field, 'It broke.');
     await expectNoWordsWhileSent(
       field,
@@ -665,7 +672,7 @@ describe('acting on the feed', () => {
     );
     const dialog = await screen.findByRole('dialog', { name: 'Cancel submission 3?' });
     await user.type(
-      within(dialog).getByRole('textbox', { name: /^What the entrant reads/ }),
+      within(dialog).getByRole('textbox', { name: /^What the contestant reads/ }),
       'It broke.',
     );
     await user.click(
@@ -708,7 +715,7 @@ describe('acting on the feed', () => {
         name: 'Cancel submission 3?',
       });
       await user.type(
-        within(dialog).getByRole('textbox', { name: /^What the entrant reads/ }),
+        within(dialog).getByRole('textbox', { name: /^What the contestant reads/ }),
         'Sorry.',
       );
       await user.click(
@@ -768,7 +775,7 @@ describe('acting on the feed', () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        '2 submissions ended not graded, since their entrants had reached the task’s limit on submissions.',
+        '2 submissions ended not graded, since their contestants had reached the task’s limit on submissions.',
       ),
     ).toBeVisible();
     expect(
@@ -839,11 +846,11 @@ describe('acting on the feed', () => {
       name: 'B submission 3 by ada',
     });
     expect(broken).toHaveTextContent(
-      "The entrant and the leaderboards see attempt 1's result until a newer attempt finishes with one.",
+      "The contestant and the leaderboards see attempt 1's result until a newer attempt finishes with one.",
     );
     const ended = screen.getByRole('rowgroup', { name: 'A submission 1 by ada' });
     expect(ended).toHaveTextContent(
-      "The entrant and the leaderboards keep attempt 1's result.",
+      "The contestant and the leaderboards keep attempt 1's result.",
     );
     expect(screen.queryByRole('button', { name: /last good result/ })).toBeNull();
     expect(screen.queryByText(/last good result/)).toBeNull();
@@ -858,7 +865,7 @@ describe('acting on the feed', () => {
       name: 'B submission 3 by ada',
     });
     expect(broken).toHaveTextContent('Failed on Unicon’s side');
-    expect(broken).not.toHaveTextContent('The entrant and the leaderboards');
+    expect(broken).not.toHaveTextContent('The contestant and the leaderboards');
   });
 
   it('marks an attempt Unicon made by itself after the one before failed', async () => {
@@ -909,7 +916,7 @@ describe('acting on the feed', () => {
       within(asked).queryByRole('button', { name: 'Cancel the submission' }),
     ).toBeNull();
     expect(within(asked).getByLabelText(/^Why it was cancelled/)).toBeVisible();
-    expect(within(asked).queryByLabelText(/^What the entrant reads/)).toBeNull();
+    expect(within(asked).queryByLabelText(/^What the contestant reads/)).toBeNull();
   });
 
   it('says a retry leaves the earlier result standing until it finishes with one', async () => {
@@ -971,7 +978,7 @@ describe('acting on the feed', () => {
     });
     expect(row).toHaveTextContent('Over the limit');
     expect(row).toHaveTextContent(
-      'Not graded: the entrant had reached the limit of 10 submissions for this task.',
+      'Not graded: the contestant had reached the limit of 10 submissions for this task.',
     );
 
     await user.click(

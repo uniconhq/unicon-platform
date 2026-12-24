@@ -17,9 +17,9 @@ from forge.domain.roles import Role, Scope
 from forge.domain.uploads import pointer_text
 from forge.runtime.setup import Setup
 from forge.services import contest_home, contests, landing
-from forge.services.publications.entrant_view import PUBLIC_MOST
+from forge.services.publications.contestant_view import PUBLIC_MOST
 from forge.services.tasks import save as task_save
-from forge.testing import prepared, register_entrant, save_task
+from forge.testing import prepared, register_contestant, save_task
 from tests.services.conftest import (
     ACME,
     RUNNING,
@@ -149,13 +149,13 @@ async def test_a_signed_in_person_reads_what_they_read_the_page_of(
         await contest_home.public_file(setup, bob, TaskId("acme/spring/later"), "public/figure.png")
 
 
-async def test_a_hidden_contests_files_are_its_entrants_and_nobody_elses(
+async def test_a_hidden_contests_files_are_its_contestants_and_nobody_elses(
     setup: Setup, acme: Acme, public: TaskId
 ) -> None:
     await write_contest(acme.fake, LATER.format(visibility="hidden"))
     acme.fake.add_user(20, "cyd")
-    await register_entrant(setup, SPRING, 8)
-    await register_entrant(setup, SPRING, 20, status="pending")
+    await register_contestant(setup, SPRING, 8)
+    await register_contestant(setup, SPRING, 20, status="pending")
     bob, cyd = await signed_in(setup, acme.fake, 8), await signed_in(setup, acme.fake, 20)
 
     assert (await contest_home.public_file(setup, bob, public, "public/figure.png")).content == (

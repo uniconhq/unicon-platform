@@ -62,8 +62,8 @@ class Submitter:
     """Whose a submission is, and the member who sent it. The username is
     none when Forgejo does not say."""
 
-    entrant: uuid.UUID
-    entrant_name: str | None
+    contestant: uuid.UUID
+    contestant_name: str | None
     user_id: int
     username: str | None
 

@@ -260,22 +260,6 @@ _ExactRepresenter.add_multi_representer(str, _ExactRepresenter.represent_text)
 _ExactRepresenter.add_representer(tuple, _ExactRepresenter.represent_list)
 
 
-def one_line(value: object, *, double_quoted: bool = False) -> str:
-    """`value` as YAML 1.2 on one line, read back by `load_yaml` as the same
-    value.
-    """
-    writer = YAML(typ="safe", pure=True)
-    writer.Resolver = CoreResolver
-    writer.Representer = _ExactRepresenter
-    writer.default_flow_style = True
-    writer.default_style = '"' if double_quoted else None  # type: ignore[assignment]
-    writer.width = 1 << 30
-    writer.sort_base_mapping_type_on_output = False  # type: ignore[assignment]
-    written = io.StringIO()
-    writer.dump(value, written)
-    return written.getvalue().removesuffix("\n").removesuffix("\n...").strip()
-
-
 class _QuotingResolver(CoreResolver):
     """The core schema, then every other reading YAML 1.1 or 1.2 gives a
     plain scalar, so the writer quotes a text any reader would take for

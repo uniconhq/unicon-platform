@@ -14,8 +14,8 @@ from forge.domain.workflow_definition import EXEC, RunWorkflow, whole_reference
 class DeclaredInput:
     """One input a workflow declares, as the task form shows it. Who gives
     it, and whether it repeats, are the task's, so the form reads each as
-    given once by the task until it says. A workflow gives no defaults: an
-    entrant input's `default` is the task's, in `task.yaml`.
+    given once by the task until it says. A workflow gives no defaults: a
+    contestant input's `default` is the task's, in `task.yaml`.
     """
 
     id: str

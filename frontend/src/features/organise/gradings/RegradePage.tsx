@@ -84,8 +84,8 @@ function LeaderboardDiff({ leaderboard }: { leaderboard: Diff }) {
       <caption>{leaderboard.title}</caption>
       <tbody>
         {leaderboard.rows.map((row) => (
-          <tr key={row.entrant.id}>
-            <td>{row.entrant.name === '' ? MISSING : row.entrant.name}</td>
+          <tr key={row.contestant.id}>
+            <td>{row.contestant.name === '' ? MISSING : row.contestant.name}</td>
             <td>
               {moved(row.place_before, row.place_after)}
               {row.regrading.length > 0 ? ' regrading' : ''}
@@ -156,7 +156,7 @@ function Changes({ changed, more }: { changed: Change[]; more: number }) {
     <ul aria-label="Changed submissions">
       {changed.map((item) => (
         <li key={item.grading}>
-          {`Submission ${String(item.number)} by ${item.entrant.name === '' ? MISSING : item.entrant.name}`}
+          {`Submission ${String(item.number)} by ${item.contestant.name === '' ? MISSING : item.contestant.name}`}
           {item.values.map((value) => (
             <span key={value.name}>
               {` ${value.name} `}

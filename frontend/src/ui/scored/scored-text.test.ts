@@ -23,15 +23,15 @@ describe('a shown output', () => {
 });
 
 describe('a submission over the task’s limit', () => {
-  it('says one sentence, to the entrant or of them, with the limit or without it', () => {
+  it('says one sentence, to the contestant or of them, with the limit or without it', () => {
     expect(overLimitSentence('you', 10)).toBe(
       'Not graded: you had reached the limit of 10 submissions for this task.',
     );
-    expect(overLimitSentence('the entrant', 1)).toBe(
-      'Not graded: the entrant had reached the limit of 1 submission for this task.',
+    expect(overLimitSentence('the contestant', 1)).toBe(
+      'Not graded: the contestant had reached the limit of 1 submission for this task.',
     );
-    expect(overLimitSentence('the entrant', null)).toBe(
-      'Not graded: the entrant had reached the limit of submissions for this task.',
+    expect(overLimitSentence('the contestant', null)).toBe(
+      'Not graded: the contestant had reached the limit of submissions for this task.',
     );
   });
 });

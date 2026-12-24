@@ -30,13 +30,13 @@ export function timelineSentence(
   const marked =
     marks === null
       ? null
-      : `an entrant may mark up to ${marks} ${marks === '1' ? 'submission' : 'submissions'}`;
+      : `a contestant may mark up to ${marks} ${marks === '1' ? 'submission' : 'submissions'}`;
   return [...parts, marked].filter((part) => part !== null).join('; ');
 }
 
 /**
- * "open for the whole contest", with how many submissions the server says an
- * entrant may mark, when it says any.
+ * "open for the whole contest", with how many submissions the server says a
+ * contestant may mark, when it says any.
  */
 export function entrySentence(
   standing: TaskStanding,

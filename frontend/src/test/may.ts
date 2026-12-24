@@ -133,7 +133,7 @@ export const ABILITIES: Abilities = {
         'Change the schedule, teams, tasks and leaderboards.',
         'Build, publish and rejudge tasks.',
         'Give marks and release results.',
-        'Approve and manage entrants.',
+        'Approve and manage contestants.',
         'Post announcements and answer questions.',
         'Freeze and unfreeze the leaderboards.',
         INVITE,

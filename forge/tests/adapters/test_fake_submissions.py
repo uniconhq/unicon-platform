@@ -13,21 +13,23 @@ from forge.adapters.fakes import FakeAdapters
 from forge.domain.errors import Forbidden, NotFound, Rejected, Unavailable
 from forge.domain.identity import PLATFORM, AsUser
 from forge.domain.ids import OrgId, SubmissionId, TaskId, WorkspaceId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.submissions import Note
 from forge.port.uploads import SubmissionPlace, TaskPlace
 
 NOW = datetime(2026, 9, 30, 9, 59, 58, tzinfo=UTC)
 
-U8 = EntrantOwner(uuid.UUID(int=8)).segment
-"""The workspace segments of the entrants these tests name by number."""
+U8 = ContestantOwner(uuid.UUID(int=8)).segment
+"""The workspace segments of the contestants these tests name by number."""
 
 
 async def _place(fake: FakeAdapters) -> tuple[WorkspaceId, TaskId, AsUser]:
     await fake.orgs.create_org(OrgId("acme"), description="Acme")
     contest = await fake.content.create_contest(OrgId("acme"), "spring", {"contest.yaml": b"c"})
     task = await fake.content.create_task(contest, "sum", {"task.yaml": b"t"})
-    workspace = await fake.workspaces.open_workspace(contest, EntrantOwner(uuid.UUID(int=8)), [8])
+    workspace = await fake.workspaces.open_workspace(
+        contest, ContestantOwner(uuid.UUID(int=8)), [8]
+    )
     await fake.workspaces.open_submission_place(workspace, task, [8])
     return workspace, task, AsUser(8, fake.mint(8))
 

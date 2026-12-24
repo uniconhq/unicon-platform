@@ -33,7 +33,7 @@ from forge.services.grading.rows import (
     unfinished,
 )
 from forge.services.grading.submission_limit import over_limit
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -167,7 +167,7 @@ async def cancel(
     ctx: Context, organiser: Organiser, grading: uuid.UUID, reason: str
 ) -> GradingRecord:
     """End a submission whose latest grading reads as a system error, with
-    `reason`, a sentence its entrant reads. One with an earlier result
+    `reason`, a sentence its contestant reads. One with an earlier result
     keeps counting as that result; one without is void.
     """
     sentence = cancel_reason(reason)
@@ -226,7 +226,7 @@ async def rejudge(ctx: Context, organiser: Organiser, task: TaskId) -> Rejudged:
     """
     require(organiser, task_scope(task), Role.MANAGER)
     await locks.hold_task(ctx, task)
-    current = await entrant_view.task(ctx, task)
+    current = await contestant_view.task(ctx, task)
     if current is None:
         raise NotFound(
             "The task has no publication to grade against yet. Save it so that it publishes."

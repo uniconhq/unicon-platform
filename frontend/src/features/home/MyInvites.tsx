@@ -16,7 +16,7 @@ import { formatDateTime } from '@/lib/time';
 import { useDecide, useMyInvites } from './my-invites';
 import classes from './invites.module.css';
 
-type Role = Exclude<Invite['grants'], 'entrant' | 'member'>;
+type Role = Exclude<Invite['grants'], 'contestant' | 'member'>;
 
 const ROLE: Record<Role, string> = {
   admin: 'The admin role',
@@ -30,8 +30,8 @@ const NOW_HOLDS: Record<Role, string> = {
   observer: 'You are now an observer at',
 };
 
-function isPlace(grants: Invite['grants']): grants is 'entrant' | 'member' {
-  return grants === 'entrant' || grants === 'member';
+function isPlace(grants: Invite['grants']): grants is 'contestant' | 'member' {
+  return grants === 'contestant' || grants === 'member';
 }
 
 function whereOf(invite: Invite): string {
@@ -43,13 +43,13 @@ function whereOf(invite: Invite): string {
 function offer(invite: Invite): string {
   const where = whereOf(invite);
   if (!isPlace(invite.grants)) return `${ROLE[invite.grants]} at ${where}`;
-  return invite.entrant === null
+  return invite.contestant === null
     ? `A place in the contest ${where}`
-    : `A place in the team ${invite.entrant.name}, in the contest ${where}`;
+    : `A place in the team ${invite.contestant.name}, in the contest ${where}`;
 }
 
 function enteredSentence(entered: Entered, where: string): string {
-  const { name } = entered.entrant;
+  const { name } = entered.contestant;
   const then =
     entered.status === 'approved'
       ? ' You are in.'

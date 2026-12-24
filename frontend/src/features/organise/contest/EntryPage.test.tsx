@@ -70,7 +70,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
           invite({
             id: 'a',
             username: 'cal',
-            grants: 'entrant',
+            grants: 'contestant',
             where: { org: 'acme', contest: 'spring', task: null },
           }),
         ]),
@@ -96,7 +96,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
     expect(name).toHaveValue('Visitors');
     expect(name).toHaveAttribute('placeholder', 'Such as NUS students');
     expect(name).toHaveAccessibleDescription(
-      'Optional. Shown beside each person who came in this way: to you on the Entrants page, and to their teammates.',
+      'Optional. Shown beside each person who came in this way: to you on the Contestants page, and to their teammates.',
     );
     expect(visitors.getByRole('checkbox', { name: 'Needs a code' })).toBeChecked();
     expect(visitors.getByLabelText('Code')).toHaveValue('visitors-2026');
@@ -244,7 +244,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
     expect(within(form).getByLabelText(/^Closes at/)).toHaveValue(
       localOf('2026-06-01T09:00:00Z'),
     );
-    fireEvent.change(within(form).getByLabelText('Max number of entrants'), {
+    fireEvent.change(within(form).getByLabelText('Max number of contestants'), {
       target: { value: '300' },
     });
     await user.click(
@@ -264,7 +264,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
     const sent = settings(BASE);
     const user = userEvent.setup();
     const form = await openForm();
-    const limit = within(form).getByLabelText('Max number of entrants');
+    const limit = within(form).getByLabelText('Max number of contestants');
     const save = within(form).getByRole('button', { name: 'Save how people enter' });
 
     for (const typed of ['1,000', '100 teams', '2.5']) {
@@ -290,7 +290,7 @@ describe('how people enter', { timeout: 20_000 }, () => {
     const form = await openForm();
     const save = within(form).getByRole('button', { name: 'Save how people enter' });
 
-    fireEvent.change(within(form).getByLabelText('Max number of entrants'), {
+    fireEvent.change(within(form).getByLabelText('Max number of contestants'), {
       target: { value: '6' },
     });
     const radios = within(within(form).getByRole('radiogroup', { name: choice }));
@@ -330,13 +330,13 @@ describe('how people enter', { timeout: 20_000 }, () => {
     await expectLeavesAtOnce(router);
   });
 
-  it('warns that nobody finds a contest only its entrants see to sign up', async () => {
+  it('warns that nobody finds a contest only its contestants see to sign up', async () => {
     server.use(signedIn);
     settings({ ...BASE, visibility: 'hidden' });
     const form = await openForm();
 
     expect(within(form).getByRole('note')).toHaveTextContent(
-      'Only entrants and organisers can see this contest, so nobody can find it to sign up.',
+      'Only contestants and organisers can see this contest, so nobody can find it to sign up.',
     );
   });
 

@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { $api, queryView } from '@/api/query';
-import type { OrganisedEntrant } from '@/api/schema';
+import type { OrganisedContestant } from '@/api/schema';
 import { BodyText } from '@/ui/BodyText';
 import { Button } from '@/ui/Button';
 import { Card } from '@/ui/Card';
@@ -16,7 +16,7 @@ import { Group, Stack } from '@/ui/layout';
 import { useContestParams } from '@/lib/route-params';
 import { CONTEST_SECTIONS, sectionOf } from '@/lib/sections';
 import { counted } from '@/lib/counted';
-import { useEntrants } from '../entrants/entrants';
+import { useContestants } from '../contestants/contestants';
 import { SectionPage } from '../shared/SectionPage';
 import { GradingsList } from './GradingsList';
 import { RegradeSummaries } from './RegradeSummaries';
@@ -57,8 +57,8 @@ function useTasks(path: ContestPath): { names: string[]; managed: string[] } {
   return { names: [], managed: [] };
 }
 
-function useEntrantList(path: ContestPath): OrganisedEntrant[] {
-  return useEntrants(path.org, path.contest).data ?? [];
+function useContestantList(path: ContestPath): OrganisedContestant[] {
+  return useContestants(path.org, path.contest).data ?? [];
 }
 
 /** The failed ones link to themselves unless the feed already shows them. */
@@ -121,11 +121,11 @@ function QueueDepthPanel({
 function FilterBar({
   filters,
   tasks,
-  entrants,
+  contestants,
 }: {
   filters: Filters;
   tasks: { value: string; label: string }[];
-  entrants: OrganisedEntrant[];
+  contestants: OrganisedContestant[];
 }) {
   const [search, setSearch] = useSearchParams();
   const [user, setUser] = useState(filters.user ?? '');
@@ -151,10 +151,10 @@ function FilterBar({
       : [...options, { value, label: value }];
 
   const regrade = filters.regrade !== null;
-  const entrantOptions = entrants
-    .map((entrant) => ({ value: entrant.id, label: entrant.display_name }))
+  const contestantOptions = contestants
+    .map((contestant) => ({ value: contestant.id, label: contestant.display_name }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  const teams = entrants.some((entrant) => entrant.members.length > 1);
+  const teams = contestants.some((contestant) => contestant.members.length > 1);
   const anySet = Object.values(filters).some((value) => value !== null);
 
   return (
@@ -196,13 +196,13 @@ function FilterBar({
           />
         </>
       )}
-      {(entrantOptions.length > 0 || filters.entrant !== null) && (
+      {(contestantOptions.length > 0 || filters.contestant !== null) && (
         <Select
-          label="Entrant"
-          value={filters.entrant ?? ''}
-          options={keep(entrantOptions, filters.entrant)}
-          placeholder="Every entrant"
-          onChange={(value) => set('entrant', value)}
+          label="Contestant"
+          value={filters.contestant ?? ''}
+          options={keep(contestantOptions, filters.contestant)}
+          placeholder="Every contestant"
+          onChange={(value) => set('contestant', value)}
         />
       )}
       <form
@@ -238,7 +238,7 @@ export function GradingsFeedPage() {
   const [search] = useSearchParams();
   const filters = readFilters(search);
   const tasks = useTasks(path);
-  const entrants = useEntrantList(path);
+  const contestants = useContestantList(path);
   const gradings = $api.useInfiniteQuery(
     'get',
     '/api/v1/orgs/{org}/contests/{contest}/gradings',
@@ -280,7 +280,7 @@ export function GradingsFeedPage() {
           <FilterBar
             filters={filters}
             tasks={tasks.names.map((name) => ({ value: name, label: name }))}
-            entrants={entrants}
+            contestants={contestants}
           />
           <GradingsList
             path={path}

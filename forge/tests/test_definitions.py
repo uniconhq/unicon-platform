@@ -16,8 +16,8 @@ from forge.domain.definitions import (
     DEFAULT_SUBMISSIONS,
     TASK_ADMIN_KEYS,
     Approval,
+    Contestants,
     ContestVisibility,
-    Entrants,
     Form,
     InviteWay,
     Locks,
@@ -45,9 +45,9 @@ from forge.domain.workflow_definition import WorkflowRef
 from forge.domain.yaml_models import (
     InvalidDefinition,
     Problem,
+    dump_yaml,
     load_yaml,
     mapping_or_empty,
-    one_line,
     parse_size,
     path_text,
 )
@@ -72,14 +72,14 @@ registration:
     - signup: {name: Guests, code: guest-2026, approval: manual}
     - signup: {email_pattern: ".*@u\\\\.nus\\\\.edu"}
 machines: any
-entrants:
+contestants:
   most: 3
   fewest: 1
   locks: start
 leaderboards:
   standings:
     title: Standings
-    audience: {who: entrants, rows: 10}
+    audience: {who: contestants, rows: 10}
     columns:
       picked:
         block: latest
@@ -104,8 +104,8 @@ TASK_EXAMPLE = b"""\
 name: Shortest Path
 workflow: unicon/checked@v1
 inputs:
-  code: {entrant: {label: Your solution, max_size: 1MB}}
-  language: {entrant: {options: [cpp, python], default: cpp}}
+  code: {contestant: {label: Your solution, max_size: 1MB}}
+  language: {contestant: {options: [cpp, python], default: cpp}}
   checker: checker/checker.cpp
   time_limit: 2
   memory_limit: 256
@@ -175,7 +175,7 @@ def task_text(extra: str = "") -> str:
 def test_the_format_documents_example_contest_parses() -> None:
     contest = parse_contest(CONTEST_EXAMPLE)
 
-    assert (contest.state, contest.visibility, contest.entrants.most) == (
+    assert (contest.state, contest.visibility, contest.contestants.most) == (
         State.PUBLISHED,
         ContestVisibility.EVERYONE,
         3,
@@ -190,11 +190,11 @@ def test_the_format_documents_example_contest_parses() -> None:
     assert pattern.signup.email_pattern == r".*@u\.nus\.edu"
     assert contest.registration.invite_way == 0
     assert contest.registration.capacity == 500
-    assert contest.entrants == Entrants(most=3, fewest=1, locks=Locks.START)
+    assert contest.contestants == Contestants(most=3, fewest=1, locks=Locks.START)
     standings = contest.leaderboards["standings"]
     assert (standings.title, standings.audience.who, standings.audience.rows) == (
         "Standings",
-        "entrants",
+        "contestants",
         10,
     )
     assert (standings.sort, standings.display) == ((("score", "desc"),), (("score", 2),))
@@ -214,7 +214,7 @@ def test_a_contest_leaves_the_optional_blocks_to_their_defaults() -> None:
     contest = parse_contest(HEAD + "leaderboards: {standings: {}}\ntasks: [{id: a}]\n")
 
     assert contest.description is None
-    assert contest.entrants == Entrants(most=1, fewest=1, locks=Locks.START)
+    assert contest.contestants == Contestants(most=1, fewest=1, locks=Locks.START)
     assert contest.registration.ways == (Way(signup=SignupWay(approval=Approval.MANUAL)),)
     assert contest.registration.invite_way is None
     assert contest.registration.capacity is None
@@ -238,6 +238,14 @@ def test_a_contest_leaves_the_optional_blocks_to_their_defaults() -> None:
     assert contest.entry("a") == entry
     assert contest.entry("b") is None
     assert contest.label_of("b") is None
+
+
+def test_the_contests_of_a_large_site_are_each_parsed_once() -> None:
+    texts = [starter_contest(f"Contest {number}", NOW) for number in range(1000)]
+
+    first = [parse_contest(text) for text in texts]
+
+    assert all(parse_contest(text) is each for text, each in zip(texts, first, strict=True))
 
 
 def test_a_label_is_the_entrys_place_as_a_letter() -> None:
@@ -264,11 +272,11 @@ def test_a_label_is_the_entrys_place_as_a_letter() -> None:
         ("freeze: {from: 2026-06-01T13:00:00Z, until: never}\n", "freeze.until"),
         ("tasks: [{id: Big-Task}]\n", "tasks[0].id"),
         ("tasks: [{id: abcdefghijklmnopqrstuvwxy}]\n", "tasks[0].id"),
-        ("entrants: {most: 0}\n", "entrants.most"),
-        ("entrants: {fewest: 0}\n", "entrants.fewest"),
-        ("entrants: {most: 2, fewest: 3}\n", "entrants.fewest"),
-        ("entrants: {locks: never}\n", "entrants.locks"),
-        ("entrants: {most: '3'}\n", "entrants.most"),
+        ("contestants: {most: 0}\n", "contestants.most"),
+        ("contestants: {fewest: 0}\n", "contestants.fewest"),
+        ("contestants: {most: 2, fewest: 3}\n", "contestants.fewest"),
+        ("contestants: {locks: never}\n", "contestants.locks"),
+        ("contestants: {most: '3'}\n", "contestants.most"),
         ("registration: {capacity: 0}\n", "registration.capacity"),
         (
             "registration: {ways: [{signup: {email_pattern: '(unclosed'}}]}\n",
@@ -536,7 +544,7 @@ def test_the_format_documents_example_task_parses() -> None:
 
     assert task.workflow == WorkflowRef("unicon", "checked", "v1")
     assert task.inputs["checker"] == "checker/checker.cpp"
-    assert task.inputs["code"] == {"entrant": {"label": "Your solution", "max_size": "1MB"}}
+    assert task.inputs["code"] == {"contestant": {"label": "Your solution", "max_size": "1MB"}}
     assert task.columns == ["input", "answer"]
     assert task.scoring.groups == {"samples": {"input": ["samples/1.in"]}}
     assert list(task.scoring.values) == ["score"]
@@ -694,7 +702,7 @@ def test_the_starter_contest_is_the_formats_and_starts_on_the_hour_a_week_on() -
     assert (contest.state, contest.visibility) == (State.DRAFT, ContestVisibility.SIGNED_IN)
     assert contest.start == datetime(2026, 10, 6, 11, tzinfo=UTC)
     assert contest.end - contest.start == timedelta(hours=5)
-    assert contest.description is None and contest.entrants == Entrants()
+    assert contest.description is None and contest.contestants == Contestants()
     assert contest.registration == Registration()
     assert contest.registration.ways[0].approval is Approval.MANUAL
     assert contest.leaderboards == {}
@@ -710,7 +718,7 @@ def test_the_starter_contest_on_the_hour_starts_exactly_a_week_on() -> None:
 def test_the_starter_task_names_no_workflow_so_its_organiser_picks_one() -> None:
     assert starter_task("Sum of two") == (
         {"name": "Sum of two"},
-        {"statement.md": b"Write the statement entrants read here.\n"},
+        {"statement.md": b"Write the statement contestants read here.\n"},
     )
 
 
@@ -721,12 +729,12 @@ def test_the_tests_classic_task_is_the_formats() -> None:
     assert task.name == "Sum of two"
     assert task.workflow == WorkflowRef("unicon", "classic", "v6")
     assert task.inputs == {
-        "code": {"entrant": {"label": "Your solution"}},
-        "language": {"entrant": {"label": "Language", "options": ["python"]}},
+        "code": {"contestant": {"label": "Your solution"}},
+        "language": {"contestant": {"label": "Language", "options": ["python"]}},
         "time_limit": 2,
         "memory_limit": 256,
     }
-    assert files["statement.md"] == b"Write the statement entrants read here.\n"
+    assert files["statement.md"] == b"Write the statement contestants read here.\n"
     assert task.runs == [{"input": "1.in", "answer": "1.ans"}]
     assert list(task.scoring.values) == ["score"]
     assert task.scoring.show.always == Shown(
@@ -765,7 +773,7 @@ def contest_yaml(**changes: Any) -> bytes:
     document = load_yaml(CONTEST_EXAMPLE)
     assert isinstance(document, dict)
     document.update(changes)
-    return one_line(document).encode()
+    return dump_yaml(document)
 
 
 @pytest.mark.parametrize(
@@ -788,7 +796,7 @@ def test_the_managers_contest_keys_change_nothing_admin_only() -> None:
     changed = contest_yaml(
         start="2026-06-01T08:00:00Z",
         end="2026-06-01T15:00:00Z",
-        entrants={"most": 4, "locks": "first_submission"},
+        contestants={"most": 4, "locks": "first_submission"},
         leaderboards=[],
         tasks=[{"id": "sum-of-two"}],
     )

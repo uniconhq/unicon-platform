@@ -6,7 +6,7 @@ import type { FeedEntry, Rejudged } from '@/api/schema';
 type ContestPath = { org: string; contest: string };
 
 /**
- * A cancel's sentence is read by the entrant unless an earlier result
+ * A cancel's sentence is read by the contestant unless an earlier result
  * stands. A rejudge asked from the contest's gradings carries the tasks to
  * `choose` from, its `task` empty until one is chosen.
  */

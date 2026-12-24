@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from forge.api import leaderboards, regrades
-from forge.api.leaderboards import EntrantOwner
+from forge.api.leaderboards import ContestantOwner
 from forge.api.types import PublicationId, Role, Scope, TaskId
 from forge.testing import FakeAdapters, Setup
 
@@ -143,7 +143,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
     # row's place and cells before and after, what still regrades and what
     # the cell after waits on, and a leaderboard it cannot compare as unread;
     # anyone else is given null.
-    entrant = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c33")
+    contestant = uuid.UUID("0199a2c1-6b7e-7c3a-9f10-5d2e4b8a6c33")
     gradebook = regrades.LeaderboardDiff(
         leaderboard="gradebook",
         title="Gradebook",
@@ -154,7 +154,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
         sort=(("total", "desc"),),
         rows=(
             regrades.RowDiff(
-                leaderboards.EntrantOwner(entrant),
+                leaderboards.ContestantOwner(contestant),
                 "carol",
                 1,
                 2,
@@ -185,7 +185,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             changed=(
                 regrades.SubmissionChange(
                     grading=grading,
-                    owner=EntrantOwner(entrant),
+                    owner=ContestantOwner(contestant),
                     name="carol",
                     number=3,
                     values=(
@@ -201,7 +201,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
                 ),
                 regrades.SubmissionChange(
                     grading=grading,
-                    owner=EntrantOwner(entrant),
+                    owner=ContestantOwner(contestant),
                     name="carol",
                     number=4,
                     values=(),
@@ -228,7 +228,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
         "changed": [
             {
                 "grading": str(grading),
-                "entrant": {"id": str(entrant), "name": "carol"},
+                "contestant": {"id": str(contestant), "name": "carol"},
                 "number": 3,
                 "values": [
                     {
@@ -255,7 +255,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             },
             {
                 "grading": str(grading),
-                "entrant": {"id": str(entrant), "name": "carol"},
+                "contestant": {"id": str(contestant), "name": "carol"},
                 "number": 4,
                 "values": [],
             },
@@ -286,7 +286,7 @@ async def test_a_run_tasks_regrade_is_read_by_each_value_it_changed(
             "sort": [{"column": "total", "way": "desc"}],
             "rows": [
                 {
-                    "entrant": {"id": str(entrant), "name": "carol"},
+                    "contestant": {"id": str(contestant), "name": "carol"},
                     "place_before": 1,
                     "place_after": 2,
                     "cells": [

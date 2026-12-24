@@ -1,4 +1,4 @@
-"""The organiser's and the entrant's whole path against the real Forgejo,
+"""The organiser's and the contestant's whole path against the real Forgejo,
 over a `Setup` built on `ForgejoGitHost`, the fake CI and the test Postgres.
 Everything made at Forgejo is removed afterwards.
 """
@@ -13,7 +13,7 @@ import pytest
 from forge.domain.content import Edit
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import ContestId, OrgId, TaskId
-from forge.domain.names import EntrantOwner
+from forge.domain.names import ContestantOwner
 from forge.domain.registration import Status
 from forge.domain.roles import Role, Scope
 from forge.domain.sessions import Session
@@ -22,8 +22,8 @@ from forge.runtime.setup import Setup
 from forge.services import (
     access,
     contest_home,
+    contestants,
     contests,
-    entrants,
     files,
     landing,
     orgs,
@@ -63,8 +63,8 @@ def person(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
 
 
 @pytest.fixture
-def entrant_account(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
-    made = make_user(admin, f"live-entrant-{stamp}")
+def contestant_account(admin: httpx.Client, stamp: str) -> Iterator[dict[str, Any]]:
+    made = make_user(admin, f"live-contestant-{stamp}")
     yield made
     delete_user(admin, made["login"])
 
@@ -103,7 +103,7 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     admin: httpx.Client,
     org: str,
     person: dict[str, Any],
-    entrant_account: dict[str, Any],
+    contestant_account: dict[str, Any],
 ) -> None:
     session = await _signed_in(live_setup, admin, person)
 
@@ -189,32 +189,34 @@ async def test_an_organiser_makes_an_org_a_contest_and_a_task_and_a_save_publish
     await files.write(
         live_setup, organiser, contest, "contest.yaml", _running("Spring"), settings.token
     )
-    entrant = await _signed_in(live_setup, admin, entrant_account)
-    registered = await entrants.register(
-        live_setup, await release.seen(live_setup, entrant, contest)
+    contestant = await _signed_in(live_setup, admin, contestant_account)
+    registered = await contestants.register(
+        live_setup, await release.seen(live_setup, contestant, contest)
     )
     assert registered.status is Status.PENDING
-    approved = await entrants.approve(live_setup, organiser, contest, registered.id)
+    approved = await contestants.approve(live_setup, organiser, contest, registered.id)
     assert approved.status is Status.APPROVED
 
-    login, owner = str(entrant_account["login"]), EntrantOwner(registered.id).segment
+    login, owner = str(contestant_account["login"]), ContestantOwner(registered.id).segment
     place = f"spring.sum.{owner}.sub"
     assert admin.get(f"/api/v1/repos/{org}/{place}").status_code == 404
-    workspace = live_setup.adapters.workspaces.workspace_of(contest, EntrantOwner(registered.id))
+    workspace = live_setup.adapters.workspaces.workspace_of(contest, ContestantOwner(registered.id))
     await live_setup.adapters.workspaces.open_submission_place(
-        workspace, task, [int(entrant_account["id"])]
+        workspace, task, [int(contestant_account["id"])]
     )
     assert _permission(admin, org, place, login) == "write"
-    mine = (await entrants.mine(live_setup, entrant, contest)).entrant
+    mine = (await contestants.mine(live_setup, contestant, contest)).contestant
     assert mine is not None and mine.status is Status.APPROVED
-    home = await contest_home.home(live_setup, await release.seen(live_setup, entrant, contest))
+    home = await contest_home.home(live_setup, await release.seen(live_setup, contestant, contest))
     assert [entry.task for entry in home.tasks] == [task]
-    page = await contest_home.task(live_setup, await release.seen_task(live_setup, entrant, task))
+    page = await contest_home.task(
+        live_setup, await release.seen_task(live_setup, contestant, task)
+    )
     public = await landing.statement(live_setup, task)
     assert page.statement == public.statement
     assert page.submissions.max == 50
     assert [field.id for field in page.inputs] == ["code", "language"]
 
-    removed = await entrants.remove(live_setup, organiser, contest, registered.id)
+    removed = await contestants.remove(live_setup, organiser, contest, registered.id)
     assert removed.status is Status.REMOVED
     assert _permission(admin, org, place, login) == "none"

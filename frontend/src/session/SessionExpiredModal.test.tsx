@@ -10,7 +10,7 @@ import {
   submission,
   TASK_API,
   taskPage,
-} from '@/test/entrant';
+} from '@/test/contestant';
 import { comeBackToTab, realLiveStream } from '@/test/live';
 import { CONTEST_API, contestSettings, repoFiles, taskList } from '@/test/organiser';
 import { problem, server, signedIn, sessionList, someone } from '@/test/server';

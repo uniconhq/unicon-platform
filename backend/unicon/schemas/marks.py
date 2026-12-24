@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 
 class Marks(BaseModel):
-    """The marks the caller's entrant holds on a task, frozen after the entrant's
+    """The marks the caller's contestant holds on a task, frozen after the contestant's
     close on the task.
     """
 

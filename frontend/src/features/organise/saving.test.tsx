@@ -84,11 +84,11 @@ const PAGES: {
     page: 'how people enter the contest',
     change: async () => {
       openContest('/entry');
-      await type('Max number of entrants', '7');
+      await type('Max number of contestants', '7');
     },
     save: (answer) => http.put(`${CONTEST_API}/settings`, answer),
     button: named('Save how people enter'),
-    held: field('Max number of entrants'),
+    held: field('Max number of contestants'),
   },
   {
     page: 'the contest’s leaderboards',
