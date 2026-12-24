@@ -13,7 +13,8 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
 
     services:
       postgres:
@@ -84,7 +85,8 @@ jobs:
 
   # Forgejo's own checker on the files the backend builds for it.
   forgejo-files:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +100,8 @@ jobs:
               validate --workflow --path {}
 
   image:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,7 +112,8 @@ jobs:
   publish:
     needs: [checks, forgejo-files, image]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -133,5 +137,5 @@ jobs:
           context: backend
           push: true
           tags: |
-            ghcr.io/uniconhq/backend:main
-            ghcr.io/uniconhq/backend:sha-${{ steps.commit.outputs.short }}
+            ghcr.io/uniconhq/unicon-backend:main
+            ghcr.io/uniconhq/unicon-backend:sha-${{ steps.commit.outputs.short }}

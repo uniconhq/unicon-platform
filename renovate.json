@@ -20,8 +20,8 @@
       "groupName": "docker images"
     },
     {
-      "description": "Our own images: the app's from main, and the stack's local builds",
-      "matchPackageNames": ["ghcr.io/uniconhq/**", "unicon/**"],
+      "description": "Our own images: the app's from main, and the stack's local builds. And the Forgejo runner, which three files name and Renovate would raise in one: compose.services.dev.yaml, machine/setup.py and backend.yaml. Raise them together by hand",
+      "matchPackageNames": ["ghcr.io/uniconhq/**", "unicon/**", "**/forgejo/runner"],
       "enabled": false
     }
   ]

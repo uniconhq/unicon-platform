@@ -15,10 +15,17 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request stops its older run. On main every run ends,
+# since it publishes the images.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   # What changed decides what runs. A change here runs everything.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -38,19 +45,20 @@ jobs:
         with:
           # A file counts when it matches every line of a part.
           predicate-quantifier: every
-          # deploy's READMEs count: tests hold them to what the scripts do.
+          # Documents that no test reads are left out. Tests read deploy's READMEs,
+          # the examples' statements and the README of the backend's test workflow.
           filters: |
             backend:
               - '{backend,.github}/**'
-              - '!**/*.md'
+              - '!backend/{README,unicon/adapters/README}.md'
             frontend:
               - '{frontend/**,backend/openapi.json,.editorconfig,.github/**}'
               - '!**/*.md'
             deploy:
-              - '{deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.yamllint.yaml,.github/**}'
+              - '{deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.python-version,.yamllint.yaml,.github/**}'
             stack:
-              - '{backend/**,frontend/**,deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.github/**}'
-              - '!**/*.md'
+              - '{backend/**,frontend/**,deploy/**,examples/**,scripts/**,tests/**,pyproject.toml,uv.lock,.python-version,.github/**}'
+              - '!**/{README,GLOSSARY}.md'
               - '!**/*.test.{ts,tsx}'
       # On a pull request primitive-exec is taken at its branch of the same
       # name when it has one, so a change made across both repos is tried
@@ -65,7 +73,7 @@ jobs:
           ref=""
           if [ -n "$NAMED" ]; then
             ref=$NAMED
-          elif [ -n "$BRANCH" ] && git ls-remote --exit-code --heads https://github.com/uniconhq/primitive-exec "$BRANCH" > /dev/null; then
+          elif [ -n "$BRANCH" ] && git ls-remote --exit-code --heads https://github.com/uniconhq/primitive-exec "refs/heads/$BRANCH" > /dev/null; then
             ref=$BRANCH
           fi
           release="$(sed -nE 's/.*"exec": "[^"@]*:([^":@/]+)@.*/\1/p' deploy/images.json)"
@@ -105,7 +113,8 @@ jobs:
       exec: ${{ needs.changes.outputs.stack-exec }}
 
   workflows:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,7 +132,8 @@ jobs:
   ci:
     needs: [changes, backend, frontend, deploy, stack, workflows]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions: {}
     steps:
       - name: nothing failed

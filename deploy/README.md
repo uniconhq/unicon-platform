@@ -44,7 +44,9 @@ Until there is a release, use `main` in its place and build the two images
 yourself (above) before step 3. The Standard image is then only on this
 computer, so a machine elsewhere has to be Strict.
 
-You need Docker with Compose 2.35 or later, and [uv](https://docs.astral.sh/uv/).
+You need a server with an x86_64 processor, Intel's or AMD's, since the published
+images of the frontend and backend run on no other. On it you need Docker with
+Compose 2.35 or later, and [uv](https://docs.astral.sh/uv/).
 
 A site needs two hostnames that lead to the server, one for Unicon and one for
 Forgejo, such as `unicon.example.org` and `forgejo.example.org`. Decide first
@@ -224,6 +226,12 @@ The whole repo has one version. To cut `X.Y.Z`, on a `chore/cut-X.Y.Z` branch:
    then `uv run unicon openapi` in `backend/` and `pnpm gen:api` in `frontend/`.
 4. Commit `chore: cut X.Y.Z`, merge, and tag `vX.Y.Z` on `main`. The tag starts
    no workflow.
+
+GitHub makes a new package private, and no server can pull it then. So after
+`unicon-backend`, `unicon-frontend` and `standard` are each published for the
+first time, somebody makes them public, once and by hand: open the package under
+[Packages](https://github.com/orgs/uniconhq/packages), then Package settings,
+Change visibility, Public. A public package can't be made private again.
 
 ## Do not break
 

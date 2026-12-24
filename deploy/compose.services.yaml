@@ -251,7 +251,7 @@ services:
   # own; two copies of the API racing each other through Alembic on a rollout
   # is the failure this avoids.
   backend-migrate:
-    image: &backend-image ghcr.io/uniconhq/backend:main
+    image: &backend-image ghcr.io/uniconhq/unicon-backend:main
     profiles: [app]
     restart: "no"
     logging: *logging
@@ -305,7 +305,7 @@ services:
       - exec-declaration:/exec:ro
 
   frontend:
-    image: ghcr.io/uniconhq/frontend:main
+    image: ghcr.io/uniconhq/unicon-frontend:main
     profiles: [app]
     restart: unless-stopped
     logging: *logging

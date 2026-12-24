@@ -16,8 +16,8 @@ jobs:
   # answers a deployment is judged by. Later end-to-end tests run on top of
   # this job rather than starting a stack of their own.
   stack:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     steps:
       # primitive-exec sits beside this repo as it does on a laptop, since the
       # exec image is built from there.
@@ -34,6 +34,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
         with:
+          version: 0.12.13
           enable-cache: true
 
       - run: uv sync --locked --group dev
@@ -322,3 +323,8 @@ jobs:
             | grep -E 'steps\.(faulted|concluded)' || true
           echo "== every service, last 120 lines"
           docker compose -f compose.dev.yaml --profile app logs --no-color | tail -120
+
+      # GitHub promises 14 GB of disk, which the images and toolchains may fill.
+      - name: disk use
+        if: always()
+        run: df -h / && docker system df
