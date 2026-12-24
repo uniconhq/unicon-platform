@@ -1,0 +1,85 @@
+[project]
+name = "unicon-platform"
+version = "0.16.0"
+description = "What sets a Unicon site up and runs it, and the tests of a whole site"
+requires-python = ">=3.14"
+dependencies = [
+    "httpx==0.28.1",
+    "python-dotenv==1.2.4",
+    "ruamel-yaml==0.19.1",
+]
+
+[project.scripts]
+bootstrap = "bootstrap.main:main"
+
+[dependency-groups]
+dev = [
+    "locust==2.48.0",
+    "mypy==2.3.1",
+    "playwright==1.63.0",
+    "pytest==9.1.1",
+    "ruff==0.16.7",
+    "types-gevent==26.9.0.20261220",
+    "yamllint==1.38.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["deploy/bootstrap"]
+dev-mode-dirs = ["deploy"]
+
+# A server needs bootstrap and no more. A developer asks for the rest once:
+# uv sync --group dev
+[tool.uv]
+default-groups = []
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+src = [".", "deploy"]
+# The examples' contestants' programs are wrong on purpose, some of them not
+# even Python a parser takes. The backend is a project with its own rules.
+extend-exclude = [
+    "backend",
+    "examples/sample-site/programs",
+    "examples/made",
+    "examples/problems",
+    "examples/programs",
+    "examples/workflows",
+]
+# The machine script runs on the grading machine's own Python, Ubuntu
+# 24.04's 3.12.
+per-file-target-version = { "deploy/machine/*.py" = "py312" }
+
+[tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
+select = [
+    "E", "F", "I", "UP", "B", "SIM", "RUF", "ARG", "ASYNC", "BLE", "DTZ", "ERA", "S110",
+    "C901", "PLR0912", "PLR0915", "SLF001", "PLC2701",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# A test asks for a fixture by naming it, and a stand-in takes what the real
+# one takes.
+"tests/*" = ["ARG"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+warn_unreachable = true
+enable_error_code = [
+    "exhaustive-match",
+    "ignore-without-code",
+    "possibly-undefined",
+    "redundant-expr",
+    "truthy-bool",
+]
+files = ["deploy", "scripts", "tests"]
+mypy_path = "deploy"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

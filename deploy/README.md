@@ -51,7 +51,7 @@ The app is at http://localhost:8080, Forgejo at http://forgejo.localhost:8080,
 and dev mail at http://localhost:8025.
 
 To wipe the stack and seed it with people, orgs and contests
-([devseed/](devseed/__init__.py)):
+([sample_site/](tests/sample_site/__init__.py)):
 
 ```sh
 uv run playwright install chromium   # once
@@ -72,14 +72,14 @@ UNICON_E2E_URL=http://localhost:8080 uv run pytest tests/e2e   # app profile up
 UNICON_E2E_URL=http://localhost:8080 UNICON_E2E_STANDARD=1 uv run pytest tests/e2e   # graded on a Standard machine
 ```
 
-[worldseed/](worldseed/__init__.py) holds contests of every kind and cases that
+[examples/](tests/examples/__init__.py) holds contests of every kind and cases that
 try one thing each, with the scores each must give. `tests/e2e` plays a small
 set of them. To play them all, or some, on a running site:
 
 ```sh
-uv run scripts/play-worldseed.py                        # all: hours, less with more machines
-uv run scripts/play-worldseed.py --small
-uv run scripts/play-worldseed.py bayside-beginner-112 languages "limits: One group more"
+uv run scripts/play-examples.py                        # all: hours, less with more machines
+uv run scripts/play-examples.py --small
+uv run scripts/play-examples.py bayside-beginner-112 languages "limits: One group more"
 ```
 
 Two of `tests/e2e` are worth a run of their own after a change to who may do
@@ -107,7 +107,7 @@ uv run scripts/keep-site.py /tmp/keep fill                             # does a 
 `load-site.py` plays no more than 60 people until `UNICON_TRUSTED_FRONT` names
 the address they all come from here, and says how to find it.
 
-`tests/proxy` runs the proxy's nginx in Docker, and is skipped where Docker does
+`tests/deploy/proxy` runs the proxy's nginx in Docker, and is skipped where Docker does
 not answer. [CI](.github/workflows/ci.yaml) runs these, then boots and tests the
 whole stack from the sibling repos, with exec at the release `images.json` names
 once it names one, and runs Unicon's live tests against it.
@@ -242,7 +242,7 @@ without it.
 sudo mkdir /srv/unicon-backup
 sudo sh -c 'umask 077 && openssl rand -base64 32 > /etc/unicon-backup-password'
 uv run scripts/backup.py --new-store
-sudo .venv/bin/python scripts/install-timers.py --mail-to you@example.org
+(cd .. && sudo .venv/bin/python deploy/scripts/install-timers.py --mail-to you@example.org)
 ```
 
 The third line makes the first backup. Later ones refuse a folder that holds

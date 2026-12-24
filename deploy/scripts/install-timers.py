@@ -1,6 +1,6 @@
-"""Have systemd back the site up every night at 04:00:
+"""Have systemd back the site up every night at 04:00. In the top folder:
 
-    sudo .venv/bin/python scripts/install-timers.py --mail-to you@example.org
+    sudo .venv/bin/python deploy/scripts/install-timers.py --mail-to you@example.org
 
 When a backup fails, what it said is mailed there, through the site's own mail
 server, once until one works again. It runs as root from this folder, so run this

@@ -2,8 +2,8 @@
 *.png binary
 *.zip binary
 # Some test data ends its lines the Windows way on purpose.
-/deploy/worldseed/problems/** -text
-/deploy/worldseed/programs/** -text
+/examples/problems/** -text
+/examples/programs/** -text
 # Written by a command, so GitHub folds their diffs.
 uv.lock linguist-generated=true
 pnpm-lock.yaml linguist-generated=true

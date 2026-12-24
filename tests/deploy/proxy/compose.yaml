@@ -1,0 +1,27 @@
+# The proxy as compose.services.yaml runs it, with one container standing in for every
+# server behind it.
+services:
+  proxy:
+    ports: !override
+      - "127.0.0.1::80"
+    # Its logs as files the stand-in reads out, where the image links them to
+    # the container's output.
+    volumes:
+      - &logs
+        type: volume
+        source: logs
+        target: /var/log/nginx
+        volume: {nocopy: true}
+
+  stand-in:
+    image: python:3.14-alpine
+    command: [python3, /stand_in.py]
+    volumes:
+      - ../tests/deploy/proxy/stand_in.py:/stand_in.py:ro
+      - *logs
+    networks:
+      default:
+        aliases: [backend, forgejo, garage, frontend]
+
+volumes:
+  logs:
