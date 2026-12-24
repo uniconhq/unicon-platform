@@ -46,7 +46,7 @@ from forge.domain.ci_files.task_file import (
     build_task,
     read_task,
 )
-from forge.domain.content import blob_id, named_by
+from forge.domain.content import NAME_MAX, blob_id, named_by
 from forge.domain.definitions import task_of
 from forge.domain.definitions.basics import TASK_FILE
 from forge.domain.environment import (
@@ -67,14 +67,14 @@ from forge.domain.run_plan import (
     plan_runs,
 )
 from forge.domain.run_plan.environment_plan import asked_of, with_environment
-from forge.domain.run_plan.values import FromEntrant, PerRun, Plain, TaskFile
+from forge.domain.run_plan.values import FromContestant, PerRun, Plain, TaskFile, Written, write
 from forge.domain.run_task import RunTask, check_run_task
 from forge.domain.run_workflow import WorkflowFiles, check_run_workflow
 from forge.domain.workflow_definition import VALUES_FILE, run_workflow_of
 from forge.domain.yaml_models import dump_yaml, load_mapping, load_yaml
 from forge.services.publications.workflow_boxes import primitive_use
 from forge.testing import classic_task
-from tests.conftest import EXEC_REPO
+from tests.conftest import EXEC_REPO, exec_module
 
 GOLDEN = Path(__file__).parent / "fixtures" / "ci_files"
 TESTING_DATA = Path(__file__).parent.parent / "forge" / "testing_data"
@@ -121,8 +121,8 @@ VALUE_TASK = """\
 name: Mean
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Your solution}}
-  language: {entrant: {options: [python]}}
+  code: {contestant: {label: Your solution}}
+  language: {contestant: {options: [python]}}
   time_limit: 2
   memory_limit: 256
 runs:
@@ -235,6 +235,32 @@ def test_every_checkout_pulls_its_lfs_files_after_it_with_its_own_token() -> Non
     assert pulled
 
 
+def test_an_lfs_file_of_the_longest_name_is_pulled(tmp_path: Path) -> None:
+    """With a stand-in `git-lfs` that knows a pointer by its first word."""
+    repo, tools = tmp_path / "repo", tmp_path / "tools"
+    tools.mkdir()
+    (tools / "git-lfs").write_text(
+        "#!/bin/sh\ncase $1 in\n"
+        '  pointer) grep -q "^version" "$4" ;;\n'
+        "  smudge) echo pulled ;;\nesac\n"
+    )
+    (tools / "git-lfs").chmod(0o755)
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    longest = "n" * NAME_MAX
+    (repo / longest).write_text("version 1\n")
+    (repo / "plain").write_text("as it is\n")
+    subprocess.run(["git", "-C", repo, "add", "."], check=True)
+    env = {"PATH": f"{tools}:{os.environ['PATH']}"}
+
+    script = LFS_PULL.format(path="repo")
+    done = subprocess.run(["bash", "-ec", script], cwd=tmp_path, env=env, check=False)
+
+    assert done.returncode == 0
+    assert (repo / longest).read_text() == "pulled\n"
+    assert (repo / "plain").read_text() == "as it is\n"
+    assert {each.name for each in repo.iterdir()} == {".git", longest, "plain"}
+
+
 def test_forge_writes_the_jobs_exec_is_tested_on() -> None:
     """Each of exec's `contract/jobs/` holds the steps and the call's inputs
     that reach exec, as the golden of its name has them."""
@@ -319,7 +345,7 @@ def _saved(request: dict[str, Any], files: Mapping[str, bytes]) -> tuple[dict[st
     """`request`'s facts worked out from its plan and a lock of what each
     set asks for, as a save does."""
     plan, task = _planned(request, files)
-    asked = asked_of(plan, task_of(request).environment, task.entrant)
+    asked = asked_of(plan, task_of(request).environment, task.contestant)
     lock = EnvironmentLock(
         sets={
             key: {
@@ -332,7 +358,7 @@ def _saved(request: dict[str, Any], files: Mapping[str, bytes]) -> tuple[dict[st
             for key, environment in asked.items()
         }
     )
-    built = with_environment(plan, lock, task.entrant)
+    built = with_environment(plan, lock, task.contestant)
     facts = task_facts(
         built,
         task,
@@ -447,7 +473,7 @@ def test_a_task_with_a_value_program_builds_it_at_the_save_and_runs_it_in_score_
 
 LINKED: dict[str, Any] = {
     "steps": [
-        {"id": "entrant", "use": "unicon/exec", "with": {"memory_limit": 64}},
+        {"id": "contestant", "use": "unicon/exec", "with": {"memory_limit": 64}},
         {
             "id": "judge",
             "use": "unicon/exec",
@@ -459,8 +485,8 @@ LINKED: dict[str, Any] = {
             "with": {"data": {"facts": "${{ steps.judge.facts }}"}},
         },
     ],
-    "links": ["entrant <-> judge"],
-    "outputs": {"time": "${{ steps.entrant.time_ms }}"},
+    "links": ["contestant <-> judge"],
+    "outputs": {"time": "${{ steps.contestant.time_ms }}"},
 }
 """Two linked steps, read on by a later step and an output."""
 
@@ -524,15 +550,15 @@ def test_linked_steps_run_as_one_job_whose_outputs_later_jobs_read() -> None:
     files = workflow_files(LINKED, MAIN_FACTS)
     jobs = _jobs(files[MAIN_FILE])
     assert [job["name"] for job in jobs.values()] == [
-        f"{PREFIX}entrant+judge",
+        f"{PREFIX}contestant+judge",
         f"{PREFIX}after",
     ]
     ports = _prep(jobs["_1"])
-    assert exact_json.loads(ports["PORT_links"]) == ["entrant -> judge", "judge -> entrant"]
+    assert exact_json.loads(ports["PORT_links"]) == ["contestant -> judge", "judge -> contestant"]
     assert ports["PORT_programs/judge/stops_others"] == '"true"'
     after = _prep(jobs["after"])
     assert exact_json.loads(after["PORT_data/facts"]) == {
-        "step": f"{PREFIX}entrant+judge",
+        "step": f"{PREFIX}contestant+judge",
         "output": "judge.facts",
     }
 
@@ -546,7 +572,7 @@ def test_linked_steps_written_around_a_step_run_where_what_they_read_is_done() -
 
     assert [job["name"] for job in _jobs(files[MAIN_FILE]).values()] == [
         f"{PREFIX}prep",
-        f"{PREFIX}entrant+judge",
+        f"{PREFIX}contestant+judge",
         f"{PREFIX}after",
     ]
     assert read_request(files[MAIN_FILE], files[VALUES_FILE]) == request
@@ -713,7 +739,7 @@ def test_a_port_that_takes_several_writes_each_item_as_its_own_port_and_reads_ba
     files = workflow_files(request, MAIN_FACTS)
     one, several = _prep(_jobs(files[MAIN_FILE])["a"]), _prep(_jobs(files[MAIN_FILE])["b"])
     assert (one["PORT_program/0"], one["PORT_program/1"]) == (
-        "${{ inputs.code }}",
+        '{"folder": ${{ inputs.code }}}',
         "${{ inputs.helper }}",
     )
     assert "PORT_program" not in one
@@ -722,6 +748,95 @@ def test_a_port_that_takes_several_writes_each_item_as_its_own_port_and_reads_ba
         '{"step": "${{ inputs.prefix }}a", "output": "output"}'
     )
     assert read_request(files[MAIN_FILE], files[VALUES_FILE]) == request
+
+
+def test_a_folder_input_says_so_wherever_a_step_reads_it() -> None:
+    """It may be given a file, which only the job of the step reading it can
+    tell exec: a call passes on what it was given as it is."""
+    read = {"a": "${{ inputs.code }}", "b": "${{ inputs.page }}", "c": "${{ inputs.short }}"}
+    program = {"program": ["${{ workflow.p/ }}", "${{ inputs.code }}"], "data": read}
+    request = {
+        "inputs": {"code": {"type": "folder"}, "page": {"type": "file"}, "short": "folder"},
+        "steps": [
+            {"id": "one", "use": "unicon/exec", "with": program},
+            {"id": "two", "use": "unicon/exec", "with": {"programs": {"p": program}}},
+            {"id": "box", "use": "acme/inner@v1", "with": {"source": "${{ inputs.code }}"}},
+        ],
+    }
+    files = workflow_files(request, MainFacts("", {**USES, "acme/inner@v1": INNER}))
+    jobs = _jobs(files[MAIN_FILE])
+
+    for job, port in (("one", "PORT_"), ("two", "PORT_programs/p/")):
+        ports = _prep(jobs[job])
+        assert ports[f"{port}program/1"] == '{"folder": ${{ inputs.code }}}'
+        assert ports[f"{port}data/a"] == '{"folder": ${{ inputs.code }}}'
+        assert ports[f"{port}data/b"] == "${{ inputs.page }}"
+        assert ports[f"{port}data/c"] == '{"folder": ${{ inputs.short }}}'
+        fetched = str(jobs[job]["steps"])
+        for name in ("code", "page", "short"):
+            assert f"fromJSON(inputs.{name}).contestant" in fetched
+            assert f"join(fromJSON(inputs.{name}).task" in fetched
+    assert jobs["box"]["with"]["source"] == "${{ inputs.code }}"
+    assert read_request(files[MAIN_FILE], files[VALUES_FILE], INNER_TYPES) == request
+
+
+@pytest.mark.parametrize(
+    ("given", "held"),
+    [
+        (TaskFile("page.txt"), [["page.txt"]]),
+        (TaskFile("pages/"), [["a.txt", "b.txt"]]),
+        (FromContestant("page"), [["mine.txt"]]),
+        (PerRun((TaskFile("page.txt"), TaskFile("pages/"))), [["page.txt"], ["a.txt", "b.txt"]]),
+    ],
+)
+def test_exec_finds_a_folder_at_a_folder_input_given_a_file(
+    tmp_path: Path, given: Written | PerRun, held: list[list[str]]
+) -> None:
+    request = {
+        "inputs": {"output": {"type": "folder"}},
+        "steps": [
+            {
+                "id": "look",
+                "use": "unicon/exec",
+                "with": {
+                    "program": ["${{ workflow.p/ }}"],
+                    "language": "python",
+                    "data": {"output": "${{ inputs.output }}"},
+                },
+            }
+        ],
+    }
+    env = _prep(_jobs(workflow_files(request, MAIN_FACTS)[MAIN_FILE])["look"])
+    said = {"schema_version": 6, "inputs": {"page": {"files": ["files/page/mine.txt"]}}}
+    for path, text in {
+        "workflow/p/main.py": "",
+        "task/lock.json": "{}",
+        "task/page.txt": "",
+        "task/pages/a.txt": "",
+        "task/pages/b.txt": "",
+        "submission/files/page/mine.txt": "",
+        "submission/submission.json": exact_json.dumps(said),
+    }.items():
+        (tmp_path / "in" / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "in" / path).write_text(text)
+
+    items = exec_module("prepare").prepare(
+        tmp_path,
+        {name: text.replace("${{ inputs.output }}", write(given)) for name, text in env.items()}
+        | {"RUNS": '["r1", "r2"]', "GITHUB_SERVER_URL": "http://forge.test"},
+    )
+
+    found = [item.programs[0].data["output"] for item in items]
+    assert [sorted(file.name for file in folder.iterdir()) for folder in found] == held
+
+
+def test_a_saved_workflow_whose_folder_inputs_do_not_say_so_is_built_again_saying_so() -> None:
+    built = workflow_files(CLASSIC, MAIN_FACTS)
+    said = b"'{\"folder\": ${{ inputs.code }}}'"
+    old = built[MAIN_FILE].replace(said, b"${{ inputs.code }}")
+    assert old != built[MAIN_FILE]
+
+    assert workflow_files(read_request(old, built[VALUES_FILE]), MAIN_FACTS) == built
 
 
 def test_data_named_by_digits_reads_back_as_named_files() -> None:
@@ -790,8 +905,8 @@ def test_a_tasks_facts_come_from_its_plan_and_task_yaml_holds_none_of_grade_yml(
 
     assert [job.path for job in facts.builds] == ["build-compare"]
     assert facts.grade.values == {
-        "code": FromEntrant("code"),
-        "language": FromEntrant("language"),
+        "code": FromContestant("code"),
+        "language": FromContestant("language"),
         "input": PerRun((TaskFile("1.in"),)),
         "answer": PerRun((TaskFile("1.ans"),)),
         "time_limit": Plain(2),
@@ -820,7 +935,7 @@ def test_parts_and_typed_values_read_back_from_grade_yml() -> None:
 name: Tour
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {parts: [{title: Small}, {}]}}
+  code: {contestant: {parts: [{title: Small}, {}]}}
   language: python
   time_limit: 2.5
   memory_limit: 256
@@ -836,7 +951,7 @@ scoring:
         workflow=WORKFLOW,
         grade=Call(
             {
-                "code": PerRun((FromEntrant("code", 1), FromEntrant("code", 2))),
+                "code": PerRun((FromContestant("code", 1), FromContestant("code", 2))),
                 "language": Plain("python"),
                 "input": PerRun((TaskFile("1.in"), TaskFile("1.in"))),
                 "answer": PerRun((TaskFile("1.ans"), TaskFile("2.ans"))),
@@ -887,7 +1002,7 @@ def test_the_lock_is_a_task_file_and_each_exec_step_reads_its_own_set() -> None:
         }
     )
     facts = task_facts(
-        with_environment(plan, lock, task.entrant),
+        with_environment(plan, lock, task.contestant),
         task,
         workflow=WORKFLOW,
         declarations=CLASSIC["inputs"],

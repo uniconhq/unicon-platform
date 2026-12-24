@@ -54,6 +54,8 @@ FILE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}")
 PROGRAM_INPUT = re.compile(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*")
 PROGRAMS = "programs"
 PROGRAM = "program"
+SOURCE = "source"
+"""What the `build` form takes where the forms that run take a `program`."""
 EXEC_IMPLICIT = frozenset({"environment"})
 """exec's inputs the planner supplies, never wired by a workflow author."""
 MANIFEST = "manifest"
@@ -687,6 +689,11 @@ def exec_declaration() -> PrimitiveDeclaration:
         first = min(error.errors, key=lambda each: each["path"] != ("schema_version",))
         why = f"{path_text(first['path']) or 'its text'}: {first['message']}"
     raise ValueError(f"{EXEC_DECLARATION} ({path}) names no exec this forge can grade with: {why}")
+
+
+def code_of(given: Mapping[str, Any]) -> Any:
+    """What a program is compiled from, in any form."""
+    return given.get(PROGRAM, given.get(SOURCE))
 
 
 def exec_room_mb() -> int:

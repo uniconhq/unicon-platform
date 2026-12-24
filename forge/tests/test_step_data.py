@@ -52,6 +52,8 @@ from forge.domain.step_data import (
     chain_of,
     result_of,
     results_key,
+    run_outputs,
+    runs_file,
     score_of,
     step_order,
     unreported,
@@ -381,7 +383,7 @@ def test_a_file_an_output_names_takes_a_name_an_upload_takes(islands: RunPlan) -
 def test_a_values_error_is_a_fact_of_the_run_whoever_gave_it(
     islands: RunPlan, outcome: str, ended: str
 ) -> None:
-    """The organiser's checker gave it here; the entrant's code would be
+    """The organiser's checker gave it here; the contestant's code would be
     read the same way."""
     document = _batch("r1", outcome=outcome, ended=ended, values_error="score does not hold")
 
@@ -519,14 +521,14 @@ def test_a_step_that_gave_nothing_is_a_system_error_but_a_stop_before_it_is_not(
         **{f"compare_r{n}": None for n in range(1, 5)},
     )
 
-    assert missing["error"] == f"The step compare gave nothing for the run {R1}."
+    assert missing["error"] == "The step compare gave nothing for Run 1 · 1.in · 1.ans."
     result = result_of(islands, "grading", frozenset(), stopped)
     assert [run.get("state") for run in result["runs"]] == [None] * 4
     assert result["error"] is None
 
 
 JUDGED_THEN = JUDGED.replace(
-    "links: [entrant <-> judge]\noutputs:\n",
+    "links: [contestant <-> judge]\noutputs:\n",
     """\
   - id: after
     use: unicon/exec
@@ -536,7 +538,7 @@ JUDGED_THEN = JUDGED.replace(
       memory_limit: 64
       data:
         facts: ${{ steps.judge.facts }}
-links: [entrant <-> judge]
+links: [contestant <-> judge]
 outputs:
   why: ${{ steps.judge.values_error }}
   after_ms: ${{ steps.after.time_ms }}
@@ -569,14 +571,14 @@ def test_a_programs_values_error_stops_the_run_with_its_texts_kept() -> None:
         "facts": {"file": "out/facts.json"},
     }
     game = _found(
-        **{f"entrant.{name}": value for name, value in program.items()},
+        **{f"contestant.{name}": value for name, value in program.items()},
         **{f"judge.{name}": value for name, value in program.items()},
         **{"judge.values_error": "moves does not hold"},
     )
     found: dict[Item, Found | Faulted] = {
-        ("build-entrant+judge-judge", None): _found(log=""),
+        ("build-contestant+judge-judge", None): _found(log=""),
         ("build-after", None): _found(log=""),
-        ("entrant+judge", run.id): game,
+        ("contestant+judge", run.id): game,
     }
 
     result = result_of(plan, "grading", frozenset(), found)
@@ -610,14 +612,14 @@ def test_a_values_error_stays_on_the_run_when_the_workflow_does_not_name_it() ->
         "facts": {"file": "out/facts.json"},
     }
     game = _found(
-        **{f"entrant.{name}": value for name, value in program.items()},
+        **{f"contestant.{name}": value for name, value in program.items()},
         **{f"judge.{name}": value for name, value in program.items()},
         **{"judge.values_error": "moves does not hold"},
     )
     found: dict[Item, Found | Faulted] = {
-        ("build-entrant+judge-judge", None): _found(log=""),
+        ("build-contestant+judge-judge", None): _found(log=""),
         ("build-after", None): _found(log=""),
-        ("entrant+judge", run.id): game,
+        ("contestant+judge", run.id): game,
     }
 
     result = result_of(plan, "grading", frozenset(), found)
@@ -634,7 +636,7 @@ def test_a_runs_states_are_the_ones_result_schema_lists() -> None:
 
 
 def test_a_values_error_is_never_kept_under_an_output_the_workflow_names() -> None:
-    """An entrant reads a run's texts by the names its run entry shows, so
+    """A contestant reads a run's texts by the names its run entry shows, so
     the judge's organiser-only text is not kept under the workflow's output
     `judge_values_error`, which `after` gives and never gave here."""
     taken = JUDGED_THEN.replace(
@@ -662,14 +664,14 @@ def test_a_values_error_is_never_kept_under_an_output_the_workflow_names() -> No
         "facts": {"file": "out/facts.json"},
     }
     game = _found(
-        **{f"entrant.{name}": value for name, value in program.items()},
+        **{f"contestant.{name}": value for name, value in program.items()},
         **{f"judge.{name}": value for name, value in program.items()},
         **{"judge.values_error": "moves does not hold"},
     )
     found: dict[Item, Found | Faulted] = {
-        ("build-entrant+judge-judge", None): _found(log=""),
+        ("build-contestant+judge-judge", None): _found(log=""),
         ("build-after", None): _found(log=""),
-        ("entrant+judge", run.id): game,
+        ("contestant+judge", run.id): game,
     }
 
     result = result_of(plan, "grading", frozenset(), found)
@@ -680,7 +682,7 @@ def test_a_values_error_is_never_kept_under_an_output_the_workflow_names() -> No
 def test_a_compile_error_from_a_batch_step_ends_every_run_and_is_told_once(
     islands: RunPlan,
 ) -> None:
-    """The entrant's code is compiled once by the batch step `solution`: on
+    """The contestant's code is compiled once by the batch step `solution`: on
     `compile_error` every item ends so and nothing after it runs. The result
     gives the compile error once under `once`, which
     the compiled fact reads, and the log once, from the batch's first item,
@@ -781,6 +783,106 @@ async def test_the_fake_stores_links_allow_reading_one_object_for_a_while() -> N
     clock.advance(timedelta(minutes=15, seconds=1))
     with pytest.raises(Forbidden):
         store.get(get)
+
+
+STYLED = """\
+inputs:
+  code: folder
+steps:
+  - id: solution
+    use: unicon/exec
+    with: {program: ["${{ inputs.code }}"], language: python}
+  - id: style
+    use: unicon/exec
+    with:
+      program: ["${{ workflow.checker/ }}"]
+      language: python
+      manifest: ${{ workflow.checker/program.yaml }}
+      data: {code: "${{ inputs.code }}"}
+outputs:
+  ended: ${{ steps.solution.ended }}
+  score: ${{ steps.style.score }}
+"""
+"""A run workflow whose second step does not read its first, both done once
+for a task with no runs."""
+STYLED_TASK = """\
+name: Styled
+workflow: acme/styled@v1
+inputs:
+  code: contestant
+scoring:
+  values:
+    points: {block: sum, over: {runs: all}, of: {run: [all, score]}}
+"""
+
+
+@pytest.mark.parametrize(
+    ("ended", "reports"), [("finished", {"score": 1}), ("crashed", {}), ("time_limit", {})]
+)
+def test_a_step_done_once_that_did_not_finish_ends_the_steps_done_once_after_it(
+    ended: str, reports: dict[str, int]
+) -> None:
+    """As a step done per run does: what a run did not reach is missing."""
+    plan = planned(
+        {"unicon/exec": exec_declaration()},
+        STYLED_TASK,
+        STYLED,
+        {
+            "request.yaml": STYLED.encode(),
+            "checker/check.py": b"print(1)\n",
+            "checker/program.yaml": b"values:\n  score: {better: higher, at_least: 0}\n",
+        },
+        frozenset({"task.yaml"}),
+    ).plan
+    assert plan is not None
+    outcome = "finished" if ended == "finished" else "unfinished"
+    found: dict[Item, Found | Faulted] = {
+        ("solution", None): _found(outcome, ended=ended, log=""),
+        ("style", None): _found(ended="finished", score=1, log=""),
+    }
+
+    result = result_of(plan, "grading", frozenset(), found)
+
+    assert result["error"] is None
+    assert result["once"]["outcomes"] == {"ended": ended}
+    assert result["once"]["reports"] == reports
+    assert result["once"]["steps"] == {"solution": outcome, "style": "finished"}
+
+
+def test_a_values_program_reads_what_the_steps_done_once_gave_in_every_run(
+    islands: RunPlan,
+) -> None:
+    """A run keeps its own state and what its steps gave: one that stopped
+    has no score, and one skipped has only what was given once."""
+    found = _graded(
+        (R1,),
+        solution_r2=_found("unfinished", ended="time_limit", memory_kb=900, time_ms=2000),
+        compare_r2=None,
+    )
+    result = result_of(islands, "grading", frozenset({R1}), found)
+    result["once"]["reports"] = {"lines": 6}
+    result["once"]["outcomes"] = {"style": "tidy"}
+
+    skipped, stopped, ran, _ = json.loads(runs_file(result))["runs"]
+
+    assert skipped == {
+        "id": R1,
+        "key": {"input": "samples/1.in", "answer": "samples/1.ans"},
+        "state": "skipped",
+        "reports": {"lines": 6},
+        "outcomes": {"style": "tidy"},
+    }
+    assert "state" not in stopped
+    assert stopped["reports"] == {"lines": 6, "memory_kb": 900, "time_ms": 2000}
+    assert stopped["outcomes"] == {"style": "tidy", "ended": "time_limit"}
+    assert ran["reports"] == {"lines": 6, "memory_kb": 1500, "score": 0, "time_ms": 20}
+
+
+def test_what_a_run_gave_itself_wins_over_what_was_given_once() -> None:
+    once = {"reports": {"lines": 6, "score": 1}, "outcomes": {"style": "tidy"}, "steps": {}}
+    run = {"id": R1, "reports": {"score": 0}, "outcomes": {"style": "untidy"}}
+
+    assert run_outputs(once, run) == ({"lines": 6, "score": 0}, {"style": "untidy"})
 
 
 def _with_mean(

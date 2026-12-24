@@ -35,12 +35,13 @@ from forge.domain.environment import (
     Piece,
     Wheel,
     locked_sets,
+    node_types,
     pieces_fingerprint,
 )
 from forge.domain.environment.tools import toolchains
 from forge.domain.errors import Rejected, TooLarge
 from forge.domain.yaml_models import size_in_words
-from forge.port.packages import PreparedEnvironment
+from forge.port.packages import Missing, PreparedEnvironment
 from forge.port.registries import RegistryPort
 
 Solved = dict[str, list[CondaPiece]]
@@ -60,13 +61,15 @@ NPM_UNPACKED_MOST = 300 * 1024 * 1024
 @dataclass(frozen=True, slots=True)
 class _Work:
     """What one preparation downloads into `root` and lists in `files` by
-    SHA-256, no more than `cap` for a language on a platform. `proceed` raises
+    SHA-256, no more than `cap` for a language on a platform. `missing` tells
+    which pieces are not stored yet, every one without it. `proceed` raises
     to stop it, and `cuda` is the driver's CUDA major it is solved for."""
 
     root: Path
     client: httpx.AsyncClient
     files: dict[str, Path]
     cap: int
+    missing: Missing | None
     proceed: Callable[[], Awaitable[None]] | None
     cuda: int | None
 
@@ -114,6 +117,7 @@ class EnvironmentResolver:
         asked: Asked,
         *,
         cap: int,
+        missing: Missing | None = None,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
         cuda: int | None = None,
@@ -124,7 +128,7 @@ class EnvironmentResolver:
             async with httpx.AsyncClient(
                 timeout=60, follow_redirects=False, trust_env=False
             ) as client:
-                work = _Work(Path(folder), client, files, cap, proceed, cuda)
+                work = _Work(Path(folder), client, files, cap, missing, proceed, cuda)
 
                 async def one(language: str, entry: dict[str, object]) -> dict[str, LanguageLock]:
                     return await self._language(language, entry, work)
@@ -147,16 +151,19 @@ class EnvironmentResolver:
 
         solved = await solve(_specs(language, entry))
         work.check(language, max(_size(records) for records in solved.values()))
-        for records in solved.values():
-            await _fetch(records, work)
-
         packages = cast(list[str], entry.get("packages", []))
         held = toolchains()[language]
-        match held.packages if packages else None:
+        source = held.packages if packages else None
+        # What PyPI's and npm's packages install is checked against the
+        # toolchain's own files, which Node's types alone never meet.
+        checked = source in ("pypi", "npm") and packages != [node_types()]
+        await _fetch(solved, work, stored_too=checked)
+
+        match source:
             case "maven":
                 found = await self._maven(packages, solved, work)
             case "npm":
-                found = await self._npm(packages, solved, work)
+                found = await self._npm(packages, solved, work, checked=checked)
             case "pypi":
                 found = await self._pypi(packages, solved, solve, work)
             case _:
@@ -187,10 +194,12 @@ class EnvironmentResolver:
         work.files.update(files)
         return {platform: _Packages(jars=jars) for platform in PLATFORMS}
 
-    async def _npm(self, packages: list[str], solved: Solved, work: _Work) -> dict[str, _Packages]:
+    async def _npm(
+        self, packages: list[str], solved: Solved, work: _Work, *, checked: bool
+    ) -> dict[str, _Packages]:
         held = {
             platform: await asyncio.to_thread(_node_places, records, work.files)
-            for platform, records in solved.items()
+            for platform, records in (solved.items() if checked else ())
         }
         trees, files = await self.npm.resolve(
             packages,
@@ -253,14 +262,25 @@ def _specs(language: str, entry: dict[str, object]) -> list[str]:
     return specs + [_spec(each) for each in conda]
 
 
-async def _fetch(records: list[CondaPiece], work: _Work) -> None:
-    for piece in records:
-        if piece.sha256 not in work.files:
+async def _fetch(solved: Solved, work: _Work, *, stored_too: bool) -> None:
+    """Download the pieces that are not stored yet, or every one. A stored one
+    was checked before it was stored."""
+    pieces = {
+        piece.sha256: piece
+        for records in solved.values()
+        for piece in records
+        if piece.sha256 not in work.files
+    }
+    wanted = set(pieces)
+    if work.missing is not None and not stored_too:
+        wanted = await work.missing({digest: piece.size for digest, piece in pieces.items()})
+    for digest, piece in pieces.items():
+        if digest in wanted:
             await work.go_on()
-            path = work.root / f"{piece.sha256}-{Path(piece.file_name).name}"
+            path = work.root / f"{digest}-{Path(piece.file_name).name}"
             await _download(work.client, piece, path)
             await asyncio.to_thread(_check_scripts, path, piece)
-            work.files[piece.sha256] = path
+            work.files[digest] = path
 
 
 def _check_unpacked(language: str, found: dict[str, _Packages], work: _Work) -> None:

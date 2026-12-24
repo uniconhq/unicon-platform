@@ -28,14 +28,14 @@ from forge.domain.environment import (
     EnvironmentLock,
     own_set,
 )
-from forge.domain.errors import ConfirmationRequired, Rejected, TooLarge
+from forge.domain.errors import ConfirmationRequired, Rejected, TooLarge, Unavailable
 from forge.domain.identity import PLATFORM
 from forge.domain.ids import PublicationId, TaskId, VersionId
 from forge.domain.keys import key_from_name
 from forge.domain.workflow_definition import WorkflowRef
 from forge.domain.yaml_models import Problem, load_yaml, problems_of
-from forge.port.packages import PreparedEnvironment
-from forge.port.uploads import PackagePlace
+from forge.port.packages import Missing, PreparedEnvironment
+from forge.port.uploads import PackagePlace, UploadPlace
 from forge.runtime import setup as runtime_setup
 from forge.runtime.memo import Memo
 from forge.runtime.setup import Setup
@@ -46,7 +46,7 @@ from forge.services.tasks.save import prepare
 from forge.services.tasks.save.prepare import Preparation, Prepared
 from forge.services.tasks.save.records import Draft, Preparing, Published
 from forge.testing import CALLBACK_PATH, FakeClock, head_request, prepared
-from tests.services.conftest import RUNNING, Acme, check_passes
+from tests.services.conftest import RUNNING, Acme, check_passes, make_task
 from tests.services.test_run_task_saves import (
     TASKS,
     _graded_under,
@@ -197,6 +197,22 @@ async def test_a_lock_of_another_version_is_prepared_again_by_the_next_save(
     assert len(acme.fake.packages.calls) == before + 1
     lock = await _live_lock(setup, acme, sum_task)
     assert lock.sets[TASK_SET][PLATFORMS[0]]["python"].asked == {"packages": ["numpy"]}
+
+
+async def test_a_second_task_with_the_same_languages_downloads_nothing(
+    setup: Setup, acme: Acme, sum_task: TaskId
+) -> None:
+    await _change(setup, acme, sum_task)
+    await setup.settle()
+    second = await make_task(setup, acme, "product")
+
+    await _change(setup, acme, second)
+    await setup.settle()
+
+    first, again = acme.fake.packages.fetched
+    lock = await _live_lock(setup, acme, second)
+    assert first == lock.pieces().keys() and again == set()
+    assert not _unheld(acme, lock)
 
 
 async def test_the_packages_of_a_publication_outlive_the_hosts_cleanup(
@@ -408,7 +424,7 @@ async def test_a_save_asks_again_when_it_hides_what_went_live_while_its_packages
     )
     first = await _published(setup, acme, sum_task, "islands", text=hides)
     _graded_under(monkeypatch, first)
-    # Entrants are shown the answers once this one's check passes.
+    # Contestants are shown the answers once this one's check passes.
     waiting = await _save(setup, acme, sum_task, {"task.yaml": shows.encode()}, confirm=True)
     assert isinstance(waiting, Published) and waiting.check == "checking"
     entered, release = _held_up(acme, monkeypatch)
@@ -619,6 +635,7 @@ async def test_at_most_two_preparations_resolve_at_once(
         asked: Asked,
         *,
         cap: int,
+        missing: Missing,
         previous: EnvironmentLock | None = None,
         proceed: Callable[[], Awaitable[None]] | None = None,
         cuda: int | None = None,
@@ -653,6 +670,40 @@ async def test_at_most_two_preparations_resolve_at_once(
     release.set()
     await setup.settle()
     assert most == 2
+
+
+async def test_two_preparations_at_once_store_a_piece_they_share_once(
+    setup: Setup, acme: Acme, sum_task: TaskId, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(prepare, "ROOM", asyncio.Semaphore(prepare.AT_ONCE))
+    monkeypatch.setattr(prepare, "STORING", asyncio.Lock())
+    second = await make_task(setup, acme, "product")
+    sent: list[str] = []
+    keep = acme.fake.uploads.store
+
+    async def slow(place: UploadPlace, *, digest: str, **sending: Any) -> None:
+        # As Forgejo answers the later of two uploads of one object at once.
+        if digest in sent:
+            raise Unavailable("duplicate key value violates unique constraint")
+        sent.append(digest)
+        await asyncio.sleep(0.05)
+        await keep(place, digest=digest, **sending)
+
+    monkeypatch.setattr(acme.fake.uploads, "store", slow)
+    entered, release = _held_up(acme, monkeypatch)
+    for task in (sum_task, second):
+        entered.clear()
+        await _change(setup, acme, task)
+        await entered.wait()
+    release.set()
+    await setup.settle()
+
+    for task in (sum_task, second):
+        state = await _preparation(setup, acme, task)
+        assert state.status == "ready", state.reason
+        assert (await _live_lock(setup, acme, task)).pieces().keys() == set(sent)
+    # Both had downloaded them.
+    assert acme.fake.packages.fetched == [set(sent), set(sent)]
 
 
 async def test_a_preparation_left_by_a_restart_is_interrupted_at_start_up(

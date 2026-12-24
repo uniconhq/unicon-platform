@@ -214,6 +214,33 @@ describe('saving and publishing a workflow', () => {
     expect(backend.state.versions).toEqual(['v1']);
   });
 
+  it('saves after publishing, though making the version wrote the draft again', async () => {
+    const { user, backend } = openEditor({ writtenAgain: true });
+    const addOutput = async () => {
+      await user.click(await outputButton(user, 'run', 'time_ms'));
+      await user.click(
+        within(await openMenu('The output time_ms of run')).getByRole('menuitem', {
+          name: 'Name it as an output',
+        }),
+      );
+    };
+
+    await findProblems(/Nothing to fix/);
+    await addOutput();
+    await user.click(barButton('Publish version'));
+    const both = within(await findDialog('Publish v1')).getByRole('button', {
+      name: 'Save and publish v1',
+    });
+    await waitFor(() => expect(both).toBeEnabled());
+    await user.click(both);
+    expect(await screen.findByText(/^v1 is published/)).toBeVisible();
+
+    await addOutput();
+    await savedValues(user);
+    expect(backend.state.saves.at(-1)?.token).toBe('token-of-v1');
+    await waitFor(() => expect(barButton('Save')).toBeDisabled());
+  });
+
   it('publishes the number after the highest version, whatever else is tagged', async () => {
     const { user, backend } = openEditor({ versions: ['v1', 'beta', 'v9'] });
 

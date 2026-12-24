@@ -44,6 +44,18 @@ class FailedCheck:
     error: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class FailedProgram:
+    """A program of the task's or its workflow's that does not compile, which
+    refused its save. `name` is the step or the value it is for, `files` the
+    files and folders it is compiled from, and `log` what the compiler
+    printed."""
+
+    name: str
+    files: tuple[str, ...]
+    log: str
+
+
 def failed_checks(
     result: Mapping[str, object] | None, colours: Mapping[str, Mapping[str, str]]
 ) -> tuple[FailedCheck, ...]:
@@ -104,6 +116,7 @@ class Publication:
     checked_first: bool = False
     scores_only: bool = False
     failed_checks: tuple[FailedCheck, ...] = ()
+    failed_programs: tuple[FailedProgram, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

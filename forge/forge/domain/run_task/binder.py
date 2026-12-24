@@ -7,8 +7,8 @@ from forge.domain.blocks.check import ValuesCheck, check_names, check_values
 from forge.domain.blocks.evaluate import blocks_in
 from forge.domain.content import has_path
 from forge.domain.definitions import (
+    CONTESTANT,
     DEFAULT_MAX_SIZE,
-    ENTRANT,
     Form,
     Part,
     TaskDefinition,
@@ -18,7 +18,7 @@ from forge.domain.definitions import (
 from forge.domain.port_values import scalar_to_text, type_in_words
 from forge.domain.primitives import Port
 from forge.domain.program_manifest import PROGRAM_FILE, exec_own_names, parse_program
-from forge.domain.run_task.models import EntrantInput, ProgramValue, Run
+from forge.domain.run_task.models import ContestantInput, ProgramValue, Run
 from forge.domain.run_task.records import MOST_RUNS
 from forge.domain.run_task.show_rules import (
     ShowNames,
@@ -29,8 +29,8 @@ from forge.domain.run_task.show_rules import (
     show_problems,
 )
 from forge.domain.run_task.task_helpers import (
+    _contestant_form,
     _described,
-    _entrant_form,
     _read_manifest,
     _value_problem,
 )
@@ -77,7 +77,7 @@ class _Binder:
         self.problems: list[Problem] = []
         self.refused: list[Problem] = []
         self.settings: dict[str, object] = {}
-        self.entrant: dict[str, EntrantInput] = {}
+        self.contestant: dict[str, ContestantInput] = {}
         self.where: dict[str, Path] = {}
         self.repeated: dict[str, list[object]] = {}
         """Each input set for each run, with its values in the runs' order."""
@@ -102,15 +102,15 @@ class _Binder:
                 )
                 continue
             self.where[name] = at
-            form = _entrant_form(given)
+            form = _contestant_form(given)
             if isinstance(form, dict):
-                self._entrant(at, name, wanted, form)
+                self._contestant(at, name, wanted, form)
                 continue
             if form is not None:
                 self.refuse(
-                    (*at, ENTRANT),
-                    "Give the form details as settings, such as {entrant: {label: Your "
-                    "solution}}, or write entrant alone.",
+                    (*at, CONTESTANT),
+                    "Give the form details as settings, such as {contestant: {label: Your "
+                    "solution}}, or write contestant alone.",
                 )
                 continue
             problem = _value_problem(wanted, given, self.paths)
@@ -123,17 +123,17 @@ class _Binder:
             if name not in self.where and not wanted.optional:
                 self.refuse(
                     ("inputs", name),
-                    f"Give this input {_described(wanted.type)}, make it the entrant's with "
-                    f"{name}: entrant, or give it in each run.",
+                    f"Give this input {_described(wanted.type)}, make it the contestant's with "
+                    f"{name}: contestant, or give it in each run.",
                 )
-        if not self.entrant and not self.problems:
+        if not self.contestant and not self.problems:
             self.refuse(
                 ("inputs",),
-                "No input is the entrant's, so there is nothing to submit. Make one the "
-                "entrant's, such as code: entrant.",
+                "No input is the contestant's, so there is nothing to submit. Make one the "
+                "contestant's, such as code: contestant.",
             )
 
-    def _entrant(
+    def _contestant(
         self,
         at: Path,
         name: str,
@@ -142,15 +142,15 @@ class _Binder:
     ) -> None:
         problems = form_problems(form, wanted.type.value, wanted.options)
         for path, message in problems:
-            self.refuse((*at, ENTRANT, *path), message)
+            self.refuse((*at, CONTESTANT, *path), message)
         details = Form() if problems else Form.model_validate(form)
         for path, message in form_limits(details):
-            self.refuse_at_save((*at, ENTRANT, *path), message)
+            self.refuse_at_save((*at, CONTESTANT, *path), message)
         parts = details.parts or []
         # A form refused still counts its parts, so the runs are checked against them.
         given = form.get("parts")
         count = len(given) if problems and isinstance(given, list) else len(parts)
-        self.entrant[name] = EntrantInput(
+        self.contestant[name] = ContestantInput(
             name,
             wanted.type,
             wanted.options,
@@ -169,9 +169,9 @@ class _Binder:
             if wanted is None:
                 self.refuse(at, f"The workflow {self.task.workflow} has no input called {name}.")
                 continue
-            entrant = self.entrant.get(name)
-            if entrant is not None:
-                self._parts_run(name, entrant)
+            contestant = self.contestant.get(name)
+            if contestant is not None:
+                self._parts_run(name, contestant)
                 continue
             if name in self.where:
                 self.refuse(
@@ -187,20 +187,20 @@ class _Binder:
                 if problem is not None:
                     self.refuse(("runs", index, name), problem)
             self.repeated[name] = values
-        for name, entrant in self.entrant.items():
-            if entrant.parts and name not in self.task.columns:
+        for name, contestant in self.contestant.items():
+            if contestant.parts and name not in self.task.columns:
                 self.refuse(
-                    ("inputs", name, ENTRANT, "parts"),
+                    ("inputs", name, CONTESTANT, "parts"),
                     f"No run takes a part of {name}. Give each run the part it takes, such as "
                     f"{name}: 1.",
                 )
 
-    def _parts_run(self, name: str, entrant: EntrantInput) -> None:
-        if not entrant.parts:
+    def _parts_run(self, name: str, contestant: ContestantInput) -> None:
+        if not contestant.parts:
             first = next(index for index, row in enumerate(self.task.runs) if name in row)
             self.refuse(
                 ("runs", first, name),
-                f"{name} is the entrant's and given once, so no run names it. List its parts "
+                f"{name} is the contestant's and given once, so no run names it. List its parts "
                 "under its form to give it in parts.",
             )
             return
@@ -208,19 +208,19 @@ class _Binder:
         refused = False
         for index, row in enumerate(self.task.runs):
             value = row.get(name)
-            if _part_number(value, entrant.parts):
+            if _part_number(value, contestant.parts):
                 assert isinstance(value, int)
                 run.add(value)
             else:
                 refused = True
                 self.refuse(
                     ("runs", index, name),
-                    f"Give the number of one of {name}'s parts, 1 to {entrant.parts}.",
+                    f"Give the number of one of {name}'s parts, 1 to {contestant.parts}.",
                 )
-        for number in range(1, entrant.parts + 1):
+        for number in range(1, contestant.parts + 1):
             if number not in run and not refused:
                 self.refuse(
-                    ("inputs", name, ENTRANT, "parts", number - 1),
+                    ("inputs", name, CONTESTANT, "parts", number - 1),
                     f"No run takes part {number} of {name}. Give it a run, or remove it.",
                 )
 
@@ -243,7 +243,9 @@ class _Binder:
         seen: dict[str, int] = {}
         runs: list[Run] = []
         for index, row in enumerate(rows or [{}]):
-            key = {name: Part(row[name]) if name in self.entrant else row[name] for name in columns}
+            key = {
+                name: Part(row[name]) if name in self.contestant else row[name] for name in columns
+            }
             text = canonical(key)
             if text in seen:
                 self.refuse(
@@ -289,12 +291,12 @@ class _Binder:
         return found
 
     def _pick_problem(self, key: str, values: list[object]) -> str | None:
-        entrant = self.entrant.get(key)
-        if entrant is not None:
-            if not entrant.parts:
-                return f"{key} is the entrant's and given once, so it picks no runs."
-            if not values or not all(_part_number(each, entrant.parts) for each in values):
-                return f"Pick by the number of one of {key}'s parts, 1 to {entrant.parts}."
+        contestant = self.contestant.get(key)
+        if contestant is not None:
+            if not contestant.parts:
+                return f"{key} is the contestant's and given once, so it picks no runs."
+            if not values or not all(_part_number(each, contestant.parts) for each in values):
+                return f"Pick by the number of one of {key}'s parts, 1 to {contestant.parts}."
             return None
         if key not in self.repeated:
             if key in self.workflow.inputs:
@@ -339,9 +341,19 @@ class _Binder:
         columns: dict[str, str | None] = {}
         texts: set[str] = set()
         words: dict[str, tuple[str, ...]] = {}
-        for name in [*self.repeated, *(name for name, each in self.entrant.items() if each.parts)]:
+        for name in [
+            *self.repeated,
+            *(name for name, each in self.contestant.items() if each.parts),
+        ]:
             kind = self.workflow.inputs[name].type
-            if kind is Type.NUMBER:
+            if name in self.contestant and kind in (Type.NUMBER, Type.TEXT):
+                columns[name] = (
+                    f"The contestant gives {name} in parts, and a run holds only which part it "
+                    f"takes, so a formula cannot read it. Make {name} a file in the workflow, "
+                    "have a step's program write what it holds as a number or an outcome, and "
+                    "read that output."
+                )
+            elif kind is Type.NUMBER:
                 columns[name] = None
             elif kind is Type.TEXT:
                 columns[name] = f"{name} is text, and this reads a number."
@@ -482,7 +494,7 @@ class _Binder:
             values=frozenset(scoring.values),
             groups=frozenset(scoring.groups),
             settings=frozenset(self.settings),
-            entrant=frozenset(self.entrant),
+            contestant=frozenset(self.contestant),
             columns=frozenset(self.repeated),
             outputs=outputs,
         )
@@ -494,9 +506,9 @@ class _Binder:
             at = self.where.get(name)
             if at is None:
                 continue
-            if name in self.entrant and any(use.raises_limit for use in uses):
+            if name in self.contestant and any(use.raises_limit for use in uses):
                 self.refuse(
-                    at, "This value raises a limit, so the task must give it, not the entrant."
+                    at, "This value raises a limit, so the task must give it, not the contestant."
                 )
         if self.problems:
             return
@@ -538,14 +550,14 @@ class _Binder:
         return value, name
 
     def manifests(self, manifests: Mapping[str, bytes]) -> None:
-        entrant = sorted(manifest_inputs(self.checked) & set(self.entrant))
-        for name in entrant:
+        contestant = sorted(manifest_inputs(self.checked) & set(self.contestant))
+        for name in contestant:
             self.refuse(
                 self.where[name],
                 f"{name} is a program's manifest, which the save reads to check what reads "
-                "its values, so the task must give it, not the entrant.",
+                "its values, so the task must give it, not the contestant.",
             )
-        if entrant:
+        if contestant:
             return
         for deferred in self.checked.deferred:
             step = self.checked.steps.get(deferred.step)
@@ -555,6 +567,16 @@ class _Binder:
             if program is None or not isinstance(program.manifest, InputManifest):
                 continue
             name = program.manifest.input
+            port = deferred.port
+            left_out = name not in self.where and self.workflow.inputs[name].optional
+            if left_out and port is not None and not port.optional:
+                self.refuse(
+                    ("inputs", name),
+                    f"The workflow gives {deferred.value}, a value of this file, at "
+                    f"{path_text(deferred.path)} to a port that must have it. Give this input a "
+                    "file of the task.",
+                )
+                continue
             for path, at in self._filled_at(name).items():
                 read = _read_manifest(path, manifests, program)
                 if read is None:
@@ -736,39 +758,34 @@ class _Binder:
                 found.setdefault(each, ("runs", index, name))
         return dict(sorted(found.items()))
 
-    # what the entrant could set
+    # what the contestant could set
 
     def self_reported(self) -> dict[str, frozenset[str]]:
-        entrant = frozenset(self.entrant)
+        contestant = frozenset(self.contestant)
         marks: dict[str, frozenset[str]] = {}
         for name, report in self.checked.reports.items():
-            if reached := report.self_reported_by & entrant:
+            if reached := report.self_reported_by & contestant:
                 marks[name] = reached
-        for name, each in self.entrant.items():
-            # A number given in parts is a column of its own, which the
-            # entrant sets outright.
-            if each.parts and each.type is Type.NUMBER:
-                marks[name] = frozenset({name})
         return marks
 
     def shared_box(self) -> bool:
-        entrant = frozenset(self.entrant)
+        contestant = frozenset(self.contestant)
         return any(
-            program.manifest is not None and bool(program.controlled_by & entrant)
+            program.manifest is not None and bool(program.controlled_by & contestant)
             for step in self.checked.steps.values()
             for program in (step.program, *step.programs.values())
         )
 
-    # the entrant's inputs once anyone has submitted
+    # the contestant's inputs once anyone has submitted
 
-    def entrant_kept(self, previous: Mapping[str, EntrantInput]) -> None:
-        for name in sorted(previous.keys() | self.entrant.keys()):
-            then, given = previous.get(name), self.entrant.get(name)
+    def contestant_kept(self, previous: Mapping[str, ContestantInput]) -> None:
+        for name in sorted(previous.keys() | self.contestant.keys()):
+            then, given = previous.get(name), self.contestant.get(name)
             at = self.where.get(name, ("inputs",))
             if then is None:
-                said = f"{name} was not the entrant's"
+                said = f"{name} was not the contestant's"
             elif given is None:
-                said = f"{name} was the entrant's"
+                said = f"{name} was the contestant's"
             elif then.type != given.type:
                 said = f"{name} was {type_in_words(then.type)}"
             elif (then.parts is None) == (given.parts is None):
@@ -779,7 +796,7 @@ class _Binder:
                 said = f"{name} was given in {then.parts} parts"
             self.refuse(
                 at,
-                f"{said}, and entrants have submitted, so which inputs are theirs, and of what "
+                f"{said}, and contestants have submitted, so which inputs are theirs, and of what "
                 "type, cannot change.",
             )
 

@@ -1,512 +1,16 @@
-import { specCatalogue } from '../src/test/catalogue';
 import { requestOf } from '../src/test/task-values';
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { components } from '../src/api/schema';
-import {
-  contestValuesOf,
-  formulaChecks,
-  settingsOf,
-  taskRequestOf,
-  workflowDraftOf,
-  workflowVersionOf,
-} from './settings';
+import { CLASSIC, stubOrganiserApi } from './organiser-api';
+import { workflowDraftOf, workflowVersionOf } from './settings';
 
 type Schemas = components['schemas'];
 
-/** What an admin may do at a contest or a task, as the server says. */
-const ADMIN_MAY: Schemas['PlaceMay'] = {
-  manage: true,
-  edit_admin_settings: true,
-  locked_keys: [],
-  see_people: true,
-  manage_people: true,
-  give_admin: true,
-};
-
-/** The version the uploaded file of run 1 was last changed at. */
-const UPLOADED_AT = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0';
-
-const CLASSIC_ITEM: Schemas['WorkflowItem'] = {
-  description: '',
-  yanked: {},
-  owner: 'unicon',
-  name: 'classic',
-  versions: ['v6'],
-  editable: false,
-};
-
-/**
- * The inputs a task's form reads of unicon/classic@v6, titled for the form,
- * with no steps: a stand-in, not deploy's, which names the solution `code`, a
- * folder, and has an input and an answer.
- */
-const CLASSIC = `inputs:
-  submission: {type: file, title: Solution}
-  language: {type: enum, options: [c, cpp, java, kotlin, python, javascript, typescript, csharp, rust, r, ruby], title: Language}
-  time_limit: {type: number, title: Time limit, unit: seconds, help: The CPU time the program may use on each run.}
-  memory_limit: {type: number, title: Memory limit, unit: MB}
-steps: []
-`;
-
-/**
- * The organiser path against the dev server with the API stubbed, so it needs
- * no backend: make an org and land on its page, walk down to a task, open a
- * file and save it, and see the publication number the save answers with,
- * with the focus on that answer.
- * The stub keeps just enough state for each answer to follow from the last.
- */
-async function stubOrganiserApi(page: Page) {
-  const state = {
-    orgMade: false,
-    contestMade: true,
-    taskMade: true,
-    /** Whether sum's statement is more than its starter's placeholder. */
-    statementWritten: true,
-    published: 1,
-    saved: null as unknown,
-    contestYaml:
-      'name: Spring 2026\nstart: 2030-10-01T09:00:00Z\nend: 2030-10-01T14:00:00Z\nstate: draft\nvisibility: signed-in\ntasks:\n  - id: sum\n',
-    /** The contest's settings as last saved, or none while `contestYaml` holds them. */
-    contestValues: null as Record<string, unknown> | null,
-    contestSaves: 0,
-    /** The task's request as last saved. */
-    taskRequest: requestOf(
-      'name: Sum\nworkflow: unicon/classic@v6\ninputs:\n  submission: {entrant: {label: Your solution}}\n  language: {entrant: {options: [python]}}\n  time_limit: 2\n  memory_limit: 256\n',
-    ),
-    taskSaves: [] as unknown[],
-    /** How many gradings failed and wait, as the queue counts them. */
-    failed: 0,
-    /** The feed's queries, each as the page asked it. */
-    feedAsked: [] as string[],
-  };
-
-  const taskState = (): Schemas['TaskState'] => ({
-    head: `head-${String(state.published)}`,
-    latest: {
-      number: state.published,
-      version: `head-${String(state.published)}`,
-      grading_changed: state.published === 1,
-      changes: [],
-      at: '2026-09-29T09:00:00Z',
-      check: null,
-      failed_checks: [],
-    },
-    draft: false,
-    errors: [],
-    statement_written: true,
-    head_statement_written: true,
-    missing: [],
-    toolchains: {},
-    results: { released: false, history: [] },
-    may: ADMIN_MAY,
-  });
-
-  const json = (route: Route, body: unknown, status = 200) =>
-    route.fulfill({
-      status,
-      contentType: 'application/json',
-      body: JSON.stringify(body),
-    });
-
-  await page.route('**/api/v1/time', (route) =>
-    json(route, { now: '2026-09-29T10:00:00Z' } satisfies Schemas['ServerTime']),
-  );
-  await page.route('**/api/v1/workflows', (route) => json(route, [CLASSIC_ITEM]));
-  await page.route('**/api/v1/workflow-search?**', (route) =>
-    json(route, {
-      items: [CLASSIC_ITEM],
-      next: null,
-    } satisfies Schemas['WorkflowSearch']),
-  );
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v6', (route) =>
-    json(route, workflowVersionOf(CLASSIC)),
-  );
-  await page.route('**/api/v1/blocks', (route) => json(route, specCatalogue()));
-  await formulaChecks(page);
-  await page.route('**/api/v1/workflows/unicon/classic/versions/v6/box*', (route) =>
-    json(route, {
-      newer_version: null,
-      description: null,
-      inputs: [],
-      outputs: [],
-    } satisfies Schemas['WorkflowBox']),
-  );
-  await page.route('**/api/v1/primitives', (route) => json(route, []));
-  await page.route('**/api/v1/me', (route) =>
-    json(route, {
-      user: {
-        id: 7,
-        username: 'kenny',
-        name: 'Kenny Lewi',
-        avatar_url: null,
-        email: 'kenny@example.org',
-      },
-      roles: state.orgMade
-        ? [
-            {
-              names: { org: 'acme', contest: null, task: null },
-              role: 'admin',
-            },
-          ]
-        : [],
-      orgs: state.orgMade ? ['acme'] : [],
-      contests: [],
-      tasks: [],
-      workflow_owners: state.orgMade ? ['kenny', 'acme'] : ['kenny'],
-      degraded: false,
-    } satisfies Schemas['Me']),
-  );
-
-  await page.route(/\/api\/v1\/orgs/, async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    const task = '/api/v1/orgs/acme/contests/spring/tasks/sum';
-
-    if (request.method() === 'POST' && path === '/api/v1/orgs') {
-      state.orgMade = true;
-      return json(route, { name: 'acme' }, 201);
-    }
-    if (path.endsWith('/roles') || path.endsWith('/invites')) return json(route, []);
-    if (path === '/api/v1/orgs/acme') {
-      return json(route, {
-        display_name: '',
-        description: '',
-        may: {
-          edit: true,
-          create_contest: true,
-          see_people: true,
-          manage_people: true,
-          give_admin: true,
-          machines: true,
-        },
-      } satisfies Schemas['Org']);
-    }
-    if (path === '/api/v1/orgs/acme/questions') return json(route, []);
-    if (path === '/api/v1/orgs/acme/contests/spring/home') {
-      return json(route, {
-        where: { org: 'acme', contest: 'spring' },
-        name: 'Spring 2026',
-        description: '',
-        start: '2026-10-01T09:00:00Z',
-        end: '2026-10-01T14:00:00Z',
-        state: 'draft',
-        now: '2026-09-29T10:00:00Z',
-        registration: {
-          entrant: null,
-          invitations: [],
-          registration_open: false,
-          can_register: false,
-          asks_code: false,
-          refused: null,
-          most: 1,
-          fewest: 1,
-          locks: 'start',
-        },
-        organises: true,
-        tasks: [],
-      });
-    }
-    if (path === '/api/v1/orgs/acme/contests/spring/settings') {
-      if (request.method() === 'PUT') {
-        const body = request.postDataJSON() as Schemas['WriteSettings'];
-        state.contestValues = body.values;
-        state.contestSaves += 1;
-        return json(route, {
-          version: `v${String(state.contestSaves)}`,
-          notes: [],
-        } satisfies Schemas['Written']);
-      }
-      return json(route, {
-        ...settingsOf(
-          state.contestValues ?? contestValuesOf(state.contestYaml),
-          `token-contest-${String(state.contestSaves)}`,
-        ),
-        opening: state.statementWritten
-          ? []
-          : [
-              {
-                card: 'statement',
-                task: 'sum',
-                text: 'A · sum: its statement is not written yet.',
-              },
-            ],
-      } satisfies Schemas['Settings']);
-    }
-    const contest = '/api/v1/orgs/acme/contests/spring';
-    if (
-      [
-        `${contest}/organise/entrants`,
-        `${contest}/announcements`,
-        `${contest}/organise/questions`,
-        `${task}/announcements`,
-        `${task}/gradings`,
-      ].includes(path)
-    ) {
-      return json(route, []);
-    }
-    if (path === `${task}/show-preview`) {
-      // A made-up graded submission: the first run of each run entry the
-      // show lists always, its verdict made up as accepted.
-      const body = request.postDataJSON() as {
-        show: { always?: { runs?: { of: string }[] } };
-        moment: Schemas['ShowPreview']['moment'];
-      };
-      return json(route, {
-        hidden: 0,
-        moment: body.moment,
-        sample: [{ verdict: { word: 'accepted', colour: 'green' } }],
-        result: {
-          id: '00000000-0000-0000-0000-000000000000',
-          attempt: 1,
-          status: 'graded',
-          reason: null,
-          limit: null,
-          compiled: 1,
-          once: { reports: {}, outcomes: {}, texts: {} },
-          inputs: {},
-          reveal_at: null,
-          run_values: [],
-          runs: (body.show.always?.runs ?? []).map((entry) => ({
-            group: entry.of,
-            place: 1,
-            id: null,
-            dropped: false,
-            key: {},
-            state: null,
-            reports: [],
-            outcomes: [{ title: 'verdict', word: 'accepted', colour: 'green' }],
-            texts: {},
-          })),
-        },
-      } satisfies Schemas['ShowPreview']);
-    }
-    if ([`${contest}/gradings/queue`, `${task}/gradings/queue`].includes(path)) {
-      return json(route, {
-        queued: 0,
-        dispatched: 0,
-        failed: state.failed,
-        total: state.failed,
-      });
-    }
-    if (path === `${contest}/gradings`) {
-      state.feedAsked.push(new URL(request.url()).searchParams.toString());
-      return json(route, []);
-    }
-    if (path === `${task}/workflow-form`) {
-      const input = (
-        id: string,
-        type: string,
-        more: Partial<Schemas['DeclaredInput']>,
-      ): Schemas['DeclaredInput'] => ({
-        id,
-        type,
-        options: null,
-        optional: false,
-        title: null,
-        help: null,
-        unit: null,
-        ...more,
-      });
-      return json(route, {
-        workflow: 'unicon/classic@v6',
-        newer: null,
-        problem: null,
-        inputs: [
-          input('submission', 'file', { title: 'Solution' }),
-          input('language', 'enum', {
-            title: 'Language',
-            options: [
-              { id: 'c', name: 'C' },
-              { id: 'cpp', name: 'C++' },
-              { id: 'java', name: 'Java' },
-              { id: 'kotlin', name: 'Kotlin' },
-              { id: 'python', name: 'Python' },
-              { id: 'javascript', name: 'JavaScript' },
-              { id: 'typescript', name: 'TypeScript' },
-              { id: 'csharp', name: 'C#' },
-              { id: 'rust', name: 'Rust' },
-              { id: 'r', name: 'R' },
-              { id: 'ruby', name: 'Ruby' },
-            ],
-          }),
-          input('time_limit', 'number', {
-            title: 'Time limit',
-            unit: 'seconds',
-            help: 'The CPU time the program may use on each run.',
-          }),
-          input('memory_limit', 'number', { title: 'Memory limit', unit: 'MB' }),
-        ],
-        yanked: null,
-        text_values: [],
-        value_words: {},
-        limits: { max: 50, count: 1, per: 30 },
-      } satisfies Schemas['WorkflowForm']);
-    }
-    const spring: Schemas['ListedContest'] = {
-      name: 'spring',
-      state: 'draft',
-      start: '2026-10-01T09:00:00Z',
-      end: '2026-10-01T14:00:00Z',
-      may: ADMIN_MAY,
-    };
-    if (path === '/api/v1/orgs/acme/contests') {
-      if (request.method() === 'POST') {
-        state.contestMade = true;
-        return json(route, { name: 'spring' }, 201);
-      }
-      return json(route, state.contestMade ? [spring] : []);
-    }
-    if (path === contest) return json(route, spring);
-    if (path === '/api/v1/orgs/acme/contests/spring/tasks') {
-      if (request.method() === 'POST') {
-        state.taskMade = true;
-        return json(route, { name: 'sum' }, 201);
-      }
-      return json(route, state.taskMade ? [{ name: 'sum', may_manage: true }] : []);
-    }
-    if (path === '/api/v1/orgs/acme/contests/spring/organise/tasks/unlisted') {
-      return json(route, []);
-    }
-    if (path === '/api/v1/orgs/acme/contests/spring/organise/tasks') {
-      if (!state.taskMade) return json(route, []);
-      return json(route, [
-        {
-          task: { name: 'sum' },
-          label: 'A',
-          marks: null,
-          state: taskState(),
-          timeline: {
-            release_at: '2026-10-01T09:00:00Z',
-            due: null,
-            closes: '2026-10-01T14:00:00Z',
-          },
-          submissions: 0,
-          take_out: null,
-          withdrawn: false,
-        },
-      ] satisfies Schemas['TaskStanding'][]);
-    }
-    if (path === '/api/v1/orgs/acme/contests/spring/tree') {
-      return json(route, [
-        { path: 'contest.yaml', kind: 'file', size: 40, upload: null },
-      ]);
-    }
-    if (path === task) return json(route, taskState());
-    if (path === `${task}/publications`) return json(route, []);
-    if (path === `${task}/history`) return json(route, []);
-    if (path === `${task}/request`) {
-      return json(
-        route,
-        taskRequestOf(state.taskRequest, `token-task-${String(state.published)}`),
-      );
-    }
-    if (path === `${task}/save` && request.method() === 'POST') {
-      const body = request.postDataJSON() as Schemas['SaveRequest'];
-      state.taskSaves.push(body);
-      if (body.request) state.taskRequest = body.request.request;
-      const statement = body.changes.find((change) => change.path === 'statement.md');
-      if (statement !== undefined) {
-        state.saved = statement;
-        state.statementWritten = true;
-      }
-      state.published += 1;
-      return json(route, {
-        number: state.published,
-        grading_changed: true,
-        check: null,
-        regrade: null,
-        changes: ['The time limit changes.'],
-        notes: [],
-        regraded: 0,
-        rescored: 0,
-        effect: {
-          results_change: false,
-          summary: "Nobody's result changes.",
-          runs_again: [
-            'No submission runs again: there are none yet.',
-            'The time limit changes.',
-          ],
-          scores: ['No score changes.'],
-          reading: ['Nothing entrants read changes.'],
-        },
-      } satisfies Schemas['Published']);
-    }
-    if (path === `${task}/tree`) {
-      const folder = new URL(request.url()).searchParams.get('path') ?? '';
-      const tree: Record<string, unknown[]> = {
-        '': [
-          { path: 'statement.md', kind: 'file', size: 30, upload: null },
-          { path: 'task.yaml', kind: 'file', size: 120, upload: null },
-          { path: 'tests', kind: 'directory', size: null, upload: null },
-        ],
-        runs: [{ path: 'tests/main', kind: 'directory', size: null, upload: null }],
-        'tests/main': [
-          { path: 'tests/main/1', kind: 'directory', size: null, upload: null },
-        ],
-        'tests/main/1': [
-          // A small text file's start, as the listing gives it; none for an upload.
-          {
-            path: 'tests/main/1/input',
-            kind: 'file',
-            size: 4,
-            upload: null,
-            start: '1 2',
-          },
-          {
-            path: 'tests/main/1/answer',
-            kind: 'file',
-            size: 2,
-            upload: null,
-            start: '3',
-          },
-          {
-            path: 'tests/main/1/expected',
-            kind: 'file',
-            size: 130,
-            upload: { size: 10_485_760, digest: 'ab'.repeat(32) },
-            start: null,
-          },
-        ],
-      };
-      return json(route, tree[folder] ?? []);
-    }
-    if (path === `${task}/files/${encodeURIComponent('tests/main/1/expected')}`) {
-      // An upload reads as its pointer, at the version that last changed it.
-      return json(route, {
-        path: 'tests/main/1/expected',
-        encoding: 'utf-8',
-        content: 'version https://git-lfs.github.com/spec/v1\n',
-        token: 'token-expected',
-        upload: { size: 10_485_760, digest: 'ab'.repeat(32) },
-        version: UPLOADED_AT,
-      });
-    }
-    if (path.startsWith(`${task}/files/tests`)) {
-      // A run's file, its path one segment of the address, its slashes encoded.
-      const at = decodeURIComponent(path.slice(`${task}/files/`.length));
-      return json(route, {
-        path: at,
-        encoding: 'utf-8',
-        content: at.endsWith('/input') ? '1 2\n' : '3\n',
-        token: `token-${at}`,
-        upload: null,
-        version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-      });
-    }
-    if (path === `${task}/files/statement.md`) {
-      return json(route, {
-        path: 'statement.md',
-        encoding: 'utf-8',
-        content: 'Write the sum.\n',
-        token: `token-${String(state.published)}`,
-        upload: null,
-        version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
-      });
-    }
-    return route.fulfill({ status: 404, body: 'not stubbed' });
-  });
-
-  return state;
+/** Typed over what is there: Firefox leaves the editor empty where a test fills it. */
+async function writeStatement(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Statement source' }).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.type(text);
 }
 
 test('an organiser makes an org, walks to a task and publishes its statement', async ({
@@ -537,7 +41,7 @@ test('an organiser makes an org, walks to a task and publishes its statement', a
     .click();
 
   const standing = page.getByLabel('Where the task stands');
-  await expect(standing).toContainText('Entrants are graded on publication 1');
+  await expect(standing).toContainText('Contestants are graded on publication 1');
   const trail = page.getByRole('navigation', { name: 'Breadcrumb' });
   await trail
     .getByRole('button', { name: / menu$/ })
@@ -548,9 +52,7 @@ test('an organiser makes an org, walks to a task and publishes its statement', a
   await expect(menu.getByRole('menuitem', { name: 'Files' })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Statement' }).click();
 
-  await page
-    .getByRole('textbox', { name: 'Statement source' })
-    .fill('Write the sum of two.\n');
+  await writeStatement(page, 'Write the sum of two.\n');
   await page.getByRole('button', { name: 'Save statement' }).click();
 
   const outcome = page.getByRole('status').filter({
@@ -561,7 +63,7 @@ test('an organiser makes an org, walks to a task and publishes its statement', a
     content: 'Write the sum of two.\n',
     token: 'token-1',
   });
-  await expect(standing).toContainText('Entrants are graded on publication 2');
+  await expect(standing).toContainText('Contestants are graded on publication 2');
 
   await trail.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Orgs' })).toContainText('acme');
@@ -657,6 +159,8 @@ test.describe('a dialog behind another', () => {
     await page.goto('/orgs/acme/contests/spring');
     await page.getByRole('button', { name: 'New task' }).click();
     const making = page.getByRole('dialog', { name: 'New task' });
+    // Still moving, it can slide its button from under a click.
+    await expect(making).toHaveCSS('opacity', '1');
     await making.getByRole('textbox', { name: /^Name/ }).fill('max');
     const choose = making.getByRole('button', { name: 'Choose a workflow' });
     await choose.click();
@@ -707,6 +211,7 @@ test.describe('a dialog behind another', () => {
     );
     await page.getByRole('button', { name: 'New task' }).click();
     const making = page.getByRole('dialog', { name: 'New task' });
+    await expect(making).toHaveCSS('opacity', '1');
     await making.getByRole('textbox', { name: /^Name/ }).fill('max');
     await making.getByRole('button', { name: 'Create task' }).click();
     const ended = page.getByRole('dialog', { name: 'Your session ended' });
@@ -851,7 +356,7 @@ test('an organiser writes the statement a contest waits for, and opens the conte
   await status
     .getByRole('link', { name: 'A · sum: its statement is not written yet.' })
     .click();
-  await page.getByRole('textbox', { name: 'Statement source' }).fill('Add them.\n');
+  await writeStatement(page, 'Add them.\n');
   await page.getByRole('button', { name: 'Save statement' }).click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Saved and published' }),
@@ -936,7 +441,7 @@ test('an organiser reads how many submissions a task takes', async ({ page }) =>
     submissions.getByRole('textbox', { name: 'Most submissions' }),
   ).toHaveValue('');
   await expect(submissions).toContainText(
-    'How many times each entrant may submit, and how often.',
+    'How many times each contestant may submit, and how often.',
   );
   await expect(
     submissions.getByRole('textbox', { name: 'Most submissions' }),
@@ -999,7 +504,7 @@ scoring:
   await groups
     .getByRole('textbox', { name: 'Name of tests', exact: true })
     .press('Tab');
-  const shown = page.getByRole('table', { name: 'What entrants see', exact: true });
+  const shown = page.getByRole('table', { name: 'What contestants see', exact: true });
   await expect(
     shown
       .getByRole('rowgroup', { name: 'Runs: tests', exact: true })
@@ -1008,7 +513,10 @@ scoring:
   await expect(
     shown.getByRole('checkbox', { name: 'verdict of tests, Always', exact: true }),
   ).toBeChecked();
-  const preview = page.getByRole('region', { name: "An entrant's page", exact: true });
+  const preview = page.getByRole('region', {
+    name: "A contestant's page",
+    exact: true,
+  });
   await expect(preview.getByRole('region', { name: 'Group tests' })).toContainText(
     'Run 1',
   );
@@ -1051,9 +559,11 @@ scoring:
     1,
   );
   // Leaving the formula closes its tray, which moves the grid up the page.
-  await page.getByRole('heading', { name: 'What entrants see', exact: true }).click();
   await page
-    .getByRole('table', { name: 'What entrants see', exact: true })
+    .getByRole('heading', { name: 'What contestants see', exact: true })
+    .click();
+  await page
+    .getByRole('table', { name: 'What contestants see', exact: true })
     .getByRole('checkbox', { name: 'points, After the deadline', exact: true })
     .check();
   await expect(
@@ -1067,29 +577,11 @@ scoring:
   );
 });
 
-test('the Runs card pairs files and lines up its cells', async ({ page }) => {
+/** The task sum with `request`, whose workflow takes an input and an answer. */
+async function stubRuns(page: Page, request: string) {
   const state = await stubOrganiserApi(page);
   state.orgMade = true;
-  state.taskRequest = {
-    ...state.taskRequest,
-    ...requestOf('runs:\n  - {input: "", answer: ""}\n'),
-  };
-  await page.route(
-    // Each cell's file is written in its row's own folder, new to the task.
-    /\/api\/v1\/orgs\/acme\/contests\/spring\/tasks\/sum\/files\/runs(\/|%2F)1(\/|%2F)(input|answer)(\/|%2F)1\.(in|ans)$/,
-    (route) =>
-      route.fulfill({
-        status: 404,
-        contentType: 'application/problem+json',
-        body: JSON.stringify({
-          type: 'about:blank',
-          title: 'Not found',
-          status: 404,
-          detail: 'not_found',
-          code: 'not_found',
-        }),
-      }),
-  );
+  state.taskRequest = { ...state.taskRequest, ...requestOf(request) };
   await page.route(
     '**/api/v1/orgs/acme/contests/spring/tasks/sum/workflow-form',
     (route) =>
@@ -1125,12 +617,59 @@ test('the Runs card pairs files and lines up its cells', async ({ page }) => {
       ),
     }),
   );
+  return state;
+}
+
+/** The task's files under `runs/`: those in `saved`, each with its token, and no other. */
+async function stubRunFiles(page: Page, saved: readonly string[] = []) {
+  await page.route(
+    /\/api\/v1\/orgs\/acme\/contests\/spring\/tasks\/sum\/files\/runs(\/|%2F)/,
+    (route) => {
+      const { pathname } = new URL(route.request().url());
+      const path = decodeURIComponent(pathname.slice(pathname.indexOf('/files/') + 7));
+      if (saved.includes(path))
+        return route.fulfill({
+          json: {
+            path,
+            encoding: 'utf-8',
+            content: '1\n',
+            token: `token-${path}`,
+            upload: null,
+            version: '3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d',
+          },
+        });
+      return route.fulfill({
+        status: 404,
+        contentType: 'application/problem+json',
+        body: JSON.stringify({
+          type: 'about:blank',
+          title: 'Not found',
+          status: 404,
+          detail: 'not_found',
+          code: 'not_found',
+        }),
+      });
+    },
+  );
+}
+
+/** A text as a save sends a chosen file's. */
+function sent(text: string) {
+  return Buffer.from(text).toString('base64');
+}
+
+function textFile(name: string, text: string) {
+  return { name, mimeType: 'text/plain', buffer: Buffer.from(text) };
+}
+
+test('the Runs card pairs files and lines up its cells', async ({ page }) => {
+  await stubRuns(page, 'runs:\n  - {input: "", answer: ""}\n');
+  await stubRunFiles(page);
   await page.goto('/orgs/acme/contests/spring/tasks/sum');
   const runs = page.getByRole('region', { name: 'Runs', exact: true });
-  await runs.getByLabel('Batch add', { exact: true }).setInputFiles([
-    { name: '1.in', mimeType: 'text/plain', buffer: Buffer.from('1') },
-    { name: '1.ans', mimeType: 'text/plain', buffer: Buffer.from('2') },
-  ]);
+  await runs
+    .getByLabel('Batch add', { exact: true })
+    .setInputFiles([textFile('1.in', '1'), textFile('1.ans', '2')]);
   await runs.getByRole('button', { name: 'Add these', exact: true }).click();
   await expect(runs.getByText('New', { exact: true })).toHaveCount(2);
   const cells = await runs
@@ -1143,6 +682,85 @@ test('the Runs card pairs files and lines up its cells', async ({ page }) => {
     );
   expect(Math.max(...cells) - Math.min(...cells)).toBeLessThan(1);
   expect(Math.max(...cells)).toBeLessThanOrEqual(45);
+});
+
+test('tests added in one batch leave a sample of the same name as it is, and its own row still replaces it', async ({
+  page,
+}) => {
+  const sample = { input: 'runs/1/input/1.in', answer: 'runs/1/answer/1.ans' };
+  const state = await stubRuns(
+    page,
+    `runs:
+  - {input: ${sample.input}, answer: ${sample.answer}}
+scoring:
+  groups:
+    samples: {input: ${sample.input}}
+`,
+  );
+  await stubRunFiles(page, Object.values(sample));
+  await page.goto('/orgs/acme/contests/spring/tasks/sum');
+  const runs = page.getByRole('region', { name: 'Runs', exact: true });
+  const numbers = Array.from({ length: 40 }, (_, at) => String(at + 1));
+  await runs
+    .getByLabel('Batch add', { exact: true })
+    .setInputFiles([
+      ...numbers.map((name) => textFile(`${name}.ans`, `answer ${name}`)),
+      ...numbers.map((name) => textFile(`${name}.in`, `test ${name}`)),
+    ]);
+  const going = runs.getByRole('list').filter({ hasText: '→' });
+  await expect(going.getByRole('listitem')).toHaveCount(80);
+  await expect(going).not.toContainText('row 1,');
+  await expect(going).toContainText('1.in → row 2, input');
+  await expect(going).toContainText('1.ans → row 2, answer');
+  await runs.getByRole('button', { name: 'Add these', exact: true }).click();
+  await expect(runs.getByText('New', { exact: true })).toHaveCount(80);
+  await expect(runs).toContainText('This makes 41 runs.');
+
+  const bar = page.getByRole('region', { name: 'Save the task' });
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect(bar.getByRole('status')).toContainText('Saved and published');
+  const [added] = state.taskSaves as Schemas['SaveRequest'][];
+  expect(added?.request?.request).toMatchObject({
+    runs: [
+      sample,
+      ...numbers.map((name, at) => ({
+        input: `runs/${String(at + 2)}/input/${name}.in`,
+        answer: `runs/${String(at + 2)}/answer/${name}.ans`,
+      })),
+    ],
+    scoring: { groups: { samples: { input: sample.input } } },
+  });
+  // Nothing is written over the sample, and each file holds its own test.
+  expect(
+    Object.fromEntries(
+      added?.changes.map(({ path, content }) => [path, content]) ?? [],
+    ),
+  ).toEqual(
+    Object.fromEntries(
+      numbers.flatMap((name, at) => [
+        [`runs/${String(at + 2)}/input/${name}.in`, sent(`test ${name}`)],
+        [`runs/${String(at + 2)}/answer/${name}.ans`, sent(`answer ${name}`)],
+      ]),
+    ),
+  );
+
+  await runs.getByRole('button', { name: 'Actions for row 1 input' }).click();
+  await page.getByRole('menuitem', { name: 'Replace' }).click();
+  await page
+    .getByRole('dialog', { name: 'File for row 1 input' })
+    .getByLabel('File for row 1 input')
+    .setInputFiles(textFile('1.in', 'a new sample'));
+  await expect(runs.getByText('New', { exact: true })).toHaveCount(1);
+  await bar.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => state.taskSaves.length).toBe(2);
+  const replaced = state.taskSaves[1] as Schemas['SaveRequest'];
+  expect(replaced.changes).toEqual([
+    expect.objectContaining({
+      path: sample.input,
+      content: sent('a new sample'),
+      token: `token-${sample.input}`,
+    }),
+  ]);
 });
 
 test('a new workflow asks only for its owner and name and opens an empty draft', async ({
@@ -1379,7 +997,9 @@ scoring:
   );
   await min.hover();
   await expect(help).toBeVisible();
-  expect((await help.boundingBox())!.height).toBeGreaterThan(200);
+  await expect
+    .poll(async () => (await help.boundingBox())!.height)
+    .toBeGreaterThan(200);
   await min.focus();
   await min.press('PageDown');
   expect(

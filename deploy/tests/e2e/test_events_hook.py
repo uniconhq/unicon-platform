@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import Browser
 
-from bootstrap import envfile, events_hook
+from bootstrap import events_hook
 from bootstrap.compose import Compose
 from bootstrap.forgejo import Forgejo
 from tests.e2e import api
@@ -54,8 +54,9 @@ def test_a_second_bootstrap_leaves_forgejo_with_one_system_hook() -> None:
 
     assert run.returncode == 0, run.stdout[-3000:] + run.stderr[-3000:]
     assert "  present  forgejo events hook" in run.stdout.splitlines()
-    token = envfile.load(DEPLOY / ".env")["UNICON_FORGEJO_ADMIN_TOKEN"]
-    forgejo = Forgejo(Compose(DEPLOY, files), "forgejo")
+    compose = Compose(DEPLOY, files)
+    token = compose.settings()["UNICON_FORGEJO_ADMIN_TOKEN"]
+    forgejo = Forgejo(compose, "forgejo")
     status, hooks = forgejo.api("GET", events_hook.HOOKS_PATH, token=token)
     assert status == 200
     # Forgejo 17 lists system hooks here, never default ones, expands

@@ -40,6 +40,7 @@ export function FileDrop({
   error,
   accept,
   multiple = false,
+  keepSameNames,
   folder = false,
   pathOf = (file) => file.name,
   files,
@@ -53,6 +54,8 @@ export function FileDrop({
   error?: string;
   accept?: string;
   multiple?: boolean;
+  /** A file keeps its place when another of its name is chosen after it, which else replaces it. */
+  keepSameNames?: boolean;
   folder?: boolean;
   pathOf?: (file: File) => string;
   files: File[];
@@ -72,7 +75,7 @@ export function FileDrop({
       onChange(chosen.slice(0, 1));
       return;
     }
-    const paths = new Set(chosen.map(pathOf));
+    const paths = new Set(keepSameNames ? [] : chosen.map(pathOf));
     onChange([...files.filter((file) => !paths.has(pathOf(file))), ...chosen]);
   };
 
@@ -178,11 +181,11 @@ function ChosenFiles({
   if (files.length === 0) return null;
   return (
     <ul className={classes.files} aria-label={label}>
-      {files.map((file) => {
+      {files.map((file, at) => {
         const progress = progressOf?.(file) ?? null;
         const path = pathOf(file);
         return (
-          <li key={path} className={classes.file}>
+          <li key={`${path} ${String(at)}`} className={classes.file}>
             <span className={classes.name}>{path}</span>
             {progress !== null ? (
               <div className={classes.progress}>

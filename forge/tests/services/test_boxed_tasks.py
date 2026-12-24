@@ -17,7 +17,7 @@ from forge.domain.ids import TaskId, WorkflowId
 from forge.domain.run_plan import run_plan_changes, steps_run_again
 from forge.domain.yaml_models import load_mapping, path_text
 from forge.runtime.setup import Setup
-from forge.services.publications import entrant_view, planning
+from forge.services.publications import contestant_view, planning
 from forge.services.tasks import save as task_save
 from forge.services.tasks.save import Draft, Published
 from forge.testing import (
@@ -95,7 +95,7 @@ TAINTED_TASK = """\
 name: Linked
 workflow: bob/outer@v1
 inputs:
-  code: entrant
+  code: contestant
   grader: grader/grader.h
 runs:
   - {input: samples/1.in}
@@ -149,7 +149,7 @@ SLOW_TASK = """\
 name: Slow
 workflow: bob/outer@v1
 inputs:
-  code: entrant
+  code: contestant
   time_limit: 400
 runs:
   - {input: tests/1.in}
@@ -230,10 +230,13 @@ async def test_a_boxed_classic_task_saves_and_plans_as_the_flat_one(
     # The build reads the checker from the judge's pin; the grading's steps
     # read their own version's files.
     built = await job_ports(setup, task, SAVE_PATH, "build-judge.compare")
-    assert (built["program/0"], built["language"]) == ({"workflow": "/diff/", "pin": 2}, "python")
+    assert (built["source/0"], built["language"]) == ({"workflow": "/diff/", "pin": 2}, "python")
     grade = (await setup.adapters.content.read_file(PLATFORM, task, GRADE_PATH)).content
     given = load_mapping(GRADE_PATH, grade)["jobs"]["grade"]["with"]
-    assert (given["code"], given["language"]) == ('{"entrant": "code"}', '{"entrant": "language"}')
+    assert (given["code"], given["language"]) == (
+        '{"contestant": "code"}',
+        '{"contestant": "language"}',
+    )
     assert plan.reports["score"].step == "judge/compare"
     (publication,) = await acme.fake.workspaces.list_publications(task)
     assert set(publication.workflows) == {"bob/outer", "bob/solve", "bob/judge"}
@@ -333,7 +336,7 @@ async def test_an_inner_workflow_of_a_version_exec_no_longer_offers_is_refused_a
     await checked(setup, task)
     offer_only(monkeypatch, "python", "99")
     async with setup.unit_of_work() as ctx:
-        assert await entrant_view.task(ctx, task) is not None
+        assert await contestant_view.task(ctx, task) is not None
     head = await acme.fake.content.list_files(PLATFORM, task)
     current = await head_request(setup, task)
 

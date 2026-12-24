@@ -8,14 +8,14 @@ from typing import Any
 from forge.domain.environment import TASK_SET, Asked, Environment, EnvironmentLock, own_set
 from forge.domain.environment.tools import CUDA, toolchain_of
 from forge.domain.primitives import (
-    PROGRAM,
     PROGRAMS,
     PrimitiveDeclaration,
+    code_of,
 )
 from forge.domain.run_plan.models import RunPlan, RunStep
 from forge.domain.run_plan.plan_helpers import _declared, _outcome_words
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     FromStep,
     Inputs,
     LockedSet,
@@ -24,7 +24,7 @@ from forge.domain.run_plan.values import (
     Several,
     WorkflowFile,
 )
-from forge.domain.run_task.models import EntrantInput
+from forge.domain.run_task.models import ContestantInput
 
 ENVIRONMENT = "environment"
 LANGUAGE = "language"
@@ -41,7 +41,7 @@ def programs_in(inputs: Inputs) -> Iterator[Inputs]:
 def set_of(plan: RunPlan, program: Inputs) -> str:
     """The set a program uses: its workflow's own when it is only the files
     of one pinned workflow, else the task's."""
-    given = program.get(PROGRAM)
+    given = code_of(program)
     pins = {
         each.pin or 0 if isinstance(each, WorkflowFile) else None
         for each in (given.values if isinstance(given, Several) else (given,))
@@ -50,13 +50,15 @@ def set_of(plan: RunPlan, program: Inputs) -> str:
     return TASK_SET if pin is None else own_set(plan.pinned(pin).environment)
 
 
-def languages_in(plan: RunPlan, program: Inputs, entrant: Mapping[str, EntrantInput]) -> set[str]:
+def languages_in(
+    plan: RunPlan, program: Inputs, contestant: Mapping[str, ContestantInput]
+) -> set[str]:
     found: Iterable[str] = ()
     match program.get(LANGUAGE):
         case Plain(language):
             found = (language,)
-        case FromEntrant(name) if name in entrant:
-            found = entrant[name].offered
+        case FromContestant(name) if name in contestant:
+            found = contestant[name].offered
         case FromStep(step, output):
             found = (plan.steps[step].words or {}).get(output, ())
         case _:
@@ -70,7 +72,7 @@ def language_inputs(plan: RunPlan) -> set[str]:
         for step in plan.steps.values()
         for inputs in _inputs_of(step)
         for program in programs_in(inputs)
-        if isinstance(language := program.get(LANGUAGE), FromEntrant)
+        if isinstance(language := program.get(LANGUAGE), FromContestant)
     }
 
 
@@ -80,18 +82,18 @@ def _inputs_of(step: RunStep) -> list[Inputs]:
     return [item.inputs for item in (step.items or {}).values()]
 
 
-def sets_of(plan: RunPlan, entrant: Mapping[str, EntrantInput]) -> dict[str, set[str]]:
+def sets_of(plan: RunPlan, contestant: Mapping[str, ContestantInput]) -> dict[str, set[str]]:
     found: dict[str, set[str]] = {TASK_SET: set()}
     for step in plan.steps.values():
         for inputs in _inputs_of(step):
             for program in programs_in(inputs):
                 key = set_of(plan, program)
-                found.setdefault(key, set()).update(languages_in(plan, program, entrant))
+                found.setdefault(key, set()).update(languages_in(plan, program, contestant))
     return found
 
 
 def asked_of(
-    plan: RunPlan, environment: Environment | None, entrant: Mapping[str, EntrantInput]
+    plan: RunPlan, environment: Environment | None, contestant: Mapping[str, ContestantInput]
 ) -> Asked:
     own = {
         own_set(pinned.environment): pinned.environment
@@ -99,7 +101,7 @@ def asked_of(
     }
     return {
         key: ((environment if key == TASK_SET else own[key]) or Environment()).covering(languages)
-        for key, languages in sets_of(plan, entrant).items()
+        for key, languages in sets_of(plan, contestant).items()
     }
 
 
@@ -117,10 +119,10 @@ def _given(
     plan: RunPlan,
     lock: EnvironmentLock,
     inputs: Inputs,
-    entrant: Mapping[str, EntrantInput],
+    contestant: Mapping[str, ContestantInput],
 ) -> Inputs:
     def one(program: Inputs) -> Inputs:
-        value = _locked(lock, set_of(plan, program), languages_in(plan, program, entrant))
+        value = _locked(lock, set_of(plan, program), languages_in(plan, program, contestant))
         return {**program, ENVIRONMENT: value} if value is not None else program
 
     linked = inputs.get(PROGRAMS)
@@ -138,7 +140,7 @@ def cuda_of(plan: RunPlan) -> int | None:
 
 
 def with_environment(
-    plan: RunPlan, lock: EnvironmentLock, entrant: Mapping[str, EntrantInput]
+    plan: RunPlan, lock: EnvironmentLock, contestant: Mapping[str, ContestantInput]
 ) -> RunPlan:
     """The plan with each program's lock and the CUDA its packages were
     solved for."""
@@ -146,12 +148,12 @@ def with_environment(
     for name, run_step in plan.steps.items():
         amended[name] = run_step.model_copy(
             update={
-                "inputs": _given(plan, lock, run_step.inputs, entrant)
+                "inputs": _given(plan, lock, run_step.inputs, contestant)
                 if run_step.inputs is not None
                 else None,
                 "items": {
                     run: item.model_copy(
-                        update={"inputs": _given(plan, lock, item.inputs, entrant)}
+                        update={"inputs": _given(plan, lock, item.inputs, contestant)}
                     )
                     for run, item in run_step.items.items()
                 }

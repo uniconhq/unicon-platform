@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,12 +18,13 @@ sys.path.insert(0, str(DEPLOY))
 os.environ.setdefault("UNICON_E2E_URL", "http://localhost:8080")
 
 from bootstrap import envfile, secret_values  # noqa: E402
-from bootstrap.compose import Compose  # noqa: E402
+from bootstrap.compose import DEVELOPMENT, Compose  # noqa: E402
 from bootstrap.forgejo import Forgejo  # noqa: E402
 from bootstrap.main import main as bootstrap  # noqa: E402
 from devseed import PEOPLE, seed  # noqa: E402
 
-FILES = ("compose.yaml", "compose.dev.yaml")
+FILES = (DEVELOPMENT,)
+SERVICES = ("compose.services.yaml", "compose.services.dev.yaml")
 PROFILES = ("--profile", "app")
 APP_SERVICES = ("backend-migrate", "backend", "frontend")
 
@@ -44,9 +44,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
     try:
-        values = envfile.load(DEPLOY / ".env")
-        people = accounts(values)
         compose = Compose(DEPLOY, FILES)
+        compose.make_readable()
+        values = compose.settings()
+        people = accounts(values)
         step("throwing the stack's data away")
         docker_compose(
             *PROFILES, "down", "--volumes", "--remove-orphans", env=placeholders(values)
@@ -55,9 +56,9 @@ def main(argv: list[str] | None = None) -> int:
             step("building the backend and the frontend")
             docker_compose(*PROFILES, "build", *APP_SERVICES)
         step("bootstrapping an empty stack")
-        if bootstrap(["--directory", str(DEPLOY)]) != 0:
+        if bootstrap(["--dev", "--directory", str(DEPLOY)]) != 0:
             raise ResetFailed("bootstrap did not finish; its output says why")
-        keep(people)
+        keep(compose.generated, people)
         step("starting the app and its runners")
         docker_compose(*PROFILES, "up", "-d", "--wait")
         step(f"making {', '.join(PEOPLE)}")
@@ -70,7 +71,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     app = os.environ["UNICON_E2E_URL"]
     print(
-        f"\nReady at {app}: {', '.join(PEOPLE)}, each with the password in .env.\n"
+        f"\nReady at {app}: {', '.join(PEOPLE)}, each with the password in "
+        ".env.dev.generated.\n"
         f"Spring Open 2026, closed, results released: {app}/contests/riverside/"
         "spring-open-2026\n"
         f"Summer Relay 2026, running in teams: {app}/contests/riverside/"
@@ -83,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def accounts(values: dict[str, str]) -> dict[str, tuple[str, str]]:
-    """Each person's password and email, made up where `.env` has none."""
+    """Each person's password and email, made up where there is none."""
     found: dict[str, tuple[str, str]] = {}
     for name in PEOPLE:
         password, email = account_keys(name)
@@ -98,25 +100,23 @@ def account_keys(name: str) -> tuple[str, str]:
     return f"DEV_{name.upper()}_PASSWORD", f"DEV_{name.upper()}_EMAIL"
 
 
-def keep(people: dict[str, tuple[str, str]]) -> None:
-    """Write the accounts in `.env`, which bootstrap has made by then."""
-    env = DEPLOY / ".env"
-    values = envfile.load(env)
+def keep(path: Path, people: dict[str, tuple[str, str]]) -> None:
+    """Bootstrap keeps them there from then on."""
+    values = envfile.load(path)
     for name, account in people.items():
         values.update(zip(account_keys(name), account, strict=True))
-    envfile.write(env, DEPLOY / ".env.example", values)
+    envfile.write(path, values)
 
 
 def placeholders(values: dict[str, str]) -> dict[str, str]:
-    """A stand-in for each required key `.env` leaves empty, for a `down`,
-    which reads every file but needs none of the values. A `.env` from before a
-    key was added lacks it until bootstrap, which runs after the `down`.
+    """A stand-in for each required key that has no value, for a `down`, which
+    reads every file but needs none of the values. Settings from before a key was
+    added lack it until bootstrap, which runs after the `down`.
     """
-    text = "".join((DEPLOY / file).read_text(encoding="utf-8") for file in FILES)
-    required = sorted(set(re.findall(r"\$\{(\w+):\?", text)))
+    required = envfile.required(DEPLOY / file for file in SERVICES)
     return {
         key: "placeholder"
-        for key in required
+        for key in sorted(required)
         if not values.get(key) and not os.environ.get(key)
     }
 

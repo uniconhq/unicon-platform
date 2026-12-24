@@ -4,14 +4,16 @@ every number an exact fraction.
 
 A submission missing what a block reads makes the block missing, so a mark
 still to be entered keeps a sum missing and its submission in the grading
-queue; the block's `missing` is the way round. `otherwise` gives its first
+queue; the block's `missing` is the way round. A submission is passed over
+when all it is missing is what its own program, which did not compile, left
+without a number. `otherwise` gives its first
 input as it is when that read anything hidden, or a value still waiting of a
 submission a block around it is looking at, so that block leaves the
 submission out, never both counting it and saying it waits.
 """
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from forge.domain.blocks.catalogue import ASC, CATALOGUE, PICKS, SKIP
@@ -19,6 +21,7 @@ from forge.domain.blocks.check import direct_reads, form_of, leaf_of
 from forge.domain.blocks.evaluate import over_numbers
 from forge.domain.blocks.leaderboard_shape_check import ColumnRef, LeaderboardsCheck, column_at
 from forge.domain.blocks.numbers import exact
+from forge.domain.blocks.tree_reads import leaves
 from forge.domain.definitions import Leaderboard
 
 SubmissionAt = tuple[str, int]
@@ -27,7 +30,8 @@ SubmissionAt = tuple[str, int]
 @dataclass(frozen=True, slots=True)
 class Submitted:
     """One submission's results as a leaderboard reads them. A name in none
-    of them is missing."""
+    of them is missing; `passed` are those a program that did not compile
+    left without a number, never one that reads an entered mark."""
 
     number: int
     numbers: Mapping[str, Fraction] = field(default_factory=dict)
@@ -35,13 +39,15 @@ class Submitted:
     hidden: frozenset[str] = frozenset()
     texts: Mapping[str, str] = field(default_factory=dict)
     colours: Mapping[str, str] = field(default_factory=dict)
+    passed: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class Cell:
     """What one column gave a row. For a pick giving no submission,
     `missing` says whether a submission it looked at was missing what it
-    chose by, rather than none being left."""
+    chose by, rather than none being left. `passed` is whether the
+    submission a block looks at is passed over for having no number."""
 
     number: Fraction | None = None
     picked: tuple[str, Submitted] | None = None
@@ -52,6 +58,7 @@ class Cell:
     missing: bool = False
     text: str | None = None
     colour: str | None = None
+    passed: bool = False
 
     def having(self, *others: Cell) -> Cell:
         """This, with what `others` counted, left out and read added."""
@@ -214,7 +221,8 @@ class _Row:
         if key not in tree:
             return None
         inner = {**scope, task: (task, each)}
-        return self.node(tree[key], inner)
+        got = self.node(tree[key], inner)
+        return replace(got, passed=_passes(tree[key], task, each)) if got.nothing else got
 
     def pick(
         self,
@@ -376,7 +384,7 @@ class _Row:
                 number = submitted.numbers.get(each)
                 if number is None and missing != SKIP:
                     number = exact(missing) if missing is not None else None
-                    if number is None:
+                    if number is None and each not in submitted.passed:
                         lacking.add((task, submitted.number))
                 if number is None:
                     continue
@@ -405,15 +413,25 @@ _LEFT_OUT = object()
 def _given(read: Cell, tree: Mapping[str, object]) -> Fraction | object | None:
     """What a block reads of one submission it looks at: its number;
     `_LEFT_OUT` when that is hidden or still waits, or is missing and the
-    block's `missing` is `skip`; or none, missing."""
+    block's `missing` is `skip`, or says nothing and the submission is passed
+    over; or none, missing."""
     if read.number is not None:
         return read.number
     if read.hidden or read.waiting:
         return _LEFT_OUT
     missing = tree.get("missing")
-    if missing == SKIP:
+    if missing == SKIP or (missing is None and read.passed):
         return _LEFT_OUT
     return exact(missing) if missing is not None else None
+
+
+def _passes(tree: object, task: str, each: Submitted) -> bool:
+    """Whether what `tree` reads of the submission is missing only as its
+    program did not compile."""
+    pairs = (leaf["value"] for leaf in leaves(tree) if isinstance(leaf.get("value"), list))
+    read = {name for of, name in pairs if of == task}
+    lacking = read - each.numbers.keys() - each.texts.keys()
+    return bool(lacking) and lacking <= each.passed
 
 
 def _read(picked: tuple[str, Submitted], name: str) -> Cell:

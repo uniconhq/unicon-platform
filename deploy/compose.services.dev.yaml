@@ -1,0 +1,192 @@
+# What the development version changes in compose.services.yaml; compose.dev.yaml
+# includes both. It builds backend and frontend from the sibling checkouts,
+# publishes the internal services on loopback, catches Forgejo's mail in
+# Mailpit, and runs the grading on this laptop with one exec runner.
+#
+# Every port opened here is bound to 127.0.0.1. A published port with no host
+# address listens on every interface, so on a laptop joined to a conference
+# network the database and the object store would be on that network too.
+#
+# Forgejo is at http://forgejo.localhost:8080 in a browser, through the proxy.
+# Browsers and most resolvers answer any name under .localhost with loopback,
+# so no hosts entry is needed.
+
+services:
+  postgres:
+    # 55432, not 5432. A developer machine often already runs a PostgreSQL of
+    # its own on 5432, and publishing this one there too does not fail:
+    # Windows and Linux both let the second listener share the address, and
+    # then `psql -h localhost` reaches whichever of the two answers first.
+    ports:
+      - "127.0.0.1:55432:5432"
+
+  garage:
+    # For scripts/check-lfs.py and forge's live tests. The admin API on 3903
+    # is full control over the store, so in the production shape it stays
+    # inside the network.
+    ports:
+      - "127.0.0.1:3900:3900"
+      - "127.0.0.1:3903:3903"
+
+  forgejo:
+    # For scripts/check-lfs.py and forge's live tests, which drive the API
+    # from this machine.
+    ports:
+      - "127.0.0.1:3300:3000"
+    environment:
+      # Every mail goes to Mailpit, so an address is confirmed the same way as
+      # in production, by the link in the mail.
+      FORGEJO__service__REGISTER_MANUAL_CONFIRM: "false"
+      FORGEJO__mailer__ENABLED: "true"
+      # Plain SMTP to Mailpit, on the compose network and holding no password.
+      FORGEJO__mailer__PROTOCOL: smtp
+      FORGEJO__mailer__SMTP_ADDR: mailpit
+      FORGEJO__mailer__SMTP_PORT: "1025"
+      FORGEJO__mailer__USER: ""
+      FORGEJO__mailer__PASSWD: ""
+      FORGEJO__mailer__FROM: "Unicon <forgejo@forgejo.localhost>"
+      FORGEJO__log__LEVEL: Info
+
+  # Read at http://localhost:8025. It delivers nothing.
+  mailpit:
+    image: axllent/mailpit:v1.31.3
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  proxy:
+    networks:
+      - default
+      - grading
+
+  # The runner and its jobs reach Forgejo at its ROOT_URL as a grading
+  # machine does, through the proxy's server for it. On the grading network
+  # the name of FORGEJO_PUBLIC_URL is this forwarder, which passes the port of
+  # that URL to the proxy.
+  forgejo-host:
+    image: alpine/socat:1.8.0.3
+    profiles: [app]
+    restart: unless-stopped
+    command:
+      - TCP-LISTEN:${FORGEJO_PUBLIC_PORT},fork,reuseaddr
+      - TCP:proxy:80
+    networks:
+      default:
+      grading:
+        aliases:
+          - ${FORGEJO_DOMAIN}
+
+  # curl, and so git, answers every .localhost name with loopback without
+  # asking DNS, so the runner and its jobs are given this HTTP proxy, which
+  # asks DNS and so reaches the forwarder. A plain proxy, not the forwarder
+  # itself: the actions' Node clients ask a proxy for a tunnel, which nginx
+  # refuses.
+  forgejo-proxy:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.20
+        RUN apk add --no-cache tinyproxy
+    image: unicon/forgejo-proxy:dev
+    profiles: [app]
+    restart: unless-stopped
+    command: [tinyproxy, -d, -c, /etc/tinyproxy.conf]
+    configs:
+      - source: forgejo-proxy
+        target: /etc/tinyproxy.conf
+    networks: [grading]
+
+  # Same build and same tag as backend, so the image is built once. The forge
+  # checkout is the named context `forge`: while the backend develops against
+  # ../forge by path, that is where its forge package comes from; while it
+  # pins a release, the copy goes unused.
+  backend-migrate:
+    build:
+      context: ../backend
+      additional_contexts:
+        forge: ../forge
+    image: unicon/backend:dev
+
+  backend:
+    build:
+      context: ../backend
+      additional_contexts:
+        forge: ../forge
+    image: unicon/backend:dev
+    environment:
+      UNICON_MAIL_SMTP_ADDR: mailpit
+      UNICON_MAIL_SMTP_PORT: "1025"
+      UNICON_MAIL_PROTOCOL: smtp
+      UNICON_MAIL_SMTP_USER: ""
+      UNICON_MAIL_SMTP_PASSWORD: ""
+      UNICON_MAIL_FROM: "Unicon <unicon@forgejo.localhost>"
+
+  frontend:
+    build:
+      context: ../frontend
+    image: unicon/frontend:dev
+
+  # The laptop's runner, registered by bootstrap, which writes its secret, id
+  # and labels to .env.dev.generated. Its jobs run on the grading network,
+  # which holds the proxy and the forwarder and no other service of the stack.
+  # This is the only place runners and the databases share a Docker daemon.
+  # Dev only: a job reaches the proxy's app server too, and on Docker Desktop
+  # also host.docker.internal and every port this machine publishes.
+  runner-exec:
+    image: data.forgejo.org/forgejo/runner:13.2.1
+    profiles: [app]
+    restart: unless-stopped
+    user: "0"
+    command: [forgejo-runner, daemon, --config, /etc/runner.yaml]
+    # The runner clones the actions with git too.
+    environment:
+      http_proxy: http://forgejo-proxy:8888
+    configs:
+      - source: runner-exec
+        target: /etc/runner.yaml
+    networks: [grading]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+networks:
+  grading:
+
+# The runner's timeout is below Forgejo's ENDLESS_TASK_TIMEOUT (3 h). exec
+# runs in the job's own container, so the runner's envs and privileged
+# setting reach it, and a timeout or a cancel, which removes that container,
+# stops it and its boxes. Docker Desktop runs Docker as root, so exec is told
+# it may run there (UNICON_DEV_ROOT_DOCKER); a grading machine is rootless
+# and never is.
+configs:
+  runner-exec:
+    content: |
+      log: {level: info, job_level: info}
+      runner:
+        capacity: 1
+        timeout: 1h
+        fetch_interval: 2s
+        report_interval: 1s
+        envs:
+          UNICON_BOX_USERS: "10000-10099"
+          UNICON_CACHE_CAP_BYTES: "10737418240"
+          UNICON_DEV_ROOT_DOCKER: "1"
+          http_proxy: http://forgejo-proxy:8888
+      cache: {enabled: false}
+      container:
+        network: ${COMPOSE_PROJECT_NAME}_grading
+        privileged: true
+        options: ""
+        valid_volumes: [unicon-cache]
+        force_pull: false
+        docker_host: "-"
+      server:
+        connections:
+          forgejo:
+            url: ${FORGEJO_PUBLIC_URL}/
+            uuid: ${DEV_RUNNER_EXEC_UUID}
+            token: ${DEV_RUNNER_EXEC_SECRET}
+            labels: ${DEV_RUNNER_EXEC_LABELS:?set by bootstrap}
+  forgejo-proxy:
+    content: |
+      Port 8888
+      Listen 0.0.0.0
+      LogLevel Warning

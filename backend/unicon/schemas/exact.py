@@ -19,7 +19,9 @@ def _rational(value: Any) -> Fraction | None:
     match value:
         case bool():
             return None
-        case int() | Fraction():
+        case Fraction():
+            return value
+        case int():
             return Fraction(value)
         case Decimal():
             return Fraction(value) if value.is_finite() else None

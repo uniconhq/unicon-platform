@@ -29,7 +29,7 @@ from forge.domain.port_values import natural, stray_units
 from forge.domain.run_workflow import WorkflowFiles
 from forge.domain.sessions import Session
 from forge.domain.uploads import is_pointer
-from forge.domain.workflow_boxes import placed
+from forge.domain.workflow_boxes import placed, placed_problem
 from forge.domain.workflow_definition import (
     WORKFLOW_WHAT,
     RunWorkflow,
@@ -40,6 +40,7 @@ from forge.domain.workflow_definition import (
     version_number,
 )
 from forge.domain.workflow_description import description_of
+from forge.domain.workflow_warnings import workflow_warnings
 from forge.domain.workflows import Workflow, Yanked
 from forge.domain.yaml_models import InvalidDefinition, Problem
 from forge.log import get_logger
@@ -100,21 +101,52 @@ async def check(
     them are checked only when a version is made. `workflow` is put first on
     the path a box is refused for holding.
     """
+    problems, _ = await _checked(ctx, session, request, workflow, owner, name, paths)
+    return problems
+
+
+@action
+async def warnings(
+    ctx: Context,
+    session: Session,
+    request: Mapping[str, Any],
+    *,
+    workflow: str | None = None,
+    owner: str | None = None,
+    name: str | None = None,
+    paths: Sequence[str] | None = None,
+) -> tuple[Problem, ...]:
+    """What a version of `request` most likely gets wrong, though it would be
+    made: none while `check` finds a problem."""
+    problems, warned = await _checked(ctx, session, request, workflow, owner, name, paths)
+    return () if problems else warned
+
+
+async def _checked(
+    ctx: Context,
+    session: Session,
+    request: Mapping[str, Any],
+    workflow: str | None,
+    owner: str | None,
+    name: str | None,
+    paths: Sequence[str] | None,
+) -> tuple[tuple[Problem, ...], tuple[Problem, ...]]:
     try:
         definition = run_workflow_of(request)
     except InvalidDefinition as invalid:
-        return tuple(invalid.errors)
+        return tuple(invalid.errors), ()
     # As a draft save, which refuses with these alone.
     named = identifier_problems(request)
     if named:
-        return tuple(named)
+        return tuple(named), ()
     own = WorkflowId(workflow) if workflow is not None else None
     if own is None and owner is not None and name is not None:
         own = await names.workflow_place(ctx, owner, name)
     files = WorkflowFiles(frozenset(paths)) if paths is not None else None
     reader = WorkflowReader(ctx, await as_user(ctx, session))
     facts = await reader.main_facts(own or WorkflowId(""), request)
-    return tuple(await _problems(reader, definition, files, request, facts, own=own))
+    problems, warned = await _problems(reader, definition, files, request, facts, own=own)
+    return tuple(problems), tuple(warned)
 
 
 async def _problems(
@@ -125,18 +157,25 @@ async def _problems(
     facts: MainFacts,
     *,
     own: WorkflowId | None,
-) -> list[Problem]:
-    """A problem the expansion already reported at a path is not repeated."""
+) -> tuple[list[Problem], list[Problem]]:
+    """The problems, and with none what to warn of. A problem the expansion
+    already reported at a path is not repeated."""
     expanded = await reader.expand(definition, own=own)
     problems = [*stray_units(definition), *expanded.problems]
+    warned: list[Problem] = []
     if expanded.flat is not None:
         found = checked(expanded, expanded.flat, files)
+        if not found.problems:
+            warned = [
+                placed_problem(expanded.flat, each)
+                for each in workflow_warnings(expanded.flat.workflow, found)
+            ]
         if expanded.flat.rewritten:
             found = placed(found, expanded.flat)
         said = {problem["path"] for problem in expanded.problems}
         problems += [each for each in (*found.problems, *found.refused) if each["path"] not in said]
     boxes = frozenset(use for use, found in facts.uses.items() if isinstance(found, WorkflowUse))
-    return [*problems, *version_problems(request, boxes)]
+    return [*problems, *version_problems(request, boxes)], warned
 
 
 @action
@@ -186,7 +225,8 @@ async def _create_version(
     reader = WorkflowReader(ctx, as_)
     files = await reader.files_at(workflow, head, definition)
     facts = await reader.main_facts(workflow, request)
-    if problems := await _problems(reader, definition, files, request, facts, own=workflow):
+    problems, _ = await _problems(reader, definition, files, request, facts, own=workflow)
+    if problems:
         raise InvalidDefinition(WORKFLOW_WHAT, problems)
     built = workflow_files(request, facts)
     changed = {

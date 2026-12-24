@@ -10,9 +10,43 @@ function stemOf(path: string) {
     : { stem: path, ending: '' };
 }
 
+/** The files of one name together, each by the column its ending picks. */
+function pairedByName(
+  files: File[],
+  columns: readonly string[],
+  endings: ReadonlyMap<string, string>,
+) {
+  const problems: string[] = [];
+  const batch: { stem: string; cells: Map<string, File> }[] = [];
+  for (const file of files) {
+    const { stem, ending } = stemOf(file.name);
+    const [input, ...others] =
+      columns.length === 1
+        ? columns
+        : columns.filter((id) => id === ending || endings.get(id) === ending);
+    if (input === undefined || others.length > 0) {
+      problems.push(`No column matches ${file.name}.`);
+      continue;
+    }
+    // With one column nothing pairs, so each file is a row of its own.
+    const found =
+      columns.length === 1 ? undefined : batch.find((each) => each.stem === stem);
+    if (found === undefined) batch.push({ stem, cells: new Map([[input, file]]) });
+    else if (found.cells.has(input))
+      problems.push(
+        `Two files fill the same cell: ${file.name}. Add one first, then the other.`,
+      );
+    else found.cells.set(input, file);
+  }
+  return { batch, problems };
+}
+
 /**
- * Pair endings to existing columns, reusing a matching row or an empty row;
- * a new row names part 1 of each input in `parted`.
+ * Pair the files of one batch with each other first: those of one name make
+ * one row, their endings picking the columns. They fill the one row whose
+ * saved files have their name and that has none of these yet, as the answer
+ * to an input saved before, or an empty row; else they start a new row, which
+ * names part 1 of each input in `parted`. A cell that has a file keeps it.
  */
 export function pairRunFiles(
   files: File[],
@@ -41,23 +75,12 @@ export function pairRunFiles(
     ...runs,
     rows: runs.rows.map((row) => ({ cells: { ...row.cells } })),
   };
+  const { batch, problems } = pairedByName(files, columns, endings);
   const pairs: { file: File; row: number; input: string }[] = [];
-  const problems: string[] = [];
-  const assigned = new Set<string>();
-  for (const file of files) {
-    const path = file.name;
-    const { stem, ending } = stemOf(path);
-    const matches =
-      columns.length === 1
-        ? [...columns]
-        : columns.filter((input) => input === ending || endings.get(input) === ending);
-    const input = matches.length === 1 ? matches[0] : undefined;
-    if (input === undefined) {
-      problems.push(`No column matches ${file.name}.`);
-      continue;
-    }
+  for (const { stem, cells } of batch) {
     // A saved file is in a folder of its own, so only the names tell a pair.
-    const named = next.rows.flatMap((entry, at) =>
+    const waiting = next.rows.flatMap((entry, at) =>
+      [...cells.keys()].every((id) => !entry.cells[id]) &&
       columns.some((id) => {
         const value = lastPart(entry.cells[id] ?? '');
         return value !== '' && stemOf(value).stem === stem;
@@ -65,7 +88,7 @@ export function pairRunFiles(
         ? [at]
         : [],
     );
-    let row = named.length === 1 ? (named[0] ?? -1) : -1;
+    let row = waiting.length === 1 ? (waiting[0] ?? -1) : -1;
     if (row < 0)
       row = next.rows.findIndex((entry) => columns.every((id) => !entry.cells[id]));
     if (row < 0) {
@@ -74,14 +97,12 @@ export function pairRunFiles(
     }
     const entry = next.rows[row];
     if (entry === undefined) throw new Error('A paired run row must exist.');
-    const cell = `${String(row)}:${input}`;
-    if (assigned.has(cell)) {
-      problems.push(`Two files fill the same cell: ${file.name}.`);
-      continue;
+    for (const input of columns) {
+      const file = cells.get(input);
+      if (file === undefined) continue;
+      entry.cells[input] = file.name;
+      pairs.push({ file, row, input });
     }
-    assigned.add(cell);
-    next.rows[row] = { cells: { ...entry.cells, [input]: path } };
-    pairs.push({ file, row, input });
   }
   return { runs: next, pairs, problems };
 }

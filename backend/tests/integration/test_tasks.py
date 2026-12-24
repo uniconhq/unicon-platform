@@ -241,7 +241,7 @@ async def test_a_task_naming_no_workflow_gets_a_form_saying_why(
     assert form.json()["problem"]
 
 
-async def test_an_entrant_is_told_no_standings_and_reads_no_form(
+async def test_a_contestant_is_told_no_standings_and_reads_no_form(
     client: httpx.AsyncClient, entered: FakeAdapters
 ) -> None:
     standings = await client.get(STANDINGS)
@@ -251,7 +251,7 @@ async def test_an_entrant_is_told_no_standings_and_reads_no_form(
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
 
 
-async def test_a_refused_publication_lists_each_check_that_refused_it(
+async def test_a_refused_publication_lists_each_check_and_program_that_refused_it(
     client: httpx.AsyncClient, sum_task: FakeAdapters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runs = (
@@ -281,6 +281,7 @@ async def test_a_refused_publication_lists_each_check_that_refused_it(
         at=datetime(2026, 9, 26, 12, 0, tzinfo=UTC),
         check="refused",
         failed_checks=(failed,),
+        failed_programs=(publications.FailedProgram("compare", ("checker/",), "error: x"),),
     )
 
     async def listed(organiser: Any, task: str) -> tuple[publications.Publication, ...]:
@@ -291,6 +292,9 @@ async def test_a_refused_publication_lists_each_check_that_refused_it(
     [answer] = (await client.get(f"{TASK}/publications")).json()
 
     assert answer["check"] == "refused"
+    assert answer["failed_programs"] == [
+        {"name": "compare", "files": ["checker/"], "log": "error: x"}
+    ]
     assert answer["failed_checks"] == [
         {
             "index": 1,

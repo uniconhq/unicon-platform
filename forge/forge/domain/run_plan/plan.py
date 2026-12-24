@@ -22,7 +22,7 @@ from forge.domain.run_plan.plan_checks import order_problems
 from forge.domain.run_plan.planner import _Planner
 from forge.domain.run_plan.records import PipelineKind
 from forge.domain.run_plan.values import (
-    FromEntrant,
+    FromContestant,
     FromStep,
     Inputs,
     Plain,
@@ -34,11 +34,15 @@ from forge.domain.run_task import RunTask, key_json
 from forge.domain.run_workflow import RunWorkflowCheck
 from forge.domain.types import FILES
 from forge.domain.workflow_definition import RunWorkflow
+from forge.domain.workflow_warnings import workflow_warnings
 from forge.domain.yaml_models import Problem
 
 LITTLE_OUTPUT_MB = 8
 """Few programs print or leave as much in one run, so the save speaks of a
 limit only below it."""
+NO_VALUES = (
+    "This task has no values, so a submission gets no score. If it should get one, add a value."
+)
 
 
 def plan_runs(
@@ -109,7 +113,7 @@ def plan_runs(
         ),
         inner_workflows=inner_workflows,
         task_files=dict(sorted(task_files.items())),
-        entrant=planner.entrant_entries(),
+        contestant=planner.contestant_entries(),
         runs=tuple(
             RunEntry(id=run.id, key=key_json(run.key), early=run.early) for run in task.runs
         ),
@@ -117,6 +121,8 @@ def plan_runs(
         pipelines=pipelines,
         reports=planner.reports(),
         notes=(
+            *([] if definition.scoring.values else [NO_VALUES]),
+            *(f"In {ref}: {each['message']}" for each in workflow_warnings(workflow, checked)),
             *planner.notes(),
             *task.release_notes(),
             *_cores_notes(definition, pipelines, steps),
@@ -242,18 +248,18 @@ def _copies_refused(
 def _too_large(
     task: RunTask, check: TaskCheck, task_files: Mapping[str, FileFact]
 ) -> list[Problem]:
-    """A file or folder a check gives that holds more than the entrant may
+    """A file or folder a check gives that holds more than the contestant may
     give that input."""
     found: list[Problem] = []
     for name, given in check.given.items():
-        most = task.entrant[name].form.max_size or DEFAULT_MAX_SIZE
+        most = task.contestant[name].form.max_size or DEFAULT_MAX_SIZE
         for path in given.paths:
             size = sum(task_files[each].size for each in named_by(task_files, path))
             if size > most:
                 found.append(
                     Problem(
                         path=("checks", check.index - 1, "submit", name),
-                        message=f"{path} holds {size} bytes, more than the {most} the entrant "
+                        message=f"{path} holds {size} bytes, more than the {most} the contestant "
                         f"may give as {name}.",
                     )
                 )
@@ -264,7 +270,7 @@ def _copied(
     step: RunStep, of: str, check: TaskCheck, rename: Mapping[str, str], task: RunTask
 ) -> RunStep:
     """Check `check`'s copy of `step`: done at the save, for every run,
-    given what the check gives where the entrant's inputs were."""
+    given what the check gives where the contestant's inputs were."""
 
     return step.model_copy(
         update={
@@ -290,15 +296,15 @@ def _copied(
 def _for_check(
     inputs: Inputs, check: TaskCheck, rename: Mapping[str, str], task: RunTask
 ) -> Inputs:
-    """`inputs` as a check's copy is given them: an entrant's file or folder
-    by the check's task path, any other entrant value by the check's value,
+    """`inputs` as a check's copy is given them: a contestant's file or folder
+    by the check's task path, any other contestant value by the check's value,
     and a step graded per submission by the check's copy of it."""
 
     def one(value: Written) -> Written:
         match value:
-            case FromEntrant(name, part):
+            case FromContestant(name, part):
                 given = check.part(name, part)
-                return TaskFile(str(given)) if task.entrant[name].type in FILES else Plain(given)
+                return TaskFile(str(given)) if task.contestant[name].type in FILES else Plain(given)
             case FromStep(step, output):
                 return FromStep(rename.get(step, step), output)
             case _:

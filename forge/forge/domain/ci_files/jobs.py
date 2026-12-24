@@ -53,21 +53,29 @@ git config credential.helper \
   '!f() {{ test "$LFS_TOKEN" && echo username=x-access-token && echo "password=$LFS_TOKEN"; }}; f'
 git ls-files -z | while IFS= read -r -d '' file; do
   if [ -f "$file" ] && git lfs pointer --check --file "$file"; then
-    git lfs smudge -- "$file" < "$file" > "$file.lfs" || exit 1
-    mv "$file.lfs" "$file"
+    git lfs smudge -- "$file" < "$file" > .git/smudged || exit 1
+    mv .git/smudged "$file"
   fi
 done"""
 """Not `git lfs pull`: it lists the whole tree with sizes, which needs blobs
 the partial clone lacks and a credential to fetch them."""
 _EXPRESSION = re.compile(r"\$\{\{ (\S+) \}\}")
+_IN_FOLDER = re.compile(r'\{"folder": (.+)\}')
 _NEWLINE = "fromJSON('\"\\n\"')"
 
 
 def expression(value: str) -> str | None:
     """What a value that is a whole expression reads, such as
-    `inputs.code`."""
-    found = _EXPRESSION.fullmatch(value)
+    `inputs.code`, one `in_folder` too."""
+    held = _IN_FOLDER.fullmatch(value)
+    found = _EXPRESSION.fullmatch(value if held is None else held[1])
     return found[1] if found is not None else None
+
+
+def in_folder(value: str) -> str:
+    """A workflow's `folder` input as a step's port takes it: exec puts a
+    file the input was given in a folder of its own."""
+    return f'{{"folder": {value}}}'
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,12 +137,13 @@ def _fetches(job: StepJob) -> _Fetches:
         if read is not None:
             given = f"fromJSON({read})"
             found.download(f"out-${{{{ {given}.step }}}}", f"{given}.step")
-            found.submission_when.append(f"{given}.entrant")
+            found.submission_when.append(f"{given}.contestant")
             if read in job.files:
                 found.task.append(f"${{{{ join({given}.task, {_NEWLINE}) }}}}")
                 found.task_when.append(f"{given}.task")
                 found.submission.append(
-                    f"${{{{ {given}.entrant && format('/files/{{0}}/', {given}.entrant) || '' }}}}"
+                    f"${{{{ {given}.contestant && "
+                    f"format('/files/{{0}}/', {given}.contestant) || '' }}}}"
                 )
             continue
         match values.read(value):

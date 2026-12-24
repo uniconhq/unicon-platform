@@ -15,6 +15,7 @@ import httpx
 import pytest
 
 from forge.adapters.registries import EnvironmentResolver, pypi
+from forge.adapters.registries.npm import NpmResolver
 from forge.domain.environment import (
     PLATFORMS,
     TASK_SET,
@@ -165,7 +166,11 @@ async def test_a_version_conda_installs_that_packages_does_not_allow_is_refused_
 async def test_a_wheel_and_a_conda_package_that_install_the_same_file_are_refused_at_its_place(
     registry: dict[str, bytes], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Also when the conda package is stored already, by a task before it."""
     import forge.adapters.registries as registries
+
+    async def nothing(pieces: Mapping[str, int]) -> set[str]:
+        return set()
 
     registry["linux-aarch64"] = wheel("numpy/__init__.py")
 
@@ -176,7 +181,7 @@ async def test_a_wheel_and_a_conda_package_that_install_the_same_file_are_refuse
     asked = Environment.model_validate({"python": {"packages": ["numpy>=2.3"]}})
     with pytest.raises(PackagesRefused) as refused:
         async with EnvironmentResolver(tmp_path, registry=Registry()).prepare(
-            {TASK_SET: asked}, cap=1024 * 1024
+            {TASK_SET: asked}, cap=1024 * 1024, missing=nothing
         ):
             pytest.fail("exec installs no file twice")
     assert refused.value.problems == (
@@ -310,6 +315,47 @@ async def test_unchanged_language_records_are_reused_without_another_solve_or_do
     async with resolver.prepare({TASK_SET: asked}, cap=1024 * 1024, previous=previous) as second:
         assert second.lock == previous and second.files == {}
     assert source.calls == ["python"]
+
+
+async def test_only_the_toolchains_that_are_not_stored_yet_are_downloaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import forge.adapters.registries as registries
+
+    downloads: list[str] = []
+    stored: set[str] = set()
+
+    class EachItsOwn(Registry):
+        async def solve(self, language: str, *args: Any) -> dict[str, list[CondaPiece]]:
+            digest = hashlib.sha256(language.encode()).hexdigest()
+            own = {"name": toolchains()[language].tool, "sha256": digest}
+            return {
+                platform: [piece.model_copy(update=own) for piece in pieces]
+                for platform, pieces in (await super().solve(language, *args)).items()
+            }
+
+    async def downloaded(client: httpx.AsyncClient, piece: CondaPiece, path: Path) -> None:
+        downloads.append(piece.name)
+        path.write_bytes(archive())
+
+    async def missing(pieces: Mapping[str, int]) -> set[str]:
+        return pieces.keys() - stored
+
+    monkeypatch.setattr(registries, "_download", downloaded)
+    resolver = EnvironmentResolver(tmp_path, registry=EachItsOwn())
+    for languages, fetched in (
+        (["python", "ruby"], ["python", "ruby"]),
+        (["python", "ruby"], []),
+        (["python", "ruby", "java"], ["openjdk"]),
+    ):
+        downloads.clear()
+        asked = Environment.model_validate({language: {} for language in languages})
+        async with resolver.prepare(
+            {TASK_SET: asked}, cap=1024 * 1024, missing=missing
+        ) as prepared:
+            assert downloads == fetched
+            assert prepared.lock.pieces().keys() - stored == prepared.files.keys()
+            stored |= prepared.files.keys()
 
 
 async def test_a_lock_is_kept_only_by_a_task_that_uses_a_gpu_as_it_did(
@@ -465,7 +511,12 @@ async def test_each_language_solves_its_toolchain_its_companion_and_its_conda_li
                 for platform, pieces in solved.items()
             }
 
-    async with EnvironmentResolver(tmp_path, registry=Recording()).prepare(
+    class NoPackages(NpmResolver):
+        async def resolve(self, *args: Any, **kwargs: Any) -> Any:
+            return {platform: [] for platform in PLATFORMS}, {}
+
+    resolver = EnvironmentResolver(tmp_path, registry=Recording(), npm=NoPackages())
+    async with resolver.prepare(
         {TASK_SET: Environment.model_validate({language: entry})}, cap=1024 * 1024
     ) as prepared:
         assert prepared.lock.version == 5

@@ -55,8 +55,8 @@ vi.mock('@/lib/save-file', () => ({
 const TASK = `name: Shortest Path   # the title
 workflow: unicon/checked@v1
 inputs:
-  submission: {entrant: {label: Your solution, max_size: 1MB}}
-  language: {entrant: {options: [cpp, python], default: cpp}}
+  submission: {contestant: {label: Your solution, max_size: 1MB}}
+  language: {contestant: {options: [cpp, python], default: cpp}}
   checker: checker/checker.cpp
   time_limit: 2
   token: judge-token
@@ -448,12 +448,12 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     expect(
       within(inputs).getByRole('button', { name: 'About Time limit (seconds)' }),
     ).toBeVisible();
-    expect(fieldIn(inputs, 'submission', 'Who gives it')).toHaveValue('entrant');
+    expect(fieldIn(inputs, 'submission', 'Who gives it')).toHaveValue('contestant');
     expect(fieldIn(inputs, 'Time limit (seconds)', 'Who gives it')).toHaveValue(
       'setting',
     );
 
-    fill(fieldIn(inputs, 'submission', 'Label shown to entrants'), 'Your program');
+    fill(fieldIn(inputs, 'submission', 'Label shown to contestants'), 'Your program');
     fireEvent.click(
       within(within(inputs).getByRole('group', { name: 'language' })).getByRole(
         'checkbox',
@@ -478,8 +478,8 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.request?.token).toBe('token-task');
     expect(written(sent[0])['inputs']).toEqual({
-      submission: { entrant: { label: 'Your program', max_size: '1MB' } },
-      language: { entrant: { options: ['cpp', 'python', 'java'], default: 'cpp' } },
+      submission: { contestant: { label: 'Your program', max_size: '1MB' } },
+      language: { contestant: { options: ['cpp', 'python', 'java'], default: 'cpp' } },
       checker: 'checker/checker.cpp',
       time_limit: 3,
       token: 'judge-token',
@@ -490,7 +490,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     expect(written(sent[0])['name']).toBe('Shortest Path');
   });
 
-  it('shows, as an empty label’s placeholder, what entrants then see', async () => {
+  it('shows, as an empty label’s placeholder, what contestants then see', async () => {
     taskBackend({
       form: {
         ...CHECKED,
@@ -502,26 +502,26 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     });
     const { inputs } = await openTask();
 
-    // An empty label shows entrants the workflow's title, and its key only
+    // An empty label shows contestants the workflow's title, and its key only
     // where it gives none.
-    expect(fieldIn(inputs, 'Solution', 'Label shown to entrants')).toHaveAttribute(
+    expect(fieldIn(inputs, 'Solution', 'Label shown to contestants')).toHaveAttribute(
       'placeholder',
       'Solution',
     );
-    expect(fieldIn(inputs, 'language', 'Label shown to entrants')).toHaveAttribute(
+    expect(fieldIn(inputs, 'language', 'Label shown to contestants')).toHaveAttribute(
       'placeholder',
       'language',
     );
   });
 
-  it('shows an entrant input’s help behind an ⓘ, and no input’s key beside its title', async () => {
+  it('shows a contestant input’s help behind an ⓘ, and no input’s key beside its title', async () => {
     taskBackend({
       form: {
         ...CHECKED,
         inputs: [
           declared('submission', 'file', {
             title: 'Solution',
-            help: 'The source file the entrant submits.',
+            help: 'The source file the contestant submits.',
           }),
           ...CHECKED.inputs.slice(1),
         ],
@@ -533,7 +533,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     const solution = within(inputs).getByRole('group', { name: 'Solution' });
     await user.click(within(solution).getByRole('button', { name: 'About Solution' }));
     expect(
-      await screen.findByText('The source file the entrant submits.'),
+      await screen.findByText('The source file the contestant submits.'),
     ).toBeVisible();
     expect(within(solution).queryByText('submission')).toBeNull();
     // An input the workflow gives no title keeps its key as its title, and no ⓘ.
@@ -999,8 +999,8 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
     const saved = written(await waitForSave(sent));
     expect(saved['workflow']).toBe('my-org/tunable@v1');
     expect(saved['inputs']).toEqual({
-      submission: { entrant: { label: 'Your solution', max_size: '1MB' } },
-      language: { entrant: { options: ['cpp', 'python'], default: 'cpp' } },
+      submission: { contestant: { label: 'Your solution', max_size: '1MB' } },
+      language: { contestant: { options: ['cpp', 'python'], default: 'cpp' } },
       time_limit: 4,
     });
   });
@@ -1011,7 +1011,7 @@ describe('the cards that build a task', { timeout: 30_000 }, () => {
       content: `name: Sum
 workflow: unicon/checked@v1
 inputs:
-  submission: entrant
+  submission: contestant
   time_limit: 2
 runs:
   - {checker: checker/a.cpp, greeting: hi}
@@ -1046,7 +1046,7 @@ runs:
       content: `name: Sum
 workflow: unicon/checked@v1
 inputs:
-  submission: entrant
+  submission: contestant
   time_limit: 2
 runs:
   - {input: tests/1.in, answer: tests/1.ans, greeting: hi}
@@ -1080,17 +1080,18 @@ runs:
       name: 'Not used by this workflow',
     });
     await userEvent.click(within(unused).getByRole('button', { name: 'Remove token' }));
-    fill(fieldIn(inputs, 'submission', 'Label shown to entrants'), '');
+    fill(fieldIn(inputs, 'submission', 'Label shown to contestants'), '');
     fill(fieldIn(inputs, 'submission', 'Maximum size'), '');
     await save();
 
     const saved = written(await waitForSave(sent)) as {
       inputs: Record<string, unknown>;
     };
-    // An entrant input with nothing set for entrants is the entrant's alone.
+    // A contestant input with nothing set for contestants is the contestant's
+    // alone.
     expect(saved.inputs).toEqual({
-      submission: 'entrant',
-      language: { entrant: { options: ['cpp', 'python'], default: 'cpp' } },
+      submission: 'contestant',
+      language: { contestant: { options: ['cpp', 'python'], default: 'cpp' } },
       checker: 'checker/checker.cpp',
     });
   });
@@ -1109,8 +1110,8 @@ runs:
     fill(within(submissions).getByLabelText('Most submissions'), '20');
     await save();
     expect(written(await waitForSave(sent))['inputs']).toEqual({
-      submission: { entrant: { label: 'Your solution', max_size: '1MB' } },
-      language: { entrant: { options: ['cpp', 'python'], default: 'cpp' } },
+      submission: { contestant: { label: 'Your solution', max_size: '1MB' } },
+      language: { contestant: { options: ['cpp', 'python'], default: 'cpp' } },
       checker: 'checker/checker.cpp',
       time_limit: 2,
       token: 'judge-token',
@@ -1122,7 +1123,7 @@ runs:
       content: `name: Sum
 workflow: unicon/checked@v1
 inputs:
-  submission: entrant
+  submission: contestant
   checker: checker/checker.cpp
   time_limit: 2
   token: judge-token
@@ -1164,7 +1165,7 @@ runs:
     const saved = written(await waitForSave(sent));
     expect(saved['workflow']).toBe('unicon/checked@v1');
     expect(saved['inputs']).toEqual({
-      submission: 'entrant',
+      submission: 'contestant',
       checker: 'checker/checker.cpp',
       time_limit: 2,
       token: 'judge-token',
@@ -2048,10 +2049,10 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     });
     const { inputs } = await openTask();
 
-    await who(inputs, 'code', 'The entrant gives it');
-    fill(fieldIn(inputs, 'code', 'Label shown to entrants'), 'Your solution');
+    await who(inputs, 'code', 'The contestant gives it');
+    fill(fieldIn(inputs, 'code', 'Label shown to contestants'), 'Your solution');
     fill(fieldIn(inputs, 'code', 'Maximum size'), '1MB');
-    await who(inputs, 'language', 'The entrant gives it');
+    await who(inputs, 'language', 'The contestant gives it');
     const language = within(inputs).getByRole('group', { name: 'language' });
     await userEvent.click(within(language).getByRole('checkbox', { name: 'C++' }));
     await userEvent.click(within(language).getByRole('checkbox', { name: 'Python' }));
@@ -2089,8 +2090,8 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
       name: 'Islands',
       workflow: 'unicon/classic@v6',
       inputs: {
-        code: { entrant: { label: 'Your solution', max_size: '1MB' } },
-        language: { entrant: { options: ['cpp', 'python'], default: 'cpp' } },
+        code: { contestant: { label: 'Your solution', max_size: '1MB' } },
+        language: { contestant: { options: ['cpp', 'python'], default: 'cpp' } },
         time_limit: 2,
         memory_limit: 256,
       },
@@ -2319,7 +2320,35 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
     );
   });
 
-  it('saves tour with the entrant’s route in parts, each titled, and each test naming its part', async () => {
+  it('keeps a test chosen for a batch when another of its name is chosen after it', async () => {
+    taskBackend({
+      content: 'name: Tests\nworkflow: unicon/classic@v6\n',
+      form: runForm('unicon/classic@v6', [
+        declared('input', 'file'),
+        declared('answer', 'file'),
+      ]),
+    });
+    const { inputs } = await openTask();
+    await who(inputs, 'input', 'You set one for each run');
+    await who(inputs, 'answer', 'You set one for each run');
+    const runs = screen.getByRole('region', { name: 'Runs' });
+    const batch = within(runs).getByLabelText('Batch add');
+    await userEvent.upload(batch, new File(['sample'], '1.in'));
+    await userEvent.upload(batch, new File(['test'], '1.in'));
+
+    expect(
+      within(runs).getByText(
+        'Two files fill the same cell: 1.in. Add one first, then the other.',
+      ),
+    ).toBeVisible();
+    expect(within(runs).getByRole('button', { name: 'Add these' })).toBeDisabled();
+    const [first] = within(runs).getAllByRole('button', { name: 'Remove 1.in' });
+    if (first === undefined) throw new Error('Each file chosen can be taken out.');
+    await userEvent.click(first);
+    expect(within(runs).getByRole('button', { name: 'Add these' })).toBeEnabled();
+  });
+
+  it('saves tour with the contestant’s route in parts, each titled, and each test naming its part', async () => {
     const { sent } = taskBackend({
       content: 'name: Tour\nworkflow: unicon/tour@v1\n',
       form: runForm('unicon/tour@v1', [
@@ -2332,7 +2361,7 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
 
     fill(fieldIn(inputs, 'best', 'best'), '1200');
     await who(inputs, 'input', 'You set one for each run');
-    await who(inputs, 'route', 'The entrant gives it');
+    await who(inputs, 'route', 'The contestant gives it');
     const route = within(inputs).getByRole('group', { name: 'route' });
     await userEvent.click(within(route).getByRole('button', { name: 'Add a part' }));
     await userEvent.click(within(route).getByRole('button', { name: 'Add a part' }));
@@ -2366,7 +2395,7 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
       inputs: {
         best: 1200,
         route: {
-          entrant: {
+          contestant: {
             parts: [{ title: 'Small grid' }, { title: 'Big grid', max_size: '50MB' }],
           },
         },
@@ -2383,7 +2412,7 @@ describe('islands, cartpole and tour', { timeout: 60_000 }, () => {
       content: `name: Tour
 workflow: unicon/tour@v1
 inputs:
-  route: {entrant: {parts: [{title: A}, {title: B}, {title: C}]}}
+  route: {contestant: {parts: [{title: A}, {title: B}, {title: C}]}}
 runs:
   - {input: 1.in, route: 1}
   - {input: 2.in, route: 2}
@@ -2406,7 +2435,7 @@ checks:
     await save();
 
     expect(written(sent[0])).toMatchObject({
-      inputs: { route: { entrant: { parts: [{ title: 'A' }, { title: 'C' }] } } },
+      inputs: { route: { contestant: { parts: [{ title: 'A' }, { title: 'C' }] } } },
       runs: [
         { input: '1.in', route: 1 },
         { input: '2.in' },
@@ -2417,12 +2446,12 @@ checks:
     });
   });
 
-  it('drops the groups’ and checks’ parts of an input no longer the entrant’s', async () => {
+  it('drops the groups’ and checks’ parts of an input no longer the contestant’s', async () => {
     const { sent } = taskBackend({
       content: `name: Tour
 workflow: unicon/tour@v1
 inputs:
-  route: {entrant: {parts: [{title: A}, {title: B}]}}
+  route: {contestant: {parts: [{title: A}, {title: B}]}}
 runs:
   - {input: 1.in, route: 1}
   - {input: 2.in, route: 2}
@@ -2455,7 +2484,7 @@ checks:
 workflow: unicon/tour@v1
 inputs:
   best: 1200
-  route: {entrant: {parts: [{title: Small grid}, {title: Big grid, max_size: 50MB}]}}
+  route: {contestant: {parts: [{title: Small grid}, {title: Big grid, max_size: 50MB}]}}
 runs:
   - {input: parts/1.in, route: 1}
   - {input: parts/2.in, route: 2}
@@ -2511,7 +2540,7 @@ runs:
 const ISLANDS = `name: Islands
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Solution}}
+  code: {contestant: {label: Solution}}
 runs:
   - {input: sample.in}
 `;
@@ -2568,9 +2597,9 @@ function verdictWorkflow() {
   ];
 }
 
-/** The box for a part of what entrants see, at a moment. */
+/** The box for a part of what contestants see, at a moment. */
 function cell(part: string, moment: string): HTMLElement {
-  return within(screen.getByRole('table', { name: 'What entrants see' })).getByRole(
+  return within(screen.getByRole('table', { name: 'What contestants see' })).getByRole(
     'checkbox',
     { name: `${part}, ${moment}` },
   );
@@ -2641,7 +2670,7 @@ describe('scoring, checks and what a save answers', { timeout: 60_000 }, () => {
       content: `name: Islands
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Solution}}
+  code: {contestant: {label: Solution}}
   input: sample.in
 `,
       form: runForm('unicon/classic@v6', [
@@ -2684,7 +2713,7 @@ inputs:
       content: `name: Islands
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Solution}}
+  code: {contestant: {label: Solution}}
   input: sample.in
 runs:
   - {seed: 1}
@@ -2785,7 +2814,7 @@ runs:
     expect(result).toHaveTextContent('Once outputs');
     await waitFor(() => expect(result).toHaveTextContent('Compile log'));
 
-    const grid = screen.getByRole('table', { name: 'What entrants see' });
+    const grid = screen.getByRole('table', { name: 'What contestants see' });
     for (const part of ['total', 'foot', 'log', 'compiled', 'input', 'fraction']) {
       expect(grid.querySelectorAll(`[data-show-part="${part}"]`)).toHaveLength(1);
     }
@@ -3383,7 +3412,7 @@ checks:
     });
     server.use(checkedBox());
     await openTask();
-    const grid = await screen.findByRole('table', { name: 'What entrants see' });
+    const grid = await screen.findByRole('table', { name: 'What contestants see' });
     const row = (section: string, name: string) =>
       within(grid)
         .getAllByRole('rowgroup')
@@ -3409,7 +3438,7 @@ checks:
       ]),
     });
     await openTask();
-    await screen.findByRole('table', { name: 'What entrants see' });
+    await screen.findByRole('table', { name: 'What contestants see' });
     await userEvent.click(cell('total', 'After the deadline'));
     expect(cell('total', 'After release')).toBeEnabled();
     expect(cell('total', 'Always')).toBeEnabled();
@@ -3581,7 +3610,7 @@ checks:
       content: `name: Seeds
 workflow: unicon/classic@v6
 inputs:
-  code: {entrant: {label: Solution}}
+  code: {contestant: {label: Solution}}
 runs:
   - {seed: 1, name: small}
   - {seed: 2, name: big}
@@ -3654,7 +3683,7 @@ scoring:
     });
   });
 
-  it('says Not shown for a part entrants never see, and when it compiled is shown the same way in the grid and the result', async () => {
+  it('says Not shown for a part contestants never see, and when it compiled is shown the same way in the grid and the result', async () => {
     taskBackend({
       content: ISLANDS,
       form: runForm('unicon/classic@v6', [
@@ -3663,7 +3692,7 @@ scoring:
       ]),
     });
     await openTask();
-    await screen.findByRole('table', { name: 'What entrants see' });
+    await screen.findByRole('table', { name: 'What contestants see' });
     expect(cell('Whether it compiled', 'Always')).not.toBeChecked();
     const result = await screen.findByRole('list', { name: 'Result' });
     const fact = () =>
@@ -3702,8 +3731,8 @@ scoring:
   it('offers the settings every run shares, what is given once and what each run gives', async () => {
     taskBackend({
       content: `${ISLANDS.replace(
-        '  code: {entrant: {label: Solution}}\n',
-        '  code: {entrant: {label: Solution}}\n  time_limit: 2\n  token: judge-token\n',
+        '  code: {contestant: {label: Solution}}\n',
+        '  code: {contestant: {label: Solution}}\n  time_limit: 2\n  token: judge-token\n',
       )}scoring:
   groups: {samples: {input: sample.in}}
   show:
@@ -3725,7 +3754,7 @@ scoring:
       ]),
     );
     await openTask();
-    const grid = await screen.findByRole('table', { name: 'What entrants see' });
+    const grid = await screen.findByRole('table', { name: 'What contestants see' });
     await waitFor(() =>
       expect(grid.querySelector('[data-show-part="lines"]')).not.toBeNull(),
     );
@@ -3750,8 +3779,8 @@ scoring:
   it('sends a setting and a file to show, and shows the server’s word on each row', async () => {
     const { sent } = taskBackend({
       content: `${ISLANDS.replace(
-        '  code: {entrant: {label: Solution}}\n',
-        '  code: {entrant: {label: Solution}}\n  token: judge-token\n',
+        '  code: {contestant: {label: Solution}}\n',
+        '  code: {contestant: {label: Solution}}\n  token: judge-token\n',
       )}scoring:
   groups: {samples: {input: sample.in}}
   show:
@@ -3788,7 +3817,7 @@ scoring:
       ]),
     );
     await openTask();
-    const grid = await screen.findByRole('table', { name: 'What entrants see' });
+    const grid = await screen.findByRole('table', { name: 'What contestants see' });
     await waitFor(() => expect(cell('Compile log', 'Always')).toBeEnabled());
     await userEvent.click(cell('token', 'Always'));
     await userEvent.click(cell('Compile log', 'Always'));
@@ -3927,7 +3956,7 @@ scoring:
     ).toBeVisible();
   });
 
-  it('warns on each part the server says the draft hides of what entrants are shown', async () => {
+  it('warns on each part the server says the draft hides of what contestants are shown', async () => {
     taskBackend({
       content:
         'name: Islands\nworkflow: unicon/classic@v6\nscoring:\n  values: {total: 1}\n  show:\n    always:\n      values: [total]\n      outputs: [compiled]\n',
@@ -3948,8 +3977,8 @@ scoring:
       }),
     );
     await openTask();
-    const grid = await screen.findByRole('table', { name: 'What entrants see' });
-    const seen = 'Entrants may have seen this. The save asks before hiding it.';
+    const grid = await screen.findByRole('table', { name: 'What contestants see' });
+    const seen = 'Contestants may have seen this. The save asks before hiding it.';
     expect(grid).not.toHaveTextContent(seen);
     await userEvent.click(cell('Whether it compiled', 'Always'));
     await userEvent.click(cell('Whether it compiled', 'After release'));
@@ -3959,7 +3988,9 @@ scoring:
     expect(grid.querySelector('[data-show-part="total"]')).not.toHaveTextContent(seen);
     expect(within(grid).getAllByText(seen)).toHaveLength(1);
     // A run field is named once, with no run entry left to mark.
-    expect(screen.getByText(/^Entrants may have seen .* of some runs\./)).toBeVisible();
+    expect(
+      screen.getByText(/^Contestants may have seen .* of some runs\./),
+    ).toBeVisible();
     expect(asked.at(-1)).toEqual({
       always: { values: ['total'] },
       after_release: { outputs: ['compiled'] },
@@ -3983,7 +4014,7 @@ scoring:
         }),
     });
     const { inputs } = await openTask();
-    fill(fieldIn(inputs, 'code', 'Label shown to entrants'), 'Your solution');
+    fill(fieldIn(inputs, 'code', 'Label shown to contestants'), 'Your solution');
     await save();
     const bar = screen.getByRole('region', { name: 'Save the task' });
     expect(await within(bar).findByText("Nobody's result changes.")).toBeVisible();
@@ -3995,7 +4026,7 @@ scoring:
   });
 });
 
-describe('the preview of what entrants see', { timeout: 30_000 }, () => {
+describe('the preview of what contestants see', { timeout: 30_000 }, () => {
   /** A made-up graded submission whose values are `listed`, each 7. */
   function resultOf(listed: string[]) {
     return {
@@ -4059,7 +4090,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     taskBackend({ content: islands, form });
     echoPreview(bodies);
     await openTask();
-    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    const preview = await screen.findByRole('region', { name: "A contestant's page" });
     expect(await within(preview).findByText('2 runs hidden')).toBeVisible();
     expect(within(preview).queryByLabelText('Values')).toBeNull();
     await userEvent.click(cell('total', 'After release'));
@@ -4088,7 +4119,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     );
   });
 
-  it('opens a text as the entrant’s page does, with a stand-in for what the step wrote', async () => {
+  it('opens a text as the contestant’s page does, with a stand-in for what the step wrote', async () => {
     taskBackend({ content: islands, form });
     server.use(
       ...verdictWorkflow(),
@@ -4105,12 +4136,14 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
       ),
     );
     await openTask();
-    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    const preview = await screen.findByRole('region', { name: "A contestant's page" });
     await userEvent.click(
       await within(preview).findByRole('button', { name: 'Show log' }),
     );
     expect(
-      await within(preview).findByText('An entrant sees the text the step wrote here.'),
+      await within(preview).findByText(
+        'A contestant sees the text the step wrote here.',
+      ),
     ).toBeVisible();
   });
 
@@ -4166,7 +4199,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
     );
     const { inputs } = await openTask();
     expect(await screen.findByText('answer1')).toBeVisible();
-    fill(fieldIn(inputs, 'code', 'Label shown to entrants'), 'Your solution');
+    fill(fieldIn(inputs, 'code', 'Label shown to contestants'), 'Your solution');
     await save();
     expect(await screen.findByText('answer2')).toBeVisible();
   });
@@ -4188,7 +4221,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
       http.get(TASK_API, () => HttpResponse.json({ ...publishedTask, latest: null })),
     );
     await openTask();
-    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    const preview = await screen.findByRole('region', { name: "A contestant's page" });
     expect(await within(preview).findByText('2 runs hidden')).toBeVisible();
   });
 
@@ -4207,7 +4240,7 @@ describe('the preview of what entrants see', { timeout: 30_000 }, () => {
       ),
     );
     await openTask();
-    const preview = await screen.findByRole('region', { name: "An entrant's page" });
+    const preview = await screen.findByRole('region', { name: "A contestant's page" });
     expect(await within(preview).findByText('There is no value nope.')).toBeVisible();
   });
 });
@@ -4235,7 +4268,7 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
     );
     const { inputs } = await openTask();
     expect(screen.getAllByText(/was never checked/).length).toBeGreaterThan(0);
-    fill(fieldIn(inputs, 'code', 'Label shown to entrants'), 'Your solution');
+    fill(fieldIn(inputs, 'code', 'Label shown to contestants'), 'Your solution');
     await save();
     expect(
       await screen.findByText('Saved and published as publication 4.'),
@@ -4272,12 +4305,19 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
                           failing: ['score is 0, not 100.'],
                           runs: [
                             {
-                              id: 'run-1',
-                              key: { input: 'sample.in' },
+                              id: '4aa75331ae4d',
+                              key: { input: 'samples/1.in', seed: 7 },
                               reports: { time_ms: '12' },
                               outcomes: {
                                 verdict: { word: 'wrong_answer', colour: 'red' },
                               },
+                              state: null,
+                            },
+                            {
+                              id: '39b23f659776',
+                              key: {},
+                              reports: { time_ms: '13' },
+                              outcomes: {},
                               state: null,
                             },
                           ],
@@ -4285,6 +4325,16 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
                           values: {},
                           error: null,
                         },
+                      ]
+                    : [],
+                  failed_programs: refused
+                    ? [
+                        {
+                          name: 'compare',
+                          files: ['checker/'],
+                          log: "checker.cpp:3: error: expected ';'",
+                        },
+                        { name: 'judge', files: ['judge/', 'lib.py'], log: '' },
                       ]
                     : [],
                 },
@@ -4301,12 +4351,24 @@ describe('a publication’s checks', { timeout: 30_000 }, () => {
     expect(reads).toHaveLength(settled);
     refused = true;
     nudge('checks');
-    const run = await screen.findByText(/^run-1:/);
-    expect(run).toHaveTextContent('run-1: time_ms 12 · verdict wrong_answer');
+    // Each run by its row and what it is given, never by its id.
+    const run = await screen.findByText(/^Run 1 ·/);
+    expect(run).toHaveTextContent(
+      'Run 1 · 1.in · seed 7: time_ms 12 · verdict wrong_answer',
+    );
+    expect(screen.getByText(/^Run 2:/)).toHaveTextContent('Run 2: time_ms 13');
+    expect(screen.queryByText(/4aa75331ae4d|39b23f659776/)).toBeNull();
     // The outcome is a badge in the colour the server sends.
     expect(
       within(run).getByText('wrong_answer').closest('.mantine-Badge-root'),
     ).toHaveStyle({ backgroundColor: uniconTokens.status.red.dark[0] });
+    const programs = screen.getByRole('list', { name: 'Programs that do not compile' });
+    expect(programs).toHaveTextContent('compare does not compile (checker/)');
+    expect(
+      within(programs).getByLabelText('Compiler log of compare'),
+    ).toHaveTextContent("checker.cpp:3: error: expected ';'");
+    expect(programs).toHaveTextContent('judge does not compile (judge/, lib.py)');
+    expect(screen.queryByLabelText('Compiler log of judge')).toBeNull();
     expect(screen.getAllByText(/was refused/).length).toBeGreaterThan(0);
     expect(reads.length).toBeGreaterThan(settled);
   });

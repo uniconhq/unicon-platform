@@ -6,7 +6,7 @@ at most, its latest save's.
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -22,7 +22,7 @@ from forge.domain.ids import TaskId, VersionId
 from forge.domain.roles import Role, task_scope
 from forge.domain.yaml_models import InvalidDefinition, Problem
 from forge.log import get_logger
-from forge.port.packages import PreparedEnvironment
+from forge.port.packages import Missing, PreparedEnvironment
 from forge.port.uploads import PackagePlace
 from forge.runtime.actions import action
 from forge.runtime.context import Context
@@ -38,7 +38,7 @@ GPU_ENVIRONMENT_MAX = 8 * 1024**3
 INTERRUPTED = "Preparing the packages was interrupted; save again"
 FAILED = "Preparing the packages failed; save again"
 ASKS_AGAIN = (
-    "What this save must ask you changed while its packages were prepared, as when entrants "
+    "What this save must ask you changed while its packages were prepared, as when contestants "
     "are shown more. Save again to confirm it."
 )
 AT_ONCE = 2
@@ -46,6 +46,9 @@ RECORD_AGAIN = (1.0, 5.0, 30.0)
 """The seconds before each further try at recording a refusal."""
 ROOM = asyncio.Semaphore(AT_ONCE)
 """The process's preparations downloading and storing at once; the rest wait."""
+STORING = asyncio.Lock()
+"""Held by the one preparation that stores: Forgejo refuses two uploads of one
+piece at once, and may then hold neither. The next finds the piece there."""
 
 
 class Replaced(Exception):
@@ -203,25 +206,32 @@ async def _prepare(
         if not wanted:
             raise Replaced
 
-    if previous is not None and await _missing(ctx, previous):
+    async def missing(pieces: Mapping[str, int]) -> set[str]:
+        return await ctx.adapters.uploads.missing(PackagePlace(), as_=PLATFORM, objects=pieces)
+
+    if previous is not None and await missing(previous.pieces()):
         previous = None
     cap = GPU_ENVIRONMENT_MAX if cuda else ENVIRONMENT_MAX
     async with (
         ROOM,
         asyncio.timeout(LIMIT.total_seconds()),
         ctx.adapters.packages.prepare(
-            asked, cap=cap, previous=previous, proceed=proceed, cuda=cuda
+            asked, cap=cap, missing=missing, previous=previous, proceed=proceed, cuda=cuda
         ) as prepared,
     ):
-        await _store(ctx, prepared, proceed)
+        async with STORING:
+            await _store(ctx, prepared, missing, proceed)
         return prepared.lock
 
 
 async def _store(
-    ctx: Context, prepared: PreparedEnvironment, proceed: Callable[[], Awaitable[None]]
+    ctx: Context,
+    prepared: PreparedEnvironment,
+    missing: Missing,
+    proceed: Callable[[], Awaitable[None]],
 ) -> None:
-    missing = await _missing(ctx, prepared.lock)
-    for digest in sorted(missing & prepared.files.keys()):
+    pieces = prepared.lock.pieces()
+    for digest in sorted(await missing(pieces) & prepared.files.keys()):
         await proceed()
         path = prepared.files[digest]
         await ctx.adapters.uploads.store(
@@ -231,14 +241,10 @@ async def _store(
             size=path.stat().st_size,
             content=_chunks(path),
         )
-    await ctx.adapters.uploads.name_packages(prepared.lock.pieces())
+    await ctx.adapters.uploads.name_packages(pieces)
     # Asked again once they are named, when Forgejo no longer removes one.
-    if await _missing(ctx, prepared.lock):
+    if await missing(pieces):
         raise Rejected("A package was not held by the large-file store.")
-
-
-async def _missing(ctx: Context, lock: EnvironmentLock) -> set[str]:
-    return await ctx.adapters.uploads.missing(PackagePlace(), as_=PLATFORM, objects=lock.pieces())
 
 
 async def _record(ctx: Context, identity: uuid.UUID, saved: Published | Draft | Preparing) -> None:

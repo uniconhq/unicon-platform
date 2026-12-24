@@ -45,14 +45,16 @@ jobs:
       - name: yamllint
         run: uv run yamllint .
 
-      # docker compose reads .env, and every secret in it is required. Fill the
-      # template with a placeholder so the files can be validated without one,
-      # into a file of its own so a local run cannot overwrite a real .env.
-      - name: compose config
+      # A Standard machine takes no gradings where the site grades with another
+      # exec than the one it holds.
+      - name: images.json names a Standard image that holds the exec it names
         run: |
-          sed -E 's/^([A-Za-z_][A-Za-z0-9_]*)=$/\1=placeholder/' .env.example > .env.check
-          docker compose --env-file .env.check -f compose.yaml config --quiet
-          docker compose --env-file .env.check -f compose.yaml -f compose.dev.yaml config --quiet
+          if jq -e '.images == {}' images.json; then exit 0; fi
+          exec="$(jq -er .images.exec images.json)"
+          standard="$(jq -er .images.standard images.json)"
+          docker buildx imagetools inspect "$standard" --format '{{json .Image}}' |
+            jq -e --arg held "UNICON_EXEC_DIGEST=${exec#*@}" \
+              'all(.["linux/amd64", "linux/arm64"]; .config.Env | index($held))'
 
   # The whole stack from nothing: bootstrap, the app profile, and the two
   # answers a deployment is judged by. Later end-to-end tests run on top of
@@ -62,7 +64,7 @@ jobs:
     timeout-minutes: 45
     steps:
       # The repos sit beside each other the way they do on a laptop, since
-      # compose.dev.yaml builds from the sibling checkouts. Each sibling is
+      # compose.services.dev.yaml builds from the sibling checkouts. Each sibling is
       # checked out at the branch a hand run names; on a pull request, at the
       # sibling's branch of the same name when it has one, so a change made
       # across repos is tried together before any of it merges; otherwise at
@@ -162,7 +164,7 @@ jobs:
 
       - name: bootstrap a fresh stack
         working-directory: deploy
-        run: uv run bootstrap
+        run: uv run bootstrap --dev
 
       # forge's own tests of its Forgejo and storage adapters, which need the
       # real ones. An empty value would skip the tests that need it, so it
@@ -171,8 +173,8 @@ jobs:
         working-directory: forge
         run: |
           value() {
-            found="$(grep "^$1=" ../deploy/.env | cut -d= -f2-)"
-            if [ -z "$found" ]; then echo "$1 is empty in .env" >&2; return 1; fi
+            found="$(cat ../deploy/.env ../deploy/.env.dev.generated | grep "^$1=" | cut -d= -f2-)"
+            if [ -z "$found" ]; then echo "$1 is not set" >&2; return 1; fi
             echo "$found"
           }
           admin_token="$(value UNICON_FORGEJO_ADMIN_TOKEN)"
@@ -192,7 +194,7 @@ jobs:
 
       - name: start the app profile
         working-directory: deploy
-        run: docker compose -f compose.yaml -f compose.dev.yaml --profile app up -d --build
+        run: docker compose -f compose.dev.yaml --profile app up -d --build
 
       - name: the backend is ready and the frontend serves its page
         working-directory: deploy
@@ -255,9 +257,9 @@ jobs:
             echo "Forgejo is published on every interface"; exit 1
           fi
 
-      # SIGN_UP_OPEN is empty, which is open on a development stack: Forgejo
-      # shows its sign-up form and the backend offers Create account. The
-      # last step closes it and checks both again.
+      # UNICON_SIGN_UP_OPEN is empty, which is open on a development stack:
+      # Forgejo shows its sign-up form and the backend offers Create account.
+      # The last step closes it and checks both again.
       - name: sign-up is open on both sides
         working-directory: deploy
         run: |
@@ -295,13 +297,13 @@ jobs:
       - name: the dev runners connect
         working-directory: deploy
         run: |
-          token="$(grep '^UNICON_FORGEJO_ADMIN_TOKEN=' .env | cut -d= -f2-)"
+          token="$(grep '^UNICON_FORGEJO_ADMIN_TOKEN=' .env.dev.generated | cut -d= -f2-)"
           defined='
           import json, sys
           services = json.load(sys.stdin)["services"].values()
           print(sum("forgejo/runner:" in service.get("image", "") for service in services))
           '
-          want="$(docker compose -f compose.yaml -f compose.dev.yaml --profile app config --format json \
+          want="$(docker compose -f compose.dev.yaml --profile app config --format json \
             | python3 -c "$defined")"
           if [ "$want" -eq 0 ]; then echo "compose defines no dev runner"; exit 1; fi
           online='
@@ -311,7 +313,7 @@ jobs:
           '
           for _ in $(seq 1 30); do
             if printf 'header = "Authorization: token %s"\n' "$token" \
-              | docker compose -f compose.yaml -f compose.dev.yaml exec -T forgejo \
+              | docker compose -f compose.dev.yaml exec -T forgejo \
                 curl -fsS --config - http://localhost:3000/api/v1/admin/actions/runners \
               | python3 -c "$online" "$want"; then echo "all $want runners online"; exit 0; fi
             sleep 2
@@ -350,8 +352,10 @@ jobs:
         working-directory: deploy
         run: |
           cp .env .env.first
-          uv run bootstrap | tee second-run.txt
+          cp .env.dev.generated .env.dev.generated.first
+          uv run bootstrap --dev | tee second-run.txt
           diff .env.first .env
+          diff .env.dev.generated.first .env.dev.generated
           grep -q '^created: 0,' second-run.txt
 
       # After the browser test, which signs in from this machine too. A burst
@@ -375,8 +379,8 @@ jobs:
       - name: closing sign-up closes both sides
         working-directory: deploy
         run: |
-          sed -i 's/^SIGN_UP_OPEN=.*/SIGN_UP_OPEN=false/' .env
-          uv run bootstrap
+          sed -i 's/^UNICON_SIGN_UP_OPEN=.*/UNICON_SIGN_UP_OPEN=false/' .env
+          uv run bootstrap --dev
           for _ in $(seq 1 60); do
             if curl -fsS http://localhost:8080/readyz > /dev/null 2>&1; then break; fi
             sleep 2
@@ -396,12 +400,12 @@ jobs:
           # tail before that log is reached. So the backend's whole log comes
           # first, then its grading lines picked out, then the tail of all.
           echo "== backend"
-          docker compose -f compose.yaml -f compose.dev.yaml --profile app logs --no-color backend || true
+          docker compose -f compose.dev.yaml --profile app logs --no-color backend || true
           echo "== backend grading lines"
-          docker compose -f compose.yaml -f compose.dev.yaml --profile app logs --no-color backend \
+          docker compose -f compose.dev.yaml --profile app logs --no-color backend \
             | grep -E 'steps\.(faulted|concluded)' || true
           echo "== every service, last 120 lines"
-          docker compose -f compose.yaml -f compose.dev.yaml --profile app logs --no-color | tail -120
+          docker compose -f compose.dev.yaml --profile app logs --no-color | tail -120
 
   workflows:
     runs-on: ubuntu-latest

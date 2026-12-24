@@ -29,6 +29,7 @@ from forge.domain.definitions import Scoring
 from forge.domain.release import seconds, seconds_late
 from forge.domain.run_plan import COMPILE_ERROR, RunPlan
 from forge.domain.run_task import Run, holds
+from forge.domain.step_data import run_outputs
 
 NOT_RUN = "not_run"
 
@@ -86,7 +87,6 @@ def run_grading(
     live = {run.id for run in runs}
     held = {str(run["id"]): run for run in (result or {}).get("runs", ())}
     once = (result or {}).get("once") or {}
-    reports_once = {**(once.get("reports") or {}), **(once.get("outcomes") or {})}
     read: dict[str, RunResult] = {}
     for run in runs:
         entry = held.get(run.id)
@@ -94,12 +94,8 @@ def run_grading(
             state = SYSTEM_ERROR if run.id in waiting else NOT_RUN
             read[run.id] = RunResult(run.id, state, run.key)
             continue
-        reports = {
-            **reports_once,
-            **(entry.get("reports") or {}),
-            **(entry.get("outcomes") or {}),
-        }
-        read[run.id] = RunResult(run.id, entry.get("state"), run.key, reports)
+        reports, outcomes = run_outputs(once, entry)
+        read[run.id] = RunResult(run.id, entry.get("state"), run.key, {**reports, **outcomes})
     programs: dict[str, Fraction] = {}
     for name, number in ((result or {}).get("values") or {}).items():
         found = exact(number)

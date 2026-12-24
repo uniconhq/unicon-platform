@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from forge.domain.blocks.catalogue import EXEC_MEMORY_LIMIT
 from forge.domain.blocks.numbers import Better
 from forge.domain.contracts import schema_text, violation
 from forge.domain.primitives import (
@@ -527,7 +528,7 @@ def test_execs_programs_form_runs_programs_linked_and_sizes_its_container() -> N
 def test_exec_compiles_once_and_gives_its_log_and_a_compile_error_once() -> None:
     formed = exec_declaration()
     one = formed.forms["one"]
-    built = formed.for_step(("program", "language"))
+    built = formed.for_step(("source", "language"))
 
     assert one.outputs["log"].once is True
     assert one.outputs["outcome"].once == ("compile_error",)
@@ -536,10 +537,15 @@ def test_exec_compiles_once_and_gives_its_log_and_a_compile_error_once() -> None
     assert (one.limits.once_time_ms, one.limits.program_output_mb) == (40000, 32)
     assert (built.outputs_from, set(built.inputs)) == (
         None,
-        {"program", "language", "entry", "environment"},
+        {"source", "language", "entry", "environment"},
     )
     assert set(built.outputs) == {"log", "outcome"}
     assert built.limits is not None and built.limits.once_time_ms == 40000
+
+
+def test_a_values_program_has_execs_own_default_memory_limit() -> None:
+    port = exec_declaration().forms["one"].inputs["memory_limit"]
+    assert (port.optional, port.default) == (True, EXEC_MEMORY_LIMIT)
 
 
 @pytest.mark.parametrize(

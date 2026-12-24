@@ -13,6 +13,7 @@ from forge.domain.run_plan import (
     PipelineStep,
     RunPlan,
     RunStep,
+    run_name,
 )
 from forge.domain.step_artifact import FINISHED, OUTCOME, VALUES_ERROR, finished, output_type
 
@@ -24,20 +25,34 @@ not given, `system_error` when a step faulted or gave nothing for it."""
 
 
 def results_key(grading: object, step: str, path: str) -> str:
-    """Under the step's own prefix, so nothing a primitive or an entrant names
+    """Under the step's own prefix, so nothing a primitive or a contestant names
     reaches outside it."""
     return f"results/{grading}/steps/{step}/{path}"
 
 
+def run_outputs(
+    once: Mapping[str, Any], run: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, str]]:
+    """The number reports and outcome reports of one of a result's runs, with
+    what its steps done once gave, which every run has. What the run gave
+    itself wins. A formula and a value's program both read these."""
+    reports = {**(once.get("reports") or {}), **(run.get("reports") or {})}
+    outcomes = {**(once.get("outcomes") or {}), **(run.get("outcomes") or {})}
+    return reports, outcomes
+
+
 def runs_file(result: Mapping[str, Any]) -> bytes:
     """The runs file of a grading's result, which a value's program reads."""
-    kept = ("id", "key", "state", "reports", "outcomes")
-    runs = [{name: run[name] for name in kept if name in run} for run in result["runs"]]
+    runs: list[dict[str, Any]] = []
+    for run in result["runs"]:
+        reports, outcomes = run_outputs(result.get("once") or {}, run)
+        kept = {name: run[name] for name in ("id", "key", "state") if name in run}
+        runs.append({**kept, "reports": reports, "outcomes": outcomes})
     return exact_json.dumps({"runs": runs}).encode()
 
 
 def skipped_runs(plan: RunPlan, inputs: Mapping[str, Any]) -> frozenset[str]:
-    """Each run made from a part of an entrant input that was not given."""
+    """Each run made from a part of a contestant input that was not given."""
     return frozenset(
         run.id
         for run in plan.runs
@@ -161,7 +176,7 @@ def _graded(
     error: str | None = None
     held = plan.held_runs()
     shown = {*plan.reports, *(name for run in plan.runs for name in run.key)}
-    for run in plan.runs:
+    for place, run in enumerate(plan.runs, start=1):
         chain = chain_of(plan, order, held, run.id, check)
         entry: dict[str, Any] = {"id": run.id, "key": run.key}
         if run.id in skipped:
@@ -173,7 +188,11 @@ def _graded(
             if not isinstance(got, Found):
                 entry["state"] = SYSTEM_ERROR
                 if error is None:
-                    error = got.reason if isinstance(got, Faulted) else _nothing(item)
+                    error = (
+                        got.reason
+                        if isinstance(got, Faulted)
+                        else _nothing(item[0], run_name(place, run.key))
+                    )
                 break
             reached.append(item)
             if not finished(got.outputs):
@@ -200,7 +219,15 @@ def _graded(
         and _counted(plan, (step, None), check)
         and (first := _first(plan, kind, step, found)) is not None
     ]
-    once_reports, once_words, once_texts = _reports(plan, found, [*once_items, *batched], once=True)
+    once_reached: list[Item] = []
+    for item in once_items:
+        once_reached.append(item)
+        got = found.get(item)
+        if not isinstance(got, Found) or not finished(got.outputs):
+            break
+    once_reports, once_words, once_texts = _reports(
+        plan, found, [*once_reached, *batched], once=True
+    )
     steps = {
         origin(plan, step): got.outputs[OUTCOME]
         for step, _ in once_items
@@ -224,7 +251,7 @@ def _graded(
         elif isinstance(got, Found):
             missing[value.name] = _no_number(value.name, value.report, got.outputs)
         elif error is None:
-            error = got.reason if isinstance(got, Faulted) else _nothing((step, None))
+            error = got.reason if isinstance(got, Faulted) else _nothing(step)
     return {
         "runs": runs,
         "once": {
@@ -304,9 +331,8 @@ def _no_number(name: str, report: str, outputs: Mapping[str, Any]) -> str:
     return f"The program of {name} wrote no {report}."
 
 
-def _nothing(item: Item) -> str:
-    step, run = item
-    return f"The step {step} gave nothing" + (f" for the run {run}." if run else ".")
+def _nothing(step: str, run: str | None = None) -> str:
+    return f"The step {step} gave nothing" + (f" for {run}." if run else ".")
 
 
 def _text(found: Found, name: str) -> dict[str, str]:
@@ -316,7 +342,7 @@ def _text(found: Found, name: str) -> dict[str, str]:
 def _keep_values_error(texts: dict[str, Any], found: Found, shown: Collection[str]) -> None:
     """A program's `values_error` stays on the run even when the workflow
     does not name it, so organisers can read why it gave no value. It is never
-    kept under a name a run entry may show an entrant (`shown`), so they do
+    kept under a name a run entry may show a contestant (`shown`), so they do
     not reach it. One the workflow already names is left as that name."""
     named = {ref["name"] for ref in texts.values()}
     for name in found.outputs:

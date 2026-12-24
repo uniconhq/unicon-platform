@@ -24,14 +24,14 @@ from typing import Any
 
 import httpx
 
-from bootstrap import envfile
+from bootstrap.compose import DEVELOPMENT, Compose
 
 ORG = "unicon-checks"
 REPO = "lfs-check"
 BLOB_PATH = "blob.bin"
 LFS_BUCKET = "forgejo-lfs"
 
-# As compose.dev.yaml publishes them on this machine.
+# As compose.services.dev.yaml publishes them on this machine.
 FORGEJO = "http://localhost:3300"
 GARAGE_ADMIN = "http://localhost:3903"
 
@@ -53,9 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     options = parser.parse_args(argv)
 
-    values = envfile.load(options.directory / ".env")
+    values = Compose(options.directory, [DEVELOPMENT]).settings()
     if not values.get("UNICON_FORGEJO_ADMIN_TOKEN"):
-        print("no UNICON_FORGEJO_ADMIN_TOKEN in .env; run `uv run bootstrap` first")
+        print("no UNICON_FORGEJO_ADMIN_TOKEN yet; run `uv run bootstrap --dev` first")
         return 1
 
     forgejo = httpx.Client(

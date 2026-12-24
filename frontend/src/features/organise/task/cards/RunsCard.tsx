@@ -47,7 +47,7 @@ export function RunsCard({
 }: {
   /** The inputs the workflow declares, null when it cannot be read. */
   declared: readonly DeclaredInput[] | null;
-  /** The task's inputs, so an entrant's column picks one of its parts. */
+  /** The task's inputs, so a contestant's column picks one of its parts. */
   inputs: readonly InputValues[];
   runs: RunsValues;
   files: FileChoices;
@@ -80,7 +80,7 @@ export function RunsCard({
                   <th key={id}>
                     {input === undefined ? id : inputTitle(input)} ·{' '}
                     {parts.has(id)
-                      ? 'a part the entrant gives'
+                      ? 'a part the contestant gives'
                       : input?.type === 'number'
                         ? 'a number'
                         : input?.type === 'file' || input?.type === 'folder'
@@ -166,7 +166,7 @@ export function RunsCard({
         <BodyText>
           A submission runs once, since nothing changes from run to run. To run it
           several times, set an input to 'You set one for each run' on the Inputs card,
-          or give an entrant's input in parts.
+          or give a contestant's input in parts.
         </BodyText>
       ) : (
         <>
@@ -175,9 +175,10 @@ export function RunsCard({
               label="Batch add"
               layout="button"
               multiple
+              keepSameNames
               files={pending}
               onChange={setPending}
-              description="Drop many files at once. Files with the same name make one row (1.in and 1.ans), and the ending picks the column."
+              description="Drop many files at once. Files with the same name make one row (1.in and 1.ans), and the ending picks the column. A file already in a row stays: replace it on its row."
             />
           )}
           {pending.length > 0 && (
@@ -185,14 +186,14 @@ export function RunsCard({
               <h3 className={classes.itemTitle}>Where these files go</h3>
               <ul>
                 {pairing.pairs.map((pair) => (
-                  <li key={pair.file.name}>
+                  <li key={`${String(pair.row)}:${pair.input}`}>
                     {pair.file.name} → row {String(pair.row + 1)},{' '}
                     {declared.find((input) => input.id === pair.input)?.title ??
                       pair.input}
                   </li>
                 ))}
               </ul>
-              {pairing.problems.map((problem) => (
+              {[...new Set(pairing.problems)].map((problem) => (
                 <BodyText key={problem}>{problem}</BodyText>
               ))}
               <div className={classes.runFoot}>

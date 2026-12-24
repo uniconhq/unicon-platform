@@ -103,6 +103,9 @@ class ForgejoUploads:
     async def missing(
         self, place: UploadPlace, *, as_: Identity, objects: Mapping[str, int]
     ) -> set[str]:
+        if not objects:
+            # Forgejo answers `null` here.
+            return set()
         owner, name = _repo_of(place)
         answered = json_of(
             await self._http.request(

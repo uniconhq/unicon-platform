@@ -10,6 +10,7 @@ import io
 import json
 import os
 import tarfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -347,6 +348,45 @@ async def test_a_package_from_anywhere_but_the_registry_is_refused_in_words(
     assert "example.com" not in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        (
+            "npm error code E404\n"
+            "npm error 404 Not Found - GET https://registry.npmjs.org/@types%2fnope - Not found\n"
+            "npm error 404\n"
+            "npm error 404  The requested resource '@types/nope@*' could not be found or you do "
+            "not have permission to access it.\n",
+            "@types/nope is not on the npm registry (npm error E404).",
+        ),
+        (
+            "npm error code ETARGET\n"
+            "npm error notarget No matching version found for is-odd@99.0.0.\n",
+            "no version of is-odd matches the one asked for (npm error ETARGET).",
+        ),
+        (
+            "npm error code E404\n"
+            "npm error 404  The requested resource '<b>nope</b>@*' could not be found\n",
+            "a package is not on the npm registry (npm error E404).",
+        ),
+        (
+            f"npm error code E404\nnpm error 404  The requested resource '{'a' * 215}@*' could\n",
+            "a package is not on the npm registry (npm error E404).",
+        ),
+    ],
+)
+async def test_a_package_the_registry_does_not_have_is_named_when_npm_gives_a_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, said: str, words: str
+) -> None:
+    install = Install()
+    install.returncode = 1
+    install.said = said.encode()
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", install)
+    with pytest.raises(Rejected) as refused:
+        await resolve(tmp_path, ["jest"])
+    assert str(refused.value) == f"The npm packages could not be resolved: {words}"
+
+
 @pytest.mark.parametrize("code", ["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN"])
 async def test_a_registry_out_of_reach_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str
@@ -439,6 +479,37 @@ async def test_a_typescript_lock_gives_each_platform_its_tree_in_its_fingerprint
         again = second.lock.sets[TASK_SET][PLATFORMS[0]]["typescript"]
         assert {each.sha256 for each in again.npm} == {each.sha256 for each in locks[0].npm}
         assert again.fingerprint != locks[0].fingerprint
+
+
+async def test_a_typescript_task_that_asks_for_nothing_locks_nodes_types_and_opens_no_toolchain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    types = {
+        "node_modules/@types/node": {"version": "26.6.12"},
+        "node_modules/undici-types": {"version": "8.9.0"},
+    }
+    for path, entry in types.items():
+        monkeypatch.setitem(RECORDED, path, entry)
+    served: list[str] = request.getfixturevalue("served")
+    lock = locked()
+    lock["packages"] = {path: lock["packages"][path] for path in ("", *types)}
+    install = Install(lock)
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", install)
+
+    async def stored(pieces: Mapping[str, int]) -> set[str]:
+        return set()
+
+    resolver = EnvironmentResolver(tmp_path, registry=Registry(tool="typescript"))
+    async with resolver.prepare(
+        {TASK_SET: Environment().covering({"typescript"})},
+        cap=1024 * 1024,
+        missing=stored,
+    ) as prepared:
+        for platform in PLATFORMS:
+            locked_for = prepared.lock.sets[TASK_SET][platform]["typescript"]
+            assert [each.path for each in locked_for.npm] == [*types]
+    assert install.asked["dependencies"] == {"@types/node": "26"}
+    assert served == [url(path, entry) for path, entry in types.items()]
 
 
 @pytest.mark.parametrize(

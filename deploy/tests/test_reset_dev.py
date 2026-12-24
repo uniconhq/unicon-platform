@@ -66,13 +66,16 @@ def test_a_reset_of_a_fresh_clone_writes_each_accounts_password_in_the_env(
     reset_dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Else the next reset would make others, and nobody could sign in."""
-    for name in (".env.example", "compose.yaml", "compose.dev.yaml"):
+    for name in (".env.example", *reset_dev.SERVICES):
         (tmp_path / name).write_text((SCRIPT.parents[1] / name).read_text())
     monkeypatch.setattr(reset_dev, "DEPLOY", tmp_path)
     monkeypatch.setattr(reset_dev, "docker_compose", lambda *_, **__: None)
 
-    def bootstrap(_: list[str]) -> int:
-        (tmp_path / ".env").write_text("FORGEJO_SECRET_KEY=made\n")
+    asked: list[str] = []
+
+    def bootstrap(given: list[str]) -> int:
+        asked.extend(given)
+        (tmp_path / ".env.dev.generated").write_text("FORGEJO_SECRET_KEY=made\n")
         return 0
 
     monkeypatch.setattr(reset_dev, "bootstrap", bootstrap)
@@ -91,7 +94,8 @@ def test_a_reset_of_a_fresh_clone_writes_each_accounts_password_in_the_env(
 
     assert reset_dev.main([]) == 0
 
-    kept = envfile.load(tmp_path / ".env")
+    assert "--dev" in asked
+    kept = envfile.load(tmp_path / ".env.dev.generated")
     assert kept["FORGEJO_SECRET_KEY"] == "made"
     assert tuple(made) == PEOPLE
     assert reset_dev.accounts(kept) == made
@@ -100,11 +104,11 @@ def test_a_reset_of_a_fresh_clone_writes_each_accounts_password_in_the_env(
 def test_a_down_stands_in_for_each_required_key_the_env_leaves_empty(
     reset_dev: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "compose.yaml").write_text(
+    (tmp_path / "compose.services.yaml").write_text(
         "a: ${OLD_KEY:?set by bootstrap}\nb: ${EMPTY_KEY:?set by bootstrap}\n",
         encoding="utf-8",
     )
-    (tmp_path / "compose.dev.yaml").write_text(
+    (tmp_path / "compose.services.dev.yaml").write_text(
         "c: ${NEW_KEY:?set by bootstrap}\nd: ${SHELL_KEY:?x}\ne: ${OPTIONAL:-}\n",
         encoding="utf-8",
     )

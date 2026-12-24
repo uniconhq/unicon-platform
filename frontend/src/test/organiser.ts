@@ -119,7 +119,7 @@ export const unchanged: SaveEffect = {
   summary: "Nobody's result changes.",
   runs_again: ['No submission runs again: what runs, and how, is the same.'],
   scores: ['No score changes.'],
-  reading: ['Nothing entrants read changes.'],
+  reading: ['Nothing contestants read changes.'],
 };
 
 /** A task save's answer once it publishes: publication 3, moving nobody's result. */
@@ -147,6 +147,7 @@ export const publications: Publication[] = [
     at: '2026-09-20T10:00:00Z',
     check: null,
     failed_checks: [],
+    failed_programs: [],
   },
   {
     number: 2,
@@ -156,6 +157,7 @@ export const publications: Publication[] = [
     at: '2026-09-21T10:00:00Z',
     check: null,
     failed_checks: [],
+    failed_programs: [],
   },
 ];
 

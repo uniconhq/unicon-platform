@@ -3,7 +3,7 @@ as the editor reads it back, and the publications it has.
 """
 
 from forge.domain.declared_inputs import DeclaredInput
-from forge.domain.publication_record import CheckRun, FailedCheck, Publication
+from forge.domain.publication_record import CheckRun, FailedCheck, FailedProgram, Publication
 from forge.services.publications.task_files import TaskRequest
 from forge.services.publications.task_files import read as read_request
 from forge.services.tasks import list_publications

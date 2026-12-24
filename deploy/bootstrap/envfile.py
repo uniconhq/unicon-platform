@@ -1,77 +1,84 @@
-"""Reading and writing deploy/.env, with .env.example as the template and
-the only list of keys. A key the template does not mention is carried across
-under ADDED_OUTSIDE_TEMPLATE rather than dropped, or the service that reads it
-would stop working on the next run, and nothing would say why.
+"""The site's settings, in two files: `.env` holds the ones its operator chooses,
+which .env.example lists, and bootstrap only reads it. `.env.generated` holds what
+bootstrap makes, or `.env.dev.generated` for the development version. Compose reads
+both.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
-_ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+from dotenv.parser import parse_stream
 
-ADDED_OUTSIDE_TEMPLATE = "# Added outside the template"
+CHOSEN = ".env"
+GENERATED = ".env.generated"
+GENERATED_FOR_DEVELOPMENT = ".env.dev.generated"
+EXAMPLE = ".env.example"
+
+HEADER = """\
+# Written by bootstrap, don't edit. The settings you choose are in .env.
+# Every secret of the site is here, and some cannot be made again: back it up.
+"""
+
+_REQUIRED = re.compile(r"\$\{(\w+):\?")
 
 
-class MissingTemplate(Exception):
+class MissingExample(Exception):
     """.env.example is not where it should be."""
 
 
 def load(path: Path) -> dict[str, str]:
-    """A missing file means no values, not an error."""
+    """As Compose reads it. A missing file means no values, not an error."""
     if not path.exists():
         return {}
     values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        match = _ASSIGNMENT.match(line.strip())
-        if match:
-            values[match.group(1)] = match.group(2)
+    with path.open(encoding="utf-8") as file:
+        for line in parse_stream(file):
+            if line.error or (line.key and line.value is None):
+                raise ValueError(
+                    f"line {line.original.line} of {path.name} is not KEY=value"
+                )
+            if line.key and line.value is not None:
+                values[line.key] = line.value
     return values
 
 
-def render(template: Path, values: dict[str, str]) -> str:
-    if not template.exists():
-        raise MissingTemplate(f"{template} is missing; it is the list of keys")
-    lines: list[str] = []
-    in_template: set[str] = set()
-    for line in template.read_text(encoding="utf-8").splitlines():
-        match = _ASSIGNMENT.match(line)
-        if match:
-            in_template.add(match.group(1))
-        if match and match.group(1) in values:
-            lines.append(f"{match.group(1)}={values[match.group(1)]}")
-        else:
-            lines.append(line)
-    extra = sorted(key for key in values if key not in in_template)
-    if extra:
-        lines += ["", ADDED_OUTSIDE_TEMPLATE]
-        lines += [f"{key}={values[key]}" for key in extra]
-    return "\n".join(lines) + "\n"
+def defaults(directory: Path) -> dict[str, str]:
+    """Every key the operator chooses, with the value it has until then."""
+    example = directory / EXAMPLE
+    if not example.exists():
+        raise MissingExample(f"{example} is missing; it lists the operator's settings")
+    return load(example)
 
 
-def defaults(template: Path) -> dict[str, str]:
-    """The values checked into the template, which are never secrets."""
-    if not template.exists():
-        raise MissingTemplate(f"{template} is missing; it is the list of keys")
-    return load(template)
+def chosen(directory: Path) -> dict[str, str]:
+    """The operator's settings, with the default for one that is empty."""
+    given = load(directory / CHOSEN)
+    return load(directory / EXAMPLE) | {k: v for k, v in given.items() if v}
 
 
-def write(path: Path, template: Path, values: dict[str, str]) -> None:
-    """Whole or not at all: a truncated .env reads as present and would have
+def write(path: Path, values: dict[str, str]) -> None:
+    """Whole or not at all: a truncated file reads as present and would have
     its lost secrets generated again.
     """
-    rendered = render(template, values).encode("utf-8")
+    lines = "".join(f"{key}={values[key]}\n" for key in sorted(values))
     partial = path.with_name(path.name + ".partial")
     descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         with os.fdopen(descriptor, "wb") as handle:
-            handle.write(rendered)
+            handle.write(f"{HEADER}\n{lines}".encode())
             handle.flush()
             os.fsync(handle.fileno())
+        os.replace(partial, path)
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    os.replace(partial, path)
     path.chmod(0o600)
+
+
+def required(files: Iterable[Path]) -> set[str]:
+    """The keys these compose files refuse to go without."""
+    return {key for file in files for key in _REQUIRED.findall(file.read_text("utf-8"))}

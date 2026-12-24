@@ -19,7 +19,13 @@ import httpx
 
 from forge.adapters.registries.download import download, hashed
 from forge.adapters.registries.watch import watched
-from forge.domain.environment import NPM_ENTRY, NPM_NAME, PLATFORMS, NpmPackage
+from forge.domain.environment import (
+    NPM_ENTRY,
+    NPM_NAME,
+    NPM_NAME_MOST,
+    PLATFORMS,
+    NpmPackage,
+)
 from forge.domain.errors import Rejected, TooLarge, Unavailable
 from forge.domain.yaml_models import size_in_words
 from forge.log import get_logger
@@ -48,7 +54,13 @@ FAILURES = {
     "EINVALIDPROXY": "a package depends on an archive somewhere other than the npm registry",
 }
 """What npm's error codes mean, in words for the task's author; npm's own
-words, which may name hosts it tried, are only logged."""
+words, which may name hosts it tried, are only logged, but for the name of the
+package, which stands in place of `a package`."""
+NOT_FOUND = re.compile(
+    r"npm error (?:404  The requested resource '|notarget No matching version found for )"
+    rf"({NPM_NAME})@"
+)
+"""Where npm names the package of an E404 or an ETARGET."""
 UNREACHED = {"ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN", "ENOTFOUND"}
 """npm's error codes for a registry it could not reach."""
 MOST_LOCKED = 2000
@@ -229,10 +241,11 @@ class NpmResolver:
                     f"The npm registry could not be reached to resolve npm packages "
                     f"(npm error {named})."
                 )
-            raise Rejected(
-                f"The npm packages could not be resolved: {FAILURES.get(named, 'npm failed')} "
-                f"(npm error {named})."
-            )
+            words = FAILURES.get(named, "npm failed")
+            missing = NOT_FOUND.search(said)
+            if missing and len(missing[1]) <= NPM_NAME_MOST:
+                words = words.replace("a package", missing[1], 1)
+            raise Rejected(f"The npm packages could not be resolved: {words} (npm error {named}).")
 
     async def _run(
         self, env: dict[str, str], work: Path, *args: str, watch: tuple[Path, int] | None = None

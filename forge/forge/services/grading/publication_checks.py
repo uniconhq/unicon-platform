@@ -1,7 +1,7 @@
 """A task's save rows: queueing one, and where each publication's check stands.
 
 A publication whose plan holds steps done at the save is checked by a `save`
-row of its own before it goes live; until then entrants keep being graded on
+row of its own before it goes live; until then contestants keep being graded on
 the one before. The row's end makes it live (`ending`).
 """
 
@@ -11,16 +11,24 @@ from dataclasses import replace
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
-from forge.db.tables import Grading
+from forge.db.tables import Grading, StepOutput
 from forge.db.tables.gradings import SAVE
 from forge.domain.grading import UNFINISHED, GradingStatus
 from forge.domain.ids import PublicationId, TaskId
-from forge.domain.publication_record import Check, Publication, failed_checks
+from forge.domain.primitives import code_of
+from forge.domain.publication_record import (
+    Check,
+    FailedProgram,
+    Publication,
+    failed_checks,
+)
 from forge.domain.run_plan import RunPlan
+from forge.domain.run_plan.records import COMPILE_ERROR
+from forge.domain.run_plan.values import TaskFile, WorkflowFile, each_written
 from forge.log import get_logger
 from forge.runtime.context import Context
 from forge.services.grading.attempts import add_grading, stop
-from forge.services.publications import entrant_view
+from forge.services.publications import contestant_view
 
 log = get_logger(__name__)
 
@@ -115,16 +123,43 @@ async def failed(
     found: dict[str, Publication] = {}
     for row in rows:
         publication = given[row.publication_id]
-        plan = await entrant_view.plan_at(ctx, task, publication.version)
+        plan = await contestant_view.plan_at(ctx, task, publication.version)
         colours = {
             name: entry.outcomes
             for name, entry in plan.reports.items()
             if entry.outcomes is not None
         }
         found[row.publication_id] = replace(
-            publication, failed_checks=failed_checks(row.result, colours)
+            publication,
+            failed_checks=failed_checks(row.result, colours),
+            failed_programs=await _failed_programs(ctx, row, plan),
         )
     return found
+
+
+async def _failed_programs(ctx: Context, row: Grading, plan: RunPlan) -> tuple[FailedProgram, ...]:
+    """Each of `row`'s builds that did not compile."""
+    once = (row.result or {}).get("once") or {}
+    broken = [step for step, word in (once.get("steps") or {}).items() if word == COMPILE_ERROR]
+    if not broken:
+        return ()
+    built = await ctx.db.scalars(
+        select(StepOutput)
+        .where(StepOutput.grading_id == row.id, StepOutput.step.in_(broken))
+        .order_by(StepOutput.step)
+    )
+    return tuple(
+        FailedProgram(
+            name=each.step.removeprefix("build-"),
+            files=tuple(
+                written.path
+                for written in each_written([code_of(plan.steps[each.step].inputs or {})])
+                if isinstance(written, TaskFile | WorkflowFile)
+            ),
+            log=str(each.outputs.get("log") or ""),
+        )
+        for each in built
+    )
 
 
 async def check_again(

@@ -84,6 +84,19 @@ export function useWorkflowDraft(owner: string, name: string, read: WorkflowDraf
     },
   });
 
+  /**
+   * `of` is the draft `version` was made of. Making one may write the draft's
+   * file again, the same draft under a new token, which the next save needs. A
+   * draft somebody else saved since is not taken, so the next save meets it.
+   */
+  const onPublished = async (version: string, of: WorkflowDraft) => {
+    const now = await queryClient
+      .query({ ...draftQuery(owner, name), staleTime: 0 })
+      .catch(() => null);
+    if (now !== null && same(now.request, of.request)) setSaved(now);
+    setPublished(version);
+  };
+
   const staging: Staging = {
     place,
     changes,
@@ -124,6 +137,6 @@ export function useWorkflowDraft(owner: string, name: string, read: WorkflowDraf
     save,
     write: () => save.send({ request: values, token: saved.token, changes }),
     published,
-    onPublished: setPublished,
+    onPublished,
   };
 }

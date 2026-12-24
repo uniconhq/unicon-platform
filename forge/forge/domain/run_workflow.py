@@ -117,7 +117,7 @@ class Program:
     """What a step runs: the step's own program, `name` none, or one
     program of its programs port. `controlled_by` holds the workflow inputs
     that reach its `runs: true` ports, directly or through earlier steps,
-    program by program, so the entrant's code reaching one program does not
+    program by program, so the contestant's code reaching one program does not
     mark another's reports.
     """
 
@@ -175,7 +175,7 @@ class ResolvedReport:
 
     @property
     def self_reported_by(self) -> frozenset[str]:
-        """The workflow inputs whose being the entrant's makes the report
+        """The workflow inputs whose being the contestant's makes the report
         self-reported: those that reach the program that wrote it.
         """
         return self.made_by.controlled_by if self.made_by is not None else frozenset()
@@ -216,7 +216,7 @@ class Deferred:
 @dataclass(frozen=True, slots=True)
 class InputUse:
     """One place a workflow input is given. A task's save reads these to
-    refuse an entrant input that raises a limit.
+    refuse a contestant input that raises a limit.
     """
 
     path: Path
@@ -801,7 +801,7 @@ class _Checker:
 
     def _inputs_in(self, values: Iterable[object]) -> set[str]:
         found: set[str] = set()
-        for found_reference in _references_in(values, flat=self.flat):
+        for found_reference in references_in(values, flat=self.flat):
             if found_reference.kind == "inputs":
                 found.add(found_reference.name)
             elif found_reference.kind == "steps":
@@ -889,7 +889,7 @@ def _limit(raw: object, *, flat: bool = False) -> int | Decimal | str | None:
     return found.name if found is not None and found.kind == "inputs" else None
 
 
-def _references_in(values: Iterable[object], *, flat: bool = False) -> list[Reference]:
+def references_in(values: Iterable[object], *, flat: bool = False) -> list[Reference]:
     found: list[Reference] = []
     for value in values:
         if isinstance(value, str):
@@ -900,7 +900,7 @@ def _references_in(values: Iterable[object], *, flat: bool = False) -> list[Refe
             if whole is not None:
                 found.append(whole)
         elif isinstance(value, dict):
-            found.extend(_references_in(value.values(), flat=flat))
+            found.extend(references_in(value.values(), flat=flat))
         elif isinstance(value, list):
-            found.extend(_references_in(value, flat=flat))
+            found.extend(references_in(value, flat=flat))
     return found

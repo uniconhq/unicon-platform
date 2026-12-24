@@ -13,9 +13,8 @@ PIPELINES: tuple[PipelineKind, ...] = ("save", "grading", "score")
 EXEC_USE = str(EXEC)
 
 
-BUILT = ("program", "language", "entry")
-"""The inputs a program is compiled from, which the `build` form of
-`EXEC_USE` takes as the step it checks was given them."""
+BUILT = ("program", "source", "language", "entry")
+"""The inputs a program is compiled from."""
 RUNS_FILE = "runs.json"
 """The name a value's program reads its group's runs under."""
 RUN_ENTRY_KB = 16
@@ -43,7 +42,9 @@ of it each run box takes."""
 PAGE_KB = 4
 BOX_MEMORY = "memory_limit"
 COMPILE_ERROR = "compile_error"
-_UNSHOWN = ", which entrants are not shown during the contest, so {entry} could tell them about it"
+_UNSHOWN = (
+    ", which contestants are not shown during the contest, so {entry} could tell them about it"
+)
 PIPELINE_WORDS: dict[PipelineKind, str] = {
     "save": "The steps done at the save",
     "grading": "The steps of a grading",

@@ -41,7 +41,7 @@ PublicationNumber = Annotated[int, BeforeValidator(_number_of)]
 Check = Literal["checking", "refused", "replaced", "unchecked"]
 """Where a publication stands while its save is checked:
 `checking`, its pipeline queued or running, or ended by the system and
-to be tried again; `refused`, it did not pass, so entrants keep being
+to be tried again; `refused`, it did not pass, so contestants keep being
 graded on the publication before it; `unchecked`, it was made and its
 save failed before a row checked it; or `replaced`, a later save took
 its place before it ended. Null once it passed, or on a task that is
@@ -65,7 +65,7 @@ class FailedCheck(BaseModel):
     `index` in `checks`, from 1; why it failed, a sentence each, at most
     20; and by step (`steps`), the outcome of each step done once, and of
     each step done per run the outcome it gives once for all its runs
-    (`compile_error`, else `finished`). Entrants never read a check."""
+    (`compile_error`, else `finished`). Contestants never read a check."""
 
     index: int
     failing: list[str]
@@ -75,10 +75,23 @@ class FailedCheck(BaseModel):
     error: str | None
 
 
+class FailedProgram(BaseModel):
+    """A program of the task's or its workflow's that does not compile, which
+    refused its save: the step or the value it is for (`name`), the files
+    and folders it is compiled from, and what the compiler printed, empty
+    when it printed nothing."""
+
+    name: str
+    files: list[str]
+    log: str
+
+
 class Publication(BaseModel):
     """One publication. Which workflow each of its workflow names was at
     Forgejo stays out. Once `check` is `refused`, `failed_checks` lists each
-    of the task's checks that did not get what it expects, empty otherwise.
+    of the task's checks that did not get what it expects, and
+    `failed_programs` each program that does not compile, both empty
+    otherwise.
     """
 
     number: int
@@ -88,6 +101,7 @@ class Publication(BaseModel):
     at: datetime
     check: Check | None = None
     failed_checks: list[FailedCheck] = []
+    failed_programs: list[FailedProgram] = []
 
 
 class FileChange(BaseModel):

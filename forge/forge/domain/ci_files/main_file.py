@@ -25,17 +25,18 @@ from forge.domain.ci_files.jobs import (
     Repo,
     StepJob,
     expression,
+    in_folder,
     job_keys,
     step_job,
 )
 from forge.domain.environment import TASK_SET, Environment, own_set
 from forge.domain.errors import InvalidName
 from forge.domain.port_values import scalar_to_text
-from forge.domain.primitives import FILE_NAME, PROGRAM, PROGRAMS, exec_declaration
+from forge.domain.primitives import FILE_NAME, PROGRAM, PROGRAMS, code_of, exec_declaration
 from forge.domain.run_plan import values
 from forge.domain.run_plan.records import EXEC_USE
 from forge.domain.run_plan.values import FromStep, LockedSet, WorkflowFile
-from forge.domain.types import FILES, Type
+from forge.domain.types import FILES, Type, declared
 from forge.domain.workflow_definition import (
     FORGE_INPUTS,
     REPORT_NAME,
@@ -365,12 +366,14 @@ def _plain(value: Any, text: bool = True) -> Any:
 class _Writer:
     """`calls` is the job key of each step that calls a nested workflow:
     its outputs reach a later job through `needs`. `own` is none for a draft
-    whose `environment` is not valid."""
+    whose `environment` is not valid. `folders` are the inputs that take a
+    folder."""
 
     facts: MainFacts
     calls: Mapping[str, str]
     own: str | None
     group_of: Mapping[str, str]
+    folders: frozenset[str]
 
     def value(self, raw: Any, needs: list[str], text: bool = True) -> str:
         """A value of no known type, a draft's, is not made text, so it
@@ -397,6 +400,9 @@ class _Writer:
         files: set[str] = set()
         for path, raw in _leaves(given, primitive.ports):
             value = self.value(raw, needs, _leaf_type(primitive.ports, path) is not None)
+            found = _reference(raw)
+            if found is not None and found.kind == "inputs" and found.name in self.folders:
+                value = in_folder(value)
             ports["/".join(path)] = value
             read = expression(value)
             if read is not None and _leaf_type(primitive.ports, path) in _FETCHED:
@@ -409,7 +415,7 @@ class _Writer:
                 program = each.get(PROGRAM) if isinstance(each, dict) else None
                 locks[f"{PROGRAMS}/{name}/{ENVIRONMENT}"] = self.lock(program)
         elif ENVIRONMENT in primitive.ports:
-            locks[ENVIRONMENT] = self.lock(given.get(PROGRAM))
+            locks[ENVIRONMENT] = self.lock(code_of(given))
         ports |= {path: lock for path, lock in locks.items() if lock is not None}
         repos = {0: Repo("workflow", self.facts.repo, "${{ inputs.workflow_sha }}")}
         return step_job(
@@ -494,6 +500,18 @@ def _own_set(request: Mapping[str, Any]) -> str | None:
         return None
 
 
+def _folders(request: Mapping[str, Any]) -> frozenset[str]:
+    inputs = request.get("inputs")
+    given = {
+        name: declared(each) for name, each in (inputs if isinstance(inputs, dict) else {}).items()
+    }
+    return frozenset(
+        name
+        for name, each in given.items()
+        if isinstance(each, dict) and each.get("type") == Type.FOLDER
+    )
+
+
 def _grouped(
     request: Mapping[str, Any],
 ) -> tuple[list[tuple[str, str, dict[str, Any]]], dict[str, str]]:
@@ -531,7 +549,7 @@ def build_main(request: Mapping[str, Any], facts: MainFacts) -> bytes:
     for (step, use, _), key in zip(steps, keys, strict=True):
         if isinstance(facts.uses.get(use), WorkflowUse):
             calls.setdefault(step, key)
-    writer = _Writer(facts, calls, _own_set(request), group_of)
+    writer = _Writer(facts, calls, _own_set(request), group_of, _folders(request))
     jobs: dict[str, Any] = {}
     for index, ((step, use, given), key) in enumerate(zip(steps, keys, strict=True)):
         needs = [keys[index - 1]] if index else []

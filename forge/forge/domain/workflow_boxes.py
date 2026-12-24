@@ -2,7 +2,7 @@
 primitive steps, each named by its path (`build/compile`).
 
 Steps one workflow links become one step of exec's programs form, named by
-their ids joined with `+` (`entrant+judge`). The checker reads the flat
+their ids joined with `+` (`contestant+judge`). The checker reads the flat
 workflow, and `placed` maps a problem back onto the written file.
 """
 
@@ -540,8 +540,8 @@ def placed(check: RunWorkflowCheck, flat: FlatWorkflow) -> RunWorkflowCheck:
     start with the path.
     """
     return RunWorkflowCheck(
-        [_placed_problem(flat, problem) for problem in check.problems],
-        [_placed_problem(flat, problem) for problem in check.refused],
+        [placed_problem(flat, problem) for problem in check.problems],
+        [placed_problem(flat, problem) for problem in check.refused],
         check.steps,
         check.reports,
         {
@@ -554,7 +554,7 @@ def placed(check: RunWorkflowCheck, flat: FlatWorkflow) -> RunWorkflowCheck:
     )
 
 
-def _placed_problem(flat: FlatWorkflow, problem: Problem) -> Problem:
+def placed_problem(flat: FlatWorkflow, problem: Problem) -> Problem:
     index = _step_of(problem["path"])
     if index is None:
         return problem

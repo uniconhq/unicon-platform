@@ -61,11 +61,11 @@ jobs:
         persist-credentials: false
         sparse-checkout-cone-mode: false
         sparse-checkout: "${{ join(fromJSON(inputs.code).task, fromJSON('\"\\n\"')) }}\n${{ join(fromJSON(inputs.input).task, fromJSON('\"\\n\"')) }}\n/lock.json"
-    - run: "cd step/in/task\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > \"$file.lfs\" || exit 1\n    mv \"$file.lfs\" \"$file\"\n  fi\ndone"
+    - run: "cd step/in/task\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > .git/smudged || exit 1\n    mv .git/smudged \"$file\"\n  fi\ndone"
       env:
         LFS_TOKEN: ${{ github.token }}
     - uses: actions/checkout@main
-      if: fromJSON(inputs.code).entrant || fromJSON(inputs.language).entrant || fromJSON(inputs.input).entrant || fromJSON(inputs.time_limit).entrant || fromJSON(inputs.memory_limit).entrant
+      if: fromJSON(inputs.code).contestant || fromJSON(inputs.language).contestant || fromJSON(inputs.input).contestant || fromJSON(inputs.time_limit).contestant || fromJSON(inputs.memory_limit).contestant
       with:
         repository: ${{ fromJSON(inputs.run).submission_repo }}
         ref: ${{ fromJSON(inputs.run).submission_commit }}
@@ -74,9 +74,9 @@ jobs:
         lfs: false
         persist-credentials: false
         sparse-checkout-cone-mode: false
-        sparse-checkout: "/submission.json\n${{ fromJSON(inputs.code).entrant && format('/files/{0}/', fromJSON(inputs.code).entrant) || '' }}\n${{ fromJSON(inputs.input).entrant && format('/files/{0}/', fromJSON(inputs.input).entrant) || '' }}"
-    - if: fromJSON(inputs.code).entrant || fromJSON(inputs.language).entrant || fromJSON(inputs.input).entrant || fromJSON(inputs.time_limit).entrant || fromJSON(inputs.memory_limit).entrant
-      run: "cd step/in/submission\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > \"$file.lfs\" || exit 1\n    mv \"$file.lfs\" \"$file\"\n  fi\ndone"
+        sparse-checkout: "/submission.json\n${{ fromJSON(inputs.code).contestant && format('/files/{0}/', fromJSON(inputs.code).contestant) || '' }}\n${{ fromJSON(inputs.input).contestant && format('/files/{0}/', fromJSON(inputs.input).contestant) || '' }}"
+    - if: fromJSON(inputs.code).contestant || fromJSON(inputs.language).contestant || fromJSON(inputs.input).contestant || fromJSON(inputs.time_limit).contestant || fromJSON(inputs.memory_limit).contestant
+      run: "cd step/in/submission\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > .git/smudged || exit 1\n    mv .git/smudged \"$file\"\n  fi\ndone"
       env:
         LFS_TOKEN: ${{ fromJSON(inputs.run).submission_token }}
     - uses: forgejo/download-artifact@main
@@ -115,8 +115,8 @@ jobs:
       env:
         RUNS: ${{ toJSON(fromJSON(inputs.run).runs) }}
         UNICON_STEP_MEMORY_MB: ${{ fromJSON(inputs.run).memory[format('{0}solution', inputs.prefix)] }}
-        TYPES: '{"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "programs": {"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "stops_others": "boolean"}, "links": "links"}'
-        PORT_program/0: ${{ inputs.code }}
+        TYPES: '{"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "programs": {"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "stops_others": "boolean"}, "links": "links", "source": "folder"}'
+        PORT_program/0: '{"folder": ${{ inputs.code }}}'
         PORT_language: ${{ inputs.language }}
         PORT_data/input: ${{ inputs.input }}
         PORT_cpu_time_limit: ${{ inputs.time_limit }}
@@ -149,11 +149,11 @@ jobs:
         persist-credentials: false
         sparse-checkout-cone-mode: false
         sparse-checkout: "${{ join(fromJSON(inputs.answer).task, fromJSON('\"\\n\"')) }}\n/lock.json"
-    - run: "cd step/in/task\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > \"$file.lfs\" || exit 1\n    mv \"$file.lfs\" \"$file\"\n  fi\ndone"
+    - run: "cd step/in/task\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > .git/smudged || exit 1\n    mv .git/smudged \"$file\"\n  fi\ndone"
       env:
         LFS_TOKEN: ${{ github.token }}
     - uses: actions/checkout@main
-      if: fromJSON(inputs.answer).entrant
+      if: fromJSON(inputs.answer).contestant
       with:
         repository: ${{ fromJSON(inputs.run).submission_repo }}
         ref: ${{ fromJSON(inputs.run).submission_commit }}
@@ -162,9 +162,9 @@ jobs:
         lfs: false
         persist-credentials: false
         sparse-checkout-cone-mode: false
-        sparse-checkout: "/submission.json\n${{ fromJSON(inputs.answer).entrant && format('/files/{0}/', fromJSON(inputs.answer).entrant) || '' }}"
-    - if: fromJSON(inputs.answer).entrant
-      run: "cd step/in/submission\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > \"$file.lfs\" || exit 1\n    mv \"$file.lfs\" \"$file\"\n  fi\ndone"
+        sparse-checkout: "/submission.json\n${{ fromJSON(inputs.answer).contestant && format('/files/{0}/', fromJSON(inputs.answer).contestant) || '' }}"
+    - if: fromJSON(inputs.answer).contestant
+      run: "cd step/in/submission\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > .git/smudged || exit 1\n    mv .git/smudged \"$file\"\n  fi\ndone"
       env:
         LFS_TOKEN: ${{ fromJSON(inputs.run).submission_token }}
     - uses: actions/checkout@main
@@ -176,7 +176,7 @@ jobs:
         persist-credentials: false
         sparse-checkout-cone-mode: false
         sparse-checkout: "/diff/\n/diff/program.yaml"
-    - run: "cd step/in/workflow\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > \"$file.lfs\" || exit 1\n    mv \"$file.lfs\" \"$file\"\n  fi\ndone"
+    - run: "cd step/in/workflow\ngit config credential.helper   '!f() { test \"$LFS_TOKEN\" && echo username=x-access-token && echo \"password=$LFS_TOKEN\"; }; f'\ngit ls-files -z | while IFS= read -r -d '' file; do\n  if [ -f \"$file\" ] && git lfs pointer --check --file \"$file\"; then\n    git lfs smudge -- \"$file\" < \"$file\" > .git/smudged || exit 1\n    mv .git/smudged \"$file\"\n  fi\ndone"
     - uses: forgejo/download-artifact@main
       continue-on-error: true
       with:
@@ -194,7 +194,7 @@ jobs:
       env:
         RUNS: ${{ toJSON(fromJSON(inputs.run).runs) }}
         UNICON_STEP_MEMORY_MB: ${{ fromJSON(inputs.run).memory[format('{0}compare', inputs.prefix)] }}
-        TYPES: '{"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "programs": {"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "stops_others": "boolean"}, "links": "links"}'
+        TYPES: '{"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "programs": {"environment": "file", "program": "folder", "language": "enum", "entry": "text", "data": "named_files", "manifest": "file", "cpu_time_limit": "number", "wall_time_limit": "number", "memory_limit": "number", "gpus": "number", "gpu_memory": "number", "stops_others": "boolean"}, "links": "links", "source": "folder"}'
         PORT_program/0: '{"workflow": "/diff/"}'
         PORT_language: '"python"'
         PORT_manifest: '{"workflow": "/diff/program.yaml"}'

@@ -12,6 +12,11 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from bootstrap import envfile
+
+SITE = "compose.yaml"
+DEVELOPMENT = "compose.dev.yaml"
+
 
 class ComposeFailed(Exception):
     """A docker compose command exited non-zero."""
@@ -21,6 +26,18 @@ class Compose:
     def __init__(self, project_dir: Path, files: Sequence[str]) -> None:
         self._project_dir = project_dir
         self._files = list(files)
+        self.development = any(Path(file).name == DEVELOPMENT for file in files)
+        self.generated = project_dir / (
+            envfile.GENERATED_FOR_DEVELOPMENT if self.development else envfile.GENERATED
+        )
+
+    def settings(self) -> dict[str, str]:
+        """What the site runs on: the operator's settings and bootstrap's."""
+        return envfile.load(self.generated) | envfile.chosen(self._project_dir)
+
+    def make_readable(self) -> None:
+        """Compose reads none of its files while the generated one is missing."""
+        self.generated.touch(mode=0o600)
 
     def _compose_command(self, arguments: Sequence[str]) -> list[str]:
         command = ["docker", "compose"]
@@ -77,6 +94,7 @@ class Compose:
 
     def project(self) -> str:
         """The compose project's name, which prefixes its volumes."""
+        self.make_readable()
         document = self._run(
             "compose config",
             self._compose_command(["config", "--no-interpolate", "--format", "json"]),
@@ -115,6 +133,11 @@ class Compose:
             "volume ls", ["docker", "volume", "ls", "--format", "{{.Name}}"]
         )
         return name in listing.split()
+
+    def how_to_remove(self) -> str:
+        """By name and away from the compose files, which Compose reads only with
+        every secret there."""
+        return f"(cd / && docker compose -p {self.project()} down -v)"
 
     def _ps(self, service: str, include_stopped: bool) -> list[dict[str, Any]]:
         arguments = ["ps", "--format", "json"]

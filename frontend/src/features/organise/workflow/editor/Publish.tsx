@@ -151,8 +151,8 @@ export function PublishVersion({
         },
       });
       await queryClient.invalidateQueries({ queryKey: pageKey });
+      await draft.onPublished(made.version, saved);
       onToggle(false);
-      draft.onPublished(made.version);
     } catch (caught) {
       const error = toApiError(caught);
       // What was refused may be out of date (a version made, the draft saved

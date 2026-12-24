@@ -1,5 +1,5 @@
 """The bootstrap run, in the order the pieces need each other. Every step
-checks before it creates, and .env is rewritten after each one, so an
+checks before it creates, and what it made is written down after each one, so an
 interrupted run can be resumed by running it again.
 """
 
@@ -9,6 +9,7 @@ import argparse
 import contextlib
 import ipaddress
 import json
+import shutil
 from collections.abc import Callable, Collection
 from pathlib import Path
 from urllib.parse import urlparse
@@ -21,11 +22,12 @@ from bootstrap import (
     events_hook,
     exec_copy,
     images,
+    mail,
     postgres,
     runners,
     secret_values,
 )
-from bootstrap.compose import Compose, ComposeFailed
+from bootstrap.compose import DEVELOPMENT, SITE, Compose, ComposeFailed
 from bootstrap.forgejo import Forgejo, ForgejoError, OAuthApplication
 from bootstrap.garage import Garage, GarageError
 from bootstrap.platform_repos import PLATFORM_ORG, PlatformRepos
@@ -38,7 +40,6 @@ RESULTS_BUCKET = "unicon-results"
 UPLOADS_BUCKET = "unicon-uploads"
 UNICON_BUCKETS = (RESULTS_BUCKET, UPLOADS_BUCKET)
 
-DEVELOPMENT_OVERLAY = "compose.dev.yaml"
 LIVE_STREAMS_CEILING = 65535
 """The most connections nginx's `limit_conn` takes for a cap."""
 
@@ -74,37 +75,63 @@ GENERATORS: dict[str, Callable[[], str]] = {
 
 
 class LostEnvironment(Exception):
-    """A secret is gone from .env while the volume it unlocks is still here."""
+    """A secret is gone from the generated settings while the volume it unlocks is
+    still here."""
+
+
+class WrongFile(Exception):
+    """A setting is in the file it does not belong in."""
+
+
+class Settings:
+    """`values` is all that the site runs on. Of it, `save` writes what is not the
+    operator's to the generated file, whose content before this run is `previous`."""
+
+    def __init__(self, directory: Path, compose: Compose) -> None:
+        chosen_path = directory / envfile.CHOSEN
+        self._path = compose.generated
+        defaults = envfile.defaults(directory)
+        chosen = envfile.load(chosen_path)
+        refuse_what_the_operator_does_not_choose(chosen, defaults, self._path)
+        self.previous = envfile.load(self._path)
+        refuse_what_the_operator_chooses(self.previous, defaults, self._path)
+        refuse_to_regenerate_over_existing_data(compose, self._path, self.previous)
+        if not chosen_path.exists():
+            shutil.copyfile(directory / envfile.EXAMPLE, chosen_path)
+        chosen_path.chmod(0o600)
+        self.values = starting_values(defaults, self.previous, chosen)
+        self._operators = {*defaults, *chosen}
+
+    def save(self) -> None:
+        made = {k: v for k, v in self.values.items() if k not in self._operators}
+        envfile.write(self._path, made)
 
 
 def main(argv: list[str] | None = None) -> int:
     options = _parse_arguments(argv)
-    template = options.directory / ".env.example"
-    env_path = options.directory / ".env"
     compose = Compose(options.directory, options.file)
-    development = is_development(options.file)
+    development = compose.development
 
     summary = Summary()
     values: dict[str, str] = {}
 
     try:
-        previous = envfile.load(env_path)
-        refuse_to_regenerate_over_existing_data(compose, env_path, previous)
-        values = starting_values(template, previous)
+        settings = Settings(options.directory, compose)
+        values = settings.values
 
         _generate_missing_secrets(values, summary)
         derive_values(values, development=development)
         manifest = images.load(images.choose(options.directory, options.images))
         print(f"images from {manifest.path.name}")
-        # An earlier run's exec stays in .env until this one's copy is in
-        # Forgejo, so a run that stops before then leaves gradings an image
+        # An earlier run's exec stays in the settings until this one's copy is
+        # in Forgejo, so a run that stops before then leaves gradings an image
         # they can pull. Compose starts nothing without a name, so where one is
         # missing, all are written now.
         image_names = {
             "UNICON_EXEC_IMAGE": exec_copy.copy_name(
                 manifest.exec, values["FORGEJO_PUBLIC_URL"]
             ),
-            "EXEC_SOURCE_IMAGE": manifest.exec,
+            "UNICON_EXEC_SOURCE_IMAGE": manifest.exec,
             "UNICON_STANDARD_IMAGE": manifest.standard,
         }
         if not all(values.get(key) for key in image_names):
@@ -113,25 +140,25 @@ def main(argv: list[str] | None = None) -> int:
             spec = runners.measured(manifest.exec)
             values.update(runners.labels(spec))
             values.update(runners.identity(values.get(runners.SECRET)))
-        reconfigured = runners.reconfigured(previous, values)
-        envfile.write(env_path, template, values)
+        reconfigured = runners.reconfigured(settings.previous, values)
+        settings.save()
 
         # Garage first: Forgejo needs its S3 key in its environment before it
         # starts, or it stores the first LFS objects on local disk.
         _start_storage(compose, values, summary)
-        envfile.write(env_path, template, values)
+        settings.save()
 
         _start_forgejo(compose, values, summary)
-        envfile.write(env_path, template, values)
+        settings.save()
         make_events_hook(compose, values, summary)
-        envfile.write(env_path, template, values)
+        settings.save()
 
         _copy_actions(compose, values, summary)
 
         seed_platform(compose, values, summary)
         _copy_exec(compose, values, summary, manifest.exec)
         values.update(image_names)
-        envfile.write(env_path, template, values)
+        settings.save()
 
         compose.up("proxy")
         if development:
@@ -142,10 +169,11 @@ def main(argv: list[str] | None = None) -> int:
             recreate_changed(compose, *GRADING_SERVICES, force=reconfigured)
     except (
         ComposeFailed,
-        envfile.MissingTemplate,
+        envfile.MissingExample,
         ForgejoError,
         GarageError,
         LostEnvironment,
+        WrongFile,
         ValueError,
         OSError,
         httpx.HTTPError,
@@ -153,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"bootstrap failed: {failure}")
         return 1
 
-    print(f"\nwrote {env_path}")
+    print(f"\nwrote {compose.generated}")
     for line in summary.lines():
         print(line)
     print(f"\napp      {values['UNICON_PUBLIC_URL']}")
@@ -164,14 +192,21 @@ def main(argv: list[str] | None = None) -> int:
 def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="bootstrap",
-        description="Prepare a Unicon stack and write deploy/.env.",
+        description="Set up a Unicon site, or bring it up to a changed .env.",
     )
-    parser.add_argument(
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument(
+        "--dev",
+        action="store_const",
+        dest="file",
+        const=[DEVELOPMENT],
+        help="the development version, with sign-up open to anyone",
+    )
+    which.add_argument(
         "-f",
         "--file",
         action="append",
-        default=None,
-        help="compose file, repeatable. Default: compose.yaml and compose.dev.yaml",
+        help=f"compose file, repeatable. Default: {SITE}",
     )
     parser.add_argument(
         "--directory",
@@ -191,19 +226,43 @@ def _parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     )
     options = parser.parse_args(argv)
     if options.file is None:
-        options.file = ["compose.yaml", "compose.dev.yaml"]
+        options.file = [SITE]
     return options
 
 
-def is_development(files: list[str]) -> bool:
-    return any(Path(file).name == DEVELOPMENT_OVERLAY for file in files)
+def refuse_what_the_operator_does_not_choose(
+    chosen: dict[str, str], defaults: dict[str, str], path: Path
+) -> None:
+    """In .env a key of bootstrap's would win over the one it makes, and a misspelt
+    or renamed one would do nothing. Compose has keys of its own."""
+    others = [
+        key for key in chosen if key not in defaults and not key.startswith("COMPOSE_")
+    ]
+    if others:
+        raise WrongFile(
+            f".env holds keys that .env.example does not list: {', '.join(others)}. "
+            f"Move each one that bootstrap made, such as a secret, to {path.name}. "
+            "Give each setting of yours the name it has in .env.example, or remove it."
+        )
+
+
+def refuse_what_the_operator_chooses(
+    made: dict[str, str], defaults: dict[str, str], path: Path
+) -> None:
+    """Bootstrap would use it once, sign-up open among them, and then drop it."""
+    chosen = [key for key in made if key in defaults]
+    if chosen:
+        raise WrongFile(
+            f"{path.name} holds settings of yours: {', '.join(chosen)}. Move them to "
+            ".env, since bootstrap writes that file anew."
+        )
 
 
 def refuse_to_regenerate_over_existing_data(
-    compose: Compose, env_path: Path, previous: dict[str, str]
+    compose: Compose, path: Path, previous: dict[str, str]
 ) -> None:
-    """The check is per key, so a .env that has lost one line, or is empty, is
-    caught the same as a .env that is gone."""
+    """The check is per key, so a file that has lost one line, or is empty, is
+    caught the same as one that is gone."""
     lost = [key for key in UNLOCKS if not previous.get(key)]
     if not lost:
         return
@@ -215,30 +274,27 @@ def refuse_to_regenerate_over_existing_data(
             kept[volume] = compose.volume_exists(f"{project}_{volume}")
         if kept[volume]:
             raise LostEnvironment(
-                f"{key} is missing from {env_path} but the volume "
+                f"{key} is missing from {path} but the volume "
                 f"{project}_{volume} is still here. That volume holds "
                 "data only that secret can read, and the secret cannot be "
-                "generated again. Either put a backed-up .env back and run "
-                "this again, or remove the stack's volumes with "
-                "docker compose down -v and start from empty."
+                f"generated again. Either put a backed-up {path.name} back and "
+                "run this again, or remove all the site's data and start from "
+                f"empty: {compose.how_to_remove()}"
             )
 
 
-def starting_values(template: Path, previous: dict[str, str]) -> dict[str, str]:
-    values = {k: v for k, v in envfile.defaults(template).items() if v}
-    values.update({k: v for k, v in previous.items() if v})
-    return values
+def starting_values(*sources: dict[str, str]) -> dict[str, str]:
+    """The later source wins. An empty value is none."""
+    return {k: v for source in sources for k, v in source.items() if v}
 
 
 def derive_values(values: dict[str, str], *, development: bool) -> None:
     """Values that are a restatement of another one, recomputed every run,
     because a value set twice drifts. A Unicon session that outlives the
     Forgejo refresh token behind it can no longer act for the person, so
-    FORGEJO_REFRESH_TOKEN_HOURS follows UNICON_SESSION_HARD_TTL.
+    FORGEJO_REFRESH_TOKEN_HOURS follows UNICON_SESSION_MAX_SECONDS.
     """
-    # Everything that uses either address puts a path after it.
-    for key in ("UNICON_PUBLIC_URL", "FORGEJO_PUBLIC_URL"):
-        values[key] = values.get(key, "").rstrip("/")
+    refuse_slash_after_an_address(values)
     public_url = values["FORGEJO_PUBLIC_URL"]
     host = urlparse(public_url).hostname
     if not host:
@@ -248,9 +304,7 @@ def derive_values(values: dict[str, str], *, development: bool) -> None:
         urlparse(public_url).port or (443 if public_url.startswith("https:") else 80)
     )
     values["MAIL_ENABLED"] = "true" if values.get("MAIL_SMTP_ADDR") else "false"
-    values["MAIL_PROTOCOL"] = (
-        "smtps" if values.get("MAIL_SMTP_PORT") == "465" else "smtp+starttls"
-    )
+    values["MAIL_PROTOCOL"] = mail.protocol(values.get("MAIL_SMTP_PORT", ""))
     open_sign_up = sign_up_open(values, development=development)
     values["UNICON_FORGEJO_REGISTRATION_OPEN"] = "true" if open_sign_up else "false"
     values["FORGEJO_DISABLE_REGISTRATION"] = "false" if open_sign_up else "true"
@@ -261,14 +315,22 @@ def derive_values(values: dict[str, str], *, development: bool) -> None:
     refuse_bad_front(values)
 
 
+def refuse_slash_after_an_address(values: dict[str, str]) -> None:
+    """Everything that uses either puts a path after it, and Forgejo refuses a
+    sign-in whose way back has two slashes."""
+    for key in ("UNICON_PUBLIC_URL", "FORGEJO_PUBLIC_URL"):
+        if values.get(key, "").endswith("/"):
+            raise ValueError(f"{key} ends in a slash. Take it off in .env.")
+
+
 def sign_up_open(values: dict[str, str], *, development: bool) -> bool:
     """Empty means closed, except on a development stack, where sign-up is
     how a developer makes an account."""
-    switch = values.get("SIGN_UP_OPEN", "")
+    switch = values.get("UNICON_SIGN_UP_OPEN", "")
     if switch not in ("", "true", "false"):
         raise ValueError(
-            f"SIGN_UP_OPEN is {switch!r}. It is true, false, or empty for closed "
-            "(open on a development stack)."
+            f"UNICON_SIGN_UP_OPEN is {switch!r}. It is true, false, or empty for "
+            "closed (open on a development stack)."
         )
     return switch == "true" or (switch == "" and development)
 
@@ -276,12 +338,12 @@ def sign_up_open(values: dict[str, str], *, development: bool) -> bool:
 def refresh_token_hours(values: dict[str, str]) -> str:
     """Rounded up, so the refresh token never runs out before the session
     does."""
-    given = values.get("UNICON_SESSION_HARD_TTL", "")
+    given = values.get("UNICON_SESSION_MAX_SECONDS", "")
     seconds = int(given) if given.isdigit() else 0
     if seconds <= 0:
         raise ValueError(
-            f"UNICON_SESSION_HARD_TTL is {given!r}. It is how long a session "
-            "lives, in seconds, and has to be a whole number above zero."
+            f"UNICON_SESSION_MAX_SECONDS is {given!r}. It is the longest a person "
+            "stays signed in, in seconds, a whole number above zero."
         )
     return str(-(-seconds // 3600))
 
@@ -297,8 +359,8 @@ def refuse_sign_up_without_mail(values: dict[str, str], *, development: bool) ->
         and not values.get("MAIL_SMTP_ADDR")
     ):
         raise ValueError(
-            "SIGN_UP_OPEN is true but MAIL_SMTP_ADDR is empty. People who sign "
-            "themselves up confirm their address by mail, and without a mail "
+            "UNICON_SIGN_UP_OPEN is true but MAIL_SMTP_ADDR is empty. People who "
+            "sign themselves up confirm their address by mail, and without a mail "
             "server Forgejo would confirm nobody. Set the MAIL_* values in .env, "
             "or keep sign-up closed."
         )
@@ -491,7 +553,7 @@ def _register_dev_runner(compose: Compose, values: dict[str, str]) -> None:
 def recreate_changed(
     compose: Compose, *services: str, force: Collection[str] = ()
 ) -> None:
-    """Bring each running service up to the values now in .env, since a
+    """Bring each running service up to the values as they are now, since a
     running container keeps the environment it started with.
 
     Compose leaves a config's interpolated `content` out of what it compares,

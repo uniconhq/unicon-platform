@@ -428,6 +428,8 @@ export function workflowBackend(
     problems?: (
       values: Values,
     ) => { path: (string | number)[]; message: string; step?: string | null }[];
+    /** What the check warns of when there are no problems. */
+    warnings?: { path: (string | number)[]; message: string; step: string | null }[];
     /** The pipes the check says the links make. */
     pipes?: (values: Values) => {
       link: number;
@@ -437,6 +439,8 @@ export function workflowBackend(
       read: string;
     }[];
     versions?: string[];
+    /** Making a version writes the draft's file again, which gives it a new token. */
+    writtenAgain?: boolean;
   } = {},
 ) {
   const state = {
@@ -477,6 +481,7 @@ export function workflowBackend(
       state.checks += 1;
       return HttpResponse.json({
         problems: options.problems?.(body.request) ?? [],
+        warnings: options.warnings ?? [],
         pipes: options.pipes?.(body.request) ?? [],
       });
     }),
@@ -506,6 +511,7 @@ export function workflowBackend(
           detail: `kenny/tuned already has a version ${version}. Choose another version.`,
         });
       state.versions.push(version);
+      if (options.writtenAgain === true) state.token = `token-of-${version}`;
       return HttpResponse.json({ version }, { status: 201 });
     }),
   ];
