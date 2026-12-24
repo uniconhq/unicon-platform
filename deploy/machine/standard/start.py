@@ -19,6 +19,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -55,6 +56,9 @@ ASK_EVERY = 60
 STOP_SECONDS = 8
 """Within the 10 Docker gives a container it stops."""
 NO_ANSWER = (OSError, ValueError, http.client.HTTPException)
+REMOVED = b"unregistered runner"
+"""In what the runner logs each time it asks Forgejo for work once the machine was
+removed there. It would ask for ever."""
 
 
 @dataclass(frozen=True)
@@ -310,12 +314,23 @@ def serve(machine: Machine, spec: setup.Spec, cap: int) -> int:
                 runner = subprocess.Popen(
                     ["forgejo-runner", "daemon", "--config", str(CONFIG)],
                     env=os.environ | {"HOME": str(HOME)},
+                    stderr=subprocess.PIPE,
                 )
+                threading.Thread(target=follow, args=(runner,), daemon=True).start()
                 running = image
             wait(runner)
     except Stopped:
         end(runner)
         return 0
+
+
+def follow(runner: subprocess.Popen[bytes]) -> None:
+    """Pass on what the runner logs, and end it once its machine was removed."""
+    assert runner.stderr is not None
+    for line in runner.stderr:
+        os.write(2, line)
+        if REMOVED in line:
+            runner.terminate()
 
 
 def stop(*_: object) -> None:

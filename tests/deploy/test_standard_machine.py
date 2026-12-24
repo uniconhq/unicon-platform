@@ -325,6 +325,32 @@ def test_a_new_exec_ends_the_runner_only_once_it_has_no_job(
     assert ended.exists()
 
 
+def test_a_machine_removed_on_the_page_ends_its_runner_and_says_so(
+    script: ModuleType,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """The runner would ask for work for ever."""
+    runner = tmp_path / "bin" / "forgejo-runner"
+    runner.parent.mkdir()
+    refused = "failed to fetch task error=unauthenticated: unregistered runner"
+    runner.write_text(
+        f"#!/bin/sh\nwhile :; do echo '{refused}' >&2; sleep 0.05; done\n"
+    )
+    runner.chmod(0o755)
+    monkeypatch.setenv("PATH", str(runner.parent), prepend=":")
+    monkeypatch.setattr(script.signal, "signal", lambda *_: None)
+    monkeypatch.setattr(
+        script, "graded_by", lambda _: f"forgejo.test/unicon/primitive-exec@{HELD}"
+    )
+    script.HOME.mkdir()
+    machine = script.Machine("http://forgejo.test", "one", "org-acme", "right")
+    with pytest.raises(script.CannotStart, match="removed on the Machines page"):
+        script.serve(machine, SPEC, 7)
+    assert refused in capfd.readouterr().err
+
+
 @pytest.mark.parametrize(
     ("digest", "labels"),
     [
